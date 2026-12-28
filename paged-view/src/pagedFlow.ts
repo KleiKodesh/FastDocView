@@ -1,6 +1,7 @@
 import type { PagedSection } from './pagedDocumentSource'
 import { FLOATS, markObjectsTooLow, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAILING } from './pagedFloats'
 import { sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
+import { textNodes } from './pagedText'
 
 /**
  * Where a page starts: a block, the text offset in it (UTF-16 units of its text nodes in DOM order; 0 = the block's start;
@@ -142,11 +143,18 @@ export const PAGED_FLOW_CSS = `
 .paged-break-only > p, .paged-break-only > h1, .paged-break-only > h2, .paged-break-only > h3, .paged-break-only > h4,
 .paged-break-only > h5, .paged-break-only > h6, .paged-break-only > .word-paragraph-block { min-height: 0; }
 .paged-block [data-keep-next], .paged-keep-next { break-after: avoid; break-inside: avoid; }
+/* (in a table's cells nothing but the row keeps with what follows, and which row begins the next page is reckoned: movedRow; not in a section of columns, where the browser breaks) */
+.paged-block:not(.paged-columns *) :is(td, th) [data-keep-next], .paged-block :is(td, th) table [data-keep-next], .paged-columns .paged-keep-next > table [data-keep-next] { break-after: auto; break-inside: auto; }
+/* (of a table all of whose rows keep: it stays in one piece, and one that does not fit is split as if none did: tabfrm.cxx MakeAll, bAllowSplitOfRow) */
+/* the rows a page hands on to the next one, and the text after their table (hideRowsHandedOn): the rows take no room, their columns stay as wide */
+.paged-row-handed-on { visibility: collapse; }
 .paged-block [data-keep-lines], .paged-keep-lines { break-inside: avoid; }
 /* an empty paragraph: one line, never split (buildFlow) */
 .paged-block .paged-empty-line { break-inside: avoid; }
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
 .paged-block tr[data-cant-split] { break-inside: avoid; }
+/* one higher than a page is split all the same (LibreOffice tabfrm.cxx SwTabFrame::Split: SetForceRowSplitAllowed); going on under header rows it was pushed off page after page */
+.paged-block tr.paged-row-goes-on { break-inside: auto; }
 /* in a row the page cuts, each cell ends with the last line that fits (LibreOffice widorp.cxx WidowsAndOrphans::WidowsAndOrphans: no keep, widows or orphans inside a row that may split).
    With widow control a cell of four lines ended after two beside one of five after three: the next page has one top for all cells, and one cell's line was on both.
    Differences: LibreOffice keeps the control in a floating table's cells with Word's row rules (IsInFly and TABLE_ROW_KEEP there; a floating table is an ordinary one here), and in a row that may not split
@@ -192,21 +200,13 @@ export const PAGED_FLOW_CSS = `
 .paged-columns.paged-columns-unbalanced { column-fill: auto; }
 `
 
+let areRowsMisplaced: boolean | undefined                    // of the browser: the same in every window
 /**
- * Added to PAGED_FLOW_CSS where the browser cuts a table's rows anywhere (cutsRowsAnywhere): a place in every cell where it may break, before the
- * first line. The line then goes on to the next page whole; the row's empty top stays at the page's foot, where a browser that breaks between rows moves the row.
+ * Whether the browser tells a table's row that moved whole to the next column at the place it would have had: getClientRects of the row, of its letters and of every row after it leave out
+ * the gap it left. It paints them moved. Seen in Chromium 109, 121, 131 and 137, not in 143, 147 and 159; WebView2 may be any of them.
  */
-const FIRST_LINES_WHOLE_CSS = `
-.paged-block td::before, .paged-block th::before { content: ''; display: block; height: 0; }
-`
-
-let areRowsCutAnywhere: boolean | undefined                  // of the browser: the same in every window
-/**
- * Whether the browser breaks no column between two rows of a table, `break-before` or not, and cuts a row's first line in two there: one part of its
- * letters is on the next page, the other on none. Seen in Chromium 109, 121, 131 and 137, not in 143, 147 and 159; WebView2 may be any of them.
- */
-export function cutsRowsAnywhere(document: Document): boolean {
-  if (areRowsCutAnywhere !== undefined) return areRowsCutAnywhere
+export function misplacesRows(document: Document): boolean {
+  if (areRowsMisplaced !== undefined) return areRowsMisplaced
   const probe = document.createElement('div'), cell = '<td style="padding:0;border:0;font:16px/20px Arial">a</td>'
   probe.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;contain:strict;width:100px;height:30px;column-width:100px;column-gap:0;column-fill:auto'
   probe.innerHTML = `<table style="border-spacing:0;border:0;margin:0"><tr>${cell}</tr><tr>${cell}</tr></table>`
@@ -214,12 +214,20 @@ export function cutsRowsAnywhere(document: Document): boolean {
   const pieces = probe.querySelectorAll('td')[1]!.getClientRects().length
   probe.remove()
   // (no piece: the window is not laid out, asked again with the next view)
-  if (pieces > 0) areRowsCutAnywhere = pieces > 1
+  if (pieces > 0) areRowsMisplaced = pieces > 1
   return pieces > 1
 }
 
+/**
+ * Added to PAGED_FLOW_CSS in such a browser, for the rows a cell over several of them ties together (setRowsApart): a place in every cell where it may break, before the first line.
+ * The line then goes on to the next page whole; the row's empty top stays at the page's foot, where a browser that breaks between rows moves the row.
+ */
+const FIRST_LINES_WHOLE_CSS = `
+.paged-block tr ~ tr > td::before, .paged-block tr ~ tr > th::before { content: ''; display: block; height: 0; }
+`
+
 /** The CSS of a paged flow in the browser that draws it. */
-export const pagedFlowCss = (document: Document) => PAGED_FLOW_CSS + (cutsRowsAnywhere(document) ? FIRST_LINES_WHOLE_CSS : '')
+export const pagedFlowCss = (document: Document) => PAGED_FLOW_CSS + (misplacesRows(document) ? FIRST_LINES_WHOLE_CSS : '')
 
 /** The text width a block inside a section's columns lays out at. */
 export function innerWidth(section: PagedSection, bodyWidth: number, isLastSection: boolean): number {
@@ -282,8 +290,8 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
   const isFirstOfSection = (index: number) => index === 0 || sections[sectionIndexAt(sections, index)]!.firstBlockIndex === index
   /** The block before asks for a break after it (.odt fo:break-after). */
   let breaksAfterPrevious = false
-  /** An object with text beside it stands in a block before, in the page's own column or in the box of columns: nothing since ended its reach. And whether one of those blocks was made now. */
-  const pageReach = { isOn: false, isNew: false }
+  /** An object with text beside it stands in a block before, in the page's own column or in the box of columns: nothing since ended its reach. */
+  const pageReach = { isOn: false }
   let reach = pageReach
   /** The block before the next one is block `index`, laid out elsewhere or not at all: what the next one's space and break take from it. */
   const goOnAfter = (index: number, html: string) => {
@@ -325,12 +333,11 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
       while (held < drawn.length && drawn[held]!.index < item.index) held++
       const old = drawn[held]
       const isPulled = old?.isPulledOnly === true && old.beside === beside && item.index === start.block && (start.y0 > 0 || start.repeatsHeader)
-      if (old?.index === item.index && old.html === item.html && (old.under === under || isPulled) && old.nextTakes === nextTakes && old.element.parentNode === container
-        && !(reach.isOn && reach.isNew && PLACED_BY_LINE.test(item.html))) {
+      if (old?.index === item.index && old.html === item.html && (old.under === under || isPulled) && old.nextTakes === nextTakes && old.element.parentNode === container) {
         while (rest !== old.element) { const gone: ChildNode = rest!; rest = gone.nextSibling; gone.remove() }
         rest = old.element.nextSibling
         if (old.element.dataset.block !== String(item.index)) old.element.dataset.block = String(item.index)
-        if (isPulled) { if (!start.repeatsHeader) old.element.style.marginTop = `${-start.y0}px`; old.under = under! }      // (its rows as the page has them: pagedTableRows.ts)
+        if (isPulled) { old.element.style.marginTop = start.repeatsHeader ? '' : `${-start.y0}px`; old.under = under! }      // (its rows as the page has them: pagedTableRows.ts)
         takeBack(old.takesBack)
         if (isPageDue) columnsWrapper?.classList.add('paged-columns-unbalanced')       // as below, before a block made now
         columnsWrapper = paragraph = null
@@ -350,10 +357,11 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     block.className = 'paged-block word-document'
     block.dataset.block = String(item.index)
     block.innerHTML = item.html
+    if (item.html.includes('<table') && misplacesRows(document)) setRowsApart(block)
     markObjectsTooLow(block, item.html, pagePoints)
     const root = block.firstElementChild
     if (root) {
-      if (root.hasAttribute('data-keep-next')) block.classList.add('paged-keep-next')
+      if (root.hasAttribute('data-keep-next') || (root.tagName === 'TABLE' && keepsWhole(root as HTMLTableElement))) block.classList.add('paged-keep-next')
       if (root.hasAttribute('data-keep-lines')) block.classList.add('paged-keep-lines')
       if (root.hasAttribute('data-page-break-before') && item.index !== start.block) block.classList.add('paged-break-before')
     }
@@ -463,14 +471,13 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     if (item.index === start.block && start.offset > 0) { markBreaksDone(block, start.offset); if (!isInline) goOnFrom(block, start.offset, start.beginsAnew) }
 
     const spansColumns = section.columnCount > 1 && root?.hasAttribute('data-column-span') === true
-    if (section.columnCount > 1 && !spansColumns) { if (!columnsWrapper || columnsSection !== sectionIndex) reach = { isOn: false, isNew: false } }
+    if (section.columnCount > 1 && !spansColumns) { if (!columnsWrapper || columnsSection !== sectionIndex) reach = { isOn: false } }
     else reach = pageReach
     // a break at the block's beginning ends the reach of the objects before it, and what it holds itself begins one
     const isAfterBreak = breaksPage || spansColumns || block.classList.contains('paged-break-before') || root?.hasAttribute('data-page-break-before') === true || beginsWithBreak(block)
     if (isAfterBreak) reach.isOn = false
     if (!spansColumns && item.html.includes('float:') && holdsObjectBesideText(block)) { reach.isOn = true; if (isAfterBreak) block.classList.add('paged-after-break') }
     if (reach.isOn && !isInline) { block.classList.add('paged-beside'); if (root instanceof HTMLElement) { keepSpaceOnBlock(root); if (isWithoutLine(root)) root.classList.add('paged-empty-line') } }
-    reach.isNew = true
 
     if (spansColumns) {
       // a block across all the columns (data-column-span, CSS column-span: all): the columns before it end here, balanced (their
@@ -538,9 +545,6 @@ export interface DrawnBlock {
   leaves: { breakWaits: boolean; afterPt: number | null; endsWithBreak: boolean; isBreakOnly: boolean; breaksAfter: boolean; isBeside: boolean }
 }
 
-/** A block whose host's decoration measures its lines (tab stops, tabs.ts placeTabs): where they stand beside an object goes by the blocks before it too. */
-const PLACED_BY_LINE = /\bdata-p?tabs?\b/
-
 /** An object of the block itself that text goes round: not one in a cell or in another object, whose text is a context of its own. */
 const holdsObjectBesideText = (block: HTMLElement) => [...block.querySelectorAll('[style*="float:"]')].some(isObjectBesideText)
 export const isObjectBesideText = (float: Element) => !float.closest('td, th, .paged-cut-hidden') && !float.parentElement!.closest('.text-box, .word-shape, [style*="float:"]')
@@ -572,7 +576,7 @@ export const isPulledOnly = (block: HTMLElement, html: string): boolean => !html
 
 /** A page that begins after the header rows of a table's start draws them on top: at a whole row, or over one the page before cut. */
 export function repeatHeader(block: HTMLElement, start: PageStart): void {
-  if (start.y0 > 0) repeatHeaderOverCut(block, start.y0); else repeatHeaderRows(block, start)
+  if (start.y0 > 0) repeatHeaderOverCut(block, start); else repeatHeaderRows(block, start)
 }
 
 /** How much of the space after of the paragraph before it a paragraph takes back (contextual spacing), pt: buildFlow. */
@@ -592,22 +596,27 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
   const rows = [...table.rows].filter(r => r.closest('table') === table)
   let headers = 0
   while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
-  // the text offset where each row starts, in the block's text order
-  let offset = 0
-  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
-  const rowStart = new Map<HTMLTableRowElement, number>()
-  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-    if (node.parentElement && (node.parentElement.tagName === 'STYLE' || node.parentElement.tagName === 'SCRIPT')) continue   // as the measurer counts
-    const row = node.parentElement?.closest('tr')
-    if (row && !rowStart.has(row as HTMLTableRowElement)) rowStart.set(row as HTMLTableRowElement, offset)
-    offset += node.data.length
-  }
+  const rowStart = rowStarts(block)
   const text = textBeforeStart(start.offset)      // (a row whose text is the block's first is named by a place: insideOffset)
   const first = rows.findIndex((row, i) => i >= headers && rowStart.get(row) === text)
   if (first < 0) return
   // hidden, not removed: their text stays in the block, so every offset on this page (and the next page's start found from
   // it) counts the whole block, as page starts and bookmarks do
   for (let i = headers; i < first; i++) rows[i]!.classList.add('paged-row-shown-before')
+}
+
+/** The text offset where each row with text starts, in the block's text order. */
+function rowStarts(block: HTMLElement): Map<HTMLTableRowElement, number> {
+  let offset = 0
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  const starts = new Map<HTMLTableRowElement, number>()
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (node.parentElement && (node.parentElement.tagName === 'STYLE' || node.parentElement.tagName === 'SCRIPT')) continue   // as the measurer counts
+    const row = node.parentElement?.closest('tr')
+    if (row && !starts.has(row as HTMLTableRowElement)) starts.set(row as HTMLTableRowElement, offset)
+    offset += node.data.length
+  }
+  return starts
 }
 
 /** The cells of rows before `row`, in its own row group, whose row span reaches `row` (a vertically merged cell crossing into it). */
@@ -630,8 +639,130 @@ export function spanJoints(rows: readonly HTMLTableRowElement[]): Uint8Array {
   return joints
 }
 
+const ROWS_APART = 'paged-rows-apart'
+/**
+ * For a browser that tells rows at a wrong place (misplacesRows): a `tbody` from each row that no cell of a row before reaches into. The gap a row leaves at a page's foot by moving whole then stands between the
+ * parts of the table, where such a browser counts it. The table lays out the same. Not by CSS (`display: table-row-group` on the rows): of a row with a height Chromium 131 then tells only the pieces that height reaches to.
+ */
+function setRowsApart(block: HTMLElement): void {
+  for (const table of block.querySelectorAll('table')) for (const section of [...table.tBodies]) {
+    const rows = [...section.rows], joints = spanJoints(rows)
+    let group = section
+    for (const [i, row] of rows.entries()) {
+      if (i > 0 && joints[i]) { const next = section.cloneNode(false) as HTMLTableSectionElement; next.classList.add(ROWS_APART); group.after(next); group = next }
+      if (group !== section) group.append(row)
+    }
+  }
+}
+
 /** What can reach over the top of the row it stands in. */
 const REACHES_OVER = '.word-shape, [style*="rotate("], [style*="top:-"], [style*="top: -"]'
+
+/**
+ * Whether a row keeps with the next one: LibreOffice tabfrm.cxx SwRowFrame::ShouldRowKeepWithNext, the first paragraph of its first cell (not of w:gridBefore's gap), and no row of a table in a cell. (Header rows are not asked:
+ * SwTabFrame::Split counts them apart, nRepeat.)
+ */
+export const rowKeeps = (row: HTMLTableRowElement): boolean => [...row.cells].find(cell => !cell.classList.contains('grid-gap'))?.firstElementChild?.hasAttribute('data-keep-next') === true
+
+/** Whether all rows of a table keep: then the table does, with what follows it (tabfrm.cxx SwTabFrame::MakeAll, bEmulateTableKeep), and its rows may be cut as if none did (bAllowSplitOfRow). */
+function keepsWhole(table: HTMLTableElement): boolean {
+  const { rows } = table
+  let kept = 0
+  for (let i = rows.length - 1; i >= 0; i--) if (!rows[i]!.hasAttribute('data-header-row')) { if (!rowKeeps(rows[i]!)) return false; kept++ }
+  return kept > 0
+}
+
+/** Which of the table's rows, all of them in `rows`, is the last that does not keep with the next; -1: they all do. */
+export function lastFreeRow(rows: readonly HTMLTableRowElement[]): number {
+  let at = rows.length - 1
+  while (at >= 0 && !rows[at]!.hasAttribute('data-header-row') && rowKeeps(rows[at]!)) at--
+  return at >= 0 && rows[at]!.hasAttribute('data-header-row') ? -1 : at
+}
+
+/** A page as movedRow asks for it. `holds`: whether a piece of the row stands on it. `isAfterText`: text before the table does. `isCut`: whether the row, on this page and the next, has a line on this one. */
+export interface PageOfRows {
+  /** The leading header rows in `rows`; `hasHeader`: they, or their repetition, stand on the page. */
+  headers: number
+  hasHeader: boolean
+  isAfterText: boolean
+  /** Text that does not keep with the table stands before it on the page: the two can go to the next page together (flowfrm.cxx SwFlowFrame::IsKeepFwdMoveAllowed). */
+  mayMove: boolean
+  /** How many rows the whole table has. */
+  count: number
+  /** Whether the last row of the whole table that does not keep (lastFreeRow) stands before `row`. */
+  isPastFree: (row: number) => boolean
+  isJoint: (at: number) => boolean
+  holds: (at: number) => boolean
+  isCut: (at: number) => boolean
+}
+
+/** The most rows a table can have to keep as one (tabfrm.cxx SwTabFrame::MakeAll bLargeTable: "arbitrary value, virtually guaranteed to be larger than one page"). */
+const MOST_KEPT_ROWS = 64
+
+/**
+ * Which row the next page begins with, where the first of a table's rows that does not end on this page is `at`; -1: that row, cut. LibreOffice tabfrm.cxx SwTabFrame::Split: a row that may not be
+ * split or that keeps with the next moves whole (bSplitRowAllowed), so does one with no line on the page; then back over the rows that keep, but not to the page's first row ("loop prevention"):
+ * there the table moves where text stands before it, or else the page is filled. The page's first row is cut, or, where it may not be split, goes on without the header rows (bOmitHeadline). Rows that
+ * all keep are cut as if none did where the table begins its page (bAllowSplitOfRow), a small table also under a title that keeps with it (bEmulateTableKeepSplitAllowed). `at` past the last
+ * row: the text after the table does not fit, and a last row that keeps goes with it (bLastRowHasToMoveToFollow). The browser decides none of it: it
+ * would break after a row above the page's top, page after page the same, and Chromium 131 tells the place of a row it moved whole as if it had not.
+ */
+export function movedRow(rows: readonly HTMLTableRowElement[], at: number, page: PageOfRows): number {
+  const isHeader = (row: HTMLTableRowElement) => row.hasAttribute('data-header-row')
+  const isFirst = (i: number) => i <= page.headers || isHeader(rows[i - 1]!) || !page.holds(i - 1)
+  // (the page's first row: only this page's rows are asked, not the table's)
+  let first = Math.min(at, rows.length - 1)
+  while (first > page.headers && page.holds(first - 1)) first--
+  const isFree = page.isPastFree(first) && (!page.isAfterText || (page.count <= MOST_KEPT_ROWS && !page.mayMove))
+  if (at < rows.length) {
+    const isCut = page.holds(at), isWhole = rows[at]!.hasAttribute('data-cant-split')
+    // (header rows that may not be split and do not fit under the text before them: the table moves with them)
+    if (isHeader(rows[at]!) && isCut && page.isAfterText && isWhole) return 0
+    if (isHeader(rows[at]!) || !page.isJoint(at)) return isCut ? -1 : at
+    if (isCut && !isWhole && page.isCut(at) && (isFree || !rowKeeps(rows[at]!) || (isFirst(at) && !page.isAfterText))) return -1
+    if (isFirst(at)) return isCut && !page.hasHeader && !page.isAfterText ? -1 : at
+  }
+  let from = at
+  if (!isFree) while (!isFirst(from) && rowKeeps(rows[from - 1]!) && page.isJoint(from - 1)) from--
+  return from < at && isFirst(from) && !(from === page.headers && page.isAfterText) ? at : from
+}
+
+/**
+ * A drawn page ends above the row the next page begins with, wherever the browser would put that row: it and those after it are not shown. A row cut by the page's end stays: the next page begins
+ * further on in it. A row without a letter has no name in the text: movedRow tells it again.
+ */
+export function hideRowsHandedOn(body: HTMLElement, start: PageStart, next: PageStart | null): void {
+  for (const row of [...body.querySelectorAll('.paged-row-handed-on')]) {
+    row.classList.remove('paged-row-handed-on')
+    if (row.className === '') row.removeAttribute('class')
+  }
+  const block = next && (next.offset > 0 || next.y0 > 0) ? body.querySelector<HTMLElement>(`.paged-block[data-block="${next.block}"]`) : null, rows = block ? ownRows(block) : []
+  if (!next || !block || rows.length === 0) return
+  const { left, width, top } = body.getBoundingClientRect(), rest = block.querySelector('.paged-cut-rest')?.getClientRects()[0]?.top ?? top
+  const isIn = (rect: DOMRect) => rect.height > 0 && rect.left + rect.width / 2 < left + width * 1.5 && rect.bottom > rest + 0.5
+  const holds = (at: number) => [...rows[at]!.getClientRects()].some(isIn)
+  let at = -1
+  if (isTextOffset(next.offset)) {
+    const text = textBeforeStart(next.offset), run = textNodes(block).find(run => run.end > text)
+    if (run?.start === text) at = rows.findIndex(row => row.contains(run.node) && textNodes(row)[0]!.node === run.node)
+  } else {
+    let headers = 0
+    while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
+    const joints = spanJoints(rows), first = rows.findIndex(row => [...row.getClientRects()].some(rect => rect.height > 0 && rect.bottom > rest + 0.5 && !isIn(rect)))
+    if (first >= 0) at = movedRow(rows, first, { headers, hasHeader: start.repeatsHeader === true || holds(0), isAfterText: start.block !== next.block, mayMove: true, count: rows.length, isPastFree: row => lastFreeRow(rows) < row,
+      isJoint: at => joints[at] === 1, holds, isCut: at => textNodes(rows[at]!).length === 0 })
+  }
+  if (at <= 0 || !holds(at)) return
+  for (const row of rows.slice(at)) row.classList.add('paged-row-handed-on')
+  // (the text after the table is on the next page with its last row: drawn here only as what the row keeps with, pageContent)
+  for (let after = block.nextElementSibling; after; after = after.nextElementSibling) after.classList.add('paged-row-handed-on')
+}
+
+/** The rows of a block's table, not those of a table in a cell. */
+export function ownRows(block: HTMLElement): HTMLTableRowElement[] {
+  const table = block.querySelector<HTMLTableElement>('table:not(.paged-repeated-header)')
+  return table ? [...table.querySelectorAll('tr')].filter(row => row.closest('table') === table) : []
+}
 
 /**
  * A drawn page that begins with a whole row of a table: nothing of the row is cut at the text's top, as nothing of a page's first paragraph is (.paged-page-body-open): a drawing turned
@@ -665,13 +796,14 @@ export function openAboveRow(body: HTMLElement, block: HTMLElement, paperTop: nu
  * rows are drawn on top, as LibreOffice repeats them over a follow flow row (SwTabFrame::Split, tabfrm.cxx:1470), and the
  * block goes on below them from y0 - its part above y0, shown on the page before, is clipped away.
  */
-function repeatHeaderOverCut(block: HTMLElement, y0: number): void {
+function repeatHeaderOverCut(block: HTMLElement, { y0, offset }: PageStart): void {
   const table = block.querySelector('table')
   const rows = table ? [...table.rows].filter(r => r.closest('table') === table) : []
   let headers = 0
   while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
   if (!table || headers === 0) { block.style.marginTop = `${-y0}px`; return }
-  const header = repeatedHeader(table, rows.slice(0, headers))
+  const header = repeatedHeader(table, rows.slice(0, headers)), text = textBeforeStart(offset)
+  for (const row of rowStarts(block)) if (row[1] <= text) row[0].classList.add('paged-row-goes-on')
   // a block formatting context: the content's negative margin stays inside and is clipped at its top
   const rest = block.ownerDocument.createElement('div')
   rest.className = 'paged-cut-rest'
@@ -693,12 +825,12 @@ export function releaseColumns(table: Element): void {
   table.removeAttribute(HELD_STYLE)
 }
 
-/** A copy of `table` with only its header rows, `rows`. */
-export function repeatedHeader(table: HTMLTableElement, rows: readonly HTMLTableRowElement[]): HTMLTableElement {
+/** A copy of `table` with only its header rows, `rows`. `parentOf`: where a row belongs, also one left out of the table now. */
+export function repeatedHeader(table: HTMLTableElement, rows: readonly HTMLTableRowElement[], parentOf = (row: HTMLTableRowElement): Node | null => row.parentNode): HTMLTableElement {
   const header = table.cloneNode(false) as HTMLTableElement
   for (const part of table.children) {
     const isRows = 'rows' in part, copy = header.appendChild(part.cloneNode(!isRows))
-    if (isRows) for (const row of rows) if (row.parentNode === part) copy.appendChild(row.cloneNode(true))
+    if (isRows) for (const row of rows) if (parentOf(row) === part) copy.appendChild(row.cloneNode(true))
   }
   header.classList.add('paged-repeated-header')
   // a copy: ids and anchor names stay with the original rows (bookmarks, links, lookups by id)
@@ -721,6 +853,7 @@ function setSpace(paragraph: HTMLElement, side: keyof typeof OWN_SPACE, value: s
  */
 export function removePageDrawing(copy: Element): void {
   for (const added of copy.querySelectorAll('.paged-mark-line, .paged-repeated-header')) added.remove()
+  for (const apart of copy.querySelectorAll(`.${ROWS_APART}`)) { apart.previousElementSibling!.append(...apart.children); apart.remove() }
   for (const kept of copy.querySelectorAll<HTMLTemplateElement>('template.paged-object-kept')) kept.replaceWith(kept.content.cloneNode(true))
   removeFloatDrawing(copy)
   // a table cut by the page before: its content is two boxes down (repeatHeaderOverCut)
@@ -745,7 +878,7 @@ export function objectKept(object: HTMLElement): HTMLTemplateElement {
   return kept
 }
 /** The classes a page puts on the elements inside a block. */
-const PAGE_CLASSES = ['paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
+const PAGE_CLASSES = ['paged-row-handed-on', 'paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-goes-on', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
 
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */
 function isEmptyInline(node: Node): boolean {

@@ -3,6 +3,7 @@
 // ("table <its first line> <its rows>") its rows are lines, the text of row n "<name> line <n>".
 //   node playwright/headerPagesCheck.mjs
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'

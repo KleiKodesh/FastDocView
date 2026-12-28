@@ -11,21 +11,22 @@ internal static partial class DocxTableEditor
     /// <summary>The cells a range covers in <see cref="Table"/>: rows [FirstRow, LastRow], grid columns [FirstColumn, EndColumn).</summary>
     internal sealed record CellRange(DocxTableText.Table Table, int FirstRow, int LastRow, int FirstColumn, int EndColumn, bool IsOneCell);
 
-    /// <summary>The innermost table holding both places, and the rows and columns from one to the other.</summary>
+    /// <summary>The table both places are in, and the rows and columns from one to the other. Places in two tables of one block are refused (<see cref="CellsBetween"/>).</summary>
     public static CellRange RangeOf(DocxTableText table, int offset, int endOffset)
     {
         DocxTableText.Cell from = table.Paragraphs[table.ParagraphAt(offset)].Cell, to = table.Paragraphs[table.ParagraphAt(endOffset)].Cell;
-        for (DocxTableText.Table? inner = from.Row.Table; inner is not null; inner = inner.Parent?.Row.Table)
-        {
-            if (CellIn(inner, from) is not { } first || CellIn(inner, to) is not { } last) continue;
-            if (inner.HasWrappedRows) throw new DocxEditRefusedException("Rows in a content control are not edited yet.");
-            bool isOneCell = ReferenceEquals(first, last);
-            int firstRow = inner.Rows.IndexOf(first.Row), lastRow = inner.Rows.IndexOf(last.Row);
-            // a merged cell at either end reaches down to its last row; one cell alone is its own first row (swnewtable.cxx CreateSelection)
-            if (!isOneCell) lastRow = Math.Max(MergeEnd(inner, firstRow, first), MergeEnd(inner, lastRow, last));
-            return new CellRange(inner, firstRow, lastRow, Math.Min(first.Column, last.Column), Math.Max(first.Column + first.Span, last.Column + last.Span), isOneCell);
-        }
-        throw new DocxEditRefusedException("The selection reaches past the table.");
+        return ReferenceEquals(from.Row.Table, to.Row.Table) ? RangeOf(from, to) : throw new DocxEditRefusedException("The selection starts in one table and ends in another.");
+    }
+
+    private static CellRange RangeOf(DocxTableText.Cell first, DocxTableText.Cell last)
+    {
+        DocxTableText.Table inner = first.Row.Table;
+        if (inner.HasWrappedRows) throw new DocxEditRefusedException("Rows in a content control are not edited yet.");
+        bool isOneCell = ReferenceEquals(first, last);
+        int firstRow = inner.Rows.IndexOf(first.Row), lastRow = inner.Rows.IndexOf(last.Row);
+        // a merged cell at either end reaches down to its last row; one cell alone is its own first row (swnewtable.cxx CreateSelection)
+        if (!isOneCell) lastRow = Math.Max(MergeEnd(inner, firstRow, first), MergeEnd(inner, lastRow, last));
+        return new CellRange(inner, firstRow, lastRow, Math.Min(first.Column, last.Column), Math.Max(first.Column + first.Span, last.Column + last.Span), isOneCell);
     }
 
     /// <summary>The cell of <paramref name="inner"/> that is <paramref name="cell"/> or holds it (through nested tables), or null.</summary>
@@ -180,14 +181,20 @@ internal static partial class DocxTableEditor
     // ---- The grid and the widths ----
 
     /// <summary>The columns' widths in twips, one for every column a row uses: w:tblGrid's, a missing or zero one from a cell of that column alone, else the others' average.</summary>
-    private static List<int> GridOf(DocxTableText.Table table)
+    internal static List<int> GridOf(DocxTableText.Table table)
     {
         int columns = table.Rows.Count == 0 ? 0 : table.Rows.Max(row => row.GridAfter + (row.Cells.Count == 0 ? row.GridBefore : row.Cells[row.Cells.Count - 1].Column + row.Cells[row.Cells.Count - 1].Span));
-        var widths = new List<int>(table.Grid.Select(width => Math.Max(0, width)));
+        return GridOf(table.Grid, columns, column => table.Rows.SelectMany(row => row.Cells).FirstOrDefault(cell => cell.Column == column && cell.Span == 1 && cell.WidthTwips > 0)?.WidthTwips ?? 0);
+    }
+
+    /// <summary>The same rule for whoever reads the table another way (the drawing, which writes the widths on the table for the page).</summary>
+    /// <param name="ownWidth">The width of the first cell that has one and is of that column alone; 0: none.</param>
+    internal static List<int> GridOf(IEnumerable<int> grid, int columns, Func<int, int> ownWidth)
+    {
+        var widths = new List<int>(grid.Select(width => Math.Max(0, width)));
         while (widths.Count < columns) widths.Add(0);
         for (int column = 0; column < widths.Count; column++)
-            if (widths[column] == 0)
-                widths[column] = table.Rows.SelectMany(row => row.Cells).FirstOrDefault(cell => cell.Column == column && cell.Span == 1 && cell.WidthTwips > 0)?.WidthTwips ?? 0;
+            if (widths[column] == 0) widths[column] = ownWidth(column);
         int known = widths.Count(width => width > 0);
         int usual = known == 0 ? 1440 : Math.Max(1, (int)(widths.Sum(width => (long)width) / known));
         return widths.ConvertAll(width => width > 0 ? width : usual);
@@ -301,13 +308,19 @@ internal static partial class DocxTableEditor
     /// The place at the start of the cell at a row and column of the table starting at <paramref name="tableStart"/> (the cell merged over it, when it is drawn in a row above;
     /// neither drawn: another cell of the row).
     /// </summary>
-    private static int PlaceInCell(string xml, int tableStart, int row, int column)
+    private static int PlaceInCell(string xml, int tableStart, int row, int column) => PlacesInCells(xml, tableStart, [(row, column)]).Places[0];
+
+    /// <summary>The same for several cells, and the table read.</summary>
+    private static (int[] Places, DocxTableText Edited) PlacesInCells(string xml, int tableStart, (int Row, int Column)[] cells)
     {
         (DocxTableText edited, DocxTableText.Table inner) = EditedTable(xml, tableStart);
-        DocxTableText.Cell? cell = null;
-        for (int at = Math.Min(row, inner.Rows.Count - 1); at >= 0 && cell is null; at--)
-            cell = CellShownAt(inner, at, column) ?? inner.Rows[at].Cells.FindLast(one => one.IsDrawn);
-        return PlaceOf(edited, inner, cell);
+        return (Array.ConvertAll(cells, one =>
+        {
+            DocxTableText.Cell? cell = null;
+            for (int at = Math.Min(one.Row, inner.Rows.Count - 1); at >= 0 && cell is null; at--)
+                cell = CellShownAt(inner, at, one.Column) ?? inner.Rows[at].Cells.FindLast(held => held.IsDrawn);
+            return PlaceOf(edited, inner, cell);
+        }), edited);
     }
 
     /// <summary>

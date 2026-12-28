@@ -39,6 +39,11 @@ export const holdsFloats = (container: Element) => container.querySelector(FLOAT
 /** A written length in the browser's layout units: what is over a whole one is cut off (the little more is for a whole number a hair too low). */
 export const wholeUnits = (length: number, units: number) => Math.floor(length * units + 0.001)
 
+/** The host's decoration of a part of the flow: its tab stops among other things. */
+export type Decorate = (part: HTMLElement) => void
+/** What the decoration gives a width that goes by where its line stands. */
+const PLACED_BY_LINE = '[data-tab], [data-tabs], [data-ptab]'
+
 /** The columns a block's lines stand in: the page's one, or those of its section. A place is a column counted through the pages. */
 interface Area { wrapper: HTMLElement | null; count: number; of: (rect: DOMRect, side?: 'left' | 'right') => number; top: number; height: number; /** Its height in whole layout units. */ room: number }
 
@@ -62,7 +67,7 @@ function areaOf(container: HTMLElement, block: HTMLElement, height: number, colu
  * Puts the first page's objects where they belong: lifts those that have nothing above them, moves lines on to the next column with theirs, and ends the page before a line that
  * goes to the next one. Returns the first page that ends before an object's line (the page of a later column gets a layout that begins with it). Null: every object stands with its text.
  */
-export function fitFloats(container: HTMLElement, height: number, columns: FlowColumns): number | null {
+export function fitFloats(container: HTMLElement, height: number, columns: FlowColumns, decorate: Decorate): number | null {
   const floats = [...container.querySelectorAll<HTMLElement>(FLOATS)].filter(float => {
     const parent = float.closest('.paged-block')!.parentElement!
     return (parent === container || (parent.parentElement === container && parent.classList.contains('paged-columns')))
@@ -72,12 +77,27 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   keepWordsWhole(container)
   // (whether an object reaches past its block is read only while none did: the reading alone lays out all that changed)
   let isPast = false
+  const tabbed = [...container.querySelectorAll<HTMLElement>('.paged-beside')].filter(block => block.querySelector(PLACED_BY_LINE))
+  /** Where the tabs stood when they were given their widths. */
+  let placed = ''
   const settle = () => {
-    for (const end of container.querySelectorAll('.paged-begins-on')) end.remove()
-    if (isPast) forgetLayout(container)
-    else if (floats.some(reachesPast)) { isPast = true; forgetLayout(container) }
-    else return
-    beginWithText(container, floats, height, columns)
+    for (let pass = 0; ; pass++) {
+      for (const end of container.querySelectorAll('.paged-begins-on')) end.remove()
+      if (isPast) forgetLayout(container)
+      else if (floats.some(reachesPast)) { isPast = true; forgetLayout(container) }
+      else return
+      beginWithText(container, floats, height, columns)
+      // a tab's width goes by where its line stands, and that by the objects beside it as they are now (LibreOffice txttab.cxx SwTextFormatter::NewTabPortion: from the line's left edge and the
+      // place reached in it, as the line is formatted). What a tab moves may move another: twice at the most
+      if (tabbed.length === 0 || pass === 2) return
+      const now = tabbed.flatMap(block => [...block.querySelectorAll(PLACED_BY_LINE)].map(tab => { const { left, top } = tab.getBoundingClientRect(); return `${left.toFixed(2)},${top.toFixed(2)}` })).join(' ')
+      if (now === placed) return
+      placed = now
+      const before = tabbed.map(block => block.innerHTML)
+      for (const block of tabbed) decorate(block)
+      // (written again, though the same: laid out from nothing all the same, or Chromium goes by what stood)
+      if (tabbed.every((block, i) => block.innerHTML === before[i])) { forgetLayout(container); return }
+    }
   }
   // (at the start forgotten before it is read: the tabs were placed by a layout of their own)
   isPast = floats.some(float => float.closest('.paged-beside'))
@@ -265,13 +285,13 @@ function beginWithText(container: HTMLElement, floats: readonly HTMLElement[], h
 }
 
 /** A drawn page's objects as the measurer left them, and its end: before the line of `end`, where an object of that line did not fit. */
-export function fitPage(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null): void {
+export function fitPage(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null, decorate: Decorate): void {
   const isInColumns = end !== null && end.block.parentElement!.closest('.paged-columns') !== null
   if (end && !isInColumns) {
     end.block.classList.add('paged-ends-inside')
     breakLine(container, end, height, columns)
   }
-  fitFloats(container, height, columns)
+  fitFloats(container, height, columns, decorate)
   if (!end || !isInColumns) return
   const area = areaOf(container, end.block, height, columns), first = firstLetterFrom(end.block, end.offset) ?? firstRect(end.block), at = first ? area.of(first) : area.count
   if (at < area.count) { end.block.classList.add('paged-ends-inside'); moveOn(end, area.count - at) }
@@ -410,7 +430,7 @@ function moveOn({ block, offset }: LineBreak, passed: number): void {
 }
 
 /**
- * Whether a letter's line does not fit above `foot`, though it stands there: a browser that cuts rows anywhere (pagedFlow.ts cutsRowsAnywhere) now and then leaves such a line at the
+ * Whether a letter's line does not fit above `foot`, though it stands there: a browser that tells rows at a wrong place (pagedFlow.ts misplacesRows), in rows tied by a cell over several of them, now and then leaves such a line at the
  * foot of its cell, its paragraph in two pieces (Chromium 131). By the line's box, not the letter's: those of an exact line may reach over its end. Lengths of the page, no zoom.
  */
 export function hangsOverFoot(top: number, bottom: number, parent: Element | null, foot: number): boolean {
@@ -422,7 +442,7 @@ export function hangsOverFoot(top: number, bottom: number, parent: Element | nul
 /** Sends such lines of the drawn page's last table on, as the measurer has them (pagedMeasurer splitStart begins the next page with them). */
 export function sendHangingLinesOn(container: HTMLElement, block: HTMLElement, height: number, columns: FlowColumns): void {
   const { top } = container.getBoundingClientRect(), inPage = (y: number) => (y - top) / columns.perPixel
-  const cells = [...block.querySelectorAll<HTMLElement>('td, th')].filter(cell => !cell.querySelector('table') && !cell.closest('.paged-repeated-header')
+  const cells = [...block.querySelectorAll<HTMLElement>('td, th')].filter(cell => (cell.closest('tbody')?.rows.length ?? 1) > 1 && !cell.querySelector('table') && !cell.closest('.paged-repeated-header')
     && [...cell.getClientRects()].some(rect => columns.of(rect) === 0 && inPage(rect.bottom) >= height - 1))
   const found: LineBreak[] = []
   for (const { node, start } of textOf(block)) {
@@ -505,20 +525,25 @@ function* textOf(block: Element): Generator<{ node: Text; start: number }> {
 }
 
 /**
- * Whether an object placed on the page comes before what the page begins with: where its line stands right at the page's top, it is the page before's. One right before a letter of the text
- * goes with that letter's line; not of a cell, where the letters of one beside it do not tell what the page before showed of it.
+ * Whether an object placed on the page is of the pages before the one that begins at `start` or of that and those after it, by the letters: its line's place may be at both pages' edge. One between
+ * the last letter of the page before and the first of this goes with the first, or with the page before where a line break stands between them: LibreOffice, the frame that holds its anchor character
+ * (anchoredobject.cxx SwAnchoredObject::FindAnchorCharFrame). Null: the page begins in another block or not with a letter; nor of a cell, where the letters of one beside it do not tell what a
+ * page showed of it.
  */
-export function isBeforeStart(object: HTMLElement, { block, offset }: { block: number; offset: number }): boolean {
+export function sideOfStart(object: HTMLElement, { block, offset }: { block: number; offset: number }): 'before' | 'after' | null {
   const own = object.closest<HTMLElement>('.paged-block')
-  if (offset === 0 || !own || Number(own.dataset.block) !== block || object.closest('td, th')) return false
+  if (offset === 0 || !isTextOffset(offset) || !own || Number(own.dataset.block) !== block || object.closest('td, th')) return null
   const begins = textBeforeStart(offset)
-  let before = 0, isOfText = false
   for (const { node, start } of textOf(own)) {
-    const end = start + node.data.length
-    if ((object.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) !== 0) before = end
-    if (isTextOffset(offset) && start <= begins && begins < end) isOfText = !isIn(node.parentElement, own, OUT_OF_FLOW)
+    if (isIn(node.parentElement, own, OUT_OF_FLOW)) continue
+    const isAfter = (object.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, at = Math.max(0, begins - start)
+    if (isAfter && SHOWN.test(node.data.slice(0, at))) return 'before'
+    if (!SHOWN.test(node.data.slice(at))) continue
+    if (!isAfter) return 'after'
+    const isBetween = (one: Element) => (object.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (one.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    return [...own.querySelectorAll(BREAKING + ', br')].some(isBetween) ? 'before' : 'after'
   }
-  return before < begins || (before === begins && !isOfText)
+  return 'before'
 }
 
 /** The box of the block's first letter from `offset` on. */

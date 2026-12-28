@@ -1,6 +1,7 @@
 // How long a jump takes past a table of 2,000 rows (plain, with a header row, a picture in every row, or a page break in every 100th), past 6,000 paragraphs, the layout of a whole document of 500 pages and more ("whole"), and the longest frame, in this tree and in another one, turn about in one browser.
 //   node playwright/jumpSpeed.mjs --base <the other tree's paged-view folder> [--rounds <n>] [--only <regular expression>]        numbers only, nothing judged
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'

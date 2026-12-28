@@ -3,6 +3,7 @@
 //   node playwright/framesCheck.mjs <folder of make-frame-cases.py> [case]        (a DevServer is up)
 //   node playwright/framesCheck.mjs <folder of .doc or .rtf> <table>              the same documents as Word saved them (scripts/word-frame-formats-probe.ps1)
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { createServer } from 'vite'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'

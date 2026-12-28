@@ -3,6 +3,7 @@
 // selected over the break has no line end more, the caret goes the same way, and removePageDrawing takes it off again.
 //   node playwright/breakLineCheck.mjs        PAGED_VIEW_BROWSER: another browser's path
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { createServer } from 'vite'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -62,7 +63,7 @@ const check = async ([flowUrl, floatsUrl, texts]) => {
     for (const start of starts) {
       const block = make(), own = block.innerHTML, at = `${name}, ${align}, ${width} px${count > 1 ? ', columns' : ''}, the line at ${start.offset}`
       lines++
-      fitPage(box, height, { of: rect => Math.max(0, Math.floor((rect.left + 500) / pitch)), perPixel: 1 }, { block, offset: start.offset })
+      fitPage(box, height, { of: rect => Math.max(0, Math.floor((rect.left + 500) / pitch)), perPixel: 1 }, { block, offset: start.offset }, () => {})
       const now = letters(block), startTop = now.find(one => one.offset === start.offset).top
       const moved = now.findIndex((one, i) => one.offset !== whole[i].offset || (whole[i].offset < start.offset
         ? Math.abs(one.left - whole[i].left) > 0.1 || Math.abs(one.top - whole[i].top) > 0.1

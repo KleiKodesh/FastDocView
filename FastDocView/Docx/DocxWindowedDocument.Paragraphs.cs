@@ -196,15 +196,17 @@ public sealed partial class DocxWindowedDocument
         // LibreOffice does: every paragraph of the range alike, in cells and content controls too (sw/source/core/edit/ednumber.cxx SwEditShell::SetCurNumRule,
         // docnum.cxx SwDoc::SetNumRule: the nodes from the selection's start to its end)
         bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, Formatted, countTable: () => tables++, inTable: (edit.Offset, edit.EndOffset), takesControls: true,
-            editTable: (block, text, textStart) =>
+            editTable: (block, text, textStart, cells) =>
             {
                 var indented = new HashSet<DocxTableText.Cell>();
                 inTable = true;
                 try
                 {
-                    return DocxTableEditor.EditParagraphs(text, block == blockIndex ? edit.Offset - textStart : 0, PlaceFrom(textStart, block == edit.EndBlock ? edit.EndOffset : int.MaxValue), (at, paragraph) =>
+                    return DocxTableEditor.EditParagraphs(text, block == blockIndex ? edit.Offset - textStart : 0, PlaceFrom(textStart, block == edit.EndBlock ? edit.EndOffset : int.MaxValue), cells, (at, paragraph) =>
                     {
-                        if (!setsIndents) return Formatted(block, paragraph);
+                        // (one in a cell merged away has no neighbours that are drawn)
+                        if (at < 0) { context.InCell(null, null); context.Around = () => (null, null); }
+                        if (!setsIndents || at < 0) return Formatted(block, paragraph);
                         DocxTableText.Cell cell = text.Paragraphs[at].Cell;
                         // a content control's own paragraphs are the body's
                         bool isInCell = !text.IsControl || !text.IsOwn(text.Paragraphs[at]);
