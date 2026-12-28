@@ -1,4 +1,4 @@
-import { layoutFontwork, PagedView, withEndnotes, type PagedPageList, type PagedScrollMode, type PagedSpreadMode } from '../src'
+import { layoutFontwork, PagedView, placeTabs, withEndnotes, type PagedPageList, type PagedScrollMode, type PagedSpreadMode } from '../src'
 import { devServerEndnotes, openDevServerSource } from './devServerSource'
 import { createDemoViewport } from './demoViewport'
 
@@ -26,7 +26,7 @@ async function open(path: string) {
   // ?pagesPerPass=<n>: another pass size (playwright/layoutGolden.mjs --pages-per-pass): the page starts must not change
   const parameters = new URLSearchParams(location.search)
   const pagesPerPass = Number(parameters.get('pagesPerPass')) || undefined
-  view = new PagedView(host, withEndnotes(source, devServerEndnotes(source.id)), { viewport, verifyY0: parameters.has('verifyY0'), pagesPerPass, decorate: layoutFontwork })
+  view = new PagedView(host, withEndnotes(source, devServerEndnotes(source.id)), { viewport, verifyY0: parameters.has('verifyY0'), pagesPerPass, decorate: (root) => { placeTabs(root); layoutFontwork(root) } })
   await view.ready
   const firstPageMilliseconds = performance.now() - began
   status.textContent = `${path}: first page ${firstPageMilliseconds.toFixed(0)} ms`
