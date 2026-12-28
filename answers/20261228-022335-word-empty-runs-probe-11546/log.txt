@@ -1,0 +1,30 @@
+================ CASE empty runs in the file
+Word 16.0 build 16.0.17932, process 7880
+  a line of 11 pt: 12.75
+  text of 11 alone: 12.75 pt
+  text of 20 alone: 22.5 pt
+  empty run at the start: 12.75 pt
+  in the middle: 12.75 pt
+  at the end: 12 pt
+  alone: 12.75 pt
+  an empty w:t: 12.75 pt
+  lastRenderedPageBreak: 12.75 pt
+  a field: its marks and code of 20: 12 pt
+  in a bookmark: 12.75 pt
+  a blank of 20: 12.75 pt
+CASE empty runs in the file made
+================ CASE a big word deleted
+  at the start: 22.5 pt, deleted 12.75 pt; the caret's size 11
+    its xml: <w:body><w:p w:rsidR="00492E37" w:rsidRPr="00492E37" w:rsidRDefault="00492E37" w:rsidP="00492E37"><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+    a letter typed there: 11 pt
+  at the middle: 23.25 pt, deleted 12.75 pt; the caret's size 11
+    its xml: <w:body><w:p w:rsidR="006A062C" w:rsidRPr="006A062C" w:rsidRDefault="006A062C" w:rsidP="006A062C"><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t>abcd</w:t></w:r></w:p>
+    a letter typed there: 11 pt
+  at the end: 23.25 pt, deleted 12.75 pt; the caret's size 11
+    its xml: <w:body><w:p w:rsidR="00613A83" w:rsidRPr="00613A83" w:rsidRDefault="00613A83" w:rsidP="00613A83"><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t>ab</w:t></w:r></w:p>
+    a letter typed there: 11 pt
+  at the the whole paragraph: 23.25 pt, deleted 12.75 pt; the caret's size 11
+    its xml: <w:body><w:p w:rsidR="004C033A" w:rsidRPr="004C033A" w:rsidRDefault="004C033A" w:rsidP="004C033A"><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:pPr></w:p>
+    a letter typed there: 11 pt
+CASE a big word deleted made
+CASES made 2 of 2
