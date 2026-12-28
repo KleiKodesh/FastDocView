@@ -44,6 +44,9 @@ public static partial class DocxFidelityTest
     /// <summary>Without what the runs say of their look without direct formatting (data-cleared: a style's raise is told on each).</summary>
     internal static string AsShown(string html) => Regex.Replace(Regex.Replace(html, "<span style=\"\" data-cleared=\"[^\"]*\">((?:(?!<span |</span>).|<span [^>]*>[^<]*</span>)*)</span>", "$1"), " data-cleared=\"[^\"]*\"", "");
 
+    /// <summary>The HTML without the marks of places without text (DocxPlaceMarks.cs), which DocxCaretPlacesTest checks.</summary>
+    internal static string WithoutPlaces(string html) => Regex.Replace(html, "</?fdv-place>| data-place(?=>)", "");
+
     /// <summary>Writes a minimal package and returns every block's HTML.</summary>
     internal static List<string> RenderAll(string name, string body, string styles = "", string? numbering = null,
                                            string extraDocumentRelationships = "", string? settings = null,

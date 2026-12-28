@@ -33,7 +33,7 @@ public static class PictureCropFidelityTest
             if (!File.Exists(path)) { TestReport.Check(false, $"test-data/word-picture-crop/picture-crop-v1{extension} present"); continue; }
             using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path);
             string html = string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html));
-            var boxes = Crops(html);
+            var boxes = Crops(DocxFidelityTest.WithoutPlaces(html));
             TestReport.Check(boxes.Count == 3, $"{extension}: three cropped pictures ({boxes.Count})");
             for (int i = 0; i < Math.Min(3, boxes.Count); i++)
             {
@@ -60,7 +60,7 @@ public static class PictureCropFidelityTest
         List<string> html = DocxFidelityTest.RenderAll("picture-crop-vml", body,
             extraDocumentRelationships: "<Relationship Id=\"rIdP\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/p.png\"/>",
             binaryParts: new Dictionary<string, byte[]> { ["word/media/p.png"] = PagePlacementFidelityTest.Png });
-        var boxes = Crops(html[0]);
+        var boxes = Crops(DocxFidelityTest.WithoutPlaces(html[0]));
         // whole = 72 / 0.75 = 96 pt wide, 36 / 0.8 = 45 pt high: left -24 pt, top -9 pt
         TestReport.Check(boxes.Count == 1 && Math.Abs(boxes[0].Whole - 96) < 0.1 && Math.Abs(boxes[0].Left + 24) < 0.1 && Math.Abs(boxes[0].Top + 9) < 0.1,
                          ".docx VML: croptop 13107f (0.2) and cropleft 0.25 crop the picture (" + html[0] + ")");

@@ -159,7 +159,7 @@ public static class DocxCaretPlacesTest
         DocxRangeContent.IsUnmarkedForTest = true;
         try { without = Html(); }
         finally { DocxRangeContent.IsUnmarkedForTest = false; }
-        var wrong = Enumerable.Range(0, blocks.Length).Where(block => Regex.Replace(marked[block], "</?fdv-place>| data-place(?=>)", "") != without[block]).ToList();
+        var wrong = Enumerable.Range(0, blocks.Length).Where(block => DocxFidelityTest.WithoutPlaces(marked[block]) != without[block]).ToList();
         int changed = Enumerable.Range(0, blocks.Length).Count(block => marked[block] != without[block]);
         TestReport.Check(wrong.Count == 0 && changed > 3000, $"{changed} of {blocks.Length} paragraphs hold marks; taken out, they are drawn as without ({wrong.Count} are not)"
             + string.Concat(wrong.Take(3).Select(block => $"\n      {blocks[block]}\n      marked  {marked[block]}\n      without {without[block]}")));

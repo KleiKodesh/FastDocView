@@ -36,7 +36,7 @@ public static partial class DocxFidelityTest
             + Around("<w:fldSimple w:instr=\" QUOTE x \">", "</w:fldSimple>")
             + Around("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> QUOTE x </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>", "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>")
             + Around("<w:hyperlink w:anchor=\"place\">", "</w:hyperlink>"));
-        for (int i = 0; i < 4; i++) TestReport.Check(around[i].Contains(InRun), "the empty last line inside an insertion, a content control, both, a bookmark: in the break's run (" + around[i] + ")");
+        for (int i = 0; i < 4; i++) TestReport.Check(WithoutPlaces(around[i]).Contains(InRun), "the empty last line inside an insertion, a content control, both, a bookmark: in the break's run (" + around[i] + ")");
         for (int i = 4; i < 7; i++) TestReport.Check(System.Text.RegularExpressions.Regex.IsMatch(around[i], "</(span|a)><span class=\"mark-line\"[^>]*><br class=\"last-line\"></span></p>$"), "the empty last line after a field, a link: outside it (" + around[i] + ")");
 
         // 3. autospacing: 280 twips (14pt), 100 (5pt) with doNotUseHTMLParagraphAutoSpacing; none before the document's first paragraph
