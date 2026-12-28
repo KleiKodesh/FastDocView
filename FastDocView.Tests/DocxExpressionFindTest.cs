@@ -405,15 +405,18 @@ internal static class DocxExpressionFindTest
             DocxFindReplaceTest.WritePackage(path, Paragraph("start") + body + Paragraph("end"));
             using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
             document.ScanAhead(int.MaxValue);
-            string before = document.BlockXml(1);
+            // what stands between the first paragraph and the last one (a content control: its ends, and each paragraph)
+            int last = document.BlockCount - 3;
+            string Inside() => string.Concat(Enumerable.Range(1, document.BlockCount - 3).Select(document.BlockXml));
+            string before = Inside();
             var find = new DocxExpressionFind(source, true, false);
             document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue);
             long read = DocxTableText.CharactersReadForTest;
-            DocxEditOutcome outcome = document.ApplyParagraphEdit(1, new DocxParagraphReplacePlain(0, 1, int.MaxValue, find, new DocxReplaceText(with, true, false)));
+            DocxEditOutcome outcome = document.ApplyParagraphEdit(1, new DocxParagraphReplacePlain(0, last, int.MaxValue, find, new DocxReplaceText(with, true, false)));
             read = DocxTableText.CharactersReadForTest - read;
-            (string text, string xml) = (document.FindTexts(1, 1).Texts[0] ?? "", document.BlockXml(1));
+            (string text, string xml) = (string.Join("/", document.FindTexts(1, document.BlockCount - 3).Texts.Take(document.BlockCount - 3).Where(one => one is not null)), Inside());
             if (xml != before) document.Undo();
-            TestReport.Check(document.BlockXml(1) == before, $"/{source}/ to '{with}' inside a block, undone: as before");
+            TestReport.Check(Inside() == before, $"/{source}/ to '{with}' inside a block, undone: as before");
             return (text.Replace('\r', '/').Replace('\x07', '#'), xml, outcome, read);
         }
         foreach (bool isTable in new[] { false, true })

@@ -105,4 +105,57 @@ public sealed partial class DocxWindowedDocument
         string Markup(int from, int to) => string.Concat(Enumerable.Range(from, to - from).Select(block => LiveBlockLocked(live, block).Trim()));
         return DocxParagraphEditor.WithContent(CurrentBlockXmlLocked(paragraph), content => Markup(first, paragraph) + content + Markup(paragraph + 1, last + 1));
     }
+
+    /// <summary>The content controls round the blocks an edit of many places comes by, in block order: each end is passed once.</summary>
+    private sealed class ControlWalk(DocxWindowedDocument document)
+    {
+        private readonly DocxRandomAccessIndex? _index = document._index is { } index && index.ControlEdgesBefore(int.MaxValue) > 0 ? index : null;
+        private readonly List<(int Start, bool? IsLocked)> _around = [];
+        private IEnumerator<(int Block, bool IsStart)>? _ends;
+        private (int Block, bool IsStart) _next;
+        private int _at;
+
+        /// <summary>The document has none.</summary>
+        public bool IsEmpty => _index is null;
+
+        private void To(int block)
+        {
+            if (_ends is null || block < _at)
+            {
+                _around.Clear();
+                foreach (int start in _index!.ControlsAround(block)) _around.Add((start, null));
+                _ends = _index.ControlEdgesIn(block, int.MaxValue).GetEnumerator();
+                Next();
+            }
+            for (; _next.Block < block; Next())
+                if (_next.IsStart) _around.Add((_next.Block, null));
+                else _around.RemoveAt(_around.Count - 1);
+            _at = block;
+            void Next() { if (_ends!.MoveNext()) _next = _ends.Current; else _next = (int.MaxValue, false); }
+        }
+
+        /// <summary>Their first blocks, the outermost first.</summary>
+        public int[] Around(int block)
+        {
+            if (IsEmpty) return [];
+            To(block);
+            return _around.Select(control => control.Start).ToArray();
+        }
+
+        /// <summary>The block is in a control whose text a replace leaves as it is (<see cref="DocxTableText.KeepsItsText(string)"/>).</summary>
+        public bool IsLocked(int block)
+        {
+            if (IsEmpty) return false;
+            To(block);
+            for (int i = 0; i < _around.Count; i++)
+            {
+                (int start, bool? isLocked) = _around[i];
+                if (isLocked is null) _around[i] = (start, isLocked = DocxTableText.KeepsItsText(document.LiveBlockLocked(document._live!, start)));
+                if (isLocked == true) return true;
+            }
+            return false;
+        }
+
+        public bool HasEnds(int first, int last) => !IsEmpty && _index!.ControlEdgesBefore(last + 1) > _index.ControlEdgesBefore(first);
+    }
 }

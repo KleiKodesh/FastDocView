@@ -180,6 +180,13 @@ internal sealed class DocxTableText
     /// (ECMA-376 Part 1 17.5.2.23 w:lock, 17.18.50 contentLocked / sdtContentLocked), its text taken from a custom XML part, which Word reads
     /// again when it opens the file (17.5.2.6 w:dataBinding), a prompt and no text yet (17.5.2.39 w:showingPlcHdr), or picked, not typed (a list, a check box).
     /// </summary>
+    /// <param name="start">A control up to its content (<see cref="WordDocumentBlockKind.ContentControlStart"/>).</param>
+    internal static bool KeepsItsText(string start)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(start + "</w:sdtContent></w:sdt>");
+        return tags.FindIndex(tag => tag.LocalName == "sdtPr") is > 0 and int open && KeepsItsText(start, tags, open);
+    }
+
     private static bool KeepsItsText(string xml, List<DocxEditXmlTag> tags, int open)
     {
         if (tags[open].Kind == DocxEditXmlTagKind.Empty) return false;

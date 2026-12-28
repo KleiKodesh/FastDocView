@@ -666,7 +666,7 @@ public static class DocxFindReplaceTest
             + Control("<w:dataBinding w:xpath=\"/a\" w:storeItemID=\"{0}\"/>", P("ab")) + Control("<w:showingPlcHdr/>", P("ab")) + Control("<w:dropDownList><w:listItem w:value=\"ab\"/></w:dropDownList>", P("ab"))
             + Table(P("ab") + Control(Locked, P("ab"))) + P("last ab"));
         static string Texts(DocxWindowedDocument document) => string.Join("|", document.FindTexts(0, 1000).Texts.Select(text => text ?? "-")).Replace('\r', '/').Replace('\x07', '#');
-        const string Before = "ab|ab one/two#ab#x ab|ab ab/ab|ab|ab|ab|ab/ab|last ab|-", After = "Q|Q one/two#Q#x Q|ab ab/ab|ab|ab|ab|Q/ab|last Q|-";
+        const string Before = "ab|-|ab one|two|ab|-|x ab|-|-|-|ab ab|-|ab|-|-|-|ab|-|-|ab|-|-|ab|-|ab/ab|last ab|-", After = "Q|-|Q one|two|Q|-|x Q|-|-|-|ab ab|-|ab|-|-|-|ab|-|-|ab|-|-|ab|-|Q/ab|last Q|-";
         var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
         {
@@ -681,7 +681,7 @@ public static class DocxFindReplaceTest
                 document.Undo();
                 TestReport.Check(Texts(document) == Before, "one undo takes all back");
             }
-            DocxEditOutcome none = document.ApplyParagraphEdit(2, new DocxParagraphReplaceEach(2, [new(2, 0, 2, 2, "Q")]));
+            DocxEditOutcome none = document.ApplyParagraphEdit(10, new DocxParagraphReplaceEach(10, [new(10, 0, 10, 2, "Q")]));
             TestReport.Check(!none.Changed && none is { Replaced: 0, LeftOutMatches: 1 }, "one in a locked control: nothing is changed, no undo step");
             document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxPlainFind("ab", true, false), new DocxReplaceText("Q", false, false)));
         }
@@ -883,7 +883,7 @@ public static class DocxFindReplaceTest
             {
                 document.ScanAhead(int.MaxValue);
                 var find = new DocxPlainFind("ab", true, false);
-                DocxEditOutcome one = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 0, int.MaxValue, find, new DocxReplaceText(by, false, false)));
+                DocxEditOutcome one = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, find, new DocxReplaceText(by, false, false)));
                 TestReport.Check(one.HasNoMatchLeft == (by != "-ab-"), $"replaced by '{by}': {(one.HasNoMatchLeft ? "no match left" : "a match may be left")}");
                 DocxEditOutcome joined = document.ApplyParagraphEdit(1, new DocxParagraphReplacePlain(0, 1, int.MaxValue, find, new DocxReplaceText("", false, false)));
                 TestReport.Check(!joined.HasNoMatchLeft && document.FindTexts(1, 1).Texts[0] == "ab", "a match made of what stood on both sides of the old one is told");
@@ -906,7 +906,7 @@ public static class DocxFindReplaceTest
                 {
                     document.ScanAhead(int.MaxValue);
                     var find = new DocxPlainFind("ab", true, false);
-                    DocxEditOutcome one = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 0, int.MaxValue, find, new DocxReplaceText(by, false, false)));
+                    DocxEditOutcome one = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, find, new DocxReplaceText(by, false, false)));
                     bool isLeft = document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, 1, int.MaxValue).Places.Length > 0;
                     TestReport.Check(one.Replaced == 1 && one.HasNoMatchLeft == (by == "X") && isLeft != one.HasNoMatchLeft, $"{name}, replaced by '{by}': {(one.HasNoMatchLeft ? "no match left" : "a match may be left")}");
                 }

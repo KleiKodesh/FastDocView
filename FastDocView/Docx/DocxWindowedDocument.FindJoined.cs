@@ -544,7 +544,7 @@ public sealed partial class DocxWindowedDocument
         if (changes.Count == 0) return new DocxEditOutcome(false) { Kept = edit.Keep };
         var each = new DocxParagraphReplaceEach(changes[changes.Count - 1].EndBlock, changes.ToArray());
         run.KeepUpTo(each.EndBlock + 1);
-        int[]? kept = KeptPlaces(edit.Keep, changes, run.LeftOutChanges, run.InText);
+        int[]? kept = KeptPlaces(edit.Keep, changes, run.LeftOutChanges, run.InText, run.Gone);
         return run.Splice(each) with { Kept = kept, JournalAs = each, JournalBlock = changes[0].Block };
     }
 }

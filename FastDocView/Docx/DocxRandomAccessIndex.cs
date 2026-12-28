@@ -182,6 +182,39 @@ public sealed class DocxRandomAccessIndex
         return edges.Skip(low).TakeWhile(edge => edge.Block <= last);
     }
 
+    /// <summary>How many ends of content controls stand before the block: O(log n).</summary>
+    internal int ControlEdgesBefore(int block)
+    {
+        if (_records is not null) return FreshRecords!.ControlEdgesBeforeBlock(block);
+        (int Block, bool IsStart)[] edges = ControlEdges;
+        int low = 0;
+        for (int high = edges.Length; low < high;) { int middle = (low + high) / 2; if (edges[middle].Block < block) low = middle + 1; else high = middle; }
+        return low;
+    }
+
+    /// <summary>The blocks that begin the content controls round the place before a block, the outermost first. Work: O(log n) where there is none, else the ends in the outermost up to there.</summary>
+    internal List<int> ControlsAround(int block)
+    {
+        var around = new List<int>();
+        int before = ControlEdgesBefore(block), depth = 0;
+        if (before == 0) return around;
+        if (_records is not null) depth = FreshRecords!.ControlDepthBefore(block);
+        else for (int i = 0; i < before; i++) depth += ControlEdges[i].IsStart ? 1 : -1;
+        int ended = 0;
+        for (int end = before, size = 16; around.Count < depth && end > 0; size *= 2)
+        {
+            int first = Math.Max(0, end - size);
+            (int Block, bool IsStart)[] some = (_records is not null ? FreshRecords!.ControlEdgesFrom(first) : ControlEdges.Skip(first)).Take(end - first).ToArray();
+            for (int i = some.Length - 1; i >= 0 && around.Count < depth; i--)
+                if (!some[i].IsStart) ended++;
+                else if (ended > 0) ended--;
+                else around.Add(some[i].Block);
+            end = first;
+        }
+        around.Reverse();
+        return around;
+    }
+
     /// <summary>Whether a content control begins (true) or ends (false) with the block; null: it is another block.</summary>
     public bool? ControlEdgeAt(int blockIndex)
     {
