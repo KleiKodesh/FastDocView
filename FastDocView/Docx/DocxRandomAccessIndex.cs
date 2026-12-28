@@ -374,7 +374,7 @@ public sealed class DocxRandomAccessIndex
         // Anchors through the records, O((anchors in the range) · log n): those up to the range's first block stay (the
         // records keep the one at its start), those inside go. New ones in the inserted blocks, a span apart, as the index pass places them.
         int kept = records.AnchorsBefore(first + 1);
-        long nextAnchorAt = kept > 0 ? records.OffsetOf(records.BlockOfAnchor(kept - 1)) + AnchorSpanBytes : long.MaxValue;
+        long nextAnchorAt = added > 1 && kept > 0 ? records.OffsetOf(records.BlockOfAnchor(kept - 1)) + AnchorSpanBytes : long.MaxValue;
         var newAnchors = new List<(int Block, DocxBlockRecordTree.AnchorFacts Facts)>();
         int spanStart = 0;      // the first block of the new span under way
         void EndSpan(int end)
@@ -456,6 +456,29 @@ public sealed class DocxRandomAccessIndex
             Records = records,
         };
     }
+
+    /// <summary>This index without the blank blocks of a Replace All (<see cref="DocxBlockRecordTree.TakeBlank"/>); <paramref name="taken"/> brings them back (<see cref="WithBlankPutBack"/>).</summary>
+    internal DocxRandomAccessIndex WithoutBlank(DocxReplacedRun.BlankOnes[] blank, DocxBlockRecordTree.SumsBefore[]? sums, Func<int, (WordDocumentBlockKind Kind, string? StyleId)> factsOf, out DocxBlockRecordTree.TakenOut taken)
+    {
+        DocxBlockRecordTree records = Records!;
+        taken = records.TakeBlank(blank, sums, factsOf);
+        return WithBlank(records, blank, -taken.Blocks, -taken.Bytes);
+    }
+
+    internal DocxRandomAccessIndex WithBlankPutBack(DocxReplacedRun.BlankOnes[] blank, DocxBlockRecordTree.TakenOut taken, Func<int, (WordDocumentBlockKind Kind, string? StyleId)> factsOf)
+    {
+        DocxBlockRecordTree records = Records!;
+        records.PutBackBlank(blank, taken, factsOf);
+        return WithBlank(records, blank, taken.Blocks, taken.Bytes);
+    }
+
+    private DocxRandomAccessIndex WithBlank(DocxBlockRecordTree records, DocxReplacedRun.BlankOnes[] blank, int blockDelta, long byteDelta) =>
+        new(SourceFileLength, SourceLastWriteTicksUtc, DocumentEntry, RootOpenTag, BodyEndOffset + byteDelta, Checkpoints, BlockCount + blockDelta, null!, null, null, null!, FootnotesPart, EndnotesPart)
+        {
+            // the notes after them stand in other blocks
+            NoteListToken = records.NotesBefore(blank[0].First) < records.Total.Notes ? new object() : NoteListToken,
+            HeaderFooterParts = HeaderFooterParts, _rangeItemsInRecords = RangeItems.All, Records = records,
+        };
 
     /// <summary>
     /// This index after a change of texts only (<see cref="DocxTextOnlyChanges"/>), or after it is taken back: nothing is read. Null
