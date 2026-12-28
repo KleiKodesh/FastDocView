@@ -21,6 +21,7 @@ public static class DocxRangeDeleteTest
         WhatStays(folder);
         LikeOneByOne();
         Objects();
+        Locks(folder);
         ObjectsInDocument(folder);
         RandomObjects(seed);
         PlaceNamed();
@@ -94,6 +95,63 @@ public static class DocxRangeDeleteTest
     private static string Control(string content) => $"<w:sdt><w:sdtPr><w:lock w:val=\"sdtContentLocked\"/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>";
     private static string Start(int id, string name = "m") => $"<w:bookmarkStart w:id=\"{id}\" w:name=\"{name}\"/>";
     private static string End(int id) => $"<w:bookmarkEnd w:id=\"{id}\"/>";
+
+    /// <summary>
+    /// No edit asks a content control's w:lock, as in LibreOffice (NOTES.md "The locked control"; Word refuses them: scripts/word-locked-control-probe.ps1): each does with each lock what it does
+    /// without one, and the control that stays keeps its lock. Replace All alone leaves the text of one whose content is locked (DocxFindReplaceTest).
+    /// </summary>
+    private static void Locks(string folder)
+    {
+        const string Mark = "<w:lock w:val=\"unlocked\"/>";
+        string Held(string content) => Control(content).Replace("<w:lock w:val=\"sdtContentLocked\"/>", Mark);
+        string Cell(string content) => $"<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr>{content}</w:tc>";
+        string body = P(R("ab") + Held(R("hold")) + R("cd")) + Held(P(R("hold")) + P(R("more")))
+            + $"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr>{Cell(P(R("one")))}{Cell(P(R("ab") + Held(R("hold")) + R("cd")))}</w:tr><w:tr>{Cell(Held(P(R("hold"))) + P(R("x")))}{Cell(P(R("two")))}</w:tr></w:tbl>"
+            + P(R("last"));
+        List<string> Made(string kind)
+        {
+            using DocxWindowedDocument document = Open(folder, $"locks-{kind}.docx", body.Replace(Mark, $"<w:lock w:val=\"{kind}\"/>"));
+            string All() => string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXmlForTest));
+            string whole = All();
+            var made = new List<string>();
+            void Do(int block, string name, DocxParagraphEdit edit)
+            {
+                string said;
+                try { said = document.ApplyParagraphEdit(block, edit).Changed ? "made" : "nothing"; } catch (Exception refused) when (refused is DocxEditRefusedException or ArgumentException) { said = refused.Message; }
+                string now = All();
+                made.Add($"{name} at {block}: {said}\n{now}");
+                if (now != whole) document.Undo();
+                if (All() != whole) made.Add($"{name} at {block}: not undone");
+            }
+            for (int block = 0; block < 4; block++)
+                for (int at = 0; at <= 16; at++)
+                {
+                    Do(block, $"typed {at}", new DocxParagraphReplaceText(at, 0, "X"));
+                    Do(block, $"Enter {at}", new DocxParagraphReplaceRange(at, block, at, ["", ""]));
+                    Do(block, $"in the control {at}", new DocxParagraphReplaceRange(at, block, at, [""]) { PlacesBefore = 0, EndPlacesBefore = 1 });
+                    for (int to = at + 1; to <= Math.Min(at + 4, 16); to++)
+                    {
+                        Do(block, $"deleted {at}-{to}", new DocxParagraphReplaceRange(at, block, to, [""]));
+                        Do(block, $"typed over {at}-{to}", new DocxParagraphReplaceRange(at, block, to, ["X"]));
+                        Do(block, $"bold {at}-{to}", new DocxParagraphFormatRange(at, block, to, new DocxRunFormat { Bold = false }));
+                    }
+                    if (block < 3) Do(block, $"deleted from {at} to the last", new DocxParagraphReplaceRange(at, 3, 1, [""]));
+                    if (block == 2) foreach (DocxTableCommand command in new[] { DocxTableCommand.DeleteTable, DocxTableCommand.DeleteRows, DocxTableCommand.DeleteColumns, DocxTableCommand.InsertRowsAbove }) Do(block, $"{command} {at}", new DocxTableEdit(at, at, command));
+                }
+            return made;
+        }
+        List<string> open = Made("unlocked");
+        int changes = open.Count(one => one.Contains(": made", StringComparison.Ordinal));
+        foreach (string kind in new[] { "sdtLocked", "contentLocked", "sdtContentLocked" })
+        {
+            List<string> locked = [.. Made(kind).Select(one => one.Replace($"w:val=\"{kind}\"", "w:val=\"unlocked\""))];
+            var wrong = Enumerable.Range(0, open.Count).Where(i => locked[i] != open[i]).ToList();
+            TestReport.Check(wrong.Count == 0 && changes > 300, $"{kind}: {open.Count} edits, {changes} made, as without the lock ({wrong.Count} are not)" + string.Concat(wrong.Take(3).Select(i => $"\n      {locked[i]}\n      {open[i]}")));
+        }
+        // (block 1, a control of paragraphs in the body, takes no edit inside it yet, whatever its lock: NOTES.md)
+        TestReport.Check(new[] { 0, 2, 3 }.All(block => open.Exists(one => one.StartsWith("typed over", StringComparison.Ordinal) && one.Contains($" at {block}: made", StringComparison.Ordinal))), "typed over text in the paragraph, the table and after it");
+        TestReport.Check(!open.Exists(one => one.EndsWith("not undone", StringComparison.Ordinal)), "each undone");
+    }
 
     /// <summary>What a deletion takes beside text, case by case, as LibreOffice (<see cref="DocxRangeContent"/>).</summary>
     private static void Objects()

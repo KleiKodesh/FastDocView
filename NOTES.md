@@ -7515,6 +7515,24 @@ kept to be written again (docxattributeoutput.cxx:2766) - attrcontentcontrol.cxx
 eddel.cxx `SwEditShell::Delete` (135): `HasReadonlySel`, then pam.cxx `SwPaM::HasReadonlySel` (669). Its rule for controls looks at one place, the selection's START: inside a check box, picture or drop-down list whose
 `GetReadWrite()` is false (false for every control unless set) it refuses, whatever the lock; a selection that starts before the control is not asked about it, nor is any other kind. Then ndtxt.cxx `EraseText` drops
 the control with its first character. (The callers of `GetLock(bool)` outside the files opened were not searched for.)
+
+No other edit asks the lock either, in the body, in cells and in a paste (2026-12-28): typing asks `HasReadonlySel` too, and the copy, paste and table files opened (fecopy, ndcopy, tblcpy, tblrwcl, ndtbl, swnewtable, swdtflvr, tabsh,
+basesh, edglss .cxx) name neither the control nor its lock. Ours is the same, and the control that stays keeps its `w:lock`. Test: `--range-delete` makes 1,019 edits with each lock and with none: the same bytes. Only Replace All leaves
+the text of a control whose content is locked ("Word's data", at `DocxTableText.KeepsItsText`).
+Word, asked through its API (run 52272765433, scripts/word-locked-control-probe.ps1; not key presses), keeps the lock everywhere, and that is the difference:
+
+| Word | `sdtLocked` | `contentLocked` | `sdtContentLocked` |
+|---|---|---|---|
+| Deleted or typed over whole | refused | goes | refused |
+| Deleted or typed over from before it into it | refused | refused | refused |
+| Typing, deletion, bold, Replace All inside | goes | refused or left | refused or left |
+| Its cell's row or column deleted | refused | refused | refused |
+| The whole table selected, Delete (its cells emptied) | refused | goes | refused |
+
+At its edges, in LibreOffice: Backspace behind a control or Delete before it takes nothing, the caret steps into it (wrtsh `SwWrtShell::DelLeft` / `DelRight`, DocumentContentOperationsManager.cxx `sw::CalcBreaks`, `lcl_DoWithBreaks`), the next one
+takes a letter. In Word the first takes nothing either; the second Backspace empties an unlocked control to its prompt. Ours has no place inside a control in the line (it is one thing in the text), so there is nowhere to step.
+**Gap, not the lock's: a control of whole paragraphs in the body takes no edit inside it at all** (`ThrowUnlessParagraph`: "only paragraphs are edited"); the same one in a cell or a header does. LibreOffice and Word edit it.
+
 A cut that begins or ends in a table reads, edits and writes that table's covered rows; the rest of the table goes in by reference (`AddRowsLocked`). Still by the table's size: the index looks through the bytes of a table that
 was cut into (`SpliceRunLocked`), and its rows are read whole once when they are not held.
 
