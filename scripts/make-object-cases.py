@@ -41,6 +41,7 @@ low, high = (8000, 8000), (11900, 15960)
 def cases():
     yield from full_cases()
     yield from three_cases()
+    yield from moved_cases()
     for kind in ('front', 'behind'):
         for down, height in ((40, 60), (60, 100), (140, 60), (-400, 60)): yield f'{kind}-low-{down}', low, lines(0, 15) + paragraph('ANCHOR', thing(kind, down, height)) + lines(16, 50)
         for down in (0, 60, 100, -100, -200):
@@ -86,6 +87,24 @@ def three_cases():
                     return made.replace('<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset>', '<wp:positionH relativeFrom="column"><wp:align>left</wp:align>') if aligned else made
                 yield f'three-{name}-{"left" if aligned else "offset"}-overlap{overlap}', high, ''.join(paragraph(f'P{i} ' + BESIDE, before=one(size)) for i, size in enumerate(sizes)) + ''.join(paragraph('AFTER ' + BESIDE) for _ in range(9))
 
+# an object moved up into its page (450 of 798: from 348 on) and what stands there: a table, notes at the foot, another object, a section that begins lower than that, lines kept together; and one higher than the text (698), not than the paper
+SECTION = lambda columns: f'<w:p><w:pPr><w:widowControl w:val="0"/><w:spacing w:before="0" w:after="0" w:line="300" w:lineRule="exact"/><w:sectPr><w:type w:val="continuous"/><w:pgSz w:w="11900" w:h="15960"/><w:pgMar w:top="1000" w:bottom="1000" w:left="1000" w:right="1000" w:header="0" w:footer="0" w:gutter="0"/><w:cols w:num="{columns}" w:space="400"/></w:sectPr></w:pPr></w:p>'
+NOTE = '<w:r><w:footnoteReference w:id="2"/></w:r>'
+def moved_cases():
+    moved, rows = lambda across=100, height=450: thing('pic', 0, height, across), lambda count: ''.join(table(paragraph(f'cell {i}'), paragraph('two')) for i in range(count))
+    for across in (0, 100, 400): yield f'moved-table-{across}', high, lines(0, 24) + rows(1).replace('</w:tr>', '</w:tr>' + ''.join(rows(1).split('</w:tblGrid>')[1].split('</w:tbl>')[0] for _ in range(4)), 1) + lines(29, 36) + paragraph('ANCHOR', moved(across)) + lines(37, 60)
+    for before in (30, 36, 40): yield f'moved-notes-{before}', high, lines(0, 5) + paragraph('NOTED', NOTE) + lines(6, before) + paragraph('ANCHOR', moved()) + lines(before + 1, 60)
+    yield 'moved-both-sides', high, lines(0, 30) + paragraph('ANCHOR', moved(0, 300) + moved(300, 400)) + lines(31, 60)
+    for second in (100, 140): yield f'moved-two-{second}', high, lines(0, 30) + paragraph('ANCHOR', moved()) + lines(31, 33) + paragraph('SECOND', moved(second, 300)) + lines(34, 60)
+    yield 'moved-section', high, lines(0, 25) + SECTION(1) + lines(26, 34) + paragraph('ANCHOR', moved(20)) + lines(35, 80) + SECTION(2) + lines(90, 95)
+    for before in (0, 5, 20): yield f'moved-high-{before}', high, lines(0, before) + paragraph('ANCHOR', moved(100, 740)) + lines(before + 1, 60)
+    # full lines above the section, of the page's whole width; and rows of three lines, the object's top inside one
+    yield 'moved-section-full', high, ''.join(FULL(i) for i in range(5)) + SECTION(1) + lines(26, 34) + paragraph('ANCHOR', moved(20)) + lines(35, 80) + SECTION(2) + lines(90, 95)
+    for across in (100, 400): yield f'moved-rows-{across}', high, lines(0, 10) + table(''.join(FULL(i) for i in range(2))) .replace('</w:tr>', '</w:tr>' + table(''.join(FULL(i) for i in range(2, 4))).split('</w:tblGrid>')[1].split('</w:tbl>')[0], 1) + lines(29, 32) + paragraph('ANCHOR', moved(across)) + lines(37, 60)
+    # its letter inside a paragraph of ten lines: does the line go to the next page, or the paragraph
+    for before in (2, 5, 6, 7): yield f'moved-inside-{before}', high, ''.join(FULL(i) for i in range(before)) + paragraph('BEGINS ' + 'some words that fill the line up to its end and go on ' * 9 + 'ANCHOR', moved()).replace('</w:drawing></w:r>', '</w:drawing></w:r><w:r><w:t xml:space="preserve"> ' + 'and more words that fill the line up to its end and go on ' * 9 + '</w:t></w:r>', 1) + lines(50, 60)
+    yield 'moved-kept', high, ''.join(FULL(i) for i in range(7)) + lines(0, 4) + ''.join(paragraph(f'kept {i}').replace('<w:pPr>', '<w:pPr><w:keepNext/>') for i in range(2)) + paragraph('ANCHOR', moved()) + lines(50, 60)
+
 # .rtf: what \\shpleft / \\shptop count from when the words (\\shpbx*, \\shpby*) and the properties (posrelh, posrelv) differ, and which of \\shpfblwtxt and fBehindDocument tells the layer
 def rtf_cases():
     words = lambda across, down, ignore='': f'\\shpbx{across}' + (f'\\shpbxignore' if ignore else '') + f'\\shpby{down}' + ('\\shpbyignore' if ignore else '')
@@ -124,9 +143,12 @@ for name, (width, height), body in cases():
     with zipfile.ZipFile(os.path.join(folder, name + (f'-mode{MODE}' if MODE else '') + '.docx'), 'w', zipfile.ZIP_DEFLATED) as file:
         file.writestr('[Content_Types].xml', f'{HEAD}<Types xmlns="{PACKAGE}/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
                       '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+                      + (f'<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>' if NOTE in body else '')
                       + ('<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>' if MODE else '') + '</Types>')
         file.writestr('_rels/.rels', f'{HEAD}<Relationships xmlns="{PACKAGE}/relationships"><Relationship Id="rId1" Type="{OFFICE}/officeDocument" Target="word/document.xml"/></Relationships>')
-        file.writestr('word/_rels/document.xml.rels', f'{HEAD}<Relationships xmlns="{PACKAGE}/relationships"><Relationship Id="rId1" Type="{OFFICE}/image" Target="media/image1.png"/>' + (f'<Relationship Id="rId2" Type="{OFFICE}/settings" Target="settings.xml"/>' if MODE else '') + '</Relationships>')
+        file.writestr('word/_rels/document.xml.rels', f'{HEAD}<Relationships xmlns="{PACKAGE}/relationships"><Relationship Id="rId1" Type="{OFFICE}/image" Target="media/image1.png"/>' + (f'<Relationship Id="rId2" Type="{OFFICE}/settings" Target="settings.xml"/>' if MODE else '') + (f'<Relationship Id="rId3" Type="{OFFICE}/footnotes" Target="footnotes.xml"/>' if NOTE in body else '') + '</Relationships>')
+        if NOTE in body: file.writestr('word/footnotes.xml', f'{HEAD}<w:footnotes {W}><w:footnote w:type="separator" w:id="0"><w:p>{EXACT}<w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="1"><w:p>{EXACT}<w:r><w:continuationSeparator/></w:r></w:p></w:footnote>'
+                                             f'<w:footnote w:id="2">{"".join(paragraph(f"note {i} words of the note at the foot of the page to its end and on") for i in range(4))}</w:footnote></w:footnotes>')
         if MODE: file.writestr('word/settings.xml', f'{HEAD}<w:settings {W}><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="{MODE}"/></w:compat></w:settings>')
         file.writestr('word/media/image1.png', RED)
         file.writestr('word/document.xml', f'{HEAD}<w:document {W}><w:body>{body}<w:sectPr><w:pgSz w:w="{width}" w:h="{height}"/><w:pgMar w:top="1000" w:bottom="1000" w:left="1000" w:right="1000" w:header="0" w:footer="0" w:gutter="0"/>{COLUMNED if body.endswith(COLUMNS) else ""}</w:sectPr></w:body></w:document>')
