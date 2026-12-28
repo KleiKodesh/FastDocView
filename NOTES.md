@@ -7824,6 +7824,7 @@ elsewhere; no block was told, and the index and the held rows did not know. A ne
   Headers, footers and comments: read from the file, each once from start to end, at the first list or style an edit makes, and at the save of a document with an edited header (its undo can bring back what the file has no more). A document
   that gets no new list or style never reads them for this. Styles' own w:numPr, w:basedOn, w:link and w:next: the styles are held; gone over each time an id is made.
 - They only grow, and go with the undo history over a save (`DocxLiveBody.NamedIds`, `DocxCarriedHistory`): a deleted paragraph can come back. An edit brings none of its own: the ids it writes are defined.
+- While the first index is still being read, what the document names is not known: a list or a style is refused then (`DocxEditRefusal.Indexing`), as every edit of paragraphs.
 - Cost of the pass (local, 54 MB each, old and new taking turns, best of 5 in 3 runs): 200,000 paragraphs with a style and a list 196-203 ms against 186-192, within the noise of the medians; 200,000 notes with the same 175-184 ms against
   140-156, once when the index is made. An edit: nothing, but for the one that makes a list or a style.
 - Not covered: a prefix other than w for the main namespace, as the scan has it everywhere; an unsaved journal of an earlier build of such a document gives its lists other ids when it is replayed.

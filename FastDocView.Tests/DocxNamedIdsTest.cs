@@ -32,6 +32,7 @@ public static class DocxNamedIdsTest
             foreach (string mode in new[] { "held", "big", "big, its index read again" }) RunPlace(place, mode);
         RunHighest();
         RunOutOfTheText();
+        RunBeforeTheIndex();
     }
 
     /// <summary>A document whose <paramref name="dangling"/> paragraphs stand in <paramref name="place"/>, two plain ones after them in the body.</summary>
@@ -164,5 +165,23 @@ public static class DocxNamedIdsTest
                 string made = saved.BlockXml(block);
                 TestReport.Check(!made.Contains("w:numId w:val=\"2\"") && made.Contains("w:numId w:val=\"3\""), $"named in {place} before a save, {(isBig ? "big" : "held")}: the list made after it is another ({made})");
             }
+    }
+
+    /// <summary>A book still being read for its first index: what it names is not known yet, and a list or a style is not made till it is.</summary>
+    private static void RunBeforeTheIndex()
+    {
+        string path = Write("named-ids-early.docx", "the body", string.Concat(Enumerable.Repeat(Filler, 50_000)) + Numbered(2) + Styled);
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, IndexesOnDemand = true, CacheDirectory = Fresh("named-ids-index") });
+        string Refused(DocxParagraphEdit edit)
+        {
+            try { document.ApplyParagraphEdit(0, edit); return "made"; }
+            catch (DocxEditRefusedException refused) { return refused.Reason.ToString(); }
+        }
+        bool isEarly = !document.IsIndexComplete;
+        string list = Refused(Decimal(0)), style = Refused(new DocxParagraphSetStyle(0, "List Bullet"));
+        document.ScanAhead(int.MaxValue);
+        document.ApplyParagraphEdit(0, Decimal(0));
+        string made = document.BlockXml(0);
+        TestReport.Check(isEarly && list == "Indexing" && style == "Indexing" && made.Contains("w:numId w:val=\"3\""), $"before the index is whole ({(isEarly ? "not yet" : "it is")}): a list {list}, a style {style}; after it: {made}");
     }
 }
