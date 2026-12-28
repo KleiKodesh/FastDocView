@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using System.Xml.Linq;
 using FastDocView.Docx;
 
 namespace FastDocView.Tests;
@@ -28,6 +29,7 @@ public static class DocxHeaderFooterEditTest
             RunCrash(big);
             RunStyle(big);
             RunRefused(big);
+            RunLists(big);
             RunSwitches(big);
             RunSectionEndEdited(big);
             RunCopied(big);
@@ -36,6 +38,10 @@ public static class DocxHeaderFooterEditTest
             RunBreaks(big);
             RunStylesBrought(big);
         }
+        RunRanges();
+        RunRangeEdges();
+        RunRangesAsInTheBody();
+        RunNextStyle();
         RunCost();
         RunManySections();
         RunForWord();
@@ -478,8 +484,18 @@ public static class DocxHeaderFooterEditTest
         // breaks in a header start no page
         Make("headers-breaks", "<w:p><w:r><w:t>headA</w:t></w:r><w:r><w:br w:type=\"page\"/></w:r><w:r><w:t>firstB</w:t></w:r></w:p><w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>evenB</w:t></w:r></w:p>", ["pages=2 main=m"],
             document => Switch(document, 0, FirstPage), "headA firstB evenB", "headA firstB evenB");
+        // ranges over cells, out of a table and into a content control, and a new list: what is left, "1." and "2." before two of them
+        Make("headers-ranges", Plain("headA gone") + Table(Plain("gone") + Plain("goneevenA"), Plain("gone"), Plain("gone"), Plain("firstA gone")) + Plain("gone") + Control(Plain("gonefirstB") + Plain("evenB")) + Plain("headB"),
+            ["pages=1 main=m"], document =>
+            {
+                document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(5, 6, 7, 4, "")]));
+                document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(3, 0, 4, 4, "")]));
+                document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(0, 5, 2, 4, "")]));
+                document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [new DocxNoteStep(0, new DocxParagraphSetFormat(8, new DocxParagraphFormat { List = "number:decimal:%1." }))]));
+                TestReport.Check(Short(document.PartTextForTest(Main)!) == "#headA|{evenA///firstA}|#|<firstB,evenB>|#headB", $"the ranges for Word ({Short(document.PartTextForTest(Main)!)})");
+            }, "1. headA evenA firstA 2. firstB evenB 3. headB");
         File.WriteAllLines(WordFolder("headers-expected.txt"), expected);
-        TestReport.Check(expected.Count == 6, "files for Word and LibreOffice written");
+        TestReport.Check(expected.Count == 7, "files for Word and LibreOffice written");
     }
 
     private sealed class Sample
@@ -715,12 +731,251 @@ public static class DocxHeaderFooterEditTest
         TestReport.Check(isRight, $"2,000 sections, a footer put on: {times}{problem}");
     }
 
+    // ---- Ranges over cells and content controls, lists ----
+
+    private static string Plain(string text) => $"<w:p><w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>";
+    private static string Cell(string content) => $"<w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr>{content}</w:tc>";
+    private static string Table(params string[] cells) => "<w:tbl><w:tblPr><w:tblW w:w=\"8000\" w:type=\"dxa\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4000\"/><w:gridCol w:w=\"4000\"/></w:tblGrid>"
+        + string.Concat(Enumerable.Range(0, cells.Length / 2).Select(row => $"<w:tr>{Cell(cells[row * 2])}{Cell(cells[row * 2 + 1])}</w:tr>")) + "</w:tbl>";
+    private static string Control(string content) => $"<w:sdt><w:sdtPr><w:id w:val=\"77\"/><w:tag w:val=\"T\"/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>";
+
+    /// <summary>The document scripts/word-header-ranges-probe.ps1 asks Word about: paragraphs 0 first, 1-2 a cell, 3-5 a cell each, 6 middle, 7-9 in a control, 10 last.</summary>
+    private static readonly string Blocks = Plain("first") + Table(Plain("a one") + Plain("a two"), Plain("b one"), Plain("c one"), Plain("d one")) + Plain("middle") + Control(Plain("k one") + Plain("k two") + Plain("k three")) + Plain("last");
+    private const string BlocksShort = "first|{a one,a two/b one/c one/d one}|middle|<k one,k two,k three>|last";
+
+    /// <summary>A header's blocks: "|" between two, a table {cell/cell}, a control &lt;...&gt;, "," between two paragraphs in one; a list item "#", bold "*" (a run, or the paragraph's mark), centred "^", a bookmark's ends "[" and "]".</summary>
+    private static string Short(string xml)
+    {
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        string Of(XElement one) => one.Name.LocalName switch
+        {
+            "tbl" => "{" + string.Join("/", one.Elements(w + "tr").Elements(w + "tc").Select(cell => Inside(cell))) + "}",
+            "sdt" => "<" + Inside(one.Element(w + "sdtContent")!) + ">",
+            "bookmarkStart" => "[", "bookmarkEnd" => "]",
+            _ => (one.Element(w + "pPr")?.Element(w + "numPr") is null ? "" : "#") + (one.Element(w + "pPr")?.Element(w + "jc") is null ? "" : "^")
+                + string.Concat(one.Descendants().Where(inner => inner.Name.LocalName is "t" or "b" or "bookmarkStart" or "bookmarkEnd" or "instrText").Select(inner => inner.Name.LocalName switch
+                    { "b" => "*", "bookmarkStart" => "[", "bookmarkEnd" => "]", "instrText" => "(" + inner.Value.Trim() + ")", _ => inner.Value })),
+        };
+        string Inside(XElement parent) => string.Join(",", parent.Elements().Where(one => one.Name.LocalName is "p" or "tbl" or "sdt").Select(Of));
+        return string.Join("|", XElement.Parse(xml).Elements().Select(Of));
+    }
+
+    /// <summary>One edit of a header made of <paramref name="blocks"/>: what it becomes, undone, redone, the page's paragraphs counted as the file's.</summary>
+    private static void OneEdit(string blocks, string what, string expected, params DocxNoteStep[] steps)
+    {
+        var sample = new Sample("one-range", false);
+        WriteSections(sample.Path, false, false, blocks, "main=m");
+        using DocxWindowedDocument document = sample.Open();
+        string before = document.PartTextForTest(Main) ?? sample.Parts()[Main], made;
+        try { document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, steps)); made = Short(document.PartTextForTest(Main) ?? before); }
+        catch (DocxEditRefusedException exception) { made = "refused: " + exception.Message; }
+        bool isBack = true;
+        if (document.CanUndo)
+        {
+            string after = document.PartTextForTest(Main)!;
+            document.Undo();
+            isBack = !document.HasEdits && Short(document.PartTextForTest(Main) ?? before) == Short(before);
+            document.Redo();
+            isBack &= document.PartTextForTest(Main) == after && document.EditSteps(5).Undo.Length == 1;
+        }
+        TestReport.Check(made == expected && isBack, $"{what}{(made == expected ? isBack ? "" : ": not undone and redone alike" : $": {made}, expected {expected}")}");
+    }
+
+    /// <summary>
+    /// A range over cells, into and out of a table, over an end of a content control. As in the body: covered cells are emptied and stay, a table taken whole goes; the paragraphs on both sides of a
+    /// control's end are not joined, as Word leaves them (LibreOffice has a control in each paragraph of its own and joins them).
+    /// </summary>
+    private static void RunRanges()
+    {
+        TestReport.Check(Short($"<w:hdr {W}>{Blocks}</w:hdr>") == BlocksShort, "the header the ranges are in");
+        foreach ((int from, int at, int to, int end, string deleted, string? typed) in new (int, int, int, int, string, string?)[]
+        {
+            (1, 3, 3, 3, "first|{a o/ne/c one/d one}|middle|<k one,k two,k three>|last", "first|{a oQ/ne/c one/d one}|middle|<k one,k two,k three>|last"),
+            (3, 3, 4, 3, "first|{a one,a two/b o/ne/d one}|middle|<k one,k two,k three>|last", null),
+            (1, 0, 5, 5, "first|{///}|middle|<k one,k two,k three>|last", "first|{Q///}|middle|<k one,k two,k three>|last"),
+            (0, 2, 2, 3, "fi|{wo/b one/c one/d one}|middle|<k one,k two,k three>|last", "fiQ|{wo/b one/c one/d one}|middle|<k one,k two,k three>|last"),
+            (0, 2, 4, 3, "fi|{//ne/d one}|middle|<k one,k two,k three>|last", null),
+            (3, 3, 6, 3, "first|{a one,a two/b o//}|dle|<k one,k two,k three>|last", "first|{a one,a two/b oQ//}|dle|<k one,k two,k three>|last"),
+            (0, 2, 6, 3, "fidle|<k one,k two,k three>|last", "fiQdle|<k one,k two,k three>|last"),
+            (1, 0, 6, 3, "first|dle|<k one,k two,k three>|last", "first|Qdle|<k one,k two,k three>|last"),
+            (0, 5, 5, 5, "first|middle|<k one,k two,k three>|last", "firstQ|middle|<k one,k two,k three>|last"),
+            (0, 2, 10, 2, "fist", "fiQst"),
+            (6, 3, 7, 3, "first|{a one,a two/b one/c one/d one}|mid|<ne,k two,k three>|last", "first|{a one,a two/b one/c one/d one}|midQ|<ne,k two,k three>|last"),
+            (6, 3, 8, 3, "first|{a one,a two/b one/c one/d one}|mid|<wo,k three>|last", null),
+            (8, 3, 10, 2, "first|{a one,a two/b one/c one/d one}|middle|<k one,k t>|st", "first|{a one,a two/b one/c one/d one}|middle|<k one,k tQ>|st"),
+            (9, 4, 10, 2, "first|{a one,a two/b one/c one/d one}|middle|<k one,k two,k th>|st", null),
+            (6, 3, 10, 2, "first|{a one,a two/b one/c one/d one}|midst", "first|{a one,a two/b one/c one/d one}|midQst"),
+            (7, 3, 9, 4, "first|{a one,a two/b one/c one/d one}|middle|<k oree>|last", null),
+            (5, 3, 8, 3, "first|{a one,a two/b one/c one/d o}||<wo,k three>|last", null),
+        })
+        {
+            OneEdit(Blocks, $"from {from}:{at} to {to}:{end} deleted", deleted, Replace(from, at, to, end, ""));
+            if (typed is not null) OneEdit(Blocks, "and typed over", typed, Replace(from, at, to, end, "Q"));
+        }
+        OneEdit(Blocks, "two lines over cells: both in the first", "first|{a oQ,R/ne/c one/d one}|middle|<k one,k two,k three>|last", Replace(1, 3, 3, 3, "Q", "R"));
+        OneEdit(Blocks, "a page number over cells", "first|{a o(PAGE)1/ne/c one/d one}|middle|<k one,k two,k three>|last", new DocxNoteStep(1, new DocxInsertField(3, "PAGE", "1", 3, 3)));
+        OneEdit(Blocks, "bold from a cell into the control", "first|{a one,a two/b one/c one/*d *one}|**middle|<**k one,*k two,k three>|last", new DocxNoteStep(5, new DocxParagraphFormatRange(2, 8, 5, new DocxRunFormat { Bold = true })));
+        OneEdit(Blocks, "centred from the first into the control", "^first|{^a one,^a two/^b one/^c one/^d one}|^middle|<^k one,k two,k three>|last", new DocxNoteStep(0, new DocxParagraphSetFormat(7, new DocxParagraphFormat { Alignment = "center" })));
+    }
+
+    /// <summary>What stands between the paragraphs of a range: marks with an end outside stay, fields whole or not, content that is no paragraph; a place outside a paragraph.</summary>
+    private static void RunRangeEdges()
+    {
+        const string Start = "<w:bookmarkStart w:id=\"5\" w:name=\"b\"/>", End = "<w:bookmarkEnd w:id=\"5\"/>";
+        const string Begin = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> TITLE </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>", Ends = "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
+        static string Q(string content) => $"<w:p>{content}</w:p>";
+        static string R(string text) => $"<w:r><w:t>{text}</w:t></w:r>";
+        OneEdit(Plain("one") + Table(Q(Start + R("a")), Plain("b")) + Q(R("two") + End) + Plain("z"), "a bookmark that begins in a table taken whole stays", "o[wo]|z", Replace(0, 1, 3, 1, ""));
+        OneEdit(Plain("one") + Table(Q(Start + R("a") + End), Plain("b")) + Plain("two"), "one all in it goes", "owo", Replace(0, 1, 3, 1, ""));
+        OneEdit(Plain("one") + Start + Plain("mid") + End + Plain("two"), "one between the paragraphs goes with its text", "owo", Replace(0, 1, 2, 1, ""));
+        OneEdit(Plain("one") + Control(Q(Begin + R("t") + Ends)) + Plain("two"), "a control with a whole field goes", "owo", Replace(0, 1, 2, 1, ""));
+        OneEdit(Plain("one") + Control(Q(R("k") + Begin + R("t"))) + Q(R("u") + Ends + R("two")), "one with half a field: refused",
+            "refused: A field that begins in a paragraph before ends here.", Replace(0, 1, 2, 1, ""));
+        OneEdit(Plain("one") + Control(Q(R("k") + Begin.Replace(" TITLE ", " HYPERLINK \"https://example.com\" ") + R("t"))) + Q(R("u") + Ends) + Plain("two"), "half a link's field, the other half between: refused",
+            "refused: A table or content control holding one end of a field is not deleted: the field's other end would stay.", Replace(0, 1, 3, 1, ""));
+        OneEdit(Plain("one") + "<w:customXml w:element=\"e\">" + Plain("x") + "</w:customXml>" + Plain("two"), "content of another kind between: refused",
+            "refused: Content that is not a paragraph lies in the range: it is not replaced.", Replace(0, 1, 2, 1, ""));
+        OneEdit(Table(Plain("a"), Plain("b")) + Table(Plain("c"), Plain("d")) + Plain("z"), "tables only: a paragraph stays in their place", "Q|z", Replace(0, 0, 3, 1, "Q"));
+        OneEdit(Plain("one") + Table(Plain("a") + Table(Plain("n"), Plain("m")) + Plain("e"), Plain("b")) + Plain("two"), "a table in a cell: its cells emptied, as in the body",
+            "one|{a,{/},/b}|two", Replace(1, 1, 4, 1, ""));
+        OneEdit(Plain("one") + Control(Table(Plain("a"), Plain("b"))) + Plain("two"), "a table alone in a control the range begins in: emptied", "one|<{/}>|wo", Replace(1, 0, 3, 1, ""));
+        var sample = new Sample("range-edges", false);
+        WriteSections(sample.Path, false, false, Blocks, "main=m");
+        using DocxWindowedDocument document = sample.Open();
+        TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(0, 9, 3, 1, "")]))) && Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(0, 1, 3, 9, "")])))
+            && !document.HasEdits, "a place outside the paragraph is refused, nothing changed");
+    }
+
+    private static void Rewrite(string path, string part, Func<string, string> change)
+    {
+        using ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Update);
+        string text;
+        using (var reader = new StreamReader(zip.GetEntry(part)!.Open())) text = reader.ReadToEnd();
+        zip.GetEntry(part)!.Delete();
+        using var writer = new StreamWriter(zip.CreateEntry(part).Open(), new UTF8Encoding(false));
+        writer.Write(change(text));
+    }
+
+    /// <summary>
+    /// Enter at the end of a paragraph whose style names another for what follows, in the body, a header, a cell and a content control of it, and a footnote: the next style, the direct
+    /// properties kept (LibreOffice: one function for all, ndtxt.cxx SwTextNode::SplitContentNode, MakeNewTextNode); inside the text the same style. The same after a crash.
+    /// </summary>
+    private static void RunNextStyle()
+    {
+        static string Titled(string text) => $"<w:p><w:pPr><w:pStyle w:val=\"Q\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>";
+        static string Made(string xml) => string.Join(" ", System.Text.RegularExpressions.Regex.Matches(xml, "<w:p>.*?</w:p>").Cast<System.Text.RegularExpressions.Match>().Select(one =>
+            (System.Text.RegularExpressions.Regex.Match(one.Value, "<w:pStyle w:val=\"([^\"]+)\"") is { Success: true } id ? id.Groups[1].Value : "-") + (one.Value.Contains("<w:jc ") ? "^" : "") + string.Concat(DocxRunEditor.RunTexts(one.Value))));
+        var sample = new Sample("next-style", false);
+        WriteSections(sample.Path, false, false, Titled("top") + Table(Titled("cell"), Plain("x")) + Control(Titled("kept")) + Titled("last"), "main=m");
+        Rewrite(sample.Path, "word/document.xml", text => text.Replace("<w:body>", "<w:body>" + Titled("body")));
+        Rewrite(sample.Path, "word/styles.xml", text => text.Replace("</w:styles>", "<w:style w:type=\"paragraph\" w:styleId=\"Q\"><w:name w:val=\"Question\"/><w:next w:val=\"A\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"A\"><w:name w:val=\"Answer\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"N\"><w:name w:val=\"footnote text\"/><w:next w:val=\"A\"/></w:style></w:styles>"));
+        string header;
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(4, 0, 4, ["", ""]));
+            TestReport.Check(Made(document.BlockXmlForTest(0) + document.BlockXmlForTest(1)) == "Q^body A^", "Enter at a title's end in the body: the next style");
+            document.Undo();
+            document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(4, 4, 4, 4, "", ""), Replace(3, 4, 3, 4, "", ""), Replace(1, 4, 1, 4, "one", "two"), Replace(0, 1, 0, 1, "", "")]));
+            header = document.PartTextForTest(Main)!;
+            TestReport.Check(Made(header) == "Q^t Q^op Q^cellone A^two -x Q^kept A^ Q^last A^", $"in a header, a cell and a control the same, inside a title two titles ({Made(header)})");
+            document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(0, 0, 2, 7, "z", "")]));
+            TestReport.Check(Made(document.PartTextForTest(Main)!).StartsWith("Q^z A^ Q^ A^two -x", StringComparison.Ordinal), $"typed over from before a table into its cell's end ({Made(document.PartTextForTest(Main)!)})");
+            document.Undo();
+            document.ApplyParagraphEdit(0, new DocxParagraphInsertNote(4, WordDocumentNoteKind.Footnote));
+            document.ApplyParagraphEdit(0, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(0, 0, 0, ["n"])), new DocxNoteStep(0, new DocxParagraphReplaceRange(2, 0, 2, ["", ""]))]));
+            document.FlushJournalToDisk();
+        }
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            TestReport.Check(document.PartTextForTest(Main) == header, "the same after a crash");
+            document.SaveEdits();
+        }
+        string note = Made(sample.Parts()["word/footnotes.xml"]);
+        TestReport.Check(note.EndsWith("Nn  A", StringComparison.Ordinal), $"in a footnote too, at the end of its text and the space after its mark ({note})");
+    }
+
+    /// <summary>
+    /// The same blocks in a header and in the body (no content control: the body's ranges do not end in one yet), every range between two of their paragraphs from the start, the middle and the
+    /// end of each, deleted, typed over and made bold: the same blocks in both, but for what the body holds after them.
+    /// </summary>
+    private static void RunRangesAsInTheBody()
+    {
+        string blocks = Plain("first") + Table(Plain("a one") + Plain("a two"), Plain("b one"), Plain("c one"), "<w:p/>") + Plain("middle") + Table(Plain("e one"), Plain("f one")) + Plain("last");
+        (int Block, int Start, int Length)[] places = [(0, 0, 5), (1, 0, 5), (1, 6, 5), (1, 12, 5), (1, 18, 5), (1, 24, 0), (2, 0, 6), (3, 0, 5), (3, 6, 5), (4, 0, 4)];
+        var sample = new Sample("as-body", false);
+        WriteSections(sample.Path, false, false, blocks, "main=m");
+        Rewrite(sample.Path, "word/document.xml", text => text.Replace("<w:body>", "<w:body>" + blocks));
+        using DocxWindowedDocument document = sample.Open();
+        string Body(int added) => Short($"<w:body {W}>{string.Concat(Enumerable.Range(0, 5 + added).Select(document.BlockXmlForTest))}</w:body>");
+        int compared = 0;
+        var wrong = new List<string>();
+        void Compare(string what, int from, int at, int to, int end, Func<int, int, int, DocxParagraphEdit> edit)
+        {
+            int count = document.BlockCount;
+            string Made(Action act, Func<string> read) { try { act(); } catch (DocxEditRefusedException) { return "refused"; } string made = read(); if (document.CanUndo) document.Undo(); return made; }
+            string body = Made(() => document.ApplyParagraphEdit(places[from].Block, edit(places[from].Start + at, places[to].Block, places[to].Start + end)), () => Body(document.BlockCount - count));
+            string header = Made(() => document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [new DocxNoteStep(from, edit(at, to, end))])), () => Short(document.PartTextForTest(Main) ?? $"<w:hdr {W}>{blocks}</w:hdr>"));
+            compared++;
+            if (body != header) wrong.Add($"{what} {from}:{at}-{to}:{end}: header {header}, body {body}");
+        }
+        for (int from = 0; from < places.Length; from++)
+            for (int to = from; to < places.Length; to++)
+                foreach (int at in new[] { 0, places[from].Length / 2, places[from].Length }.Distinct())
+                    foreach (int end in new[] { 0, places[to].Length / 2, places[to].Length }.Distinct())
+                    {
+                        if (from == to && end < at) continue;
+                        Compare("deleted", from, at, to, end, (offset, block, endOffset) => new DocxParagraphReplaceRange(offset, block, endOffset, [""]));
+                        Compare("typed over", from, at, to, end, (offset, block, endOffset) => new DocxParagraphReplaceRange(offset, block, endOffset, ["Q", "R"]));
+                        if (from < to || end > at) Compare("bold", from, at, to, end, (offset, block, endOffset) => new DocxParagraphFormatRange(offset, block, endOffset, new DocxRunFormat { Bold = true }));
+                    }
+        TestReport.Check(wrong.Count == 0, $"{compared} ranges alike in a header and in the body{(wrong.Count == 0 ? "" : $", {wrong.Count} not: {string.Join("; ", wrong.Take(12))}")}");
+    }
+
+    /// <summary>A new list in a header: drawn, one step with its definition and style, continued by the next paragraph, there after a crash and in the saved file; not in a cell, as in the body.</summary>
+    private static void RunLists(bool big)
+    {
+        var sample = new Sample("lists", big);
+        WriteSections(sample.Path, big, false, Plain("1. one") + Plain("two") + Table(Plain("a"), Plain("b")) + Plain("three"), "main=m");
+        static DocxNoteStep List(int from, int to, string? list, int marker = 0) => new(from, new DocxParagraphSetFormat(to, new DocxParagraphFormat { List = list, DeleteTextStart = marker }));
+        string text;
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            int id = document.Sections[0].Headers.HeaderDefault;
+            string Drawn() => System.Text.RegularExpressions.Regex.Replace(document.RenderHeaderFooter(id)!.Html, "<[^>]*>", "|");
+            document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [List(0, 0, "number:decimal:%1.", 3)]));
+            TestReport.Check(Short(document.PartTextForTest(Main)!) == "#one|two|{a/b}|three" && Drawn().Contains("1."), $"big {big}: a marker typed becomes a numbered item ({Drawn()})");
+            document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [List(1, 4, "number:decimal:%1.")]));
+            text = document.PartTextForTest(Main)!;
+            string[] numbers = [.. System.Text.RegularExpressions.Regex.Matches(text, "<w:numId w:val=\"(\\d+)\"").Cast<System.Text.RegularExpressions.Match>().Select(match => match.Groups[1].Value)];
+            TestReport.Check(Short(text) == "#one|#two|{a/b}|#three" && numbers.Length == 3 && numbers.Distinct().Count() == 1 && Drawn().Contains("3."), $"the next ones go on in its list, those in cells stay ({Drawn()})");
+            TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [List(2, 3, "bullet:\u2022")]))) && document.PartTextForTest(Main) == text, "in cells alone it is refused");
+            TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [List(0, 0, "bullet:\u2022"), Replace(0, 0, 0, 0, "x")]))) && document.PartTextForTest(Main) == text, "and with a step after it");
+            document.Undo(); document.Undo();
+            TestReport.Check(!document.HasEdits && !Drawn().Contains("3.|"), "undone in two steps");
+            document.Redo(); document.Redo();
+            TestReport.Check(document.PartTextForTest(Main) == text, "redone");
+            document.FlushJournalToDisk();
+        }
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            TestReport.Check(document.PartTextForTest(Main) == text, "there after a crash");
+            document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [List(1, 1, "none")]));
+            TestReport.Check(Short(document.PartTextForTest(Main)!) == "#one|two|{a/b}|#three", "one taken out of the list");
+            document.SaveEdits();
+        }
+        Dictionary<string, string> saved = sample.Parts();
+        string number = System.Text.RegularExpressions.Regex.Match(saved[Main], "<w:numId w:val=\"(\\d+)\"").Groups[1].Value;
+        TestReport.Check(number.Length > 0 && saved.TryGetValue("word/numbering.xml", out string? lists) && lists.Contains($"<w:num w:numId=\"{number}\"") && saved["word/styles.xml"].Contains("\"List Paragraph\"")
+            && saved["[Content_Types].xml"].Contains("/word/numbering.xml") && saved["word/_rels/document.xml.rels"].Contains("numbering.xml"), "saved with its definition and the style of its paragraphs");
+        using (DocxWindowedDocument document = sample.Open())
+            TestReport.Check(document.RenderHeaderFooter(document.Sections[0].Headers.HeaderDefault)!.Html.Contains("2."), "and drawn when read back");
+    }
+
     private static void RunRefused(bool big)
     {
         var sample = new Sample("refused", big);
         using DocxWindowedDocument document = sample.Open();
         TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(0, new DocxEditHeaderFooter("word/header9.xml", [Replace(0, 0, 0, 0, "x")]))), $"big {big}: a part no section shows is refused");
-        TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(1, 0, 2, 0, "x")]))), "text over two cells is refused");
         TestReport.Check(Throws<DocxEditRefusedException>(() => document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(First, [Replace(0, 0, 0, 0, "x"), Replace(5, 0, 5, 0, "x")]))), "a paragraph it does not have is refused");
         TestReport.Check(!document.HasEdits && !document.CanUndo, "and nothing is changed, the step before the refused one neither");
     }
