@@ -1,0 +1,54 @@
+# What the selecting keys take in LibreOffice (scripts/libreoffice-cell-keys.py writes the last column).
+# name ; the table, between the paragraphs "before" and "after" ; the caret: a cell (> of the inner table) or paragraph, + letters ; the keys, all with Shift (all: Ctrl+A) ; what they took: a cell by row and place in it, its text in brackets when not all of it
+# The table's notation: libreoffice-pasted-cells.txt
+over the edge ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B1+2 ; right right right ; r0c1 r0c2
+and back: the first cell whole ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B1+2 ; right right right left ; r0c1
+and back again: the cell before it ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B1+2 ; right right right left left ; r0c0 r0c1
+left over the edge and back ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B2+2 ; left left left right ; r1c1
+one down and up ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B1+2 ; down up ; r0c1
+one down, up, right ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B1+2 ; down up right ; r0c1 r0c2
+from a row to the next ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; C1+2 ; right right right ; r0c0 r0c1 r0c2 r1c0 r1c1 r1c2
+over the last cell ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; C3+2 ; right right right right ; r2c2(ij)
+over the first cell ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; A1+2 ; left left left left ; r0c0(ab)
+merged: into it from the second row ; abcd|[v]efgh|ijkl/mnop|[^]|uvwx/yzab|cdef|ghij ; A2+4 ; right ; r0c0 r0c1 r1c0
+merged: through it ; abcd|[v]efgh|ijkl/mnop|[^]|uvwx/yzab|cdef|ghij ; A2+4 ; right right ; r0c0 r0c1 r0c2 r1c0 r1c2
+merged: through it and back ; abcd|[v]efgh|ijkl/mnop|[^]|uvwx/yzab|cdef|ghij ; A2+4 ; right right left left ; r0c0 r1c0
+merged: from the other side ; abcd|[v]efgh|ijkl/mnop|[^]|uvwx/yzab|cdef|ghij ; C2 ; left left ; r0c0 r0c1 r0c2 r1c0 r1c2
+merged: down from it ; abcd|[v]efgh|ijkl/mnop|[^]|uvwx/yzab|cdef|ghij ; B1+2 ; down ; r0c1 r2c1
+merged: into it from the first row ; abcd|[v]efgh|ijkl/mnop|[^]|uvwx/yzab|cdef|ghij ; A1+4 ; right right ; r0c0 r0c1 r0c2
+merged: down, then through it ; abcd|[v]efgh|ijkl/mnop|[^]|uvwx/yzab|cdef|ghij ; A1+4 ; down right right ; r0c0 r0c1 r0c2 r1c0 r1c2
+down from the last row ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B3+2 ; down ; r2c1(ef)
+down, down from the row before the last ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B2+2 ; down down ; r1c1 r2c1
+up from the first row ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B1+2 ; up ; r0c1(ef)
+wide: up into it ; [2]wide|ijkl/mnop|qrst|uvwx/yzab|[2]cdef ; B2+2 ; up ; r0c0 r1c0 r1c1
+wide: up beside it ; [2]wide|ijkl/mnop|qrst|uvwx/yzab|[2]cdef ; C2+2 ; up ; r0c1 r1c2
+wide: down from it ; [2]wide|ijkl/mnop|qrst|uvwx/yzab|[2]cdef ; A1+2 ; down ; r0c0 r1c0 r1c1
+wide: down twice ; [2]wide|ijkl/mnop|qrst|uvwx/yzab|[2]cdef ; A1+2 ; down down ; r0c0 r0c1 r1c0 r1c1 r1c2 r2c0 r2c1
+wide: down twice, up twice ; [2]wide|ijkl/mnop|qrst|uvwx/yzab|[2]cdef ; A1+2 ; down down up up ; r0c0 r0c1
+wide: up from the lower one ; [2]wide|ijkl/mnop|qrst|uvwx/yzab|[2]cdef ; B3+2 ; up ; r1c1 r1c2 r2c1
+home with cells ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B1+2 ; down home ; r0c1 r1c1
+end with cells ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B1+2 ; down end ; r0c1 r1c1
+word right, 1 ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B2+2 ; word-right ; r1c1(st)
+word left, 1 ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B2+2 ; word-left ; r1c1(qr)
+word right, 2 ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B2+2 ; word-right word-right ; r1c1 r1c2
+word left, 2 ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B2+2 ; word-left word-left ; r1c0 r1c1
+word right, 3 ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B2+2 ; word-right word-right word-right ; r1c1 r1c2 r2c1 r2c2
+word left, 3 ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B2+2 ; word-left word-left word-left ; r1c0 r1c1
+word right with cells ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B1+2 ; down word-right ; r0c1 r0c2 r1c1 r1c2 r2c1 r2c2
+word left with cells ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B1+2 ; down word-left ; r0c1 r1c1
+all, 1 ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B2+2 ; all ; r1c1
+all, 2 ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B2+2 ; all all ; r0c0 r0c1 r0c2 r1c0 r1c1 r1c2 r2c0 r2c1 r2c2
+all, 3 ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; B2+2 ; all all all ; before r0c0 r0c1 r0c2 r1c0 r1c1 r1c2 r2c0 r2c1 r2c2 after
+inner: all, 1 ; abcd|efgh,{stuv|wxyz/klmn|opqr},later|ijkl/mnop|qrst|uvwx ; >A1+2 ; all ; r0c1>r0c0
+inner: all, 2 ; abcd|efgh,{stuv|wxyz/klmn|opqr},later|ijkl/mnop|qrst|uvwx ; >A1+2 ; all all ; r0c1>r0c0 r0c1>r0c1 r0c1>r1c0 r0c1>r1c1
+inner: all, 3 ; abcd|efgh,{stuv|wxyz/klmn|opqr},later|ijkl/mnop|qrst|uvwx ; >A1+2 ; all all all ; r0c1 r0c1>r0c0 r0c1>r0c1 r0c1>r1c0 r0c1>r1c1
+inner: all, 4 ; abcd|efgh,{stuv|wxyz/klmn|opqr},later|ijkl/mnop|qrst|uvwx ; >A1+2 ; all all all all ; r0c0 r0c1 r0c1>r0c0 r0c1>r0c1 r0c1>r1c0 r0c1>r1c1 r0c2 r1c0 r1c1 r1c2
+inner: all, 5 ; abcd|efgh,{stuv|wxyz/klmn|opqr},later|ijkl/mnop|qrst|uvwx ; >A1+2 ; all all all all all ; before r0c0 r0c1 r0c1>r0c0 r0c1>r0c1 r0c1>r1c0 r0c1>r1c1 r0c2 r1c0 r1c1 r1c2 after
+from before the table, down ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; before+2 ; down ; before(fore) r0c0 r0c1 r0c2 r1c0 r1c1 r1c2 r2c0 r2c1 r2c2 after(af)
+from after the table, up ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; after+2 ; up ; before(fore) r0c0 r0c1 r0c2 r1c0 r1c1 r1c2 r2c0 r2c1 r2c2 after(af)
+from before the table, right ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; before+5 ; right right right ; before(e) r0c0 r0c1 r0c2 r1c0 r1c1 r1c2 r2c0 r2c1 r2c2 after(a)
+from after the table, left ; abcd|efgh|ijkl/mnop|qrst|uvwx/yzab|cdef|ghij ; after ; left ; r0c0 r0c1 r0c2 r1c0 r1c1 r1c2 r2c0 r2c1 r2c2
+inner: over an edge ; abcd|efgh,{stuv|wxyz/klmn|opqr},later|ijkl/mnop|qrst|uvwx ; >A1+2 ; right right right ; r0c1>r0c0 r0c1>r0c1
+inner: down out of it ; abcd|efgh,{stuv|wxyz/klmn|opqr},later|ijkl/mnop|qrst|uvwx ; >A1+2 ; down down down ; r0c1>r0c0 r0c1>r1c0
+inner: right out of it ; abcd|efgh,{stuv|wxyz/klmn|opqr},later|ijkl/mnop|qrst|uvwx ; >B2+2 ; right right right right ; r0c1>r1c1(qr)
+inner: down into it from its cell ; abcd|efgh,{stuv|wxyz/klmn|opqr},later|ijkl/mnop|qrst|uvwx ; B1+2 ; down ; r0c1(gh)

@@ -8603,6 +8603,8 @@ also takes the other columns, and the first and last cell only in part. The libr
 
 **State.** Only the two places, as now: where it was begun (M) and where it was moved to (P). Nothing says "cells": M and P in different cells of the same innermost table is cells, everywhere (page, service,
 undo, journal), as in `SwCursorShell::UpdateCursor` (crsrsh.cxx). So there is no second kind of selection to keep in step.
+Once cells were selected, P back in M's cell leaves that cell whole (`UpdateCursor` stays in table mode as long as `m_pTableCursor` exists; run): the two places are then the cell's start and end, and the page keeps M for when P
+goes on. Difference: that one cell is copied as text (LibreOffice's copy of it: not run).
 
 **Which cells** (`SwTable::CreateSelection`, swnewtable.cxx:1708; `lcl_SearchSelBox`, 1646): rows from the upper end to the lower, a merged end down to its last row; across, from the leftmost to the rightmost edge
 of both ends. With lo and hi those edges, mid = (lo + hi) / 2 in whole twips, L and R a cell's: R <= lo no; R <= hi: L >= lo, or R >= mid, or R - lo > lo - L; R > hi: L <= mid, or R - hi < hi - L; nothing of
@@ -8615,7 +8617,7 @@ from a to c the cells are a, bb, cc and Merge takes a, bb, cc and d. The service
 
 | M | P | Then |
 |---|---|---|
-| in a table | same table | the same cell: text; another: cells |
+| in a table | same table | the same cell: text, or the whole cell once others were selected; another: cells |
 | in a table | outside it, or in another table, one inside a cell included | P stays at its last place in M's table |
 | outside | in a table | P goes behind the table (moving down) or in front of it (up): the whole table is in |
 
@@ -8626,8 +8628,9 @@ Word differs: an end outside takes whole rows, and Delete then removes them.
 
 | | LibreOffice, and ours | Word, where it differs |
 |---|---|---|
-| Shift+Left / Right | inside a cell by letters; past its end to the next cell, then cell by cell | not asked |
-| Shift+Up / Down | the cell above / below at the MIDDLE of the cell left (`SwCursor::UpDown`, trvlfrm.cxx `lcl_UpDown`); from the last row it stays | not asked |
+| Shift+Left / Right | inside a cell by letters; past its end to the next cell, then cell by cell, to its start (`GoPrevNextCell`); a merged cell is left in the row it was entered from (`m_nRowSpanOffset`; run) | not asked |
+| Shift+Up / Down | the cell above / below at the MIDDLE of the cell left (`SwCursor::UpDown`, trvlfrm.cxx `lcl_UpDown`), on an edge exactly the one right of it (run); in a table inside another at the caret's own x; from the last row it stays |
+| Shift+Home / End | P moves in its cell, the cells stay (`LRMargin`; run) | not asked |
 | Shift+click, drag | P is the place under the mouse, by the table above (`SwCursorShell::SetCursor`) | |
 | Ctrl+A | the cell's text, the table, the document; from an inner table its cell, it, the outer cell, the outer table, the document (`SwWrtShell::SelAll`; run) | not asked |
 | Delete, Backspace | every selected cell emptied, its first paragraph's properties left on the one empty paragraph; cells stay (`DeleteSel`, eddel.cxx; run). A table the cell BEGINS with stays, emptied, before that paragraph; one further on goes (run) | the same but for that table, which goes (Delete); Backspace cannot be asked |
@@ -8648,7 +8651,7 @@ Word differs: an end outside takes whole rows, and Delete then removes them.
 - Whole tables inside a selection of the body are still copied as paragraphs. Find in a selection of cells goes by the text between the places, as before (LibreOffice's: not read).
 
 **Copied cells pasted** (`DocxPasteTable`, `DocxTableEditor.PastedCells.cs`; the clipboard BEGINS with a table). Read whole: fecopy.cxx `SwFEShell::Paste`, tblcpy.cxx (`InsNewTable`, `TableStructure`, `lcl_CpyBox`).
-Run: the 40 cases of test-data/cell-selection/libreoffice-pasted-cells.txt, asked by scripts/libreoffice-paste-cells.py; `--cell-selection` makes the same pastes.
+The keys: test-data/cell-selection/libreoffice-cell-keys.txt, asked by scripts/libreoffice-cell-keys.py. Pastes, run: the 40 cases of test-data/cell-selection/libreoffice-pasted-cells.txt, asked by scripts/libreoffice-paste-cells.py; `--cell-selection` makes the same pastes.
 
 | Where | Then |
 |---|---|
