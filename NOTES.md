@@ -7897,3 +7897,24 @@ together; these scenarios of the app do (`node e2e-hosted/run-linux-rig.mjs <nam
 | `DocxBlockHtmlRenderer.PlanRunLines`, `WordParagraphLineBoxes.ApplyRuns` (which runs carry a line height) | fastDocViewFormatDrawing.ts `withLineHeights`; notebookDomText.ts `joinedDrawing`, `giveLineToRuns` | `format-drawing`, `join-at-key` |
 | `DocxParagraphEditor.JoinContents` (whose look a joined paragraph has), `RunAt` (the run typed text goes into) | notebookDomText.ts `joinedDrawing`, `typeAt` | `join-at-key` |
 | `WordLastLineHtml`, `DocxBlockHtmlRenderer.AppendLastLine` | notebookDomText.ts `withLastLine`, `moveIntoBreaksRun` | `justified-break` |
+
+## A run that draws nothing has no element (2026-12-28)
+
+A w:r without text (left by a deletion, or holding only a field's marks and code, an empty w:t, a layout hint) was drawn as an empty span. In the browser that is as high as its own font size,
+so a deleted 20 pt word left its line of 11 pt text tall; and a paragraph with nothing but such a run was no empty paragraph to the page's stylesheet (`p:empty`): in the continuous view it had no line at all.
+
+| | an empty run of 20 pt at the start, in the middle, at the end of 11 pt text | alone in the paragraph (mark 11 pt) | big word deleted |
+| --- | --- | --- | --- |
+| LibreOffice 24.2 (its PDF) | the pitch of 11 pt lines (12.65 pt) | one line of 11 pt | the import makes no text portion of it (OOXMLFastContextHandler::text, DomainMapper_Impl::appendTextPortion); CalcLine goes by portions |
+| Word 16.0.17932 (scripts/word-empty-runs-probe.ps1) | 12 to 12.75 pt, as without it (its places come in steps of 0.75) | 12.75 pt | the line is 12.75 pt at once, the run is gone from its XML, a letter typed there is 11 pt |
+| here, before / now | 30.67 / 16.86 px (.docx, Chromium) | none / a line of the mark | as the empty run |
+
+Per format (`Html/WordEmptyRunHtml.cs`): .docx `RenderRun`; .odt an empty text:span (one that holds bookmarks alone leaves them). .doc and .rtf cannot have one: both open a span only for characters
+(`DocBinaryParagraphHtmlRenderer.AppendRunHtml` Flush, `RtfBlockHtmlRenderer.FlushRun`). Kept: a run opened again after the last break of a justified paragraph that ends there (that line is the run's), a span
+around a picture or a shape. The file keeps the run as it is; Word takes an emptied one away.
+
+Corpus (931 documents, HTML before and after): 34 differ, in empty elements alone. Laid out with 28 more whose headers, footers or notes have such runs, page starts move in samples/dor-hamelaktim-shabbat.docx only
+(28 of 4,428 pages differ), and the body of tdf83309.docx is 9.2 px higher (its header's field marks were of a bigger size). Against LibreOffice's PDF: 56392.docx (two empty paragraphs, 13.8 pt each there; 0 and now 18.39 px),
+fdo76098.docx (block 12: 19.8 pt with its space after; 8 and now 26.39 px). The sample book was not compared with LibreOffice.
+
+Check: `--empty-runs`.
