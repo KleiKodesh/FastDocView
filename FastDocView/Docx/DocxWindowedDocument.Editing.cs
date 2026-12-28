@@ -415,8 +415,29 @@ public sealed partial class DocxWindowedDocument
     /// (<see cref="DocxParagraphEdit.PlacesBefore"/>): asked by a key that deletes, before <see cref="CharacterLengthBeside"/>. The one there goes with a
     /// <see cref="DocxParagraphReplaceRange"/> from its place to the next. LibreOffice, delete.cxx SwWrtShell::DelLeft / DelRight: it is a character, one press takes it. Of a table only the place's row is read.
     /// </summary>
-    public DocxThingBeside ThingBeside(int blockIndex, int offset, int placesBefore, bool backward) =>
-        AtPlace(blockIndex, offset, (paragraph, at) => DocxRangeContent.Beside(paragraph, at, placesBefore, backward));
+    /// <remarks>What draws nothing is no thing beside the caret: <paramref name="placesBefore"/> is moved over it, to where the key acts (only where one stands is the paragraph drawn, to tell).</remarks>
+    public DocxThingBeside ThingBeside(int blockIndex, int offset, ref int placesBefore, bool backward)
+    {
+        int places = placesBefore;
+        DocxThingBeside thing = AtPlace(blockIndex, offset, (paragraph, at) =>
+        {
+            List<bool>? drawn = null;
+            return DocxRangeContent.Beside(paragraph, at, ref places, backward, number => (drawn ??= DrawnPlacesLocked(blockIndex, paragraph))[number]);
+        });
+        placesBefore = places;
+        return thing;
+    }
+
+    /// <summary>Of each thing in a paragraph that has a place and no length, whether anything is drawn of it: the paragraph drawn alone (a table's style is not on it).</summary>
+    private List<bool> DrawnPlacesLocked(int blockIndex, string paragraphXml)
+    {
+        System.Xml.Linq.XElement paragraph = _blockReader.Parsed(DocxNoteFields.ForDrawing(paragraphXml, isTable: false));
+        DrawAtBlockLocked(blockIndex);
+        HashSet<System.Xml.Linq.XElement> drawn = _renderer.DrawnPlaces = [];
+        try { _renderer.Render(paragraph); }
+        finally { _renderer.DrawnPlaces = null; }
+        return paragraph.Descendants().Where(one => one.Attribute(DocxRangeContent.DrawnAttribute) is not null).Select(drawn.Contains).ToList();
+    }
 
     /// <summary>How many of what counts no text and has a place stand at <paramref name="offset"/>: <see cref="DocxParagraphEdit.PlacesBefore"/> of a caret behind them all.</summary>
     public int ThingsAt(int blockIndex, int offset) => AtPlace(blockIndex, offset, DocxRangeContent.CountAt);
