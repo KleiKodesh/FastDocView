@@ -1,0 +1,14 @@
+{
+  "id": "20261228-131310-dir-31593",
+  "script": "scripts/dir.ps1",
+  "exit": 1,
+  "problem": "the script ended with exit code 1",
+  "seconds": 7.8,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52290146042",
+  "at": "2026-12-28T13:13:17Z",
+  "args": [],
+  "commit": "62d3b4ea2f6a6901996eb8cfad7dc6d20b7f0187",
+  "scriptSeconds": 7.3,
+  "files": [],
+  "leftOut": []
+}
