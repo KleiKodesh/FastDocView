@@ -8585,13 +8585,24 @@ which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::Set
   | | LibreOffice (tabfrm.cxx) | ours |
   | --- | --- | --- |
   | a page begins with a row without a letter (empty, a picture alone) | the header rows as over any row: the follow is given them whatever the row holds (`Split`, 1477) | the same: its start is a place in the table (`placeOffset`) with `repeatsHeader` (`splitStart`) |
-  | a row that may not be split and does not fit under them | a page without them; the pages after have them again (`RowFitsUnderHeadline`, `bFollowOmitsHeadline`) | the same: the next page would begin no further on, so the page is laid out again without them (`MeasuredPass.withoutHeaderRows`) |
+  | a row that may not be split and does not fit under them | a page without them; the pages after have them again (`RowFitsUnderHeadline`, `bFollowOmitsHeadline`) | the same: the next page would begin no further on, so the page is laid out again without them (`MeasuredPass.layOutInstead`) |
   | that row is the table's first | the table goes to the next page; there the header rows stay alone, and the row goes on without them (`bOmitHeadline`) | the same, with what keeps with the table before it (`measure`, `isFirstRow`) |
   | header rows higher than the page | printed once, repeated on no page (`SetRowsToRepeat(0)`, 1297), and the table stays where it stands (tdf#130639) | the same page by page: a page they leave no room on is without them. Differs where odd and even pages have different room: LibreOffice then repeats them on no page, here the higher pages have them |
 
   Work: such a page is laid out twice, no other one. Checked with nine .docx against LibreOffice's pages, which rows and whether the header row stand on each (`headerRowPagesCheck`, `make-header-row-fixtures.py`): 9 of 9 the same; before 2, with 3 on other pages
   and 4 without end. For three of the nine (`too-high*`) the pages expected are derived from the source at 9360d14, not printed by it: 24.2.7 is older and puts the row under the header rows, its foot cut off. Not run in Word.
   193 of 196 documents of `test-data` have the page starts they had; the other three are new ones of these nine.
+- Rows that all keep with the next, more of them than a page holds. Before: pages without end, each beginning with the same row (9 of 72 documents tried, `table-keep-*`). The only break the browser was free to take
+  lay after a row ABOVE the page's own start, or after its header rows.
+
+  | | LibreOffice (tabfrm.cxx) | ours |
+  | --- | --- | --- |
+  | a page is full of rows that keep | goes back over them, but not past the table's first row on that page or its header rows: then the page is filled ("loop prevention" in `Split`: `nRowCount == nRepeat && !GetIndPrev()`) | the rows above the page's start keep with the next too, so no page ends after them (`keepRowsAbove`; of a long table `PagedTableRows.markBeforePage`) |
+  | header rows, repeated or the table's own at the top of its page | the same count, `nRepeat` | kept so only where the first row under them fits (`PageStart.holdsHeader`, never stored); where it does not, as in the table above |
+  | a row of a table in a cell | never keeps (`SwRowFrame::ShouldRowKeepWithNext`: "No KeepWithNext if nested in another table") | the same, by CSS |
+
+  Differs: a keeping row of several lines that crosses the page's end is cut there; LibreOffice cuts no row that keeps (`bSplitRowAllowed` in `Split`). Work: the rows of the page's first table are gone through once a pass, and only a page
+  that begins with header rows and holds nothing else is laid out twice. Checked with three .docx printed by LibreOffice 24.2.7 (`header-rows-kept*`, `headerRowPagesCheck`): 12 of 12 the same with the nine above. Not run in Word.
   Still other than LibreOffice: a row that may not be split and is higher than a page goes to the next page before it is cut, there it is cut where it stands (`SetForceRowSplitAllowed`, 1237; TABLE-ROWS-DESIGN.md); a row of an exact height is cut by a page here, there never (`IsRowSplitAllowed`, 5928).
 - A long table (`isLongTable`: 35,000 characters) is never whole in the columns of the measuring box. Chromium keeps a table's rows once for every column it reaches; 20,000 rows of eight lines ended the page's process at 10 GB.
   It is laid out whole once, in the probe's one column, also when it begins in the middle of a pass; the box gets the rows near each page (`PagedTableRows`), with or without header rows, with footnotes too. LibreOffice: a table frame for each page with

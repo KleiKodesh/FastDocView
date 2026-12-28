@@ -5,7 +5,7 @@ import { sectionIndexAt } from './pagedGeometry'
 import { alignColumns, isLongTable, PagedTableRows, type TableColumns } from './pagedTableRows'
 import { runPast, textNodes, type TextRun } from './pagedText'
 import { fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
-import { BREAKING, buildFlow, cutsRowsAnywhere, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, isPulledOnly, placeOffset, repeatHeader, spanJoints, spanningCells, type DrawnBlock, type FlowItem, type PageStart } from './pagedFlow'
+import { BREAKING, buildFlow, cutsRowsAnywhere, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, isPulledOnly, placeOffset, headerRowsOf, keepRowsAbove, repeatHeader, spanJoints, spanningCells, type DrawnBlock, type FlowItem, type PageStart } from './pagedFlow'
 
 /**
  * The room between two pages' columns, px. Half of it belongs to the column on each side (columnsLeft): 22 inches, Word's widest
@@ -39,10 +39,11 @@ export interface MeasuredPass {
   /** The block the first page starts at that this flow does not decide (kept boxes too near it): `starts` ends before it. Absent: all decided. */
   undecidedAt?: number
   /**
-   * The pass's page begins with a table's header rows again and nothing of its row stands under them: the row does not fit there. That page as it is without them, to be laid out instead.
-   * LibreOffice leaves the header rows out on the page of such a row (tabfrm.cxx SwTabFrame::Split: RowFitsUnderHeadline, bOmitHeadline); with them, page after page began with the same row.
+   * The pass's page begins with a table's header rows (its own, or repeated) and nothing of a row stands under them: repeated, page after page would begin with the same row. The start to be laid out instead.
+   * Where the row fits under them, it went on only because it and all after it keep with the next: the page holds its header rows and is filled (`holdsHeader`). Where it does not, it is laid out without them.
+   * LibreOffice: tabfrm.cxx SwTabFrame::Split, "loop prevention" and RowFitsUnderHeadline / bOmitHeadline.
    */
-  withoutHeaderRows?: PageStart
+  layOutInstead?: PageStart
   /** The first page (in `starts`) that ends before the line of a floating object that does not fit there (pagedFloats.ts). 0: it ends so in this flow; a later one: only in a flow that begins with it. */
   floatCut?: number
   /** Footnote references per column (page), in DOM order; columns without any are absent. */
@@ -290,7 +291,7 @@ export class PagedMeasurer {
       return { first, last, height }
     })
     if (learn) this.learnHeights(geometry, sections, start, flow, spans, learn)
-    let undecidedAt: number | undefined, movedFrom = Infinity
+    let undecidedAt: number | undefined, movedFrom = Infinity, isHeaderAlone = false
     for (const [at, block] of flow.entries()) {
       if (starts.length > limit) break
       const { first, last } = spans[at]!
@@ -326,6 +327,9 @@ export class PagedMeasurer {
           const holdsMore = flow.slice(0, from).some((_, i) => spans[i]!.last === first)
           if (holdsMore) starts[starts.length - 1] = blockStart(movedFrom = Number(flow[from]!.dataset.block))
           if (holdsMore) limit = starts.length - 1
+          // the table begins its page (`!GetIndPrev()`): whether that page holds a row under them too is asked where it begins a pass (layOutInstead)
+          else if (at === 0) isHeaderAlone = true
+          else if (spans[at - 1]!.last !== first) { starts.pop(); startColumns.pop(); limit = starts.length - 1 }
         }
         // (nor in one with only a long table's first rows in it)
         if (starts.at(-1)!.repeatsHeader || (long > 0 && tableRows?.block === block)) limit = starts.length - 1
@@ -374,9 +378,14 @@ export class PagedMeasurer {
       if ((rect.width > 0 || rect.height > 0) && columnOf(rect) === column - 1) lastColumnUsed = Math.max(lastColumnUsed, Math.min(bodyHeight, rect.bottom - boxTop))
     const floatCut = cut !== null && cut < column && startColumns.includes(cut) ? startColumns.indexOf(cut) : undefined
     const second = starts[1], isStuck = start.repeatsHeader === true && second !== undefined && compareStarts(second, start) <= 0
-    const withoutHeaderRows = isStuck ? { ...start, y0: start.y0 > 0 ? start.y0 : this.rowTopAt(start, flow[0]!, sections, geometry) } : undefined
-    if (withoutHeaderRows) delete withoutHeaderRows.repeatsHeader
-    const pass: MeasuredPass = { starts, withoutHeaderRows, floatCut, footnotes, isComplete, undecidedAt, trailingBlanks, milliseconds: performance.now() - began,
+    let layOutInstead: PageStart | undefined
+    if ((isStuck || isHeaderAlone) && !start.holdsHeader && this.fitsUnderHeader(flow[0]!, start, bodyHeight)) layOutInstead = { ...start, holdsHeader: true }
+    else if (isStuck) {
+      layOutInstead = { ...start, y0: start.y0 > 0 ? start.y0 : this.rowTopAt(start, flow[0]!, sections, geometry) }
+      delete layOutInstead.repeatsHeader
+      delete layOutInstead.holdsHeader
+    }
+    const pass: MeasuredPass = { starts, layOutInstead, floatCut, footnotes, isComplete, undecidedAt, trailingBlanks, milliseconds: performance.now() - began,
       laidOutHeight: Math.max(0, column - 1) * bodyHeight + lastColumnUsed + start.y0, laidOutColumnsHeight: column * bodyHeight + start.y0 }
     this.shown = pass
     this.split = null
@@ -705,6 +714,14 @@ export class PagedMeasurer {
       const row = run && rows.find(row => row.contains(run.node))
       return row ? this.rectOf(row) : null
     }, 0) ?? 0
+  }
+
+  /** The row a page begins with under the header rows it repeats fits there. (One the page before cut splits, so it always does.) */
+  private fitsUnderHeader(block: HTMLElement, start: PageStart, bodyHeight: number): boolean {
+    if (start.y0 > 0) return true
+    const table = block.querySelector('table')!, headers = headerRowsOf(table), row = [...table.rows].slice(headers.length).find(one => !one.classList.contains('paged-row-shown-before'))
+    const heightOf = (one: HTMLElement) => [...this.rectsOf(one)].reduce((sum, rect) => sum + rect.height, 0)
+    return row !== undefined && [...headers, row].reduce((sum, one) => sum + heightOf(one), 0) <= bodyHeight + 0.5
   }
 
   /** The page last found by splitStart begins with a whole row, the table's first after its header rows. */
@@ -1087,7 +1104,8 @@ export class PagedMeasurer {
       if (this.probed?.block === block) this.clearProbe()           // (the block it is of is drawn otherwise now)
       repeatHeader(block, start)
       alignColumns(block, () => this.cssZoom)
-    } else if (standing && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
+    } else if (standing && start.y0 > 0) { block.style.marginTop = `${-start.y0}px`; keepRowsAbove(block, start) }
+    else if (standing && start.holdsHeader) keepRowsAbove(block, start)
   }
 
   /** The nearest character with a box before `offset` (up to 16 back), for a search that landed on spaces. */

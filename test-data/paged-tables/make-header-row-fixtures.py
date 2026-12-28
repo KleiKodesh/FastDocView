@@ -23,6 +23,11 @@ CASES = {
     'too-high-first': (5, [(34 if i == 1 else 1, None, i != 1, False) for i in range(1, 80)]),
     'head-too-high': (60, [(1 + i % 7, None, True, False) for i in range(1, 60)]),
     'head-over-page-top': (34, [(1 + i % 7, None, True, False) for i in range(1, 60)]),
+    # rows that keep with the next (from the first or the second row on, the last one free), more of them than a page holds: over the header row, without one, and in a table in a cell
+    # (one line each: of a row of more, LibreOffice cuts none that keeps, here the browser does. NOTES.md, "Which pages repeat the header rows")
+    'kept': (2, [(1, None, True, False, i < 120) for i in range(1, 121)]),
+    'kept-without-head': (0, [(1 + i % 3, None, True, False, 1 < i < 70) for i in range(1, 71)]),
+    'kept-nested': (2, [(1, None, True, False), [(1 + i % 3, None, True, False, 2 < i < 60) for i in range(2, 61)], (1, None, True, False)]),
     'fits-just': (5, [(31 if i % 20 == 7 else 1, None, i % 20 != 7, False) for i in range(1, 80)]),
 }
 
@@ -36,7 +41,7 @@ BY_SOURCE = {
 }
 
 
-def line(text): return f'<w:p><w:pPr><w:widowControl w:val="0"/><w:spacing w:before="0" w:after="0" w:line="360" w:lineRule="exact"/></w:pPr><w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:p>'
+def line(text, keeps=False): return f'<w:p><w:pPr>{"<w:keepNext/>" if keeps else ""}<w:widowControl w:val="0"/><w:spacing w:before="0" w:after="0" w:line="360" w:lineRule="exact"/></w:pPr><w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:p>'
 EMPTY = '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="360" w:lineRule="exact"/></w:pPr></w:p>'
 def picture(number, points):
     size = f'cx="{12700 * 60}" cy="{12700 * points}"'
@@ -52,11 +57,23 @@ def png():
 
 
 def write(name, header, rows):
-    body = ''.join(line(f'before {i}') for i in range(5)) + '<w:tbl><w:tblPr><w:tblW w:w="8000" w:type="dxa"/><w:tblBorders><w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/></w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>'
-    body += row('<w:tblHeader/>' if name == 'head-too-high' else '<w:cantSplit/><w:tblHeader/>', ''.join(line('HEAD' if i == 0 else 'more') for i in range(header)), EMPTY)
-    for number, (lines, height, splits, has_picture) in enumerate(rows, 1):
-        properties = ('' if splits else '<w:cantSplit/>') + (f'<w:trHeight w:val="{height * 20}" w:hRule="exact"/>' if height else '')
-        body += row(properties, ''.join(line(f'row{number}' if i == 0 else 'more') for i in range(lines)) or EMPTY, picture(number, height - 20) if has_picture else EMPTY)
+    table = '<w:tbl><w:tblPr><w:tblW w:w="8000" w:type="dxa"/><w:tblBorders><w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:insideH w:val="none" w:sz="0" w:space="0" w:color="auto"/><w:insideV w:val="none" w:sz="0" w:space="0" w:color="auto"/></w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>'
+    body = ''.join(line(f'before {i}') for i in range(5)) + table
+    if header:
+        body += row('<w:tblHeader/>' if name == 'head-too-high' else '<w:cantSplit/><w:tblHeader/>', ''.join(line('HEAD' if i == 0 else 'more') for i in range(header)), EMPTY)
+    def rows_of(rows, number):
+        text = ''
+        for one in rows:
+            if isinstance(one, list):
+                text += row('', table + rows_of(one, number) + '</w:tbl>' + EMPTY, EMPTY)
+                number += len(one)
+                continue
+            (lines, height, splits, has_picture), keeps = one[:4], len(one) > 4 and one[4]
+            properties = ('' if splits else '<w:cantSplit/>') + (f'<w:trHeight w:val="{height * 20}" w:hRule="exact"/>' if height else '')
+            text += row(properties, ''.join(line(f'row{number}' if i == 0 else 'more', keeps) for i in range(lines)) or EMPTY, picture(number, height - 20) if has_picture else EMPTY)
+            number += 1
+        return text
+    body += rows_of(rows, 1)
     body += '</w:tbl>' + ''.join(line(f'after {i}') for i in range(5))
     body += '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1260" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>'
     parts = {

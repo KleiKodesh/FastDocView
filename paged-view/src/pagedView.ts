@@ -2183,7 +2183,7 @@ export class PagedView {
       // what the text's blocks put on the page itself (placeOnPage): put there again by them
       for (const object of element.querySelectorAll(':scope > .paged-on-page')) object.remove()
       const decoratedBy = this.measurer.decorationKey(geometry.bodyWidth)
-      const blocks = buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined, isThumbnail ? undefined : before?.blocks ?? [], isThumbnail ? undefined : decoratedBy)
+      const blocks = buildFlow(body, items, this.layout.sections, { ...page.start, drawnTo: next }, first > 0 ? this.cache.peek(first - 1)?.html : undefined, isThumbnail ? undefined : before?.blocks ?? [], isThumbnail ? undefined : decoratedBy)
       // (before the decoration: a tab's width goes by its cell's)
       if (page.start.repeatsHeader) {
         const key = this.measurer.columnsKey(geometry.bodyWidth, this.layout.sections[sectionIndex]!), known = this.cache.columnsOf(first, key)
