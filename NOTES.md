@@ -7500,12 +7500,13 @@ Which content goes is what the command does: LibreOffice decides. How what stays
 | Bookmark with an end inside, the other inside or at the edge | goes | goes | stayed | goes |
 | Bookmark over exactly the range | goes when the range is whole paragraphs, else stays as a point | goes | stayed | LibreOffice's |
 | Bookmark with one end inside | stays, that end where the range was | the same | the same | the same |
+| Mark whose start goes with a table or paragraph, its end behind the range (or the other way round) | one place in the text moves there | the start where the range was, before the text behind it: always in order | the end first, when the range began with a table or the mark stood between blocks | Word's: in the order they stood |
 | Bookmark at a point | at the start goes, at the end stays | stays at both; inside it goes | stayed | LibreOffice's |
 | Reference mark of a heading or numbered item (`__RefHeading__`, `__RefNumPara__`) | stays when the range is in one paragraph | no such marks; `_Ref`, `_Toc` as any other | stayed | LibreOffice's |
 | Permission | read as a bookmark | as a bookmark | stayed | as a bookmark |
 | Note reference | goes with its note | goes with its note (`delete-over-note`) | went | goes |
 | Whole field | goes | goes; its text alone taken: the field stays, empty; half of it: all of it goes | refused | refused: its own piece |
-| Comment's marks | the comment goes when its end is in the range | goes when its reference mark is in the range, else it stays, its ends where the text was | stay | stay: the comments' piece |
+| Comment's marks | the comment goes when its end is in the range | goes when its reference mark is in the range, else it stays, its ends where the text was | stay | stay: the comments' piece. One wholly in a table that goes goes with it; one with a part outside that table stays whole (before: one end of it alone) |
 | Bookmark with its ends in two cells of a table that stays | not read | stays with either end in the range, and when both cells are emptied | stays | stays |
 
 Fields, comments and the bookmark over two cells: Word in run 51740000575 (scripts/word-delete-marks-probe.ps1).
@@ -7520,6 +7521,13 @@ was cut into (`SpliceRunLocked`), and its rows are read whole once when they are
 
 LibreOffice and Word part in five rows, and ours is LibreOffice's in each: the object at the range's edge, the locked control, the bookmark over exactly the range, the point at its start, the
 heading's reference mark. The file is one Word writes too: whole elements go, both ends of a mark or none.
+A pair never comes out end before start (Word 16.0.17932, scripts/word-marks-order-probe.ps1, run 52365378858): Word opens such a file without a word and drops the bookmark or permission, puts both ends of a comment where its end stood; a tracked move becomes a deletion
+and an insertion. What stays of a range is put together in the document's order: what stood before its first paragraph (`ahead`: it began with a table), that paragraph, between, the last one, `behind`. A mark that stood between
+two blocks goes into the paragraph made, where the two meet (joining them too); only what cannot stand in a paragraph (w:altChunk) is left after it. Word keeps no tracked custom XML
+range at all, also where nothing is deleted, so it says nothing about one; ours keeps it. Comments: as in the row above, asked in the second run of the script (20261228-200722, its comments with a reference).
+Different in Word, and open: text typed over such a range. Word puts it between a bookmark's or permission's start that was in the range and its end behind it (`x <start/>Q y<end/>`), and before a permission's end
+that was in the range; before a comment's or a move's start, as ours. LibreOffice leaves it outside, "Bookmarks must never grow to either side" (ndtxt.cxx `SwTextNode::Update`, i#29942), and so does ours.
+From a table's own start on Word empties the table's cells and keeps it (the start stays in its cell); ours takes the table, as before (LibreOffice not asked about this one). In Word a paragraph's own mark stays when the next one's text is only reached.
 The probe's first run (51543554663) stood still for an hour in its first case; why is not known: the same paragraphs opened, alone and all together, in the second.
 
 An offset does not say on which side of a picture an edge is: `DocxParagraphEdit.PlacesBefore` / `EndPlacesBefore` do ("The caret beside what counts no text"; none given: what is at an edge stays).
@@ -7529,7 +7537,7 @@ Tables: one without a mark is passed by its bytes, its kind is not looked up in 
 The byte pass is compiled whole at once (`CompiledWhole`): else the runtime runs its first, slow code for it through a session's first cuts ("all of it, a bookmark in each: asked" 16 -> 43 ms in
 run 51555239243, while the next shape, a third of it, had the fast one). A bookmark whose two ends are in one paragraph is paired there and then, nothing of it held on.
 
-## The caret beside what counts no text (2026-12-28, journal 18)
+## The caret beside what counts no text (2026-12-28, journal 20)
 
 A picture in the line, a note's mark, a symbol, a hyphen, a ruby, a formula, a content control or a tracked insertion has no letter in the text the offsets count, so several places share one offset.
 `DocxParagraphEdit.PlacesBefore` says which: how many of them there are before the caret, or before the start of the range replaced; `EndPlacesBefore` the same at the range's end. One count for typing, Enter, both
@@ -7571,8 +7579,9 @@ paragraph, a line, a break in a control are seen, and one press takes them (Libr
 
 **An undo or a redo tells its change** (`DocxUndoneChange.Text`, `DocxStepText`): which letters, how many things before both ends, how many it puts there. A page can not read that from the letters: a picture or a note's mark brought
 back changes none. VS Code: an undo is told as content changes (textModel.ts `_applyUndo` -> `_applyUndoRedoEdits`); LibreOffice: undobj.cxx `SwUndRng::SetPaM` keeps node and content index of both ends, a thing being a character of it.
-Among like letters the change ends where the step leaves the caret. Known where one paragraph changed, in the body or a cell; a step that only formats says "none". **Not told** (`IsKnown` false): several paragraphs, paragraphs put in or taken
-out, an Enter in a cell; there the page finds the place by the letters once the row is drawn.
+Among like letters the change ends where the step leaves the caret. Told: a change in one paragraph; one over paragraphs (typing, an Enter, a join, a delete, a paste: `OfParagraphs`), of which the paragraphs are read from both ends up to
+where they differ (5 read for 20,000 put in); in a table one for each cell, paragraphs added to it too. A step that only formats says "none". **Not told** (`IsKnown` false): changes at several places of the body (Replace All, a sort), rows, tables or
+other blocks put in or taken out, a step over paragraphs read back from the journal (its kind is not in it); there the page finds the place by the letters once the row is drawn.
 
 Known: a STYLEREF that shows a heading's text is drawn again with its own block only, not while the heading is typed in.
 

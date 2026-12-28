@@ -527,9 +527,10 @@ public sealed partial class DocxWindowedDocument
     /// An undo or a redo of a change inside a table's rows: those rows are read and the index follows as after typing there. False, and nothing done: the step is
     /// something else (whole blocks, a note's text, styles, the table's columns), <see cref="UndoOrRedoToldLocked"/> takes it.
     /// </summary>
-    private bool UndoOrRedoInTableLocked(DocxLiveBody live, DocxLiveBody.Splice? next, bool undo, Func<int?> apply, out int? block)
+    /// <param name="rowsRead">The rows, where they were read: what it does to their text is told by them, whoever takes the step.</param>
+    private bool UndoOrRedoInTableLocked(DocxLiveBody live, DocxLiveBody.Splice? next, bool undo, Func<int?> apply, out int? block, out RowsUndone? rowsRead)
     {
-        block = null;
+        (block, rowsRead) = (null, null);
         if (next is not { KeptFirst: > 0, Note: null, Texts: null } step) return false;
         // a style the step made is named in its rows alone, and one without a list counts nothing in them
         if (step.Styles is { } styles && (ChangesOthers(styles) || Array.Exists(styles, style => NamesListLocked(XElement.Parse(style.After!))))) return false;
@@ -547,21 +548,25 @@ public sealed partial class DocxWindowedDocument
         before.AsSpan(0, from).CopyTo(after);
         then.Read(0, (int)then.Length).CopyTo(after, from);
         before.AsSpan(to).CopyTo(after.AsSpan(from + (int)then.Length));
+        bool isToEnd = last == rows.RowCount - 1;
+        RowsUndone read;
+        try { rowsRead = read = new(RowsAsTable(rows, isToEnd, before), RowsAsTable(rows, isToEnd, after), rows.TextStartOf(first)); }
+        catch (DocxEditRefusedException) { return false; }
         if (ChangeOfRowsLocked(live, blockIndex, step.BlockStart, rows, first, last, before, after) is not { } change) return false;
         HoldRowsLocked(live, blockIndex, step.BlockStart, rows, first, last, before);
         _undoRedoChangedBlocks = null;
-        bool isToEnd = last == rows.RowCount - 1;
-        int textStart = rows.TextStartOf(first);
         block = apply();
         live.KeepTaken(undone: undo, null);
         IndexAfterRowsLocked(live, blockIndex, step.BlockStart, rows, change);
         if (step.Styles is not null) StylesChangedLocked(reindex: false);
         _undoRedoChange = ToldOfRowsLocked(blockIndex, change);
-        DocxTableText rowsBefore = RowsAsTable(rows, isToEnd, before), rowsAfter = RowsAsTable(rows, isToEnd, after);
-        TellCaretLocked(step, undo, () => EndOfChange(blockIndex, rowsBefore.Text, rowsAfter.Text, textStart));
-        _undoRedoText = DocxStepText.Of(blockIndex, rowsBefore, rowsAfter, _undoRedoCaret, textStart);
+        TellCaretLocked(step, undo, () => EndOfChange(blockIndex, read.Before.Text, read.After.Text, read.TextStart));
+        _undoRedoText = DocxStepText.Of(blockIndex, read.Before, read.After, _undoRedoCaret, read.TextStart);
         return true;
     }
+
+    /// <summary>The rows a step changes, as they were and as it leaves them, and where their text starts in the table's.</summary>
+    private sealed record RowsUndone(DocxTableText Before, DocxTableText After, int TextStart);
 
     /// <summary>Rows read, as the table has them; <paramref name="isToEnd"/>: its last row is among them.</summary>
     private static DocxTableText RowsAsTable(DocxTableRowIndex rows, bool isToEnd, byte[] bytes) =>

@@ -115,6 +115,7 @@ public static class DocxCaretPlacesTest
         Looks();
         InDocument(big: false);
         InDocument(big: true);
+        Told();
         Letter();
     }
 
@@ -420,15 +421,19 @@ public static class DocxCaretPlacesTest
                 bool isRight = made == expected && document.LiveIndexMatchesFreshScan(out _), isBack = true;
                 if (random.Next(2) == 0)
                 {
+                    // (as many more after it as it added)
+                    string[] Some(int more) => [.. Enumerable.Range(0, Math.Min(document.BlockCount, 12 + more)).Select(at => Placed(Letters(All(at))))];
+                    string[] with = Some(isTable ? 0 : lines.Length - 1);
                     document.Undo(out DocxUndoneChange? undone);
                     isBack = Whole() == before && undone!.Caret == new DocxCaret(block, end, sides.EndPlacesBefore);
-                    isBack &= Tells(undone!.Text, block, expected, held, lines.Length == 1);
+                    isBack &= Tells(undone!.Text, with, Some(0));
+                    string[] without = Some(0);
                     document.Redo(out DocxUndoneChange? redone);
                     // past all that was put in
                     (int line, string tail) = (block + (isTable ? 0 : lines.Length - 1), held.Substring(to));
                     caret = redone!.Caret;
-                    isBack &= Tells(redone.Text, block, held, expected, lines.Length == 1);
-                    if (lines.Length == 1) told += 2;
+                    isBack &= Tells(redone.Text, without, Some(isTable ? 0 : lines.Length - 1));
+                    told += 2;
                     string now = Placed(Letters(All(line)));
                     isBack &= caret.Block == line && PlacesOf(now).IndexOf((caret.Offset, caret.PlacesBefore ?? -1)) == now.Length - tail.Length;
                 }
@@ -466,17 +471,85 @@ public static class DocxCaretPlacesTest
         TestReport.Check(Part("word/footnotes.xml") == "axSb" && Part("word/header1.xml") == "aSx\nyPb", $"in the saved note and header: {Part("word/footnotes.xml")}, {Part("word/header1.xml").Replace("\n", "/")}");
     }
 
-    /// <summary>Whether an undo's or a redo's told change makes <paramref name="after"/> of <paramref name="before"/>, the things in it too; <paramref name="isOne"/>: it was made in one paragraph or cell, else it is not told.</summary>
-    private static bool Tells(DocxStepText step, int block, string before, string after, bool isOne)
+    /// <summary>
+    /// Whether what an undo or a redo told makes <paramref name="after"/> of <paramref name="before"/> (blocks from the document's first on), the things in it too: what is before, between and after the changes told is as it
+    /// was, and each put in the letters, the paragraphs and at its end the things it says.
+    /// </summary>
+    private static bool Tells(DocxStepText step, string[] before, string[] after)
     {
-        if (!isOne) return !step.IsKnown;
         if (!step.IsKnown) return false;
-        if (step.Change is not { } change) return before == after;
-        List<(int, int)> places = PlacesOf(before);
-        int from = places.IndexOf((change.Offset, change.PlacesBefore)), to = places.IndexOf((change.Offset + change.Length, change.EndPlacesBefore)), left = before.Length - to;
-        if (change.Block != block || from < 0 || to < from || after.Length < from + left || !after.StartsWith(before.Substring(0, from), StringComparison.Ordinal) || !after.EndsWith(before.Substring(to), StringComparison.Ordinal)) return false;
-        string put = after.Substring(from, after.Length - left - from);
-        return put.Reverse().TakeWhile(IsThing).Count() == change.Things && put.Count(atom => !IsThing(atom)) == change.Put.Length && (put.Length > 0 || to > from);
+        string was = string.Join("\n", before), now = string.Join("\n", after);
+        if (step.Changes is not { } changes) return was == now;
+        List<(int Offset, int Places)> places = PlacesOf(was);
+        int Start(int block) => before.Take(block).Sum(one => one.Count(atom => !IsThing(atom)) + 1);
+        string Letters(string text) => string.Concat(text.Select(letter => $"[{Things}]*{(letter < ' ' ? "\n" : letter.ToString())}"));
+        var expected = new StringBuilder("^");
+        int at = 0;
+        foreach (DocxChangedText change in changes)
+        {
+            int from = places.IndexOf((Start(change.Block) + change.Offset, change.PlacesBefore)), to = places.IndexOf((Start(change.EndBlock) + change.EndOffset, change.EndPlacesBefore));
+            if (from < at || to < from) return false;
+            expected.Append(was, at, from - at).Append(Letters(change.Put));
+            if (change.Lines > 1) expected.Append($"[{Things}]*\n(?:[^\n]*\n){{{change.Lines - 2}}}{Letters(change.PutLast!)}");
+            expected.Append($"[{Things}]{{{change.Things}}}");
+            at = to;
+        }
+        return Regex.IsMatch(now, expected.Append(was, at, was.Length - at).Append("$(?!\n)").ToString());
+    }
+
+    /// <summary>
+    /// What is told of an undo and a redo, wherever the change was: random edits at places among things, in paragraphs, over several of them, in and over the cells of a table (paragraphs added to a cell and taken from it
+    /// too). Each is told in whole, a change for each cell it changed; the paragraphs read for it do not grow with what was put in.
+    /// </summary>
+    private static void Told()
+    {
+        string path = Path.Combine(TestReport.OutputDirectory, "caret-places", "told.docx");
+        static string Cell(params string[] atoms) => $"<w:tc>{string.Concat(atoms.Select(Xml))}</w:tc>";
+        string table = "<w:tbl><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>" + $"<w:tr>{Cell("aPb")}{Cell("P")}</w:tr><w:tr>{Cell("ab", "NPa")}{Cell("SS")}</w:tr><w:tr>{Cell("")}{Cell("aS", "P", "b")}</w:tr></w:tbl>";
+        string[] blocks = [Xml("aP"), Xml("Pa"), Xml(""), Xml("aSNb"), table, Xml("P"), Xml("P"), Xml("ab"), Xml("ab")];
+        var random = new Random(20261229);
+        int told = 0, over = 0, cells = 0, wrong = 0, refused = 0;
+        using (DocxWindowedDocument document = Open(path, blocks, Xml("a"), Xml("a")))
+        {
+            string All(int block) => document.BlockXmlForTest(block);
+            string[] Now() => [.. Enumerable.Range(0, document.BlockCount - 1).Select(block => Placed(Letters(All(block))))];
+            bool IsTable(int block) => All(block).StartsWith("<w:tbl", StringComparison.Ordinal);
+            for (int round = 0; round < 1500 && wrong < 5; round++)
+            {
+                string[] before = Now();
+                int block = random.Next(before.Length), end = IsTable(block) ? block : Math.Min(before.Length - 1, block + random.Next(3));
+                for (int at = block; at <= end; at++) if (end > block && IsTable(at)) end = block;
+                List<(int Offset, int Places)> starts = PlacesOf(before[block]), ends = PlacesOf(before[end]);
+                int from = random.Next(starts.Count), to = random.Next(end == block ? from : 0, ends.Count);
+                if (random.Next(3) == 0 && end == block) to = from;
+                string[] lines = before.Length > 14 || random.Next(2) == 0 ? [""] : new string[][] { ["a"], ["", ""], ["a", ""], ["ab", "c", "a"], ["", "", ""] }[random.Next(5)];
+                if (from == to && end == block && lines is [""]) continue;
+                try { document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(starts[from].Offset, end, ends[to].Offset, lines) { PlacesBefore = starts[from].Places, EndPlacesBefore = ends[to].Places }); }
+                catch (DocxEditRefusedException) { refused++; continue; }
+                string[] after = Now();
+                if (after.SequenceEqual(before)) continue;
+                document.Undo(out DocxUndoneChange? undone);
+                bool isBack = Now().SequenceEqual(before);
+                document.Redo(out DocxUndoneChange? redone);
+                bool isRight = isBack && Tells(undone!.Text, after, before) && Tells(redone!.Text, before, after);
+                told += 2;
+                if (end > block || lines.Length > 1) over++;
+                if (undone!.Text.Changes is { Length: > 1 }) cells++;
+                if (isRight) continue;
+                wrong++;
+                static string Say(DocxUndoneChange? made) => made!.Text.Changes is { } all ? string.Join(", ", all) : made.Text.IsKnown ? "nothing" : "not known";
+                TestReport.Check(false, $"[{string.Join("|", before)}] block {block} place {from} to block {end} place {to}, {lines.Length} lines: [{string.Join("|", after)}]; undone: {Say(undone)}; redone: {Say(redone)}".Replace("\n", "/"));
+            }
+        }
+        TestReport.Check(wrong == 0 && over > 500 && cells > 20, $"{told} undos and redos told what they did to the text, {over} edits of them over paragraphs, {cells} over cells ({refused} refused)");
+
+        // read at the two ends alone
+        int read = 0;
+        string[] many = [.. Enumerable.Repeat(Xml("a"), 20000)];
+        string Read(string[] from, int at) { read++; return from[at]; }
+        string[] few = [Xml("aP"), Xml("Pb")], long_ = [Xml("aP"), .. many, Xml("Pb")];
+        DocxStepText put = DocxStepText.OfParagraphs(7, 2, at => Read(few, at), long_.Length, at => Read(long_, at), new DocxCaret(7 + 20000, 1, 0));
+        TestReport.Check(put.Changes is [{ Block: 7, Offset: 1, EndBlock: 7, EndOffset: 1, PlacesBefore: 1, EndPlacesBefore: 1, Lines: 20001 }] && read <= 8, $"20,000 paragraphs put between two: {put.Changes?[0]}, {read} paragraphs read");
     }
 
     /// <summary>Backspace takes a variation selector with its letter, Delete the letter alone (delete.cxx SwWrtShell::DelLeft, DelRight).</summary>

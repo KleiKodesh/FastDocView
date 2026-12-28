@@ -19,8 +19,9 @@ public sealed partial class DocxWindowedDocument
     /// step's own bytes: the piece tree counts the blocks before them (O(log n)) and how many blocks the step added - whatever way
     /// the index follows, and for a step taken over from before a save too.
     /// </summary>
+    /// <param name="rows">The rows of a table it changes, where they were read.</param>
     /// <param name="tellsCaret">False for one change of a step of several: the step tells the caret once, for all of them.</param>
-    private int? UndoOrRedoToldLocked(DocxLiveBody live, DocxLiveBody.Splice? splice, bool undo, Func<int?> apply, bool tellsCaret = true)
+    private int? UndoOrRedoToldLocked(DocxLiveBody live, DocxLiveBody.Splice? splice, bool undo, Func<int?> apply, RowsUndone? rows = null, bool tellsCaret = true)
     {
         _undoRedoChange = null;
         _undoRedoChangedBlocks = null;
@@ -43,10 +44,17 @@ public sealed partial class DocxWindowedDocument
         if (result is not { } caretBlock) return null;
         if (tellsCaret) TellCaretLocked(step, undo, () => EndOfChange(caretBlock, textBefore, CaretTextLocked(caretBlock)));
         _undoRedoChange = AfterChangeLocked(live, telling, _undoRedoChangedBlocks);
-        _undoRedoText = now.Length == 0 && then.Length == 0 ? DocxStepText.None : live.Tree.BlockCount != countBefore ? DocxStepText.Unknown
-            : before is not null && ParagraphXmlLocked(first) is { } after ? DocxStepText.Of(first, before, after, tellsCaret ? _undoRedoCaret : null) : DocxStepText.Of(step.Step.Kind);
+        _undoRedoText = now.Length == 0 && then.Length == 0 ? DocxStepText.None
+            : before is not null && live.Tree.BlockCount == countBefore && ParagraphXmlLocked(first) is { } after ? DocxStepText.Of(first, before, after, tellsCaret ? _undoRedoCaret : null)
+            : rows is not null && first == oldLast && live.Tree.BlockCount == countBefore ? DocxStepText.Of(first, rows.Before, rows.After, tellsCaret ? _undoRedoCaret : null, rows.TextStart)
+            : DocxStepText.IsAtOnePlace(step.Step.Kind) ? TextOfRuns() : live.Tree.BlockCount != countBefore ? DocxStepText.Unknown : DocxStepText.Of(step.Step.Kind);
         return result;
 
+        DocxStepText TextOfRuns()
+        {
+            DocxRunBlocks were = new(now), are = new(then);
+            return DocxStepText.OfParagraphs(first, were.Count, were.Xml, are.Count, are.Xml, tellsCaret ? _undoRedoCaret : null);
+        }
         static int Clamped(int block, int count) => Math.Max(0, Math.Min(block, count - 1));
     }
 

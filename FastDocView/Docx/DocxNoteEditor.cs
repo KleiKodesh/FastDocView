@@ -524,10 +524,9 @@ public static class DocxNoteEditor
     /// <param name="afterEnd">As <see cref="DocxParagraphEditor"/>'s: a paragraph split off at another's end, in its next style.</param>
     internal static IReadOnlyList<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangePlaces places = default, Func<string, string>? afterEnd = null)
     {
-        string gaps = "";
         (string first, string mark) = WithoutOwnMark(paragraphs[0]);
-        if (mark.Length == 0) return DocxParagraphEditor.ReplaceRange(paragraphs, ref gaps, offset, endOffset, lines, false, false, afterEnd, places);
-        List<string> edited = DocxParagraphEditor.ReplaceRange([first, .. paragraphs.Skip(1)], ref gaps, offset, endOffset, lines, false, false, afterEnd, places);
+        if (mark.Length == 0) return DocxParagraphEditor.ReplaceRange(paragraphs, offset, endOffset, lines, false, false, afterEnd, places);
+        List<string> edited = DocxParagraphEditor.ReplaceRange([first, .. paragraphs.Skip(1)], offset, endOffset, lines, false, false, afterEnd, places);
         edited[0] = WithOwnMark(edited[0], mark);
         return edited;
     }

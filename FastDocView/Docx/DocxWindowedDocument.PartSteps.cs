@@ -491,7 +491,7 @@ public sealed partial class DocxWindowedDocument
         DocxLiveBody.Splice[] step = undo ? live.NextUndoStep : live.NextRedoStep;
         if (step.Length == 0) return null;
         if (step.Length == 1 && !step[0].ChangesPartsOnly)
-            return UndoOrRedoInTableLocked(live, step[0], undo, Apply, out int? inTable) ? inTable : UndoOrRedoToldLocked(live, Next(), undo, Apply);
+            return UndoOrRedoInTableLocked(live, step[0], undo, Apply, out int? inTable, out RowsUndone? inRows) ? inTable : UndoOrRedoToldLocked(live, Next(), undo, Apply, inRows);
         // the caret: where the change that was named says, else at the first block changed
         static bool HasBlocks(DocxLiveBody.Splice change) => !change.ChangesNoBlocks && !change.ChangesStylesOnly;
         int caretAt = 0;
@@ -523,7 +523,7 @@ public sealed partial class DocxWindowedDocument
                 foreach (DocxLiveBody.Splice change in step)
                 {
                     if (change.ChangesPartsOnly || change.ChangesStylesOnly) { UndoOrRedoLocked(live, change, undo, Apply); continue; }
-                    if (!UndoOrRedoInTableLocked(live, undo ? live.NextUndo : live.NextRedo, undo, Apply, out _)) UndoOrRedoToldLocked(live, Next(), undo, Apply, tellsCaret: false);
+                    if (!UndoOrRedoInTableLocked(live, undo ? live.NextUndo : live.NextRedo, undo, Apply, out _, out RowsUndone? rows)) UndoOrRedoToldLocked(live, Next(), undo, Apply, rows, tellsCaret: false);
                     // (set or cleared by both of the calls above: never the one of the change before)
                     if (_undoRedoChange is not { } made) continue;
                     DocxBlocksChange.Add(told, made);
