@@ -12,10 +12,19 @@ internal static class WordEmptyRunHtml
 {
     private const string BookmarkOpen = "<span class=\"bookmark\"", BookmarkClose = "></span>";
 
-    /// <summary>Whether the html ends with <paramref name="openTags"/>: nothing was drawn in the elements they opened.</summary>
-    public static bool EndsWith(StringBuilder html, string openTags)
+    /// <summary>Where the marks begin that end the html, of what draws nothing but has a place in the text (DocxBlockHtmlRenderer.PlaceElement): they are nothing drawn. The html's end without any.</summary>
+    public static int PlacesAtEnd(StringBuilder html)
     {
-        int at = html.Length - openTags.Length;
+        for (int at = html.Length; ;)
+            if (at >= WordLastLineHtml.PlaceClose.Length && Matches(html, at - WordLastLineHtml.PlaceClose.Length, WordLastLineHtml.PlaceClose)) at -= WordLastLineHtml.PlaceClose.Length;
+            else if (at >= WordLastLineHtml.PlaceOpen.Length && Matches(html, at - WordLastLineHtml.PlaceOpen.Length, WordLastLineHtml.PlaceOpen)) at -= WordLastLineHtml.PlaceOpen.Length;
+            else return at;
+    }
+
+    /// <summary>Whether <paramref name="openTags"/> end the html at <paramref name="end"/>: nothing was drawn in the elements they opened.</summary>
+    public static bool EndsWith(StringBuilder html, int end, string openTags)
+    {
+        int at = end - openTags.Length;
         return at >= 0 && Matches(html, at, openTags);
     }
 
