@@ -335,6 +335,9 @@ internal static class DocxExpressionFindTest
         }
         var section = Made(Control(Paragraph("ab") + Paragraph("cd", properties: Section) + Paragraph("ef")), @"\n", " ");
         TestReport.Check(section.Text == "ab cd/ef" && section.Outcome is { Replaced: 1, LeftOutMatches: 1 } && section.Xml.Contains("sectPr"), $"a section that ends in a content control: {section.Text}, {section.Outcome.Replaced} replaced, {section.Outcome.LeftOutMatches} left out");
+        // a paragraph without text that holds a mark: the end of the match before comes in at its start, the next one begins at its end
+        var mark = Made(Table($"<w:tr>{Cell(Paragraph("") + Control(Paragraph("", after: "<w:r><w:commentReference w:id=\"4\"/></w:r>") + "<w:sdt/>" + Paragraph("cd")))}</w:tr>"), @"\n", @"y\nz");
+        TestReport.Check(mark.Text == "y/zy/zcd" && mark.Outcome.Replaced == 2 && mark.Xml.Contains("commentReference"), $"new text at both ends of a paragraph that is a mark alone: {mark.Text}, {mark.Outcome.Replaced} replaced; {mark.Xml}");
         // over the end of the paragraph that ends one, from a control on: left as anywhere else
         DocxFindReplaceTest.WritePackage(path, Control(Paragraph("ab")) + Paragraph("", properties: Section) + Paragraph("ef"));
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))

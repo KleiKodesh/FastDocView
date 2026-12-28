@@ -1607,7 +1607,8 @@ public sealed partial class DocxWindowedDocument
                     for (int line = 0, end = at; line < lines.Length - 1; line++) splits.Add(end += lines[line].Length);
                     string text = lines.Length == 1 ? lines[0] : string.Concat(lines);
                     if (to == change.Offset && text.Length == 0) continue;
-                    if (atEnd is null || change.Offset < length) places.Add((change.Offset, to, text));
+                    // (only the last one can be the text at the end: in a paragraph without text the one before it is at the same place)
+                    if (atEnd is null || k < here.Count - 1) places.Add((change.Offset, to, text));
                     if (text.Length > 0) made.Add((at - start, text.Length));
                     now += text.Length - (to - change.Offset);
                 }
