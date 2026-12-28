@@ -58,7 +58,7 @@ jobs:
       - name: Random documents with long notes on small pages - every page takes something, nothing lost
         if: ${{ !cancelled() && matrix.run.breaks }}
         shell: bash
-        run: cd paged-view && node playwright/noteLinesCheck.mjs --seed 81 --count 100
+        run: cd paged-view && node playwright/noteLinesCheck.mjs --seed 80 --count 101
       - name: A page that ends before a picture's line - letters, copy and caret as before
         if: ${{ !cancelled() && matrix.run.breaks }}
         shell: bash

@@ -5876,7 +5876,13 @@ ended by luck). There is no counter: `footnoteFixpoint` (`firstLine`) gives the 
   the columns keep their height and the note is cut (`columnsBottom`). 5 pages, LibreOffice 5.
 - The line kept with a note's line ("keeps its next line", below) was read half a pixel short and went on.
 - A page may still be more than two thirds empty where a line and its note go on: no line of the note fits, a note already waits, or widow control moves the line. LibreOffice does the same (five .fodt, page for page).
-- Not repaired: a text line with a picture higher than the body the notes leave is cut at the page's foot (Chromium 131; in columns 147 too).
+- A line higher than the body the notes leave. LibreOffice keeps a fifth of the page for the text (a twentieth in files from Word, ftnfrm.cxx `SwFootnoteBossFrame::GetVarSpace`) and draws a higher line over the notes
+  (measured: a picture of 120 and of 200 pt in a page of 400, its word in the row of a note's third line); here the note is cut sooner and the line stands whole (named difference). In columns that holds for the first line of each
+  column of the page too (`highLineOfLaterColumns`): it goes to no further page, and was cut.
+- Chromium 131 cuts a line higher than its column in pieces over the next columns (147 leaves it whole), so its letters stood in a later column than it begins in, and the next page began a column's height too low for each
+  (`splitStart`, `isLineInPieces`). A note that fits by half a pixel takes nothing of the text's line: 131 cut a line of 16 px in a page of 15.5.
+- A page that begins with a picture alone in its line, the text after it in a later column or page, began at that text, in both browsers and without any note: the picture was on no page.
+- Still so: a line higher than the whole page is cut at its foot.
 
 Real Word, asked where page 2 begins (`scripts/word-note-pages-probe.ps1`, compatibility mode 12): lines-1, -2, -4 and c as LibreOffice and we. Different, and we follow LibreOffice: lines-3 P004 (P006), lines-5 P004 (P005),
 lines-6 P003 (P007), lines-7 P004 (P005), e P003 (P004), m1 P013 (P012). Which page holds which part of a note Word's API does not say (`Information` gives a whole note its mark's page).

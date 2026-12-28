@@ -55,10 +55,14 @@ const openPage = async () => {
       const separator = chance(0.4) ? `<p style="margin:0 0 ${whole(0, 30)}px"><span style="display:inline-block;width:100px;border-top:1px solid"></span></p>` : null
       return { blocks, room, section, header, separator, minimum: chance(0.5) ? 0.05 : 0.2 }
     }
+    // pages of 100 px without a note: a picture alone in its line, the text after it on the page after that (it was on no page)
+    const alone = [80, 95].map(height => `<p>${['A', 'P', 'B', 'C'].map(word => word === 'P' ? `<img alt="" data-word="P" style="width:20px;height:${height}px;vertical-align:bottom" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E">` : `<span data-word="${word}">${word}</span>`).join('<br>')}</p>`)
+    const aloneDocument = html => ({ blocks: [{ html }, { html: '<p><span data-word="Z">Z</span></p>' }], room: 100, header: null, separator: null, minimum: 0.2, section: { ...DEFAULT_SECTION, pageWidthTwips: 9000, textWidthTwips: 7000,
+      columnLeftTwips: 1000, topMarginTwips: 720, bottomMarginTwips: 720, headerDistanceTwips: 0, footerDistanceTwips: 0, pageHeightTwips: 1500 + 1440 } })
     let view = null
     window.checkDocument = async seed => {
       view?.dispose()
-      const host = document.getElementById('pages'), sheet = document.getElementById('sheet'), made = makeDocument(seed), { blocks } = made
+      const host = document.getElementById('pages'), sheet = document.getElementById('sheet'), made = seed <= 0 ? aloneDocument(alone[-seed]) : makeDocument(seed), { blocks } = made
       host.replaceChildren()
       const weights = Int32Array.from(blocks, ({ html }) => html.replace(/<[^>]*>/g, '').length)
       view = new PagedView(host, {
@@ -131,7 +135,7 @@ const openPage = async () => {
 }
 try {
   let page = await openPage()
-  for (let seed = first; seed < first + count; seed++) {
+  for (const seed of [...(only === null ? [0, -1] : []), ...Array.from({ length: count }, (_, i) => first + i)]) {
     // (a layout that never answers cannot be closed: a new page goes on)
     const seen = await Promise.race([page.evaluate(seed => window.checkDocument(seed), seed).catch(error => ({ wrong: [String(error).slice(0, 200)], pages: 0, notes: 0, cuts: 0 })), new Promise(resolve => setTimeout(() => resolve(null), 40000))])
     pages += seen?.pages ?? 0; notes += seen?.notes ?? 0; cuts += seen?.cuts ?? 0

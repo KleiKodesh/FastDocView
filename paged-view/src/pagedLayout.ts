@@ -1057,7 +1057,9 @@ export class PagedLayout {
         const { block, ordinal, from } = note
         if (carry.length > 0) { carry.push({ block, ordinal, shown: from }); return false }
         const room = full - Math.max(minimum, firstLine, bottom) - separator - used
-        if (note.height <= room + 0.5) { notes.push({ block, ordinal, from }); used += note.height; return true }
+        // (what fits by half a pixel takes none of the text's lines: Chromium 131 cuts a line of 16 px in a page of 15.5)
+        const take = (height: number) => { used += Math.min(height, Math.max(0, full - Math.max(firstLine, bottom) - separator - used)) }
+        if (note.height <= room + 0.5) { notes.push({ block, ordinal, from }); take(note.height); return true }
         // cut after the last line that fits; the room under it is the body's (the notes' container is as high as its notes, at the page's foot)
         const lines = linesOf(block, ordinal)
         let fitting = 0, end = 0
@@ -1071,8 +1073,8 @@ export class PagedLayout {
           end = line > from + 0.5 ? line : Math.min(lines[fitting]?.end ?? Infinity, from + Math.max(0, full - firstLine - separator))
         }
         const shown = end > from + 0.5 ? end - from : 0
-        if (shown > 0 && end >= lines.at(-1)!.end) { notes.push({ block, ordinal, from }); used += shown; return true }
-        if (shown > 0) { notes.push({ block, ordinal, from, to: from + shown }); used += shown }
+        if (shown > 0 && end >= lines.at(-1)!.end) { notes.push({ block, ordinal, from }); take(shown); return true }
+        if (shown > 0) { notes.push({ block, ordinal, from, to: from + shown }); take(shown) }
         carry.push({ block, ordinal, shown: from + shown })
         return shown > 0
       }
@@ -1121,7 +1123,14 @@ export class PagedLayout {
       if (least !== undefined) {
         firstLine = Math.min(full, least)
         const room = place([], full).body
-        if (room > height + 0.5) { height = room; continue }
+        if (room > height + 0.01) { height = room; continue }
+      }
+      // a column after the page's first begins with a line higher than the body: it goes to no further page, so the body holds it whole too
+      const high = height < full - 0.5 ? Math.min(full, this.measurer.highLineOfLaterColumns(geometry, height)) : 0
+      if (high > firstLine + 0.5) {
+        firstLine = high
+        const room = place([], full).body
+        if (room > height + 0.01) { height = room; wider = null; continue }
       }
       let placed = place(references, height)
       // nothing of the text stays above the line that was to go on: it stays too. Or a line with a note went on, in a later column, since the columns before it did not fit above the note: they keep their
