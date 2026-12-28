@@ -5944,6 +5944,10 @@ with all its rows (`PagedMeasurer.probeBlock`).
   a shape or text box of a .docx it leaves, cut at the edge; in the .doc and .rtf it moves them up too.
   Higher than the paper: from the paper's head on, cut at its foot, the text beside it on the same page (LibreOffice cuts a shape of a .docx from its anchor's line). In a column: the same, the anchor's line stays. Its letter in the paragraph's second part: at the
   head of that page. In a cell: the row goes to the next page with it (LibreOffice with layoutInCell off: the row stays and a picture is moved up).
+- Moved up, it makes the lines beside it narrower and more, and its own line goes down with them (`full_cases`, 42 cases of real Word and LibreOffice, 2026-12-28). While that line still ends on the page all stays so; where it does
+  not, the page ends before that line, the lines above have their whole width again, and the object begins the next page with its line. Both programs, Word where no mode is named (LibreOffice: objectformattertxtfrm.cxx
+  `CheckMovedFwdCondition`, `DoFormatObj`; `SwLayouter::InsertMovedFwdFrame` keeps the line from coming back, flowfrm.cxx `SwFlowFrame::MoveBwd`). 450 pt high, full lines: with 38 lines before it Word still moves it up, with 40 not; LibreOffice with 41, with 42 not,
+  as Word's lines beside it hold less. Mode 15: Word ends the page before the line at once; LibreOffice as in the others.
 - An object with text above and below only (wrapTopAndBottom) that does not fit: its line goes to the next page with it, in both programs (16 to 45 lines before it), never up beside the lines above. With an offset (60 pt, 100 high) that ends past the paper: moved
   up to the paper's edge, its line stays. In columns Word leaves its line in column 1 and the object at the paper's foot, LibreOffice takes both to column 2.
 - All of the above is a document that names no compatibility mode, and in Word mode 14 too (all 90 .docx cases asked again, `--mode 14`: the same places). In mode 15 (Word 2013 and later; `--mode 15`, `*-mode15`) Word keeps an object with text beside it in

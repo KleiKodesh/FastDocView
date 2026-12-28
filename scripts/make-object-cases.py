@@ -37,8 +37,9 @@ def table(*cells, heading=''):
     return ('<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>' + f'<w:gridCol w:w="{width}"/>' * len(cells) + '</w:tblGrid><w:tr>'
             + ''.join(f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>{cell}</w:tc>' for cell in cells) + '</w:tr></w:tbl>').replace('<w:tr>', (f'<w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc><w:tcPr><w:tcW w:w="6000" w:type="dxa"/><w:gridSpan w:val="{len(cells)}"/></w:tcPr>{heading}</w:tc></w:tr>' if heading else '') + '<w:tr>', 1)
 
+low, high = (8000, 8000), (11900, 15960)
 def cases():
-    low, high = (8000, 8000), (11900, 15960)
+    yield from full_cases()
     for kind in ('front', 'behind'):
         for down, height in ((40, 60), (60, 100), (140, 60), (-400, 60)): yield f'{kind}-low-{down}', low, lines(0, 15) + paragraph('ANCHOR', thing(kind, down, height)) + lines(16, 50)
         for down in (0, 60, 100, -100, -200):
@@ -65,6 +66,13 @@ def cases():
         yield f'{kind}-start-0', high, lines(0, 40) + paragraph(LONG, before=thing(kind, 0, 450)) + lines(41, 100)
         for in_cell in (0, 1): yield f'{kind}-cell{in_cell}-0', high, lines(0, 30) + table(paragraph('ANCHOR', thing(kind, 0, 450, 100, in_cell)), paragraph('two')) + lines(31, 100)
         yield f'{kind}-columns-0', high, lines(0, 27) + paragraph('ANCHOR', thing(kind, 0, 450, 20)) + lines(28, 150) + COLUMNS
+
+# full lines above the object: moved up it makes them narrower and more, and its own line goes down with them, perhaps over the page's end (46 lines a page). <lines before it>, height
+FULL = lambda i: paragraph(f'P{i} ' + 'some words that fill the line up to its end and go on ' * 9)                                                                        # five lines, six beside it
+def full_cases():
+    for height in (450, 150):
+        for before in (20, 30, 35, 38, 40, 41, 42, 43, 44, 45): yield f'full-{before}-{height}', high, ''.join(FULL(i) for i in range(before // 5)) + lines(0, before % 5) + paragraph('ANCHOR', thing('pic', 0, height)) + lines(50, 60) + ''.join(FULL(i) for i in range(20, 30))
+    yield 'full-two-300', high, ''.join(FULL(i) for i in range(6)) + paragraph('ANCHOR', thing('pic', 0, 300)) + lines(0, 8) + paragraph('SECOND', thing('pic', 0, 200, 250)) + lines(50, 60)      # two objects, the second one lower
 
 # .rtf: what \\shpleft / \\shptop count from when the words (\\shpbx*, \\shpby*) and the properties (posrelh, posrelv) differ, and which of \\shpfblwtxt and fBehindDocument tells the layer
 def rtf_cases():
