@@ -101,11 +101,21 @@ jobs:
       # framed paragraphs in headers and footers, and the body under them, stand where Word prints them (WordParagraphFrame)
       - name: Framed paragraphs
         if: ${{ !cancelled() && matrix.part == 0 }}
-        run: python scripts/make-frame-cases.py frame-cases && cd paged-view && node playwright/framesCheck.mjs ../frame-cases && node playwright/framesCheck.mjs ../test-data/word-frames/doc playwright/frames-word-doc.json && node playwright/framesCheck.mjs ../test-data/word-frames/rtf playwright/frames-word-rtf.json
+        run: |
+          # the two checks need a document server up; it ends with the step
+          (cd FastDocView.DevServer && exec bin/Release/net10.0/FastDocView.DevServer > /dev/null 2>&1) & server=$!
+          trap 'kill $server' EXIT
+          for i in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:5188/ && break; sleep 0.5; done
+          python scripts/make-frame-cases.py frame-cases && cd paged-view && node playwright/framesCheck.mjs ../frame-cases && node playwright/framesCheck.mjs ../test-data/word-frames/doc playwright/frames-word-doc.json && node playwright/framesCheck.mjs ../test-data/word-frames/rtf playwright/frames-word-rtf.json
       # text effects (WordArt) stand where Word prints them (WordOfficeArtFontwork, paged-view/src/fontwork.ts)
       - name: Text effects
         if: ${{ !cancelled() && matrix.part == 0 }}
-        run: python scripts/make-fontwork-cases.py fontwork-cases.docx && cd paged-view && node playwright/fontworkCheck.mjs ../fontwork-cases.docx
+        run: |
+          # the two checks need a document server up; it ends with the step
+          (cd FastDocView.DevServer && exec bin/Release/net10.0/FastDocView.DevServer > /dev/null 2>&1) & server=$!
+          trap 'kill $server' EXIT
+          for i in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:5188/ && break; sleep 0.5; done
+          python scripts/make-fontwork-cases.py fontwork-cases.docx && cd paged-view && node playwright/fontworkCheck.mjs ../fontwork-cases.docx
       - name: The same documents at the other commit
         if: ${{ !cancelled() && inputs.float_base }}
         run: |
