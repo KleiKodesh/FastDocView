@@ -41,6 +41,7 @@ public static class DocxHeaderFooterEditTest
         RunRanges();
         RunRangeEdges();
         RunRangesAsInTheBody();
+        RunNextStyle();
         RunCost();
         RunManySections();
         RunForWord();
@@ -845,6 +846,54 @@ public static class DocxHeaderFooterEditTest
             && !document.HasEdits, "a place outside the paragraph is refused, nothing changed");
     }
 
+    private static void Rewrite(string path, string part, Func<string, string> change)
+    {
+        using ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Update);
+        string text;
+        using (var reader = new StreamReader(zip.GetEntry(part)!.Open())) text = reader.ReadToEnd();
+        zip.GetEntry(part)!.Delete();
+        using var writer = new StreamWriter(zip.CreateEntry(part).Open(), new UTF8Encoding(false));
+        writer.Write(change(text));
+    }
+
+    /// <summary>
+    /// Enter at the end of a paragraph whose style names another for what follows, in the body, a header, a cell and a content control of it, and a footnote: the next style, the direct
+    /// properties kept (LibreOffice: one function for all, ndtxt.cxx SwTextNode::SplitContentNode, MakeNewTextNode); inside the text the same style. The same after a crash.
+    /// </summary>
+    private static void RunNextStyle()
+    {
+        static string Titled(string text) => $"<w:p><w:pPr><w:pStyle w:val=\"Q\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>";
+        static string Made(string xml) => string.Join(" ", System.Text.RegularExpressions.Regex.Matches(xml, "<w:p>.*?</w:p>").Cast<System.Text.RegularExpressions.Match>().Select(one =>
+            (System.Text.RegularExpressions.Regex.Match(one.Value, "<w:pStyle w:val=\"([^\"]+)\"") is { Success: true } id ? id.Groups[1].Value : "-") + (one.Value.Contains("<w:jc ") ? "^" : "") + string.Concat(DocxRunEditor.RunTexts(one.Value))));
+        var sample = new Sample("next-style", false);
+        WriteSections(sample.Path, false, false, Titled("top") + Table(Titled("cell"), Plain("x")) + Control(Titled("kept")) + Titled("last"), "main=m");
+        Rewrite(sample.Path, "word/document.xml", text => text.Replace("<w:body>", "<w:body>" + Titled("body")));
+        Rewrite(sample.Path, "word/styles.xml", text => text.Replace("</w:styles>", "<w:style w:type=\"paragraph\" w:styleId=\"Q\"><w:name w:val=\"Question\"/><w:next w:val=\"A\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"A\"><w:name w:val=\"Answer\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"N\"><w:name w:val=\"footnote text\"/><w:next w:val=\"A\"/></w:style></w:styles>"));
+        string header;
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(4, 0, 4, ["", ""]));
+            TestReport.Check(Made(document.BlockXmlForTest(0) + document.BlockXmlForTest(1)) == "Q^body A^", "Enter at a title's end in the body: the next style");
+            document.Undo();
+            document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(4, 4, 4, 4, "", ""), Replace(3, 4, 3, 4, "", ""), Replace(1, 4, 1, 4, "one", "two"), Replace(0, 1, 0, 1, "", "")]));
+            header = document.PartTextForTest(Main)!;
+            TestReport.Check(Made(header) == "Q^t Q^op Q^cellone A^two -x Q^kept A^ Q^last A^", $"in a header, a cell and a control the same, inside a title two titles ({Made(header)})");
+            document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [Replace(0, 0, 2, 7, "z", "")]));
+            TestReport.Check(Made(document.PartTextForTest(Main)!).StartsWith("Q^z A^ Q^ A^two -x", StringComparison.Ordinal), $"typed over from before a table into its cell's end ({Made(document.PartTextForTest(Main)!)})");
+            document.Undo();
+            document.ApplyParagraphEdit(0, new DocxParagraphInsertNote(4, WordDocumentNoteKind.Footnote));
+            document.ApplyParagraphEdit(0, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(0, 0, 0, ["n"])), new DocxNoteStep(0, new DocxParagraphReplaceRange(2, 0, 2, ["", ""]))]));
+            document.FlushJournalToDisk();
+        }
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            TestReport.Check(document.PartTextForTest(Main) == header, "the same after a crash");
+            document.SaveEdits();
+        }
+        string note = Made(sample.Parts()["word/footnotes.xml"]);
+        TestReport.Check(note.EndsWith("Nn  A", StringComparison.Ordinal), $"in a footnote too, at the end of its text and the space after its mark ({note})");
+    }
+
     /// <summary>
     /// The same blocks in a header and in the body (no content control: the body's ranges do not end in one yet), every range between two of their paragraphs from the start, the middle and the
     /// end of each, deleted, typed over and made bold: the same blocks in both, but for what the body holds after them.
@@ -855,14 +904,7 @@ public static class DocxHeaderFooterEditTest
         (int Block, int Start, int Length)[] places = [(0, 0, 5), (1, 0, 5), (1, 6, 5), (1, 12, 5), (1, 18, 5), (1, 24, 0), (2, 0, 6), (3, 0, 5), (3, 6, 5), (4, 0, 4)];
         var sample = new Sample("as-body", false);
         WriteSections(sample.Path, false, false, blocks, "main=m");
-        using (ZipArchive zip = ZipFile.Open(sample.Path, ZipArchiveMode.Update))
-        {
-            string text;
-            using (var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open())) text = reader.ReadToEnd();
-            zip.GetEntry("word/document.xml")!.Delete();
-            using var writer = new StreamWriter(zip.CreateEntry("word/document.xml").Open(), new UTF8Encoding(false));
-            writer.Write(text.Replace("<w:body>", "<w:body>" + blocks));
-        }
+        Rewrite(sample.Path, "word/document.xml", text => text.Replace("<w:body>", "<w:body>" + blocks));
         using DocxWindowedDocument document = sample.Open();
         string Body(int added) => Short($"<w:body {W}>{string.Concat(Enumerable.Range(0, 5 + added).Select(document.BlockXmlForTest))}</w:body>");
         int compared = 0;

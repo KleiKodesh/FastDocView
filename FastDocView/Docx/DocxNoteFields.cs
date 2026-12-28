@@ -285,11 +285,11 @@ internal sealed class DocxNoteFields
     private static string Whole(string xml, List<DocxEditXmlTag> tags, int index) => xml.Substring(tags[index].Start, tags[DocxEditXmlTags.CloseOf(tags, index)].End - tags[index].Start);
 
     /// <summary><see cref="DocxNoteEditor.ReplaceRange"/> on paragraphs that may hold fields; the paragraphs as they are when it changes nothing.</summary>
-    public static IReadOnlyList<string> WithRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items = default) =>
-        WithRange(paragraphs, offset, endOffset, lines, items, null);
+    public static IReadOnlyList<string> WithRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items = default, Func<string, string>? afterEnd = null) =>
+        WithRange(paragraphs, offset, endOffset, lines, items, afterEnd, null);
 
     /// <summary><paramref name="finish"/> gets each edited paragraph while its fields still are characters.</summary>
-    private static IReadOnlyList<string> WithRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items, Func<string, string>? finish)
+    private static IReadOnlyList<string> WithRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items, Func<string, string>? afterEnd, Func<string, string>? finish)
     {
         var fields = new DocxNoteFields();
         List<string> stands = paragraphs.Select(fields.Without).ToList();
@@ -301,7 +301,7 @@ internal sealed class DocxNoteFields
             left = [.. DocxNoteEditor.ReplaceRange(left, offset, endOffset, [""], items)];
             (endOffset, items) = (offset, default);
         }
-        IReadOnlyList<string> edited = fields.ReplacedBesideEnds(left, offset, endOffset, lines, items);
+        IReadOnlyList<string> edited = fields.ReplacedBesideEnds(left, offset, endOffset, lines, items, afterEnd);
         if (edited.SequenceEqual(stands)) return paragraphs;
         return fields.Restored(finish is null ? edited : edited.Select(finish).ToList());
     }
@@ -314,7 +314,7 @@ internal sealed class DocxNoteFields
     {
         char stand = '\uE000';
         while (paragraphs.Any(paragraph => paragraph.IndexOf(stand) >= 0)) stand++;
-        return WithRange(paragraphs, offset, endOffset, [stand.ToString()], default, paragraph => WithFieldAt(paragraph, stand, code, result));
+        return WithRange(paragraphs, offset, endOffset, [stand.ToString()], default, null, paragraph => WithFieldAt(paragraph, stand, code, result));
     }
 
     /// <summary>The paragraph with the field's runs in place of the character <paramref name="stand"/>, where it holds it.</summary>
@@ -638,15 +638,15 @@ internal sealed class DocxNoteFields
     /// <see cref="DocxNoteEditor.ReplaceRange"/>, the text put in where one end of a field that runs over several paragraphs stands outside that field, as at the edge of one in a
     /// single paragraph (<see cref="DocxLinks.OutsideAt"/>, which does not see such an end: it is a mark between runs, and the text would go on in the run before it).
     /// </summary>
-    private IReadOnlyList<string> ReplacedBesideEnds(List<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items)
+    private IReadOnlyList<string> ReplacedBesideEnds(List<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items, Func<string, string>? afterEnd)
     {
         if ((lines.Count == 1 && lines[0].Length == 0) || PlaceBesideEnds(paragraphs[0], offset) is not (>= 0 and var place, var look))
-            return DocxNoteEditor.ReplaceRange(paragraphs, offset, endOffset, lines, items);
+            return DocxNoteEditor.ReplaceRange(paragraphs, offset, endOffset, lines, items, afterEnd);
         if (items != default) throw new DocxEditRefusedException("Text is not typed over a picture beside the end of a field that runs over several paragraphs.", DocxEditRefusal.Field);
         List<string> marked = [paragraphs[0].Insert(place, DocxPlaceMarks.Run(DocxEditXmlTags.Read(paragraphs[0])[0].Prefix, look, 2)), .. paragraphs.Skip(1)];
         int end = paragraphs.Count == 1 ? endOffset + 2 : endOffset;
         if (paragraphs.Count > 1 || endOffset > offset) marked = [.. DocxNoteEditor.ReplaceRange(marked, offset + 2, end, [""])];
-        return DocxPlaceMarks.Removed([.. DocxNoteEditor.ReplaceRange(marked, offset + 1, offset + 1, lines)], offset, lines[lines.Count - 1].Length);
+        return DocxPlaceMarks.Removed([.. DocxNoteEditor.ReplaceRange(marked, offset + 1, offset + 1, lines, afterEnd: afterEnd)], offset, lines[lines.Count - 1].Length);
     }
 
     /// <summary>

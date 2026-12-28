@@ -39,7 +39,7 @@ public sealed partial class DocxWindowedDocument
                         (made, offset) => DirectLinesLocked(made, offset, range.Lines, range.TypedBefore));
                 return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, range.EndBlock, paragraphs =>
                 {
-                    IReadOnlyList<string> edited = DocxNoteFields.WithRange(paragraphs, range.Offset, range.EndOffset, range.Lines, new DocxRangeItems(range.StartItems, range.EndItems));
+                    IReadOnlyList<string> edited = DocxNoteFields.WithRange(paragraphs, range.Offset, range.EndOffset, range.Lines, new DocxRangeItems(range.StartItems, range.EndItems), WithNextStyleLocked);
                     if (ReferenceEquals(edited, paragraphs) || edited.SequenceEqual(paragraphs)) return edited;
                     List<string> directed = [.. edited];
                     DirectLinesLocked(directed, range.Offset, range.Lines, range.TypedBefore);
@@ -122,7 +122,7 @@ public sealed partial class DocxWindowedDocument
         last > first && DocxNoteEditor.IsHeaderFooter(storyXml) && !DocxNoteEditor.AreTogether(storyXml, DocxNoteEditor.ParagraphSpans(storyXml), first, last);
 
     /// <summary>A range of a header over blocks, replaced as one of the body over tables is (<see cref="DocxTableEditor.ReplaceRange(DocxTableText, int, int, int, int, IReadOnlyList{string}, Action{List{string}, int}?, bool, bool, Func{string, string}?, DocxRangeItems, int)"/>).</summary>
-    private static string HeaderRangeReplaced(string storyXml, int first, int offset, int last, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items, Action<List<string>, int> formatNew)
+    private string HeaderRangeReplaced(string storyXml, int first, int offset, int last, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items, Action<List<string>, int> formatNew)
     {
         List<(int start, int end)> spans = DocxNoteEditor.ParagraphSpans(storyXml);
         if (first < 0 || last >= spans.Count) throw new DocxEditRefusedException($"The header has no paragraphs {first} to {last}.");
@@ -136,7 +136,7 @@ public sealed partial class DocxWindowedDocument
         }
         Check(first, offset);
         Check(last, endOffset);
-        return DocxTableEditor.ReplaceRange(story, IndexOf(first), offset, IndexOf(last), endOffset, lines, formatNew, items: items);
+        return DocxTableEditor.ReplaceRange(story, IndexOf(first), offset, IndexOf(last), endOffset, lines, formatNew, afterEnd: WithNextStyleLocked, items: items);
     }
 
     /// <summary>Whether the last paragraph of a range is in another cell of its table than the first one of that table in the range, and whether the range comes from outside that table.</summary>

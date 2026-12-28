@@ -518,12 +518,13 @@ public static class DocxNoteEditor
     /// The text range of the note's paragraphs replaced (<see cref="DocxParagraphEditor.ReplaceRange"/>), the note's own mark kept out
     /// of it: the mark has no length, so text typed or a paragraph split at the note's start would go into its superscript run or before it.
     /// </summary>
-    internal static IReadOnlyList<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items = default)
+    /// <param name="afterEnd">As <see cref="DocxParagraphEditor"/>'s: a paragraph split off at another's end, in its next style.</param>
+    internal static IReadOnlyList<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items = default, Func<string, string>? afterEnd = null)
     {
         string gaps = "";
         (string first, string mark) = WithoutOwnMark(paragraphs[0]);
-        if (mark.Length == 0) return DocxParagraphEditor.ReplaceRange(paragraphs, ref gaps, offset, endOffset, lines, false, false, null, items);
-        List<string> edited = DocxParagraphEditor.ReplaceRange([first, .. paragraphs.Skip(1)], ref gaps, offset, endOffset, lines, false, false, null, items);
+        if (mark.Length == 0) return DocxParagraphEditor.ReplaceRange(paragraphs, ref gaps, offset, endOffset, lines, false, false, afterEnd, items);
+        List<string> edited = DocxParagraphEditor.ReplaceRange([first, .. paragraphs.Skip(1)], ref gaps, offset, endOffset, lines, false, false, afterEnd, items);
         edited[0] = WithOwnMark(edited[0], mark);
         return edited;
     }
