@@ -9,6 +9,7 @@ import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
 import { MeasuredKind, type MeasuredNoteReference, type MeasuredPass, type NoteLine, type PagedMeasurer } from './pagedMeasurer'
 import { shortenFlow, type BlockHeight } from './pagedKeptHeights'
 import { PagedPageList, type PagedPageNote } from './pagedPageList'
+import { isLongTable } from './pagedTableRows'
 
 export type { PagedPageNote } from './pagedPageList'
 
@@ -595,8 +596,8 @@ export class PagedLayout {
     for (let tries = 1; ; tries++) {
       const flow = tries > MAX_KEPT_TRIES || !isCurrent ? items : this.shortened(geometry, start, items, height, real)
       const pass = this.measurer.measure(geometry, this.sections, start, flow, isEnd, height, previousHtml, learn, pages)
-      const columns = isCurrent && this.measurer.tableColumns
-      if (columns) this.cache.keepColumns(start.block, columns)
+      const table = isCurrent && this.measurer.tableColumns
+      if (table) this.cache.keepColumns(table.block, table.columns)
       this.counted(pass, kind)
       this.wasShortened = flow !== items
       this.keptCounts.passes++
@@ -815,9 +816,9 @@ export class PagedLayout {
     return pass
   }
 
-  /** A page laid out by itself: beside one of another height (odd and even pages' headers), or one that repeats a table's header rows, whose table stays in the box from page to page (PagedTableRows). */
+  /** A page laid out by itself: beside one of another height (odd and even pages' headers), or one that repeats a table's header rows or begins in a long table, which stays in the box from page to page (PagedTableRows). */
   private isOneByOne(start: PageStart): boolean {
-    return start.repeatsHeader === true || this.headers.hasOwnHeightsByKind(this.sections[sectionIndexAt(this.sections, start.block)]!)
+    return start.repeatsHeader === true || isLongTable(this.cache.peek(start.block)?.html) || this.headers.hasOwnHeightsByKind(this.sections[sectionIndexAt(this.sections, start.block)]!)
   }
 
   /** What the last pass's layout took (ms). */
@@ -911,9 +912,11 @@ export class PagedLayout {
       const laying = performance.now()
       const laidOutBefore = this.keptCounts.blocks
       const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, number, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
+      if (bounded?.pass.withoutHeaderRows) return this.measureFrom(bounded.pass.withoutHeaderRows, number, old, isInterrupted)
       const pass = bounded?.pass ?? this.layOut(geometry, start, items, isEnd, geometry.bodyHeight, previousHtml, MeasuredKind.Pass, isOneByOne ? 1 : undefined)
+      if (pass.withoutHeaderRows) return this.measureFrom(pass.withoutHeaderRows, number, old, isInterrupted)
       // (a flow with kept boxes tells nothing of what a whole one takes, nor one that ended at a table's repeated header rows, with the whole table in it)
-      if (!this.wasShortened && !isOneByOne && !pass.starts.at(-1)!.repeatsHeader) this.passTook(performance.now() - laying, pass.starts.length)
+      if (!this.wasShortened && !isOneByOne && !pass.starts.at(-1)!.repeatsHeader && !this.measurer.tableColumns) this.passTook(performance.now() - laying, pass.starts.length)
       this.layingTook = performance.now() - laying
       // the live test's frame log: each pass's pages and cost (set by the test rig only)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
