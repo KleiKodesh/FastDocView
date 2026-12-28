@@ -223,6 +223,12 @@ public static class DocxParagraphFormatter
     /// </summary>
     public static string FormatRange(string paragraphXml, int from, int to, DocxRunFormat format) => FormatRange(paragraphXml, from, to, new RunLooks(format), out _);
 
+    /// <summary>
+    /// The look of text put in, over that text alone: a picture, a note's mark or a content control right beside it, with no length in the text, keeps its own. In LibreOffice the attributes are
+    /// set from the first new character to the last (DocumentContentOperationsManager.cxx lcl_InsAttr), and those are characters of their own. To int.MaxValue: the paragraph's mark too.
+    /// </summary>
+    internal static string FormatTyped(string paragraphXml, int from, int to, RunLooks looks) => FormatRange(paragraphXml, from, to, looks, out _, startsPast: true, endsPast: false);
+
     /// <summary>One format's edits: each run look (w:rPr's inner XML) set once - a document has many runs, few looks.</summary>
     /// <param name="sizesOf">The sizes (half-points: w:sz, w:szCs) a paragraph style and a character style give a run, for <see cref="DocxRunFormat.GrowSteps"/>.</param>
     internal sealed class RunLooks(DocxRunFormat format, Func<string?, string?, (int size, int complexScriptSize)>? sizesOf = null)

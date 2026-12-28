@@ -5,16 +5,16 @@ namespace FastDocView.Docx;
 
 /// <summary>
 /// The part of one paragraph a deletion takes: its text [<paramref name="From"/>, <paramref name="To"/>), and what beside that text counts none. A place in the text alone does not
-/// tell on which side of such an item an edge is: <see cref="StartItems"/> and <see cref="EndItems"/> say how many of the items at that place come before it
-/// (null: the item at an edge is outside the range).
+/// tell on which side of such an item an edge is: <see cref="StartPlaces"/> and <see cref="EndPlaces"/> say how many of those with a place of their own there (<see cref="DocxRangeContent.Item.HasPlace"/>)
+/// come before it (null: the item at an edge is outside the range).
 /// </summary>
 internal readonly record struct DocxRangePart(int From, int To)
 {
     /// <summary>The range comes from before the paragraph, goes on after it: what stands at that edge is in it.</summary>
     public bool IsOpenBefore { get; init; }
     public bool IsOpenAfter { get; init; }
-    public int? StartItems { get; init; }
-    public int? EndItems { get; init; }
+    public int? StartPlaces { get; init; }
+    public int? EndPlaces { get; init; }
     /// <summary>An object anchored at the range's very start, its very end goes too (<see cref="DocxRangeContent"/>).</summary>
     public bool TakesAnchoredAtStart { get; init; }
     public bool TakesAnchoredAtEnd { get; init; }
@@ -26,40 +26,65 @@ internal readonly record struct DocxRangePart(int From, int To)
 
     private bool IsOfItemsOnly => From == To && !IsOpenBefore && !IsOpenAfter;
     /// <summary>Nothing at all is in it.</summary>
-    public bool IsEmpty => IsOfItemsOnly && !(StartItems is { } start && EndItems is { } end && start < end);
+    public bool IsEmpty => IsOfItemsOnly && !(StartPlaces is { } start && EndPlaces is { } end && start < end);
 
-    /// <summary>Whether it takes the item that comes <paramref name="index"/>-th at <paramref name="position"/> of the text.</summary>
-    public bool Takes(int position, int index, bool isAnchored)
-    {
-        isAnchored &= !IsOfItemsOnly;
-        return (IsOpenBefore || position > From || (position == From && (isAnchored ? TakesAnchoredAtStart : StartItems is { } start && index >= start)))
-            && (IsOpenAfter || position < To || (position == To && (isAnchored ? TakesAnchoredAtEnd : EndItems is { } end && index < end)));
-    }
+    /// <summary>
+    /// Whether it takes the item at <paramref name="position"/> of the text that has <paramref name="index"/> of those with a place before it. An anchored one has no place: between two it is in the
+    /// range with both, at an edge as <see cref="TakesAnchoredAtStart"/> and <see cref="TakesAnchoredAtEnd"/> say.
+    /// </summary>
+    public bool Takes(int position, int index, bool isAnchored) =>
+        (IsOpenBefore || position > From || (position == From && (StartPlaces is { } start && (isAnchored ? index > start : index >= start) || (isAnchored && TakesAnchoredAtStart))))
+        && (IsOpenAfter || position < To || (position == To && (EndPlaces is { } end && index < end || (isAnchored && TakesAnchoredAtEnd))));
 
     /// <summary>Whether a note's custom mark, the text [<paramref name="from"/>, <paramref name="to"/>), is all in it (Word deletes a note with its reference mark).</summary>
     public bool TakesText(int from, int to) => (IsOpenBefore || from >= From) && (IsOpenAfter || to <= To);
 }
 
-/// <summary>The edges of a range among the items at its two places (<see cref="DocxParagraphReplaceRange"/>).</summary>
-internal readonly record struct DocxRangeItems(int? Start, int? End);
+/// <summary>The edges of a range among the things without length at its two places (<see cref="DocxParagraphEdit.PlacesBefore"/>, <see cref="DocxParagraphEdit.EndPlacesBefore"/>).</summary>
+public readonly record struct DocxRangePlaces(int? Start, int? End)
+{
+    public static DocxRangePlaces Of(DocxParagraphEdit edit) => new(edit.PlacesBefore, edit.EndPlacesBefore);
+    /// <summary>The place where the range began, once what is in it went.</summary>
+    public DocxRangePlaces AtStart => new(Start, Start);
+}
+
+/// <summary>What stands beside a caret that counts no text (<see cref="DocxWindowedDocument.ThingBeside"/>).</summary>
+public enum DocxThingBeside : byte
+{
+    /// <summary>Nothing: the key takes the text's character.</summary>
+    Nothing,
+    /// <summary>A picture, a symbol, a note's mark, a formula: one press takes it.</summary>
+    Deleted,
+    /// <summary>A content control, a tracked insertion, a link left whole: it holds text the offsets do not count, and a key takes nothing.</summary>
+    Kept,
+}
 
 /// <summary>
 /// What a deletion takes beside text: pictures and other objects, symbols, content controls, formulas, note references, links left whole, and the marks that stand
 /// in the range with both their ends. LibreOffice (sw/source/core): in the line all of them are characters of the text and go with it (txtnode/ndtxt.cxx SwTextNode::EraseText
 /// destroys an attribute that has its own character; a content control's lock is "mostly just remembered", inc/formatcontentcontrol.hxx); an object anchored at a character
 /// goes when its anchor is strictly inside the range, at the range's edge only when that paragraph is selected to its end there (undo/undobj.cxx
-/// SwUndoSaveContent::DelContentIndex, IsDestroyFrameAnchoredAtChar); a bookmark by <see cref="Paired"/>. Tracked insertions, comments' marks and references and
+/// SwUndoSaveContent::DelContentIndex, IsDestroyFrameAnchoredAtChar); a bookmark by <see cref="Paired"/>. Tracked insertions (they have a place, <see cref="Item.HasPlace"/>), comments' marks and references and
 /// fields are not touched here. Word next to it: NOTES.md "What a deletion takes beside the text".
 /// </summary>
 internal static class DocxRangeContent
 {
-    internal enum ItemKind : byte { Object, Container, NoteReference, Link }
+    internal enum ItemKind : byte { Object, Container, NoteReference, Link, Insertion }
 
     /// <summary>
-    /// One item without length, [Start, End) of the paragraph's XML, the <paramref name="Index"/>-th at <paramref name="Position"/> of the text. An object is content of the
-    /// run that opens at RunStart.
+    /// One item without length, [Start, End) of the paragraph's XML, at <paramref name="Position"/> of the text with <paramref name="Index"/> of those that have a place there before it.
+    /// An object is content of the run that opens at RunStart.
     /// </summary>
-    internal readonly record struct Item(ItemKind Kind, int Start, int End, int Position, int Index, bool IsAnchored = false, int RunStart = -1, int RunEnd = -1, bool IsBalanced = true, string Name = "");
+    internal readonly record struct Item(ItemKind Kind, int Start, int End, int Position, int Index, bool IsAnchored = false, int RunStart = -1, int RunEnd = -1, bool IsBalanced = true, string Name = "", bool IsStand = false)
+    {
+        /// <summary>
+        /// Whether the caret has a place on each side of it. LibreOffice: it is a character of the text (thints.cxx GetCharOfTextAttr); Word: scripts/word-caret-places-probe.ps1. An object anchored at a place in the text
+        /// has none, nor has what stands for a field of a note.
+        /// </summary>
+        public bool HasPlace => !IsAnchored && !IsStand;
+        /// <summary>How many of those with a place are before what comes right after it.</summary>
+        public int After => HasPlace ? Index + 1 : Index;
+    }
 
     /// <summary>Where a mark's end stands in the range.</summary>
     internal enum Side : byte { AtStart, Inside, AtEnd }
@@ -68,9 +93,9 @@ internal static class DocxRangeContent
     internal readonly record struct Mark(int Ordinal, string Key, bool IsStart, Side Side, bool IsKeptInParagraph = false, bool IsOutOfOrder = false);
 
     /// <summary>False: the paragraph surely holds none of these (plain text and notes: a search, no tags read).</summary>
-    private static bool MayHoldItems(string xml) =>
+    internal static bool MayHoldItems(string xml) =>
         xml.IndexOf("noteReference", StringComparison.Ordinal) >= 0 || DocxLinks.MayHold(xml) || Named.IsMatch(xml);
-    private static readonly Regex Named = new(@"<(?:[A-Za-z_][\w.-]*:)?(?:drawing|pict|object|AlternateContent|sym|noBreakHyphen|softHyphen|ptab|pgNum|ruby|sdt|smartTag|customXml|dir|bdo|oMath|oMathPara|(?:day|month|year)(?:Short|Long))[\s/>]",
+    private static readonly Regex Named = new(@"<(?:[A-Za-z_][\w.-]*:)?(?:drawing|pict|object|AlternateContent|sym|noBreakHyphen|softHyphen|ptab|pgNum|ruby|sdt|smartTag|customXml|dir|bdo|oMath|oMathPara|ins|moveTo|(?:day|month|year)(?:Short|Long))[\s/>]",
         RegexOptions.CultureInvariant);
 
     private static bool MayHoldMarks(string xml) => xml.IndexOf("bookmark", StringComparison.Ordinal) >= 0 || xml.IndexOf("perm", StringComparison.Ordinal) >= 0;
@@ -113,8 +138,17 @@ internal static class DocxRangeContent
                     before += runs[run++].text.Length;
                 }
                 else if (IsContainer(name)) found.Add(new Item(ItemKind.Container, tags[child].Start, tags[childClose].End, before, 0, IsBalanced: DocxLinks.HoldsWholeFields(xml, tags, child, childClose), Name: name));
+                else if (name is "ins" or "moveTo") { if (HoldsRun(child, childClose)) found.Add(new Item(ItemKind.Insertion, tags[child].Start, tags[childClose].End, before, 0, Name: name)); }
                 else if (DocxLinks.IsLink(xml, tags, child)) Under(child);
             }
+        }
+        // (one with nothing drawn in it has no place: Word's own is of its letters)
+        bool HoldsRun(int open, int close)
+        {
+            for (int i = open + 1; i < close; i++)
+                if (tags[i].LocalName is "del" or "moveFrom" && tags[i].Kind == DocxEditXmlTagKind.Open) i = DocxEditXmlTags.CloseOf(tags, i);
+                else if (tags[i].LocalName == "r") return true;
+            return false;
         }
         void InRun(int open, int close)
         {
@@ -133,22 +167,77 @@ internal static class DocxRangeContent
         }
         Under(0);
         found.Sort((a, b) => a.Start.CompareTo(b.Start));
-        int index = 0;
         for (int i = 0; i < found.Count; i++)
         {
-            index = i > 0 && found[i].Position == found[i - 1].Position ? index : 0;
-            items.Add(found[i] with { Index = index });
-            // (what stands for a field of a note is no item of the page's)
-            if (found[i].Kind != ItemKind.Link || !DocxNoteFields.IsStand(xml, found[i].Start, xml.IndexOf('>', found[i].Start))) index++;
+            Item item = found[i] with { Index = i > 0 && found[i].Position == found[i - 1].Position ? items[i - 1].After : 0 };
+            items.Add(item with { IsStand = item.Kind == ItemKind.Link && DocxNoteFields.IsStand(xml, item.Start, xml.IndexOf('>', item.Start)) });
         }
         return items;
     }
 
-    /// <summary>How many of the items at <paramref name="position"/> stand up to the <paramref name="noteMarks"/>-th note mark there, it too.</summary>
-    internal static int ItemsUpToNoteMark(string xml, int position, int noteMarks)
+    /// <summary>What a key that deletes finds right before (<paramref name="backward"/>) or behind the caret, of what has no length.</summary>
+    internal static DocxThingBeside Beside(string paragraphXml, int offset, int places, bool backward)
     {
-        List<Item> marks = Items(xml).FindAll(item => item.Position == position && item.Kind == ItemKind.NoteReference);
-        return marks.Count == 0 ? 0 : marks[Math.Min(noteMarks, marks.Count) - 1].Index + 1;
+        DocxNoteFields.TakenFrom(ref paragraphXml);
+        List<Item> here = PlacesAt(paragraphXml, offset);
+        int at = Math.Max(0, Math.Min(places, here.Count)) - (backward ? 1 : 0);
+        if (at < 0 || at >= here.Count) return DocxThingBeside.Nothing;
+        return here[at] is { Kind: ItemKind.Object or ItemKind.NoteReference } or { Kind: ItemKind.Container, Name: "oMath" or "oMathPara", IsBalanced: true } ? DocxThingBeside.Deleted : DocxThingBeside.Kept;
+    }
+
+    /// <summary>Those with a place of their own at <paramref name="offset"/> of the text (<see cref="Item.HasPlace"/>), in order: what <see cref="DocxParagraphEdit.PlacesBefore"/> counts. The paragraph's fields are out of it, or none is in it.</summary>
+    internal static List<Item> PlacesAt(string xml, int offset) => Items(xml).FindAll(item => item.Position == offset && item.HasPlace);
+
+    /// <summary>On the element of each of those in the XML a paragraph is drawn from (never in a document): the renderer puts <see cref="DocxHtml.DocxBlockHtmlRenderer.PlaceAttribute"/> on what it draws of it.</summary>
+    internal const string DrawnAttribute = "fdvDrawnPlace";
+    /// <summary>For tests: drawn without them.</summary>
+    internal static bool IsUnmarkedForTest;
+
+    /// <summary>
+    /// The paragraph as it is drawn: every one with a place of its own marked, so that the page counts them as the edits do, whatever each shows. Itself when it holds none.
+    /// </summary>
+    /// <param name="xml">Its fields are out of it, or none is in it.</param>
+    internal static string ForDrawing(string xml)
+    {
+        if (IsUnmarkedForTest) return xml;
+        List<Item> items = Items(xml);
+        for (int i = items.Count - 1; i >= 0; i--)
+        {
+            if (!items[i].HasPlace) continue;
+            int at = items[i].Start + 1;
+            while (xml[at] is not ('>' or '/' or ' ' or '\t' or '\r' or '\n')) at++;
+            xml = xml.Insert(at, $" {DrawnAttribute}=\"1\"");
+        }
+        return xml;
+    }
+
+    /// <summary>False: the block surely holds none of these, nor a field: it is drawn as it is (<see cref="DocxNoteFields.ForDrawing"/>), told from its bytes, no tags read.</summary>
+    internal static bool MayBeMarkedForDrawing(ReadOnlySpan<byte> block)
+    {
+        for (int at = 0; block.Slice(at).IndexOf((byte)'<') is var open and >= 0;)
+        {
+            at += open + 1;
+            ReadOnlySpan<byte> name = block.Slice(at);
+            int length = 0, prefix = 0;
+            while (length < name.Length && name[length] is not ((byte)'>' or (byte)'/' or (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')) if (name[length++] == ':') prefix = length;
+            name = name.Slice(prefix, length - prefix);
+            if (name.Length < 3) { if (name.Length < 2 || name.SequenceEqual("br"u8)) continue; }
+            else if (name.SequenceEqual("rPr"u8) || name.SequenceEqual("pPr"u8) || name.SequenceEqual("tab"u8)) continue;
+            foreach (byte[] known in MarkedNames) if (name.SequenceEqual(known)) return true;
+        }
+        return false;
+    }
+    private static readonly byte[][] MarkedNames = Array.ConvertAll(
+    [
+        "drawing", "pict", "object", "AlternateContent", "sym", "noBreakHyphen", "softHyphen", "ptab", "pgNum", "ruby", "dayShort", "monthShort", "yearShort", "dayLong", "monthLong", "yearLong",
+        "sdt", "smartTag", "customXml", "dir", "bdo", "oMath", "oMathPara", "ins", "moveTo", "footnoteReference", "endnoteReference", "fldChar", "fldSimple", "hyperlink",
+    ], System.Text.Encoding.ASCII.GetBytes);
+
+    /// <summary>The same count of a paragraph as it is, fields in it.</summary>
+    internal static int PlaceCount(string paragraphXml, int offset)
+    {
+        DocxNoteFields.TakenFrom(ref paragraphXml);
+        return PlacesAt(paragraphXml, offset).Count;
     }
 
     /// <summary>
@@ -160,7 +249,7 @@ internal static class DocxRangeContent
         tookReference = tookAny = false;
         if (part.IsEmpty) return xml;
         List<Item> items = Items(xml);
-        bool IsTaken(Item item) => !(item.Kind is ItemKind.Object or ItemKind.Container ? part.KeepsObjects : item.Kind == ItemKind.Link && part.KeepsLinks)
+        bool IsTaken(Item item) => item.Kind != ItemKind.Insertion && !(item.Kind is ItemKind.Object or ItemKind.Container ? part.KeepsObjects : item.Kind == ItemKind.Link && part.KeepsLinks)
                                    && part.Takes(item.Position, item.Index, item.IsAnchored);
         if (!part.KeepsObjects && MayHoldMarks(xml)) FindMarks(xml, items, part, IsTaken, marks);
         for (int i = items.Count - 1; i >= 0; i--)
@@ -193,18 +282,20 @@ internal static class DocxRangeContent
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(xml);
-        int run = 0, position = 0, item = 0, ordinal = 0, endIndex = part.EndItems ?? 0;
-        int startIndex = part.StartItems ?? (items.FindLast(one => one.Position == part.From) is { End: > 0 } last ? last.Index + 1 : 0);
+        int run = 0, position = 0, item = 0, ordinal = 0, endIndex = part.EndPlaces ?? 0;
+        int startIndex = part.StartPlaces ?? (items.FindLast(one => one.Position == part.From) is { End: > 0 } last ? last.After : 0);
         foreach (int tag in MarkTags(tags))
         {
             int at = tags[tag].Start;
             for (; run < runs.Count && runs[run].end <= at; run++) position += runs[run].text.Length;
             while (item < items.Count && items[item].End <= at) item++;
             Side? side;
-            if (item < items.Count && items[item].Start < at) side = isTaken(items[item]) ? Side.Inside : null;
+            if (item < items.Count && items[item].Start < at) side = isTaken(items[item])
+                // (a tracked insertion in the range stays, not the marks of a pair in it)
+                || (items[item].Kind == ItemKind.Insertion && part.Takes(items[item].Position, items[item].Index, isAnchored: false)) ? Side.Inside : null;
             else
             {
-                int index = item > 0 && items[item - 1].Position == position ? items[item - 1].Index + 1 : 0;
+                int index = item > 0 && items[item - 1].Position == position ? items[item - 1].After : 0;
                 int toStart = part.IsOpenBefore ? 1 : position != part.From ? position.CompareTo(part.From) : index.CompareTo(startIndex);
                 int toEnd = part.IsOpenAfter ? -1 : position != part.To ? position.CompareTo(part.To) : index.CompareTo(endIndex);
                 side = toStart < 0 || toEnd > 0 ? null : toStart == 0 ? Side.AtStart : toEnd == 0 ? Side.AtEnd : Side.Inside;

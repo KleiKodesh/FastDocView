@@ -285,11 +285,11 @@ internal sealed class DocxNoteFields
     private static string Whole(string xml, List<DocxEditXmlTag> tags, int index) => xml.Substring(tags[index].Start, tags[DocxEditXmlTags.CloseOf(tags, index)].End - tags[index].Start);
 
     /// <summary><see cref="DocxNoteEditor.ReplaceRange"/> on paragraphs that may hold fields; the paragraphs as they are when it changes nothing.</summary>
-    public static IReadOnlyList<string> WithRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items = default, Func<string, string>? afterEnd = null) =>
-        WithRange(paragraphs, offset, endOffset, lines, items, afterEnd, null);
+    public static IReadOnlyList<string> WithRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangePlaces places = default, Func<string, string>? afterEnd = null) =>
+        WithRange(paragraphs, offset, endOffset, lines, places, afterEnd, null);
 
     /// <summary><paramref name="finish"/> gets each edited paragraph while its fields still are characters.</summary>
-    private static IReadOnlyList<string> WithRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items, Func<string, string>? afterEnd, Func<string, string>? finish)
+    private static IReadOnlyList<string> WithRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangePlaces places, Func<string, string>? afterEnd, Func<string, string>? finish)
     {
         var fields = new DocxNoteFields();
         List<string> stands = paragraphs.Select(fields.Without).ToList();
@@ -298,10 +298,10 @@ internal sealed class DocxNoteFields
         if (isEmptiedFromBefore && lines.Any(line => line.Length > 0))
         {
             // the text is typed where the selection began, before the field, not over the field's text (a link's end goes on over it: DocxLinks.OutsideAt)
-            left = [.. DocxNoteEditor.ReplaceRange(left, offset, endOffset, [""], items)];
-            (endOffset, items) = (offset, default);
+            left = [.. DocxNoteEditor.ReplaceRange(left, offset, endOffset, [""], places)];
+            (endOffset, places) = (offset, places.AtStart);
         }
-        IReadOnlyList<string> edited = fields.ReplacedBesideEnds(left, offset, endOffset, lines, items, afterEnd);
+        IReadOnlyList<string> edited = fields.ReplacedBesideEnds(left, offset, endOffset, lines, places, afterEnd);
         if (edited.SequenceEqual(stands)) return paragraphs;
         return fields.Restored(finish is null ? edited : edited.Select(finish).ToList());
     }
@@ -310,11 +310,11 @@ internal sealed class DocxNoteFields
     /// The paragraphs with a field put in place of the text from <paramref name="offset"/> of the first to <paramref name="endOffset"/> of the last: a character
     /// is typed there, so that the look, the place beside a link or a field and what a deletion takes are typing's, and the field's runs take its place.
     /// </summary>
-    public static IReadOnlyList<string> WithField(IReadOnlyList<string> paragraphs, int offset, int endOffset, string code, string result)
+    public static IReadOnlyList<string> WithField(IReadOnlyList<string> paragraphs, int offset, int endOffset, string code, string result, DocxRangePlaces places = default)
     {
         char stand = '\uE000';
         while (paragraphs.Any(paragraph => paragraph.IndexOf(stand) >= 0)) stand++;
-        return WithRange(paragraphs, offset, endOffset, [stand.ToString()], default, null, paragraph => WithFieldAt(paragraph, stand, code, result));
+        return WithRange(paragraphs, offset, endOffset, [stand.ToString()], places, null, paragraph => WithFieldAt(paragraph, stand, code, result));
     }
 
     /// <summary>The paragraph with the field's runs in place of the character <paramref name="stand"/>, where it holds it.</summary>
@@ -449,14 +449,13 @@ internal sealed class DocxNoteFields
 
     /// <summary>
     /// A block of the body as it is drawn: the fields that are one character of its text, in a paragraph or a cell's, between <see cref="DrawnStart"/> and <see cref="DrawnEnd"/>,
-    /// so that the page counts each as the edits do, whatever it shows. The string itself when there is none.
+    /// so that the page counts each as the edits do, whatever it shows; and what has a place of its own but no length marked (<see cref="DocxRangeContent.ForDrawing"/>). The string itself when there is none.
     /// </summary>
-    public static string ForDrawing(string blockXml, bool isTable) => WithParagraphs(blockXml, isTable, ParagraphForDrawing);
+    public static string ForDrawing(string blockXml, bool isTable) => MayHold(blockXml) || DocxRangeContent.MayHoldItems(blockXml) ? WithParagraphs(blockXml, isTable, ParagraphForDrawing) : blockXml;
 
     /// <summary>Each paragraph of the block an edit can be in as <paramref name="made"/> makes it (itself: nothing to make); the string itself when none is another.</summary>
     private static string WithParagraphs(string blockXml, bool isTable, Func<string, string> made)
     {
-        if (!MayHold(blockXml)) return blockXml;
         if (!isTable) return made(blockXml);
         DocxTableText table;
         try { table = DocxTableText.Read(blockXml); }
@@ -481,7 +480,7 @@ internal sealed class DocxNoteFields
     {
         IReadOnlyList<string?>? texts = null;
         int next = 0;
-        string made = WithParagraphs(blockXml, isTable, paragraphXml =>
+        string made = !MayHold(blockXml) ? blockXml : WithParagraphs(blockXml, isTable, paragraphXml =>
         {
             string stands = paragraphXml;
             if (TakenFrom(ref stands) is not { } fields || !fields._fields.Any(field => field.Shape == FieldShape.Character)) return paragraphXml;
@@ -505,12 +504,15 @@ internal sealed class DocxNoteFields
     private static string ParagraphForDrawing(string paragraphXml)
     {
         string stands = paragraphXml;
-        if (TakenFrom(ref stands) is not { } fields || !fields._fields.Any(IsDrawnApart)) return paragraphXml;
+        DocxNoteFields? fields = TakenFrom(ref stands);
+        string marked = DocxRangeContent.ForDrawing(stands);
+        if (fields?._fields.Any(IsDrawnApart) != true)
+            return ReferenceEquals(marked, stands) ? paragraphXml : fields is null ? marked : fields.Restored([marked])[0];
         string prefix = DocxEditXmlTags.Read(stands)[0].Prefix;
         foreach (Field field in fields._fields)
             if (field.Shape == FieldShape.Character) field.Open = $"<{prefix}{DrawnStart}/>{field.Open}<{prefix}{DrawnEnd}/>";
             else if (IsDrawnApart(field)) (field.Open, field.Close) = ($"<{prefix}{DrawnRangeStart}/>{field.Open}", $"{field.Close}<{prefix}{DrawnEnd}/>");
-        return fields.Restored([stands])[0];
+        return fields.Restored([marked])[0];
     }
 
     private static bool IsDrawnApart(Field field) => field.Shape == FieldShape.Character || field is { Shape: FieldShape.Range, IsLink: false };
@@ -638,14 +640,14 @@ internal sealed class DocxNoteFields
     /// <see cref="DocxNoteEditor.ReplaceRange"/>, the text put in where one end of a field that runs over several paragraphs stands outside that field, as at the edge of one in a
     /// single paragraph (<see cref="DocxLinks.OutsideAt"/>, which does not see such an end: it is a mark between runs, and the text would go on in the run before it).
     /// </summary>
-    private IReadOnlyList<string> ReplacedBesideEnds(List<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items, Func<string, string>? afterEnd)
+    private IReadOnlyList<string> ReplacedBesideEnds(List<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangePlaces places, Func<string, string>? afterEnd)
     {
         if ((lines.Count == 1 && lines[0].Length == 0) || PlaceBesideEnds(paragraphs[0], offset) is not (>= 0 and var place, var look))
-            return DocxNoteEditor.ReplaceRange(paragraphs, offset, endOffset, lines, items, afterEnd);
-        if (items != default) throw new DocxEditRefusedException("Text is not typed over a picture beside the end of a field that runs over several paragraphs.", DocxEditRefusal.Field);
+            return DocxNoteEditor.ReplaceRange(paragraphs, offset, endOffset, lines, places, afterEnd);
+        if (places != default && DocxRangeContent.PlacesAt(paragraphs[0], offset).Count > 0) throw new DocxEditRefusedException("Text is not put beside a picture at the end of a field that runs over several paragraphs.", DocxEditRefusal.Field);
         List<string> marked = [paragraphs[0].Insert(place, DocxPlaceMarks.Run(DocxEditXmlTags.Read(paragraphs[0])[0].Prefix, look, 2)), .. paragraphs.Skip(1)];
         int end = paragraphs.Count == 1 ? endOffset + 2 : endOffset;
-        if (paragraphs.Count > 1 || endOffset > offset) marked = [.. DocxNoteEditor.ReplaceRange(marked, offset + 2, end, [""])];
+        if (paragraphs.Count > 1 || endOffset > offset) marked = [.. DocxNoteEditor.ReplaceRange(marked, offset + 2, end, [""], new(places.Start, places.End))];
         return DocxPlaceMarks.Removed([.. DocxNoteEditor.ReplaceRange(marked, offset + 1, offset + 1, lines, afterEnd: afterEnd)], offset, lines[lines.Count - 1].Length);
     }
 
@@ -1131,19 +1133,22 @@ internal sealed class DocxNoteFields
 
     /// <summary>
     /// The note's HTML from <paramref name="render"/>, each field that is one character in an element of its own (<see cref="DrawnClass"/>), so
-    /// that the page counts it as the edits do whatever it shows. One whose drawing is not whole elements gets none (the page does not type in that paragraph).
+    /// that the page counts it as the edits do whatever it shows; what has a place of its own but no length marked, as in <see cref="ForDrawing"/>. One whose drawing is not whole elements gets none (the page does not type in that paragraph).
     /// </summary>
     public static string WithDrawnFields(string noteXml, Func<string, string> render)
     {
         var fields = new DocxNoteFields();
         var marked = new StringBuilder();
         int copied = 0;
+        bool hasPlaces = false;
         foreach ((int start, int end) in DocxNoteEditor.ParagraphSpans(noteXml))
         {
-            marked.Append(noteXml, copied, start - copied).Append(fields.Without(noteXml.Substring(start, end - start)));
+            string stands = fields.Without(noteXml.Substring(start, end - start)), drawn = DocxRangeContent.ForDrawing(stands);
+            hasPlaces |= !ReferenceEquals(stands, drawn);
+            marked.Append(noteXml, copied, start - copied).Append(drawn);
             copied = end;
         }
-        if (!fields._fields.Any(field => field.Shape == FieldShape.Character)) return render(noteXml);
+        if (!hasPlaces && !fields._fields.Any(field => field.Shape == FieldShape.Character)) return render(noteXml);
         string prefix = DocxEditXmlTags.Read(noteXml).First(DocxNoteEditor.IsStoryRoot).Prefix;
         string named = Mark;
         while (noteXml.IndexOf(named, StringComparison.Ordinal) >= 0) named += "_";      // never a bookmark of the document
@@ -1164,15 +1169,22 @@ internal sealed class DocxNoteFields
         return html;
     }
 
-    internal static bool IsWholeElements(string html)
+    internal static bool IsWholeElements(string html) => IsWholeElements(html, out _);
+
+    /// <param name="isOne">It is one element, nothing beside it.</param>
+    internal static bool IsWholeElements(string html, out bool isOne)
     {
-        int depth = 0;
+        int depth = 0, elements = 0, lastEnd = 0;
+        isOne = false;
         foreach (Match tag in Regex.Matches(html, "<(?<shut>/)?(?<name>[A-Za-z][\\w-]*)[^<>]*?(?<empty>/)?>", RegexOptions.CultureInvariant))
         {
-            if (tag.Groups["empty"].Success || tag.Groups["name"].Value is "br" or "img" or "wbr" or "input" or "hr") continue;
-            depth += tag.Groups["shut"].Success ? -1 : 1;
-            if (depth < 0) return false;
+            bool isEmpty = tag.Groups["empty"].Success || tag.Groups["name"].Value is "br" or "img" or "wbr" or "input" or "hr";
+            if (!isEmpty && (depth += tag.Groups["shut"].Success ? -1 : 1) < 0) return false;
+            if (depth > 0) continue;
+            elements++;
+            lastEnd = tag.Index + tag.Length;
         }
+        isOne = depth == 0 && elements == 1 && lastEnd == html.Length && html[0] == '<';
         return depth == 0;
     }
 }
