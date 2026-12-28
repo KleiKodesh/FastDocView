@@ -1,0 +1,25 @@
+{
+  "id": "20261228-003331-word-stamp-probe-29680",
+  "script": "scripts/word-stamp-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 10.3,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52182423765",
+  "at": "2026-12-28T00:33:38Z",
+  "args": [],
+  "commit": "3bd3d2198abd5158e8f59c91c4daccb977d4003b",
+  "scriptSeconds": 10.1,
+  "files": [
+    "probe-out/r-low.pdf",
+    "probe-out/r-low-trim.pdf",
+    "probe-out/r-caps.pdf",
+    "probe-out/r-caps-trim.pdf",
+    "probe-out/r-hebrew.pdf",
+    "probe-out/r-hebrew-trim.pdf",
+    "probe-out/r-small-trim.pdf",
+    "probe-out/r-small.pdf",
+    "probe-out/r-two.pdf",
+    "probe-out/r-two-trim.pdf"
+  ],
+  "leftOut": []
+}
