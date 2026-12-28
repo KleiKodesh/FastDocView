@@ -69,8 +69,9 @@ function areaOf(container: HTMLElement, block: HTMLElement, height: number, colu
  * page the section ends on begins a flow of its own, balanced there.
  */
 export function fillColumnsThatGoOn(container: HTMLElement, columns: FlowColumns): HTMLElement[] {
-  const goOn = [...container.querySelectorAll<HTMLElement>(':scope > .paged-columns:not(.paged-columns-unbalanced)')].filter(wrapper =>
-    wrapper.querySelector('.paged-beside') !== null && new Set([...wrapper.getClientRects()].filter(rect => rect.height > 0).map(rect => columns.of(rect))).size > 1)
+  const balanced = [...container.querySelectorAll<HTMLElement>(':scope > .paged-columns:not(.paged-columns-unbalanced)')].filter(wrapper => wrapper.querySelector('.paged-beside') !== null)
+  if (balanced.length > 0) takeLayoutBack(container)
+  const goOn = balanced.filter(wrapper => new Set([...wrapper.getClientRects()].filter(rect => rect.height > 0).map(rect => columns.of(rect))).size > 1)
   for (const wrapper of goOn) wrapper.classList.add('paged-columns-unbalanced')
   return goOn
 }
@@ -85,8 +86,12 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
     return (parent === container || (parent.parentElement === container && parent.classList.contains('paged-columns')))
       && isObjectBesideText(float)
   })
-  if (floats.length === 0) return null
+  if (floats.length === 0) { takeLayoutBack(container); return null }
+  // (read before the first layout, or that one was made for the paragraphs' margins alone and thrown away)
+  leaveLayout(container)
   keepWordsWhole(container)
+  takeLayoutBack(container)
+  let isFresh = true
   // (whether an object reaches past its block is read only while none did: the reading alone lays out all that changed)
   let isPast = false
   const tabbed = [...container.querySelectorAll<HTMLElement>('.paged-beside')].filter(block => block.querySelector(PLACED_BY_LINE))
@@ -95,9 +100,10 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   const settle = () => {
     for (let pass = 0; ; pass++) {
       for (const end of container.querySelectorAll('.paged-begins-on')) end.remove()
-      if (isPast) forgetLayout(container)
+      if (isPast) { if (!isFresh) forgetLayout(container) }
       else if (floats.some(reachesPast)) { isPast = true; forgetLayout(container) }
-      else return
+      else { isFresh = false; return }
+      isFresh = false
       beginWithText(container, floats, height, columns)
       // a tab's width goes by where its line stands, and that by the objects beside it as they are now (LibreOffice txttab.cxx SwTextFormatter::NewTabPortion: from the line's left edge and the
       // place reached in it, as the line is formatted). What a tab moves may move another: twice at the most
@@ -197,6 +203,10 @@ export function forgetLayout(container: HTMLElement): void {
   void getComputedStyle(container).display                             // (the styles alone: what stood is forgotten)
   container.style.display = display
 }
+/** The container's text is laid out no more, and what stood is forgotten, while its own box stays: for what is read before the first layout. fitFloats takes it back. */
+export function leaveLayout(container: HTMLElement): void { container.classList.add(NOT_LAID_OUT) }
+export function takeLayoutBack(container: HTMLElement): void { container.classList.remove(NOT_LAID_OUT) }
+const NOT_LAID_OUT = 'paged-not-laid-out'
 function reachesPast(float: HTMLElement): boolean {
   const own = [...float.closest('.paged-beside')?.getClientRects() ?? []].at(-1), object = [...float.getClientRects()].at(-1)
   return own !== undefined && object !== undefined && (object.bottom > own.bottom + 0.5 || object.left >= own.right || object.right <= own.left)

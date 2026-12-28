@@ -9116,6 +9116,8 @@ Work, 1,500 one-line paragraphs on about 30 pages, Chromium 147, one machine, th
 
 It follows the pages shown and the objects on them. What was done twice and is not any more: a layout only to read where the measuring box stands; a kept box counted beside an object that comes after it, so the same
 pages were laid out up to four times; an edit's pass aimed at several pages where each ends before an object, all but the first thrown away (`aimAfterObject` holds for an edit too).
+A drawn page with objects is laid out once where it was twice: the first time was only to read where the page stands and its paragraphs' margins, and was thrown away. They are read while its text is not laid out
+(`leaveLayout`). Layout time a page, 1 and 3 objects on it, one machine: 1.18 and 0.88 ms, now 0.64 and 0.44 (Chromium 147); 1.46 and 0.83, now 0.72 and 0.48 (131). Tabs read a layout of their own, as before.
 Check: keptPagesCheck "objects near the page's height" (11 documents, one page a pass and as many as fit) and "beside objects, random edits", 96 documents each from seed 101 and 501: Chromium 147 none fails, 131 one
 (seed 556: a table row that ends exactly at the page's foot, on both pages).
 At `--scale 1.25`: ten documents of each kind, 10 of the 20 failed in 147 before the whole units and none now; page-checks runs them so. Chromium 131: seven among tables, six of them a table row on both pages as at 100 %, and one where a layout from a kept page ends a table's page a line earlier than a fresh one (seed 6); in seed 19 also an object 1/80 px off its fresh drawing.

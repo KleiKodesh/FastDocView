@@ -196,6 +196,7 @@ export const PAGED_FLOW_CSS = `
 .paged-repeated-header { margin-bottom: 0 !important; }
 /* Columns that begin beside an object stand beside it, narrower, while each has room for text (buildFlow's min-width), else below it. LibreOffice 24.2.7 keeps them where they begin, as wide,
    and the text of each goes round the object (measured): a named difference (NOTES.md). */
+.paged-not-laid-out > * { display: none !important; }
 .paged-columns { column-fill: balance; }
 .paged-endnotes-separator { height: 18px; position: relative; }
 .paged-endnotes-separator::after { content: ''; position: absolute; top: 60%; inset-inline-start: 0; width: 144px; border-top: 1px solid currentColor; }
