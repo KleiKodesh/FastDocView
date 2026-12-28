@@ -10,7 +10,7 @@ import { formatPageNumber } from './pagedNumbers'
 import { placeAcross, placeStoryObjects, type PageKind } from './pagedHeaders'
 import { PARAGRAPH_SELECTOR } from './tabs'
 import { blockStart, buildFlow, cutsRowsAnywhere, endPagesInColumns, compareStarts, isTextOffset, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
-import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, type LineBreak, forgetLayout, unitsPerPixel, wholeUnits } from './pagedFloats'
+import { fitPage, hasFloatDrawing, isBeforeStart, holdsFloats, sendHangingLinesOn, type LineBreak, forgetLayout, unitsPerPixel, wholeUnits } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, PagedStripBuilder, STRIP_NONE } from './pagedStrip'
@@ -2219,7 +2219,7 @@ export class PagedView {
       this.alignVertically(body, geometry, page.bodyHeight, section)
       if (this.levelColumnEnds) this.levelColumns(body)
       placeAcross(element, body, geometry, number % 2 === 0)
-      this.placeOnPage(element, body, geometry)
+      this.placeOnPage(element, body, geometry, page.start)
       if (!isThumbnail) {
         // not to be kept: a block the page changed inside (moved down, an object taken out of it, its notes numbered by the page)
         const isOwn = ({ element }: DrawnBlock) => !element.querySelector('template.paged-object-kept') && !hasFloatDrawing(element) && !(section.pageFootnotes && element.querySelector('.note-reference'))
@@ -2402,23 +2402,27 @@ export class PagedView {
    * LibreOffice ww8graf.cxx:2421-2436, 2733-2738): out of the flow (PAGED_FLOW_CSS), so the page's text is laid out as if they
    * were not there; drawn on this page when their anchor is in its column, at their place from the page's edge or margin.
    */
-  private placeOnPage(element: HTMLElement, body: HTMLElement, geometry: PageGeometry, isRetry = false): void {
+  private placeOnPage(element: HTMLElement, body: HTMLElement, geometry: PageGeometry, start: PageStart, isRetry = false): void {
     const objects = [...body.querySelectorAll<HTMLElement>('[style*="--page-top:"]')]
     if (objects.length === 0) return
     if (!body.isConnected) {
-      if (!isRetry) this.document.defaultView?.requestAnimationFrame(() => { if (!this.isDisposed) this.placeOnPage(element, body, geometry, true) })
+      if (!isRetry) this.document.defaultView?.requestAnimationFrame(() => { if (!this.isDisposed) this.placeOnPage(element, body, geometry, start, true) })
       return
     }
     const bodyRect = body.getBoundingClientRect()
     const scale = bodyRect.width / geometry.bodyWidth
     if (!(scale > 0)) return
     const pointsToPixels = 4 / 3
+    // (asked before any is taken out) where the page before had room for their line and not for the next one, they stand at its end and at this page's top alike
+    const passed = new Set(objects.filter(object => isBeforeStart(object, start)))
     for (const object of objects) {
       // the anchor's place: the object's static position, in this page's column or a later page's
       const rect = object.getBoundingClientRect()
-      if (rect.left >= bodyRect.left + geometry.bodyWidth * scale || rect.right <= bodyRect.left) continue
+      // (an upright line at the text's edge is 0 wide)
+      if (object.getClientRects().length === 0 || rect.left >= bodyRect.left + geometry.bodyWidth * scale || rect.right < bodyRect.left) continue
       // anchored in the part of a block the page before showed (shifted above this page's body): drawn there, not here
       if (rect.top < bodyRect.top - 0.5) continue
+      if (rect.top < bodyRect.top + 0.5 && passed.has(object)) { object.replaceWith(objectKept(object)); continue }
       const style = object.style
       const left = parseFloat(style.getPropertyValue('--page-left')), top = parseFloat(style.getPropertyValue('--page-top'))
       if (!Number.isFinite(left) || !Number.isFinite(top)) continue

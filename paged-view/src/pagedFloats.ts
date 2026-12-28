@@ -1,4 +1,4 @@
-import { BREAKING, endPagesInColumns, isObjectBesideText, textBeforeStart } from './pagedFlow'
+import { BREAKING, endPagesInColumns, isObjectBesideText, isTextOffset, textBeforeStart } from './pagedFlow'
 
 /**
  * Floating objects that do not fit where they are anchored. Every Chromium puts such an object into the next column alone and leaves its text beside it, so that page would
@@ -502,6 +502,23 @@ function* textOf(block: Element): Generator<{ node: Text; start: number }> {
     yield { node, start }
     start += node.data.length
   }
+}
+
+/**
+ * Whether an object placed on the page comes before what the page begins with: where its line stands right at the page's top, it is the page before's. One right before a letter of the text
+ * goes with that letter's line; not of a cell, where the letters of one beside it do not tell what the page before showed of it.
+ */
+export function isBeforeStart(object: HTMLElement, { block, offset }: { block: number; offset: number }): boolean {
+  const own = object.closest<HTMLElement>('.paged-block')
+  if (offset === 0 || !own || Number(own.dataset.block) !== block || object.closest('td, th')) return false
+  const begins = textBeforeStart(offset)
+  let before = 0, isOfText = false
+  for (const { node, start } of textOf(own)) {
+    const end = start + node.data.length
+    if ((object.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) !== 0) before = end
+    if (isTextOffset(offset) && start <= begins && begins < end) isOfText = !isIn(node.parentElement, own, OUT_OF_FLOW)
+  }
+  return before < begins || (before === begins && !isOfText)
 }
 
 /** The box of the block's first letter from `offset` on. */

@@ -184,7 +184,9 @@ export const PAGED_FLOW_CSS = `
 .paged-story [style*="--text-through:behind"] { z-index: -1; }
 .paged-cut-rest { display: flow-root; overflow-y: clip; overflow-x: visible; }
 .paged-repeated-header { margin-bottom: 0 !important; }
-.paged-columns { column-fill: balance; }
+/* Columns that begin beside an object: beside it where all of them have room, else below it, as a table; never narrower (no room at all: columns 0 wide, the last off the page). LibreOffice
+   24.2.7 keeps them where they begin, as wide, and the text of each goes round the object (measured): a named difference (NOTES.md). */
+.paged-columns { column-fill: balance; min-width: 100%; }
 .paged-endnotes-separator { height: 18px; position: relative; }
 .paged-endnotes-separator::after { content: ''; position: absolute; top: 60%; inset-inline-start: 0; width: 144px; border-top: 1px solid currentColor; }
 .paged-columns.paged-columns-unbalanced { column-fill: auto; }
