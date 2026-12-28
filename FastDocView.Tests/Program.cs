@@ -82,6 +82,7 @@ for (int i = 0; i < args.Length; i++)
         case "--link-edit": DocxLinkEditTest.Run(); skipSynthetic = true; break;   // editing text inside links only (seconds)
         case "--find-replace": DocxFindReplaceTest.Run(); skipSynthetic = true; break;   // find and replace only (seconds)
         case "--find-expression": DocxExpressionFindTest.Run(); skipSynthetic = true; break;   // the part of it for expressions
+        case "--replace-line-ends": DocxExpressionFindTest.RunLineEndChecks(); skipSynthetic = true; break;   // the part of that over paragraphs' ends (seconds)
         case "--field-counters": DocxFieldCountersTest.Run(); skipSynthetic = true; break;   // counted fields (SEQ, AUTONUM, LISTNUM) through edits (seconds)
         case "--note-edit": DocxNoteEditTest.Run(); skipSynthetic = true; break;   // footnote editing only (seconds)
         case "--built-in-styles": DocxBuiltInStylesTest.Run(); skipSynthetic = true; break;   // Word's built-in styles made with their first use
@@ -98,6 +99,7 @@ for (int i = 0; i < args.Length; i++)
         case "--list-edits": { var listArgs = new List<int>(); while (i + 1 < args.Length && int.TryParse(args[i + 1], out int value)) { listArgs.Add(value); i++; } DocxListEditStressTest.Run(listArgs.Count > 0 ? listArgs[0] : 8000, listArgs.Count > 1 ? listArgs[1] : 300, listArgs.Count > 2 ? listArgs[2] : 20261213); } skipSynthetic = true; break;   // [paragraphs] [edits] [seed]: list / note numbering through local edits, a fresh scan after each
         case "--section-mark-number": DocxSectionMarkNumberTest.Run(); skipSynthetic = true; break;   // a list paragraph that ends a section, empty or not, numbered as Word does (seconds)
         case "--list-function": DocxListFunctionTest.Run(paragraphs: i + 1 < args.Length && int.TryParse(args[i + 1], out int numberedItems) ? numberedItems : 50000); skipSynthetic = true; break;   // the law of the list functions, and the numbers far after an edit (args: items)
+        case "--replace-expression-time": DocxExpressionFindTest.RunTimes(args[i + 1], args[(i + 2)..]); i = args.Length; skipSynthetic = true; break;   // find and Replace All by expressions, timed on a big document
         case "--replace-direction-time": DocxTextDirectionTest.RunReplaceTimes(); skipSynthetic = true; break;   // Replace All over text of two directions, timed
         case "--replace-each-time": DocxFindReplaceTest.RunReplaceEachTime(args[i + 1], args[i + 2]); i += 2; skipSynthetic = true; break;   // many changes at known places, timed on a big document
         case "--sidecar-edits": DocxSidecarEditTest.Run(i + 1 < args.Length && int.TryParse(args[i + 1], out int sidecarParagraphs) ? sidecarParagraphs : 90000, i + 2 < args.Length && int.TryParse(args[i + 2], out int sidecarEdits) ? sidecarEdits : 400, i + 3 < args.Length && int.TryParse(args[i + 3], out int sidecarSeed) ? sidecarSeed : 5); skipSynthetic = true; break;   // a body over 8 MB (sidecar): random typing / Enter / join / undo / redo against a model, save, reopen

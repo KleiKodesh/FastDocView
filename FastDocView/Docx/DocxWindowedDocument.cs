@@ -1188,7 +1188,9 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     internal enum DocxSearchTextMode { Bytes, ReferenceXmlReader, ReadBytesOnly, ReadSearchBytesOnly }
 
     /// <summary>Blocks per raw search read: bounds the bytes one read holds (~1 MB on the sample) whatever the batch size.</summary>
-    private const int SearchPieceBlocks = 1000;
+    private static int SearchPieceBlocks => SearchPieceBlocksForTest ?? 1000;
+    /// <summary>For tests: batches this small, so that what a search does at their edges is met.</summary>
+    internal static int? SearchPieceBlocksForTest;
 
     internal WordDocumentSearchBatch Search(string query, WordDocumentSearchOptions options, int fromBlock, int maxBlocksToScan, DocxSearchTextMode mode)
         => SearchWith(new WordDocumentSearchMatcher(query, options), fromBlock, maxBlocksToScan, mode);
