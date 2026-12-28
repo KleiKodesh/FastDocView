@@ -1,0 +1,7 @@
+left: tables 1, text x/ab/head|top right||tall|one/two|z|||low|||cd/y/
+  known table style : in the file Table Grid; pasted Table Normal
+  68 facts
+hebrew: tables 1, text x/ab/head|ראש הטבלה||tall|one/two|z|||שורה|||cd/y/
+  known table style : in the file Table Grid; pasted Table Normal
+  68 facts
+0 other than in the file
