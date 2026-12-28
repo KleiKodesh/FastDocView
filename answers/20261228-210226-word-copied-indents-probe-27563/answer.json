@@ -1,0 +1,17 @@
+{
+  "id": "20261228-210226-word-copied-indents-probe-27563",
+  "script": "scripts/word-copied-indents-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 14.8,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52365378858",
+  "at": "2026-12-28T21:02:36Z",
+  "args": [],
+  "commit": "7fe01a47c79586a1d019819d4604f5dce623ea7d",
+  "scriptSeconds": 14.5,
+  "files": [
+    "indents.docx",
+    "word-clipboard.html"
+  ],
+  "leftOut": []
+}
