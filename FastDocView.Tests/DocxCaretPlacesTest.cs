@@ -113,6 +113,7 @@ public static class DocxCaretPlacesTest
         Drawn(paragraphs);
         Beside();
         Looks();
+        Formats(paragraphs);
         InDocument(big: false);
         InDocument(big: true);
         Letter();
@@ -302,6 +303,43 @@ public static class DocxCaretPlacesTest
         TestReport.Check(wrong.Count == 0, $"text with a look of its own leaves the look of what stands beside it ({wrong.Count} do not)");
     }
 
+    /// <summary>The characters and things of a paragraph that have the red look.</summary>
+    private static string Reached(string xml)
+    {
+        foreach (KeyValuePair<char, string> thing in InRun) xml = xml.Replace(thing.Value, $"\u0001{thing.Key}");
+        xml = Regex.Replace(xml, "<w:rPr>(.*?)</w:rPr>", look => look.Groups[1].Value.Contains("FF0000") ? "\u0002" : "");
+        xml = Regex.Replace(Regex.Replace(xml, "<w:sdtPr>.*?</w:sdtPr>", ""), "<w:footnoteReference[^>]*>", "\u0001N");
+        xml = Regex.Replace(xml, "<w:r>(\u0002?)<w:fldChar w:fldCharType=\"begin\"/>.*?<w:fldChar w:fldCharType=\"end\"/></w:r>", "<w:r>$1<w:t>f</w:t></w:r>");
+        foreach ((char atom, string name) in new[] { ('C', "sdt"), ('M', "smartTag"), ('X', "customXml"), ('D', "bdo"), ('I', "ins"), ('V', "moveTo") })
+            xml = Regex.Replace(xml, $"<w:{name}[ >].*?</w:{name}>", held => $"<w:r>{(held.Value.Contains('\u0002') ? "\u0002" : "")}\u0001{atom}</w:r>");
+        xml = Regex.Replace(xml, "<m:oMath>.*?</m:oMath>", "");
+        return string.Concat(Regex.Matches(xml, "<w:r>\u0002(.*?)</w:r>").Select(run => Regex.Replace(run.Groups[1].Value, "<[^>]*>|\u0001", "")));
+    }
+
+    /// <summary>A look over each range from one place to another: on every character and thing in it, on none beside it, nothing left untold; the text and the order stay.</summary>
+    private static void Formats(List<string> paragraphs)
+    {
+        var looks = new DocxParagraphFormatter.RunLooks(new DocxRunFormat(Color: "FF0000"));
+        (int checks, int wrong) = (0, 0);
+        foreach (string held in paragraphs)
+        {
+            string xml = Xml(held), placed = Placed(held);
+            List<(int Offset, int Places)> places = PlacesOf(placed);
+            for (int from = 0; from < places.Count; from++)
+                for (int to = from; to < places.Count; to++)
+                {
+                    string made = DocxParagraphFormatter.FormatRange(xml, places[from].Offset, places[to].Offset, looks, out int left, places[from].Places, places[to].Places);
+                    string reached = Reached(made);
+                    string wanted = placed.Substring(from, to - from).Replace("O", "");      // (a formula keeps its own look)
+                    string letters = Placed(Letters(Regex.Replace(made, "<w:color [^>]*>", "").Replace("<w:rPr></w:rPr>", "")));
+                    checks++;
+                    if (reached == wanted && letters == placed && left == 0) continue;
+                    if (++wrong <= 12) TestReport.Check(false, $"a look from {from} to {to} of {held}: on {reached}, not {wanted}; {letters}, {left} left: {made}");
+                }
+        }
+        TestReport.Check(wrong == 0, $"a look over {checks} ranges is on what stands in them alone ({wrong} are not)");
+    }
+
     /// <summary>What Backspace and Delete find: a thing that goes, one that stays, nothing.</summary>
     private static void Beside()
     {
@@ -377,15 +415,18 @@ public static class DocxCaretPlacesTest
                 string[] lines = to > from && random.Next(2) == 0 ? [""] : Texts[random.Next(Texts.Length)];
                 var told = (PlacesBefore: places[from].Places, EndPlacesBefore: places[to].Places);
                 (int start, int end) = (places[from].Offset, places[to].Offset);
-                DocxParagraphEdit edit = lines.Length == 1
+                bool isLook = to > from && random.Next(3) == 0;
+                if (isLook) lines = [];
+                DocxParagraphEdit edit = isLook ? new DocxParagraphFormatRange(start, block, end, new DocxRunFormat(Color: random.Next(2) == 0 ? "FF0000" : "00FF00")) { PlacesBefore = told.PlacesBefore, EndPlacesBefore = told.EndPlacesBefore }
+                    : lines.Length == 1
                     ? new DocxParagraphReplaceText(start, end - start, lines[0]) { PlacesBefore = told.PlacesBefore, EndPlacesBefore = told.EndPlacesBefore }
                     : from == to && lines is ["", ""] && random.Next(2) == 0 ? new DocxParagraphEnter(start, new DocxRunFormat(Italic: true)) { PlacesBefore = told.PlacesBefore }
                     : new DocxParagraphReplaceRange(start, block, end, lines) { PlacesBefore = told.PlacesBefore, EndPlacesBefore = told.EndPlacesBefore };
-                string expected = held.Substring(0, from) + string.Join("\n", lines) + held.Substring(to), before = Whole();
+                string expected = isLook ? held : held.Substring(0, from) + string.Join("\n", lines) + held.Substring(to), before = Whole();
                 document.ApplyParagraphEdit(block, edit);
                 DocxCaret caret = default;
                 steps++;
-                string made = isTable ? Placed(Letters(All(block))) : string.Join("\n", Enumerable.Range(block, lines.Length).Select(at => Placed(Letters(All(at)))));
+                string made = isTable || isLook ? Placed(Letters(All(block))) : string.Join("\n", Enumerable.Range(block, lines.Length).Select(at => Placed(Letters(All(at)))));
                 bool isRight = made == expected && document.LiveIndexMatchesFreshScan(out _), isBack = true;
                 if (random.Next(2) == 0)
                 {
@@ -393,7 +434,7 @@ public static class DocxCaretPlacesTest
                     isBack = Whole() == before && undone!.Caret == new DocxCaret(block, end, told.EndPlacesBefore);
                     document.Redo(out DocxUndoneChange? redone);
                     // past all that was put in
-                    (int line, string tail) = (block + (isTable ? 0 : lines.Length - 1), held.Substring(to));
+                    (int line, string tail) = (block + (isTable || isLook ? 0 : lines.Length - 1), held.Substring(to));
                     caret = redone!.Caret;
                     string now = Placed(Letters(All(line)));
                     isBack &= caret.Block == line && PlacesOf(now).IndexOf((caret.Offset, caret.PlacesBefore ?? -1)) == now.Length - tail.Length;
@@ -408,6 +449,12 @@ public static class DocxCaretPlacesTest
             document.ApplyParagraphEdit(0, new DocxEditHeaderFooter("word/header1.xml", [new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, ["x", "y"]) { PlacesBefore = 1, EndPlacesBefore = 1 })]));
             string headerNow = Placed(Letters(document.PartTextForTest("word/header1.xml")!));
             TestReport.Check(headerNow == "aSx\nyPb", $"in a header: {headerNow.Replace("\n", "/")}");
+            // a look on the symbol alone, in the header and in the note
+            var lookStep = new DocxNoteStep(0, new DocxParagraphFormatRange(1, 0, 1, new DocxRunFormat(Color: "FF0000")) { PlacesBefore = 0, EndPlacesBefore = 1 });
+            document.ApplyParagraphEdit(0, new DocxEditHeaderFooter("word/header1.xml", [lookStep]));
+            string looked = Reached(document.PartTextForTest("word/header1.xml")!);
+            TestReport.Check(looked == "S", $"a look on the symbol alone in a header: on {looked}");
+            document.Undo();
             // one press where no such thing stands beside the caret: refused, nothing made
             bool isRefused = false;
             try { document.ApplyParagraphEdit(noted, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, [""]) { PlacesBefore = 5, EndPlacesBefore = 6 }) { IsOfOneThing = true }])); }

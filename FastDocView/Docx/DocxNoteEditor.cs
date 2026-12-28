@@ -63,13 +63,7 @@ public sealed record DocxNoteStep(int Paragraph, DocxParagraphEdit Edit)
 }
 
 /// <summary>
-/// The <paramref name="Ordinal"/>-th note reference of the paragraph is deleted, and with it the note (Word: deleting the
-/// reference mark deletes the note). The notes after it are numbered again from the index.
-/// </summary>
-public sealed record DocxParagraphDeleteNote(int Ordinal) : DocxParagraphEdit;
-
-/// <summary>
-/// The XML of note editing: a reference run put into a paragraph or taken out of it, a note made from plain lines and read
+/// The XML of note editing: a reference run put into a paragraph, a note made from plain lines and read
 /// back as plain lines. Splices the paragraph's own text (every byte an edit does not touch stays as it was).
 ///
 /// Shapes follow what Word and LibreOffice write (LibreOffice sw/source/filter/ww8/docxattributeoutput.cxx:
@@ -186,47 +180,6 @@ public static class DocxNoteEditor
             at += text.Length;
         }
         throw new InvalidOperationException("The place was not found among the runs.");
-    }
-
-    /// <summary>
-    /// The paragraph without its reference to note <paramref name="noteId"/> of <paramref name="kind"/> (found by its id, so
-    /// references the index does not count - inside a tracked deletion - never shift which one goes). The run holding it
-    /// goes when it holds nothing else that shows (only its properties); else only the reference element goes.
-    /// </summary>
-    public static string RemoveReference(string paragraphXml, WordDocumentNoteKind kind, int noteId)
-    {
-        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
-        string wanted = kind == WordDocumentNoteKind.Footnote ? "footnoteReference" : "endnoteReference";
-        for (int i = 0; i < tags.Count; i++)
-        {
-            DocxEditXmlTag tag = tags[i];
-            if (tag.Kind == DocxEditXmlTagKind.Close || tag.LocalName != wanted) continue;
-            if (IdOf(paragraphXml.Substring(tag.Start, tag.End - tag.Start)) != noteId) continue;
-            int end = tags[DocxEditXmlTags.CloseOf(tags, i)].End;
-            // its run: the nearest open w:r before it that closes after it
-            for (int r = i - 1; r >= 0; r--)
-            {
-                if (tags[r].LocalName != "r" || tags[r].Kind != DocxEditXmlTagKind.Open) continue;
-                int close = DocxEditXmlTags.CloseOf(tags, r);
-                if (close < i) continue;
-                bool onlyReference = DocxEditXmlTags.ChildrenOf(tags, r).All(child => child == i || tags[child].LocalName == "rPr");
-                if (onlyReference) return paragraphXml.Substring(0, tags[r].Start) + paragraphXml.Substring(tags[close].End);
-                break;
-            }
-            return paragraphXml.Substring(0, tag.Start) + paragraphXml.Substring(end);
-        }
-        throw new DocxEditRefusedException($"The paragraph has no reference to note {noteId}.");
-    }
-
-    /// <summary>The w:id of a reference tag.</summary>
-    private static int IdOf(string tag)
-    {
-        int at = tag.IndexOf("id=", StringComparison.Ordinal);
-        while (at > 0 && tag[at - 1] != ':' && !char.IsWhiteSpace(tag[at - 1])) at = tag.IndexOf("id=", at + 3, StringComparison.Ordinal);
-        if (at < 0) throw new DocxEditRefusedException("A note reference without an id.");
-        char quote = tag[at + 3];
-        int close = tag.IndexOf(quote, at + 4);
-        return int.Parse(tag.Substring(at + 4, close - at - 4), System.Globalization.CultureInfo.InvariantCulture);
     }
 
     /// <summary>

@@ -49,7 +49,7 @@ public static class DocxListEditStressTest
             else if (kind < 66) { what = "Enter"; document.ApplyParagraphEdit(block, new DocxParagraphSplit(0, 0)); }
             else if (kind < 72) { what = "join"; document.ApplyParagraphEdit(block, new DocxParagraphJoinNext()); }
             else if (kind < 80) { what = "note put in"; listEdit = false; document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(0)); }
-            else if (kind < 85) { what = "note deleted"; listEdit = false; if (!xml.Contains("footnoteReference", StringComparison.Ordinal)) continue; document.ApplyParagraphEdit(block, new DocxParagraphDeleteNote(0)); }
+            else if (kind < 85) { what = "note deleted"; listEdit = false; if (!xml.Contains("footnoteReference", StringComparison.Ordinal)) continue; document.ApplyParagraphEdit(block, DocxNoteEditTest.DeletionOf(document, block, 0)); }
             else if (kind < 88) { what = "typing"; listEdit = false; document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "t")); }
             else if (kind < 92) { what = "undo"; listEdit = false; document.Undo(); }
             else if (kind < 94) { what = "redo"; listEdit = false; document.Redo(); }

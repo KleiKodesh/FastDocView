@@ -124,17 +124,7 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
 /// paragraph formatting) - with the run formatting, one undo step.
 /// <paramref name="ToDocumentEnd"/>: the selection goes on to the document's end (Ctrl+A, Ctrl+Shift+End), its last mark included; a drag to
 /// the last text's end has the same place and leaves it.
-public sealed record DocxParagraphFormatRange(int Offset, int EndBlock, int EndOffset, DocxRunFormat Format, bool ResetParagraphs = false, bool ToDocumentEnd = false) : DocxParagraphEdit
-{
-    /// <summary>
-    /// At <see cref="Offset"/> stands content without a length in the text (a note's mark, a tracked insertion, a content control): whether the range starts after it.
-    /// Null: not told; then such content is left, but at a paragraph's start, where the range takes it.
-    /// </summary>
-    public bool? StartsPastNested { get; init; }
-
-    /// <summary>The same at <see cref="EndOffset"/>: whether the range takes it. Null: not told; then it is left.</summary>
-    public bool? EndsPastNested { get; init; }
-}
+public sealed record DocxParagraphFormatRange(int Offset, int EndBlock, int EndOffset, DocxRunFormat Format, bool ResetParagraphs = false, bool ToDocumentEnd = false) : DocxParagraphEdit;
 
 /// <summary>
 /// The paragraph style of this paragraph through paragraph <paramref name="EndBlock"/> (paragraphs only; other blocks kept):
@@ -227,7 +217,7 @@ public static class DocxParagraphFormatter
     /// The look of text put in, over that text alone: a picture, a note's mark or a content control right beside it, with no length in the text, keeps its own. In LibreOffice the attributes are
     /// set from the first new character to the last (DocumentContentOperationsManager.cxx lcl_InsAttr), and those are characters of their own. To int.MaxValue: the paragraph's mark too.
     /// </summary>
-    internal static string FormatTyped(string paragraphXml, int from, int to, RunLooks looks) => FormatRange(paragraphXml, from, to, looks, out _, startsPast: true, endsPast: false);
+    internal static string FormatTyped(string paragraphXml, int from, int to, RunLooks looks) => FormatRange(paragraphXml, from, to, looks, out _, placesBefore: int.MaxValue, endPlacesBefore: 0);
 
     /// <summary>One format's edits: each run look (w:rPr's inner XML) set once - a document has many runs, few looks.</summary>
     /// <param name="sizesOf">The sizes (half-points: w:sz, w:szCs) a paragraph style and a character style give a run, for <see cref="DocxRunFormat.GrowSteps"/>.</param>
@@ -265,24 +255,28 @@ public static class DocxParagraphFormatter
     /// The same with a format's <paramref name="looks"/> kept over many paragraphs. Runs in tracked changes, content controls and links left whole get it as well, and notes' marks and
     /// pictures in the line: in LibreOffice they are all characters of the paragraph's text, and a range's attributes are set from its first to its last one, whatever else is on
     /// them (sw/source/core/doc/DocumentContentOperationsManager.cxx lcl_InsAttr). <paramref name="unplacedRuns"/>: runs with text left because it is not told on
-    /// which side of them the range starts or ends (<see cref="DocxParagraphFormatRange.StartsPastNested"/>).
+    /// which side of them the range starts or ends (<paramref name="placesBefore"/>, <paramref name="endPlacesBefore"/>: <see cref="DocxParagraphEdit.PlacesBefore"/>; null: not told,
+    /// then what stands at an end is left, but at the paragraph's own start and behind its mark).
     /// </summary>
-    internal static string FormatRange(string paragraphXml, int from, int to, RunLooks looks, out int unplacedRuns, bool? startsPast = null, bool? endsPast = null)
+    internal static string FormatRange(string paragraphXml, int from, int to, RunLooks looks, out int unplacedRuns, int? placesBefore = null, int? endPlacesBefore = null)
     {
         string stands = paragraphXml;
-        if (DocxNoteFields.TakenFrom(ref stands) is not { } fields) return FormatRangeAsItStands(paragraphXml, from, to, looks, out unplacedRuns, startsPast, endsPast);
+        if (DocxNoteFields.TakenFrom(ref stands) is not { } fields) return FormatRangeAsItStands(paragraphXml, from, to, looks, out unplacedRuns, placesBefore, endPlacesBefore);
         int unplaced = 0;
-        string formatted = fields.Edited(paragraphXml, stands, xml => fields.Formatted(xml, from, to, looks, out unplaced, startsPast, endsPast));
+        string formatted = fields.Edited(paragraphXml, stands, xml => fields.Formatted(xml, from, to, looks, out unplaced, placesBefore, endPlacesBefore));
         unplacedRuns = unplaced;
         return formatted;
     }
 
     /// <summary>The same on the paragraph as its runs are: its fields taken out, or one it holds an end of left (its code counts nothing, its result is text).</summary>
-    internal static string FormatRangeAsItStands(string paragraphXml, int from, int to, RunLooks looks, out int unplacedRuns, bool? startsPast = null, bool? endsPast = null)
+    internal static string FormatRangeAsItStands(string paragraphXml, int from, int to, RunLooks looks, out int unplacedRuns, int? placesBefore = null, int? endPlacesBefore = null)
     {
         DocxRunFormat format = looks.Format;
         format.Validate();
         looks.Begin(paragraphXml);
+        // a symbol or a hyphen may share its run with text (Word writes them so): the range ends between them. (the paragraph's own start and end need no split)
+        if (endPlacesBefore is { } upTo && to != int.MaxValue) paragraphXml = DocxPlaceMarks.SplitAt(paragraphXml, to, upTo);
+        if (placesBefore is { } first && (from > 0 || first > 0)) paragraphXml = DocxPlaceMarks.SplitAt(paragraphXml, from, first);
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         List<DocxRunEditor.RunRead> runs = DocxRunEditor.ReadAllRuns(paragraphXml, tags);
         unplacedRuns = 0;
@@ -294,11 +288,13 @@ public static class DocxParagraphFormatter
         if (from < 0 || to < from || to > total)
             throw new DocxPlaceOutsideParagraphException(nameof(to), $"Range {from}..{to} is outside the paragraph's {total} characters.");
         looks.IsComplexText = false;
-        bool startsBefore = !(startsPast ?? from > 0), endsAfter = endsPast ?? withMark;      // of what has no length at the range's ends
-        if (from == to && !isWhole && !(startsBefore && endsAfter)) return withMark ? DocxParagraphMark.WithFormat(paragraphXml, tags, looks) : paragraphXml;
+        // of what has no length at the range's ends: from which on, and up to which, it is in the range
+        int firstTaken = placesBefore ?? (from > 0 ? int.MaxValue : 0), takenUpTo = endPlacesBefore ?? (withMark ? int.MaxValue : 0);
+        if (from == to && !isWhole && firstTaken >= takenUpTo) return withMark ? DocxParagraphMark.WithFormat(paragraphXml, tags, looks) : paragraphXml;
         string prefix = tags[0].Prefix;
         // a change of case: the paragraph's text with the range changed (the text before it says where sentences and words start)
-        string? cased = format.ChangeCase is null ? null : CasedText(runs, from, to, startsBefore, endsAfter, format.ChangeCase);
+        var range = new DocxRangeContent.Taken(paragraphXml, from, to, total, firstTaken, takenUpTo);
+        string? cased = format.ChangeCase is null ? null : CasedText(runs, from, to, range, format.ChangeCase);
         var result = new System.Text.StringBuilder(paragraphXml.Length + 64);
         int copied = 0, position = 0;
         var fields = new Stack<bool>();      // the fields open here: whether their begin is in the range
@@ -325,9 +321,9 @@ public static class DocxParagraphFormatter
             textStart += read.Text.Length;
             if (read.IsNested || read.IsMark)
             {
-                if (!IsNestedIn(position, from, to, !startsBefore, endsAfter))
+                if (!range.Takes(position, read.Start))
                 {
-                    if (read.Text.Length > 0 && (startsPast is null && position == from && from > 0 && !withMark || endsPast is null && position == to && from < to)) unplacedRuns++;
+                    if (read.Text.Length > 0 && (placesBefore is null && position == from && from > 0 && !withMark || endPlacesBefore is null && position == to && from < to)) unplacedRuns++;
                     continue;
                 }
                 if (read.IsNoteMark)
@@ -396,13 +392,13 @@ public static class DocxParagraphFormatter
     }
 
     /// <summary>The runs' text, the nested ones' too, with the range changed to <paramref name="mode"/>.</summary>
-    private static string CasedText(List<DocxRunEditor.RunRead> runs, int from, int to, bool startsBefore, bool endsAfter, string mode)
+    private static string CasedText(List<DocxRunEditor.RunRead> runs, int from, int to, DocxRangeContent.Taken range, string mode)
     {
         int position = 0, at = 0, start = -1, end = -1;
         foreach (DocxRunEditor.RunRead run in runs)
         {
             int length = run.Text.Length;
-            if (run.IsNested ? IsNestedIn(position, from, to, !startsBefore, endsAfter) : position < to && position + length > from)
+            if (run.IsNested ? range.Takes(position, run.Start) : position < to && position + length > from)
             {
                 if (start < 0) start = run.IsNested ? at : at + Math.Max(from - position, 0);
                 end = run.IsNested ? at + length : at + Math.Min(to - position, length);
@@ -480,10 +476,6 @@ public static class DocxParagraphFormatter
         }
         return count;
     }
-
-    /// <summary>Whether nested content (no length) at <paramref name="position"/> is in [<paramref name="from"/>, <paramref name="to"/>), as <see cref="RangeText"/> tells.</summary>
-    internal static bool IsNestedIn(int position, int from, int to, bool startsPast, bool endsPast) =>
-        (startsPast ? position > from : position >= from) && (endsPast ? position <= to : position < to);
 
     /// <summary>
     /// The paragraph's text from <paramref name="from"/> to <paramref name="to"/> of its edit offsets (its own runs'

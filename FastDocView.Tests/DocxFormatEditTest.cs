@@ -494,7 +494,8 @@ public static class DocxFormatEditTest
         string plainEnd = $"<w:p {W}>{Text("x")}{Begin}{Code(" PAGE ")}{End}{Text("y")}</w:p>";
         TestReport.Check(Count(DocxParagraphFormatter.FormatRange(plainEnd, 0, 1, bold), "<w:b/>") == 1, "text before a field with no result: no part of the field is formatted");
         string box = $"<w:p {W}>{Text("a")}<w:r><w:pict><w:txbxContent><w:p>{Begin}{Code(" PAGE ")}{End}</w:p></w:txbxContent></w:pict></w:r></w:p>";
-        TestReport.Check(Count(DocxParagraphFormatter.FormatRange(box, 0, int.MaxValue, bold), "<w:b/>") == 2, "a run holding a text box with a field in it is left as it was (the text and the paragraph's mark get the format)");
+        string boxed = DocxParagraphFormatter.FormatRange(box, 0, int.MaxValue, bold);
+        TestReport.Check(Count(boxed, "<w:b/>") == 3 && boxed.Contains(box.Substring(box.IndexOf("<w:pict>", StringComparison.Ordinal))), "a text box in the line with a field in it: its run gets the format as a picture's, what is in the box does not");
         string codes = $"<w:p {W}>{End}</w:p>";
         TestReport.Check(Count(DocxParagraphFormatter.FormatRange(codes, 0, int.MaxValue, bold), "<w:b/>") == 2, "a paragraph of a field's end alone gets the format, its mark too");
 

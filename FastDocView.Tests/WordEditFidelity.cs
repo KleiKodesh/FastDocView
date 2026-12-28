@@ -88,7 +88,6 @@ public static class WordEditFidelity
         (int endBlock, int endOffset) = op.TryGetProperty("to", out JsonElement to) ? Place(document, to.GetString()!, op.TryGetProperty("toDown", out JsonElement toDown) ? toDown.GetInt32() : 0) : (block, offset);
         bool toEnd = op.TryGetProperty("all", out _) || op.TryGetProperty("toEnd", out _);
         if (toEnd) (endBlock, endOffset) = DocumentEnd(document);
-        int NoteOrdinal() => Regex.Matches(document.BlockXml(block).Substring(0, document.BlockXml(block).IndexOf(Text("at").Split('|')[0], StringComparison.Ordinal)), "noteReference ").Count;
         switch (Text("op"))
         {
             case "type":
@@ -151,7 +150,7 @@ public static class WordEditFidelity
                     : new DocxParagraphFormatRange(from, 0, until, new DocxRunFormat(Bold: true));
                 document.ApplyParagraphEdit(block, new DocxParagraphEditNote(0, [new DocxNoteStep(0, noteEdit)]));
                 break;
-            case "deleteNote": document.ApplyParagraphEdit(block, new DocxParagraphDeleteNote(NoteOrdinal())); break;
+            case "deleteNote": document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(offset, 0, "") { PlacesBefore = 0, EndPlacesBefore = 1 }); break;
             default: throw new InvalidOperationException("Unknown op " + Text("op"));
         }
     }

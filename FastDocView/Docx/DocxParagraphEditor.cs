@@ -12,7 +12,7 @@ public abstract record DocxParagraphEdit
     /// that one, a deletion begins there. In LibreOffice each is a character, so its index says the side (sw/source/core/txtnode/ndtxt.cxx SwTextNode::InsertText). More than there are: all of them.
     /// Null: not told (Find and Replace, which know letters only): text goes before all of them, a deletion leaves them. Read of
     /// <see cref="DocxParagraphReplaceText"/>, <see cref="DocxParagraphReplaceRange"/>, <see cref="DocxParagraphReplaceRangeFormatted"/>, <see cref="DocxParagraphEnter"/>,
-    /// <see cref="DocxParagraphInsertNote"/>, <see cref="DocxInsertTable"/> and <see cref="DocxInsertField"/>.
+    /// <see cref="DocxParagraphInsertNote"/>, <see cref="DocxInsertTable"/>, <see cref="DocxInsertField"/> and <see cref="DocxParagraphFormatRange"/>.
     /// </summary>
     public int? PlacesBefore { get; init; }
 

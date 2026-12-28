@@ -143,7 +143,7 @@ First user: per-book notebooks (KitveiHakodesh "My notes" page). Later: editing 
    without a match kept byte for byte: one undo step, one index update, journal paragraph type 25, the places replaced; a replacement with a
    line end refused). Harness `--editing` (`DocxFindReplaceTest`), `--edit-stress` times it.
 9. DONE (backend, small documents) - Footnotes: insert (`DocxParagraphInsertNote`), a note's text as plain lines
-   (`DocxParagraphSetNoteText`), delete with its reference (`DocxParagraphDeleteNote`; a deletion over a reference too);
+   (`DocxParagraphSetNoteText`), delete with its reference (a deletion over it);
    numbers counted again locally (index splice, no scan); journal paragraph types 9-11, body change kind 6 (with its note);
    saved into footnotes.xml (made when missing). NOTES.md "Editing footnotes". Harness `--note-edit` / `--editing`
    (`DocxNoteEditTest`), `--edit-stress` times it.

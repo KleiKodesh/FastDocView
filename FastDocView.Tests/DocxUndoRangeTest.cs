@@ -241,7 +241,7 @@ public static class DocxUndoRangeTest
                 if (choice < 5)
                 {
                     int block = random.Next(document.BlockCount), end = Math.Min(document.BlockCount - 1, block + random.Next(5));
-                    DocxParagraphEdit edit = RandomEdit(random, block, end, i);
+                    DocxParagraphEdit edit = RandomEdit(document, random, block, end, i);
                     WordDocumentBlockHtml[] drawnBefore = Drawn(document);
                     if (stepRandom.Next(4) == 0)
                     {
@@ -361,7 +361,7 @@ public static class DocxUndoRangeTest
         _ => $"<w:p><w:r><w:t>text of step {step}</w:t></w:r></w:p>",
     };
 
-    internal static DocxParagraphEdit RandomEdit(Random random, int block, int end, int step) => random.Next(26) switch
+    internal static DocxParagraphEdit RandomEdit(DocxWindowedDocument document, Random random, int block, int end, int step) => random.Next(26) switch
     {
         0 or 1 => new DocxParagraphReplaceText(0, 0, $"typed {step} "),
         2 or 3 => new DocxParagraphSplit(0, random.Next(4)),
@@ -372,7 +372,7 @@ public static class DocxUndoRangeTest
         9 or 10 => new DocxParagraphSetFormat(end, new DocxParagraphFormat { List = random.Next(3) == 0 ? "none" : "number:decimal:%1." }),
         11 => new DocxParagraphSetFormat(end, new DocxParagraphFormat { IndentSteps = 1 }),
         12 or 13 => new DocxParagraphInsertNote(1, random.Next(3) == 0 ? WordDocumentNoteKind.Endnote : WordDocumentNoteKind.Footnote),
-        14 => new DocxParagraphDeleteNote(0),
+        14 => DocxNoteEditTest.DeletionOf(document, block, 0),
         15 => new DocxParagraphSetNoteText(0, [$"note text {step}"]),
         16 => new DocxInsertTable(1, 2, 2),
         17 => new DocxTableEdit(0, 0, random.Next(2) == 0 ? DocxTableCommand.DeleteTable : DocxTableCommand.InsertRowBelow),

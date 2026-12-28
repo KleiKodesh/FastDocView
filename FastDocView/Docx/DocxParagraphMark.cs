@@ -13,16 +13,17 @@ internal static class DocxParagraphMark
     internal static bool IsRevision(string localName) => localName is "ins" or "del" or "moveFrom" or "moveTo" or "rPrChange";
 
     /// <summary>Whether a range inside one paragraph takes its mark too: when it is all of the paragraph, as in Word, whose Grow Font leaves it.</summary>
-    public static bool IsTakenBy(string paragraphXml, int from, int to, DocxRunFormat format, bool? startsPast = null, bool? endsPast = null) =>
-        format.GrowSteps is null && from == 0 && to != int.MaxValue && (to > 0 || startsPast == false && endsPast == true) && IsAllUpTo(paragraphXml, to, startsPast == false, endsPast == true);
+    public static bool IsTakenBy(string paragraphXml, int from, int to, DocxRunFormat format, int? placesBefore = null, int? endPlacesBefore = null) =>
+        format.GrowSteps is null && from == 0 && to != int.MaxValue && (to > 0 || endPlacesBefore > (placesBefore ?? 0)) && IsAllUpTo(paragraphXml, to, placesBefore, endPlacesBefore);
 
     /// <summary>
     /// Whether the text up to <paramref name="to"/> is all there is in the paragraph. Content the offsets do not count (a link that holds a field, a tracked change, a note's
     /// mark, a picture) before the first or after the last character may be outside the range, its offset cannot say: then not, unless it is told that the range takes it.
     /// </summary>
-    private static bool IsAllUpTo(string paragraphXml, int to, bool takesBefore, bool takesAfter)
+    private static bool IsAllUpTo(string paragraphXml, int to, int? placesBefore, int? endPlacesBefore)
     {
         DocxNoteFields.TakenFrom(ref paragraphXml);
+        bool takesBefore = placesBefore == 0, takesAfter = endPlacesBefore is { } end && end >= DocxRangeContent.PlacesAt(paragraphXml, to).Count;
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) return to == 0;
         int length = 0, first = -1, last = -1;

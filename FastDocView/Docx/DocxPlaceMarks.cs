@@ -45,6 +45,15 @@ internal static class DocxPlaceMarks
         return (xml.Insert(place, made), before, marks);
     }
 
+    /// <summary>The paragraph with the run split that goes on over a place: a look that begins or ends there is the whole look of runs. Itself where no run does.</summary>
+    internal static string SplitAt(string xml, int offset, int places)
+    {
+        List<DocxRangeContent.Item> here = DocxRangeContent.PlacesAt(xml, offset);
+        if (here.Count == 0) return xml;
+        int before = Math.Max(0, Math.Min(places, here.Count));
+        return (before == 0 ? Beside(xml, here[0], isBehind: false) : Beside(xml, here[before - 1], isBehind: true)).Xml;
+    }
+
     /// <summary>
     /// Between two runs right before or behind <paramref name="item"/>, whose run is split when it holds more; and there outside a link that begins or ends with it
     /// (<see cref="DocxLinks.OutsideAt"/>) and outside the bookmarks, permissions and comments' ranges that do (ndtxt.cxx SwTextNode::Update: a bookmark never grows, #i29942#).

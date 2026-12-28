@@ -48,7 +48,7 @@ public sealed partial class DocxWindowedDocument
         if (from != blockIndex)
             edit = edit switch
             {
-                DocxParagraphFormatRange format => format with { Offset = 0, StartsPastNested = null },
+                DocxParagraphFormatRange format => format with { Offset = 0, PlacesBefore = null },
                 DocxParagraphSetStyle style => style with { Offset = 0 },
                 DocxParagraphCreateStyle create => create with { Offset = 0 },
                 DocxParagraphUpdateStyle update => update with { Offset = 0 },
@@ -58,7 +58,7 @@ public sealed partial class DocxWindowedDocument
         int length = CaretTextLengthLocked(to);
         return (from, edit switch
         {
-            DocxParagraphFormatRange format => format with { EndBlock = to, EndOffset = length, EndsPastNested = null },
+            DocxParagraphFormatRange format => format with { EndBlock = to, EndOffset = length, EndPlacesBefore = null },
             DocxParagraphSetStyle style => style with { EndBlock = to, EndOffset = length },
             DocxParagraphCreateStyle create => create with { EndBlock = to, EndOffset = length },
             DocxParagraphUpdateStyle update => update with { EndBlock = to, EndOffset = length },

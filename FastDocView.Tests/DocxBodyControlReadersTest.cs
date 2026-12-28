@@ -80,7 +80,7 @@ internal static class DocxBodyControlReadersTest
                     else
                     {
                         int block = random.Next(document.BlockCount), end = Math.Min(document.BlockCount - 1, block + random.Next(5));
-                        DocxParagraphEdit edit = DocxUndoRangeTest.RandomEdit(random, block, end, step);
+                        DocxParagraphEdit edit = DocxUndoRangeTest.RandomEdit(document, random, block, end, step);
                         what = $"{edit.GetType().Name} at {block} to {end}";
                         try
                         {

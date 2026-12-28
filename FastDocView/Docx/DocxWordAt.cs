@@ -25,7 +25,7 @@ internal static class DocxWordAt
         int position = 0;
         foreach (DocxRunEditor.RunRead run in runs)
             if (!run.IsNested && !run.IsMark) position += run.Text.Length;
-            else if (run.IsMark || run.Text.Length > 0) breaks.Add(position);
+            else if (run.IsMark && paragraphXml.IndexOf("softHyphen", run.Start, run.End - run.Start, StringComparison.Ordinal) < 0 || run.Text.Length > 0) breaks.Add(position);
         string text = string.Concat(own.Select(run => run.text));
         bool IsInside(int at) => at > 0 && at < text.Length && !breaks.Contains(at) && !IsBoundary(text, at);
         if (!IsInside(offset)) return (offset, offset);

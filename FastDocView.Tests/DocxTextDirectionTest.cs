@@ -504,6 +504,9 @@ public static class DocxTextDirectionTest
             Is(made, expected, what);
         }
         After("lines pasted", P(true, "R:שלום ", "R:לכל"), "R:שלום |L:one two|R:. /L:three four/R:חמש, |L:six|R:!/L:end|R: לכל", new DocxParagraphReplaceRange(5, 0, 5, ["one two. ", "three four", "חמש, six!", "end "]));
+        // (Word: scripts/word-format-marks-probe.ps1)
+        After("a space at the end, a Hebrew line joined, left to right", P(false, "L:abc ") + P(false, "R:ועוד"), "L:abc |R:ועוד", new DocxParagraphJoinNext());
+        After("a space at the end, a Hebrew line joined, right to left", P(true, "L:abc", "R: ") + P(true, "R:ועוד"), "L:abc|R: ועוד", new DocxParagraphJoinNext());
         After("lines pasted in a Latin run of a right-to-left paragraph", P(true, "L:abc"), "L:abcx/L:one|R:. /L:ab/R:של, /L:y", new DocxParagraphReplaceRange(3, 0, 3, ["x", "one. ", "ab", "של, ", "y"]));
         After("lines pasted before a number, the last ending in one", P(true, "R:12"), "R:ש|/L:pq 5|R:12".Replace("|/", "/"), new DocxParagraphReplaceRange(0, 0, 0, ["ש", "pq 5"]));
         After("lines pasted in a run of the paragraph's direction", P(true, "R:של"), "R:שלא/R:ב. /L:one|R: /R:ג, /R:ד", new DocxParagraphReplaceRange(2, 0, 2, ["א", "ב. ", "one ", "ג, ", "ד"]));

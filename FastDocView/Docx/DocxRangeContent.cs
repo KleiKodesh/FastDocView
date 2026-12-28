@@ -102,7 +102,8 @@ internal static class DocxRangeContent
 
     private static bool MayHoldMarks(string xml) => xml.IndexOf("bookmark", StringComparison.Ordinal) >= 0 || xml.IndexOf("perm", StringComparison.Ordinal) >= 0;
 
-    private static bool IsObject(string name) => name is "drawing" or "pict" or "object" or "AlternateContent" or "sym" or "noBreakHyphen" or "softHyphen" or "ptab" or "pgNum" or "ruby"
+    /// <summary>Content of a run that is a character to LibreOffice and Word, and none of the text here.</summary>
+    internal static bool IsObject(string name) => name is "drawing" or "pict" or "object" or "AlternateContent" or "sym" or "noBreakHyphen" or "softHyphen" or "ptab" or "pgNum" or "ruby"
         or "dayShort" or "monthShort" or "yearShort" or "dayLong" or "monthLong" or "yearLong";
     private static bool IsContainer(string name) => name is "sdt" or "smartTag" or "customXml" or "dir" or "bdo" or "oMath" or "oMathPara";
     internal static bool HoldsDrawing(string name) => name is "drawing" or "pict" or "object" or "AlternateContent";
@@ -196,13 +197,13 @@ internal static class DocxRangeContent
     }
 
     /// <summary>
-    /// What a copy of [<paramref name="from"/>, <paramref name="to"/>) of a paragraph takes of what counts no text: what stands inside it, and at its two ends what the counts of
+    /// What a copy or a format of [<paramref name="from"/>, <paramref name="to"/>) of a paragraph takes of what counts no text: what stands inside it, and at its two ends what the counts of
     /// <see cref="DocxParagraphEdit.PlacesBefore"/> put in it. <paramref name="placesBefore"/> null: all at the start; <paramref name="endPlacesBefore"/> null: none at the end, but at the paragraph's own end all.
     /// </summary>
     internal readonly struct Taken(string xml, int from, int to, int length, int? placesBefore, int? endPlacesBefore)
     {
-        // (read only where a count tells a side)
-        private readonly List<Item> _items = placesBefore is null or 0 && endPlacesBefore is null or 0 ? [] : Items(xml);
+        // (read only where a count tells a side: none or all of them needs no counting)
+        private readonly List<Item> _items = placesBefore is null or 0 or int.MaxValue && endPlacesBefore is null or 0 or int.MaxValue ? [] : Items(xml);
 
         /// <summary>Whether what stands at <paramref name="position"/> of the text and at <paramref name="start"/> of the XML is taken.</summary>
         internal bool Takes(int position, int start)

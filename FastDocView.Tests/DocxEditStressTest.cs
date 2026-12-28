@@ -504,7 +504,7 @@ public static class DocxEditStressTest
         Median(_ => () => document.Redo(), "redo insert");
         Median(i => () => document.ApplyParagraphEdit(n / 2 - n / 2 % 10 + 5, new DocxParagraphSetNoteText(0, ["edited note " + i])), "note text edit, middle");
         Median(_ => () => document.Undo(), "undo note text");
-        Median(i => () => document.ApplyParagraphEdit(15 + i * 10, new DocxParagraphDeleteNote(0)), "delete note (renumbers the rest)");
+        Median(i => () => document.ApplyParagraphEdit(15 + i * 10, DocxNoteEditTest.DeletionOf(document, 15 + i * 10, 0)), "delete note (renumbers the rest)");
         TestReport.Check(lastNumber == before + 11 && document.CurrentIndex.NoteReferences.Length == before, $"numbers counted on: last {lastNumber} after 11 inserts over {before}");
         TestReport.Check(insertStart < open / 4, $"inserting a note is local: {insertStart:F2} ms with undo, a whole open + index {open:F0} ms");
         Median(i => () => document.ApplyParagraphEdit(4 + i * 3, new DocxParagraphSplit(0, 0)), "Enter before the notes (moves them all)");

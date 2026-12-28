@@ -1291,13 +1291,13 @@ public sealed partial class DocxWindowedDocument
                     unformatted += nested;
                     return formatted;
                 }
-                bool isCaret = blockIndex == format.EndBlock && format.Offset == format.EndOffset && !format.ToDocumentEnd && format.EndsPastNested is null;
+                bool isCaret = blockIndex == format.EndBlock && format.Offset == format.EndOffset && !format.ToDocumentEnd && !(format.EndPlacesBefore > (format.PlacesBefore ?? 0));
                 string FormatPart(string xml, int from, int to, bool isFirst, bool isLast, bool mayTakeMark, DocxParagraphFormatter.RunLooks looks, bool isUntaken)
                 {
-                    bool? startsPast = isFirst ? format.StartsPastNested : false, endsPast = isLast ? format.EndsPastNested : null;
-                    if (isCaret) (from, to) = DocxWordAt.Of(xml, from);      // the word or link it is in, as LibreOffice
-                    else if (mayTakeMark && DocxParagraphMark.IsTakenBy(xml, from, to, format.Format, startsPast, endsPast)) to = int.MaxValue;
-                    string ranged = DocxParagraphFormatter.FormatRange(xml, from, to, looks, out int left, startsPast, to == int.MaxValue ? null : endsPast);
+                    int? places = isFirst ? format.PlacesBefore : 0, endPlaces = isLast ? format.EndPlacesBefore : null;
+                    if (isCaret) ((from, to), places, endPlaces) = (DocxWordAt.Of(xml, from), null, null);      // the word or link it is in, as LibreOffice
+                    else if (mayTakeMark && DocxParagraphMark.IsTakenBy(xml, from, to, format.Format, places, endPlaces)) to = int.MaxValue;
+                    string ranged = DocxParagraphFormatter.FormatRange(xml, from, to, looks, out int left, places, to == int.MaxValue ? null : endPlaces);
                     unformatted += left;
                     return format.ResetParagraphs && !isUntaken && (isCaret || DocxParagraphFormatter.IsResetBy(xml, from, to)) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
                 }
@@ -1428,14 +1428,6 @@ public sealed partial class DocxWindowedDocument
             case DocxEditHeaderFooter headerFooter: return EditHeaderFooterLocked(live, blockIndex, headerFooter);
             case DocxSwitchHeaderFooter headerSwitch: return SwitchHeaderFooterLocked(live, blockIndex, (before, section) => DocxHeaderFooterSwitching.Of(before, headerSwitch, section, IsHeaderFooterEmptyLocked));
             case DocxLinkHeaderFooter link: return SwitchHeaderFooterLocked(live, blockIndex, (before, section) => DocxHeaderFooterSwitching.Of(before, link, section));
-            case DocxParagraphDeleteNote delete:
-            {
-                DocxNoteReference removed = NoteReferenceLocked(blockIndex, delete.Ordinal);     // the index's count, as the page's
-                string holding = CurrentBlockXmlLocked(blockIndex), edited = DocxNoteEditor.RemoveReference(holding, removed.Kind, removed.NoteId);
-                // the note itself stays held (an undo brings the reference back to it); a save writes only referenced notes
-                SpliceBlocksLocked(live, blockIndex, blockIndex, edited, joinable: false);
-                return new DocxEditOutcome(true);
-            }
             default: throw new ArgumentException($"Unknown paragraph edit {edit.GetType().Name}.", nameof(edit));
         }
     }

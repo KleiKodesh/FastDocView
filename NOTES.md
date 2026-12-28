@@ -443,7 +443,7 @@ so the host lists the notes of the visible blocks without a second round trip.
 
 ### Editing footnotes (small documents, 2026-12-13)
 
-- `DocxParagraphInsertNote` / `DocxParagraphSetNoteText` / `DocxParagraphDeleteNote` (`DocxNoteEditor`): a reference run
+- `DocxParagraphInsertNote` / `DocxParagraphSetNoteText` (`DocxNoteEditor`): a reference run
   `<w:r><w:rPr><w:vertAlign superscript/></w:rPr><w:footnoteReference w:id/></w:r>` and a note whose first paragraph starts
   with its `w:footnoteRef` mark, as LibreOffice writes them (sw/source/filter/ww8/docxattributeoutput.cxx
   FootnoteEndnoteReference, FootnotesEndnotes, FootnoteEndnoteRefTag). Direct superscript: a notebook has no reference
@@ -6639,7 +6639,7 @@ complex field's code is still refused. LibreOffice read at 519be9d0 (master), VS
     (`DocxParagraphReplaceRange.DocumentEdge`: select all, Ctrl+Shift+Home / End): a contents link that is the whole first paragraph goes with select all; a find's match over it leaves it. One holding a single end of a field is refused: the other end would stay.
   - The page maps drawn places to the file's when the selection is made and keeps the paragraph's drawn text with it, so a row scrolled away since is still
     mapped (app `notebookDomText.ts` alignDrawn). VS Code converts at the same moment (`oneCursor.ts` _setState, convertViewPositionToModelPosition). An offset does not
-    tell the two sides of such a link: a copy sends them beside it (`SelectionText` startsPastNested, endsPastNested).
+    tell the two sides of such a link: a copy sends the counts beside it (`SelectionText` placesBefore, endPlacesBefore).
   - A cut writes the clipboard, then deletes, as VS Code (`clipboard.ts` registerExecCommandImpl). VS Code's delete is refused only where the whole editor is read-only; ours may be
     for the range, so it is asked first with nothing edited (`DocxWindowedDocument.CheckDelete`: the edit's own code up to the splice), and what that made is the delete's
     when it comes next (`_checkedDelete`, the same body and range; any edit, undo, redo or save lets go of it): a cut makes it once. LibreOffice asks a flag alone (`basesh.cxx` SID_CUT:
@@ -7547,11 +7547,11 @@ Tables: one without a mark is passed by its bytes, its kind is not looked up in 
 The byte pass is compiled whole at once (`CompiledWhole`): else the runtime runs its first, slow code for it through a session's first cuts ("all of it, a bookmark in each: asked" 16 -> 43 ms in
 run 51555239243, while the next shape, a third of it, had the fast one). A bookmark whose two ends are in one paragraph is paired there and then, nothing of it held on.
 
-## The caret beside what counts no text (2026-12-28, journal 18)
+## The caret beside what counts no text (2026-12-28, journal 18; formats, journal 21)
 
 A picture in the line, a note's mark, a symbol, a hyphen, a ruby, a formula, a content control or a tracked insertion has no letter in the text the offsets count, so several places share one offset.
 `DocxParagraphEdit.PlacesBefore` says which: how many of them there are before the caret, or before the start of the range replaced; `EndPlacesBefore` the same at the range's end. One count for typing, Enter, both
-pastes, deletions, a note, a field and a table put in; `DocxCaret.PlacesBefore` gives it back with an undo or a redo. Not told (null: Find and Replace) = text before all of them, a deletion leaves what is at its edges.
+pastes, deletions, a note, a field, a table put in and a character format; `DocxCaret.PlacesBefore` gives it back with an undo or a redo. Not told (null: Find and Replace) = text before all of them, a deletion leaves what is at its edges.
 Design and Word's answers: docs/CARET-PLACES-DESIGN.md. The app tells it with every edit that has a place (its fast-doc-view/NOTES.md, "The caret beside a picture and the like").
 
 **In the HTML each of them is marked** (2026-12-28), so that an edited page counts what the edits count: `data-place` last in the tag of the one element drawn, else an element `<fdv-place>` around what is drawn, an empty one for what draws
@@ -7572,6 +7572,11 @@ too: `PlacesAtEnd`) no page start moves, and characters move by about 0.1 px at 
 - A tracked insertion has a place and is never taken by a deletion, as before.
 - Text put in with a look of its own (a caret look, a rich paste, Enter with a look) gives it to nothing beside it (`DocxParagraphFormatter.FormatTyped`; lcl_InsAttr sets it from the first new character to the
   last). Before, a picture or a note's mark at the paragraph's start or end took the typed text's look, told of a place or not. The paragraph's mark takes a caret look only when nothing stands behind the text.
+- A character format reaches what stands between the two places told, no more (before: two flags of its own, `StartsPastNested` / `EndsPastNested`, that no app sent). A symbol or a hyphen that shares a run
+  with letters is split off where the range ends beside it (`DocxPlaceMarks.SplitAt`), and symbols, hyphens, tabs to a place and pictures of the older kind (`w:pict`, `w:object`) in the line take the look as a
+  drawing did. Word does exactly so, alone and in a shared run (scripts/word-format-marks-probe.ps1, 28 December 2026, 30 cases). A formula keeps its own look (`m:rPr`), as before. Not told: as before, what
+  stands at the range's edge is left and counted in `UnformattedRuns`. Cases: `--caret-places` `Formats`, every range of 499 paragraphs.
+- Deleting a note is an ordinary deletion over its mark (its edit `DocxParagraphDeleteNote` is gone: the app never sent it).
 
 | | LibreOffice does | Ours |
 |---|---|---|

@@ -499,13 +499,13 @@ internal static class DocxLinkEditTest
         const string Look = "<w:rPr><w:b/><w:bCs/></w:rPr>";
         string inserted = "<w:ins w:id=\"1\" w:author=\"x\">" + T("IN") + "</w:ins>", deleted = "<w:del w:id=\"2\" w:author=\"x\"><w:r><w:delText>OUT</w:delText></w:r></w:del>";
         string text = P(T("ab") + inserted + deleted + T("cd"));
-        string Over(string xml, int from, int to, DocxRunFormat format, out int left, bool? startsPast = null, bool? endsPast = null) =>
-            DocxParagraphFormatter.FormatRange(xml, from, to, new DocxParagraphFormatter.RunLooks(format), out left, startsPast, endsPast);
+        string Over(string xml, int from, int to, DocxRunFormat format, out int left, int? places = null, int? endPlaces = null) =>
+            DocxParagraphFormatter.FormatRange(xml, from, to, new DocxParagraphFormatter.RunLooks(format), out left, places, endPlaces);
         TestReport.Check(Count(Over(text, 1, 3, bold, out int left), Look) == 4 && left == 0, "bold over a tracked insertion and a deletion: their runs too");
         TestReport.Check(!Over(text, 0, 2, bold, out left).Contains("<w:ins w:id=\"1\" w:author=\"x\"><w:r><w:rPr>") && left == 1, "a range that ends beside it, the side not told: left, and told");
-        TestReport.Check(Count(Over(text, 0, 2, bold, out left, false, true), Look) == 3 && left == 0, "a range told to end past it takes it");
-        TestReport.Check(Count(Over(text, 2, 4, bold, out left, true, true), Look) == 1 && left == 0, "a range told to start past it leaves it");
-        TestReport.Check(Count(Over(text, 2, 2, bold, out left, false, true), Look) == 2, "a range over it alone");
+        TestReport.Check(Count(Over(text, 0, 2, bold, out left, 0, int.MaxValue), Look) == 3 && left == 0, "a range told to end past it takes it");
+        TestReport.Check(Count(Over(text, 2, 4, bold, out left, 1, 2), Look) == 2 && left == 0, "a range told to start past the insertion: the deletion behind it goes with it");
+        TestReport.Check(Count(Over(text, 2, 2, bold, out left, 0, int.MaxValue), Look) == 2, "a range over it alone");
         TestReport.Check(Over(text, 2, 2, bold, out left) == text, "a caret beside it formats nothing");
         string upper = Over(P(T("one ") + "<w:ins w:id=\"1\" w:author=\"x\">" + T("two ") + "</w:ins>" + T("three")), 0, int.MaxValue, new DocxRunFormat { ChangeCase = "title" }, out _);
         TestReport.Check(upper.Contains(">One <") && upper.Contains(">Two <") && upper.Contains(">Three<"), "a change of case over it: " + upper);

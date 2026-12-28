@@ -80,7 +80,7 @@ public static class DocxRunEditor
         /// <summary>Not the paragraph's own run (<see cref="ReadAllRuns"/>): its text has no length in the paragraph's.</summary>
         public bool IsNested { get; init; }
 
-        /// <summary>A note's mark or a picture in the line: a character in LibreOffice (CH_TXTATR), no text here.</summary>
+        /// <summary>A note's mark, a picture in the line, a symbol, a hyphen (<see cref="DocxRangeContent.IsObject"/>): a character in LibreOffice, no text here.</summary>
         public bool IsMark { get; init; }
 
         /// <summary>The run is a note's mark (<see cref="IsMark"/>).</summary>
@@ -152,14 +152,15 @@ public static class DocxRunEditor
                     "instrText" or "delText" or "delInstrText" when code == RunCode.None => RunCode.Other,
                     _ => code,
                 };
-        bool isNoteMark = false, isPicture = false;
+        bool isNoteMark = false, isObject = false;
         if (text.Length == 0 && open.Kind == DocxEditXmlTagKind.Open)
             for (int i = index + 1; i < close; i = DocxEditXmlTags.CloseOf(tags, i) + 1)
             {
                 isNoteMark |= tags[i].LocalName is "footnoteReference" or "endnoteReference";
-                isPicture |= tags[i].LocalName == "drawing" && tags[i].Kind == DocxEditXmlTagKind.Open && tags[i + 1].LocalName == "inline";
+                isObject |= DocxRangeContent.IsObject(tags[i].LocalName) && !(DocxRangeContent.HoldsDrawing(tags[i].LocalName)
+                                                                              && DocxRangeContent.IsAnchored(paragraphXml.Substring(tags[i].Start, tags[DocxEditXmlTags.CloseOf(tags, i)].End - tags[i].Start)));
             }
-        return new RunRead(open.Start, tags[close].End, text, start, end, innerStart, innerEnd) { Code = code, IsMark = isNoteMark || isPicture, IsNoteMark = isNoteMark };
+        return new RunRead(open.Start, tags[close].End, text, start, end, innerStart, innerEnd) { Code = code, IsMark = isNoteMark || isObject, IsNoteMark = isNoteMark };
     }
 
     private static RunCode FieldCharOf(string xml, DocxEditXmlTag tag)

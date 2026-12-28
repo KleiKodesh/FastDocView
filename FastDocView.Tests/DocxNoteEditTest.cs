@@ -15,6 +15,16 @@ public static class DocxNoteEditTest
     internal const string Separators = "<w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type=\"continuationSeparator\" w:id=\"0\"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>";
     private const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
 
+    /// <summary>The deletion of the <paramref name="ordinal"/>-th note of a block as the page sends it: nothing typed over its mark, told by the counts on its two sides. Without such a note: of the first thing in the block, or of nothing.</summary>
+    internal static DocxParagraphReplaceText DeletionOf(DocxWindowedDocument document, int block, int ordinal)
+    {
+        string xml = document.BlockXml(block);
+        if (!xml.StartsWith("<w:p", StringComparison.Ordinal)) xml = "<w:p/>";
+        DocxNoteFields.TakenFrom(ref xml);
+        DocxRangeContent.Item mark = DocxRangeContent.Items(xml).Where(item => item.Kind == DocxRangeContent.ItemKind.NoteReference).ElementAtOrDefault(ordinal);
+        return new DocxParagraphReplaceText(mark.Position, 0, "") { PlacesBefore = mark.Index, EndPlacesBefore = mark.Index + 1 };
+    }
+
     /// <summary>
     /// Text typed at a paragraph's start before a note's reference mark (an Enter just before the mark moved it there) is
     /// ordinary text in its own run before the mark, as in Word: never typed into the mark's run (its reference style).
@@ -242,8 +252,8 @@ public static class DocxNoteEditTest
                 document.ApplyParagraphEdit(block, new DocxParagraphInsertNote(3));
                 document.ApplyParagraphEdit(block, new DocxParagraphSetNoteText(0, [$"note of {block}"]));
             }
-            document.ApplyParagraphEdit(2, new DocxParagraphDeleteNote(0));
-            document.ApplyParagraphEdit(5, new DocxParagraphDeleteNote(0));
+            document.ApplyParagraphEdit(2, DeletionOf(document, 2, 0));
+            document.ApplyParagraphEdit(5, DeletionOf(document, 5, 0));
             document.SaveEdits();
             history = document.TakeEditHistory();
         }
@@ -457,7 +467,7 @@ public static class DocxNoteEditTest
             document.Undo();
             TestReport.Check(Numbers(document) == "5:1,20:2,30:3", "the Enter undone: the notes back in their blocks");
             version = document.NoteVersion;
-            document.ApplyParagraphEdit(5, new DocxParagraphDeleteNote(0));
+            document.ApplyParagraphEdit(5, DeletionOf(document, 5, 0));
             TestReport.Check(Numbers(document) == "20:1,30:2" && document.NoteVersion > version, "deleting the reference: the note goes, the others numbered again");
             document.Undo();
             TestReport.Check(Numbers(document) == "5:1,20:2,30:3", "undo brings the reference back");
@@ -501,7 +511,7 @@ public static class DocxNoteEditTest
             document.ScanAhead(int.MaxValue);
             TestReport.Check(Numbers(document) == "20:1,30:2" && document.NoteText(20, 0).SequenceEqual(["first line of the note", "second"])
                              && document.RenderBlocks(20, 1)[0].Notes[0].Html.Contains("second"), "reopened: the notes read from the saved part");
-            document.ApplyParagraphEdit(20, new DocxParagraphDeleteNote(0));
+            document.ApplyParagraphEdit(20, DeletionOf(document, 20, 0));
             document.ApplyParagraphEdit(30, new DocxParagraphSetNoteText(0, ["kept"]));
             document.ApplyParagraphEdit(30, new DocxParagraphReplaceFound(30, new DocxParagraphSearch("of the"), "OF THE"));
             TestReport.Check(Numbers(document) == "30:1", "find / replace never deletes a note (its match spans no mark here; the reference stays)");
@@ -690,7 +700,7 @@ public static class DocxNoteEditTest
             TestReport.Check(html.Contains("data-note-kind=\"endnote\"") && html.Contains(">i</sup>"), "the endnote reference is drawn with its label");
             document.ApplyParagraphEdit(20, new DocxParagraphSetNoteText(0, ["the endnote's text"]));
             TestReport.Check(document.NoteText(20, 0).SequenceEqual(["the endnote's text"]), "the endnote's text edited");
-            document.ApplyParagraphEdit(10, new DocxParagraphDeleteNote(0));
+            document.ApplyParagraphEdit(10, DeletionOf(document, 10, 0));
             TestReport.Check(Labels(document) == "5:f1,20:ei", "deleting the endnote's reference: the next one numbered again");
             document.Undo();
             TestReport.Check(Labels(document) == "5:f1,10:ei,20:eii", "undo brings the endnote back");

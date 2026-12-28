@@ -68,7 +68,7 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
         DocxParagraphReplaceRangeFormatted range => new(new(range.EndBlock, EndOf(range.EndOffset), EndPlacesOf(range, range.EndBlock == block && range.EndOffset == range.Offset)),
             AfterLines(block, StartOf(range.Offset), range.Lines, isTable, range.PlacesBefore)),
         // a look over a range: its end, where the caret of the selection was
-        DocxParagraphFormatRange format => Both(format.EndBlock, format.EndOffset),
+        DocxParagraphFormatRange format => Both(format.EndBlock, format.EndOffset, EndPlacesOf(format, format.EndBlock == block && format.EndOffset == format.Offset)),
         DocxParagraphSetStyle style => Both(style.EndBlock, style.EndOffset),
         DocxParagraphCreateStyle style => Both(style.EndBlock, style.EndOffset),
         DocxParagraphUpdateStyle style => Both(style.EndBlock, style.EndOffset),
@@ -87,7 +87,7 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
         DocxParagraphReplaceText typed => StartOf(block, typed.Offset, block, typed.Offset + typed.Length, typed),
         DocxParagraphReplaceRange range => StartOf(block, StartOf(range.Offset), range.EndBlock, EndOf(range.EndOffset), range),
         DocxParagraphReplaceRangeFormatted range => StartOf(block, StartOf(range.Offset), range.EndBlock, EndOf(range.EndOffset), range),
-        DocxParagraphFormatRange format => StartOf(block, format.Offset, format.EndBlock, format.EndOffset),
+        DocxParagraphFormatRange format => StartOf(block, format.Offset, format.EndBlock, format.EndOffset, format),
         DocxParagraphSetStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset),
         DocxParagraphCreateStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset),
         DocxParagraphUpdateStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset),
@@ -106,7 +106,7 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
     /// <summary>The count at the end of what an edit takes out; <paramref name="isOnePlace"/>: its two ends are at one offset, and with no end told they are one place.</summary>
     private static int? EndPlacesOf(DocxParagraphEdit edit, bool isOnePlace) => edit.EndPlacesBefore ?? (isOnePlace ? edit.PlacesBefore : edit.PlacesBefore is null ? null : 0);
 
-    private static DocxStepCarets Both(int block, int offset) => new(new(block, offset), new(block, offset));
+    private static DocxStepCarets Both(int block, int offset, int? places = null) => new(new(block, offset, places), new(block, offset, places));
 
     private static DocxCaret AfterLines(int block, int offset, string[] lines, bool isTable, int? places)
     {

@@ -95,9 +95,10 @@ public sealed partial class DocxWindowedDocument
                 string formatted = DocxNoteEditor.EditEach(noteXml, step.Paragraph, format.EndBlock, paragraphs => fields.Restored(paragraphs.Select((held, i) => fields.Edited(held, paragraph =>
                 {
                     int from = i == 0 ? format.Offset : 0, to = i == paragraphs.Count - 1 && !format.ToDocumentEnd ? format.EndOffset : int.MaxValue;
+                    int? places = i == 0 ? format.PlacesBefore : 0, endPlaces = i == paragraphs.Count - 1 ? format.EndPlacesBefore : null;
                     if (isFromAnotherCell && i == paragraphs.Count - 1 && to > 0 && to < int.MaxValue && to == DocxNoteFields.TextOfStands(paragraph).Length) to = int.MaxValue;
-                    if ((paragraphs.Count == 1 || isFromOutside && i == paragraphs.Count - 1) && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format)) to = int.MaxValue;
-                    string ranged = fields.Formatted(paragraph, from, to, looks, out int nestedHere);
+                    if ((paragraphs.Count == 1 || isFromOutside && i == paragraphs.Count - 1) && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format, places, endPlaces)) to = int.MaxValue;
+                    string ranged = fields.Formatted(paragraph, from, to, looks, out int nestedHere, places, to == int.MaxValue ? null : endPlaces);
                     nested += nestedHere;
                     return format.ResetParagraphs && !(i > 0 && to == 0) && DocxParagraphFormatter.IsResetBy(paragraph, from, to) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
                 })).ToList()));

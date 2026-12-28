@@ -1071,12 +1071,10 @@ internal sealed class DocxNoteFields
     /// The format on [<paramref name="from"/>, <paramref name="to"/>) of a paragraph from <see cref="Without"/>, on the fields in it too: every run of a field
     /// gets it, its code's as well (LibreOffice writes a text field's look on each: docxattributeoutput.cxx DoWriteFieldRunProperties; the body does the same, <see cref="DocxParagraphFormatter"/>).
     /// </summary>
-    public string Formatted(string xml, int from, int to, DocxParagraphFormatter.RunLooks looks, out int unplacedRuns, bool? startsPast = null, bool? endsPast = null)
+    public string Formatted(string xml, int from, int to, DocxParagraphFormatter.RunLooks looks, out int unplacedRuns, int? placesBefore = null, int? endPlacesBefore = null)
     {
-        unplacedRuns = 0;
-        if (from == to) return xml;
         DocxParagraphFormatter.RunLooks look = looks.WithoutCase();      // a case is of typed letters
-        if (xml.IndexOf(Mark, StringComparison.Ordinal) >= 0 && look.Format != new DocxRunFormat())
+        if (from != to && xml.IndexOf(Mark, StringComparison.Ordinal) >= 0 && look.Format != new DocxRunFormat())
         {
             List<(int start, int end, string text)> runs = DocxRunEditor.Runs(xml);
             (string prefix, string properties) = PropertiesOf(xml);
@@ -1100,7 +1098,7 @@ internal sealed class DocxNoteFields
                 (_fields[number].Open, _fields[number].Close) = (LookOn(_fields[number].Open, prefix, properties, look), LookOn(_fields[number].Close, prefix, properties, look));
             }
         }
-        return DocxParagraphFormatter.FormatRangeAsItStands(xml, from, to, looks, out unplacedRuns, startsPast, endsPast);
+        return DocxParagraphFormatter.FormatRangeAsItStands(xml, from, to, looks, out unplacedRuns, placesBefore, endPlacesBefore);
     }
 
     /// <summary>Stands without those of fields that show nothing, whose runs are not the document's.</summary>
