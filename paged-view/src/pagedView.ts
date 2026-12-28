@@ -9,7 +9,7 @@ import { sectionIndexAt, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
 import { PARAGRAPH_SELECTOR } from './tabs'
-import { blockStart, buildFlow, cutsRowsAnywhere, endPagesInColumns, compareStarts, isTextOffset, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
+import { blockStart, buildFlow, cutsRowsAnywhere, endPagesInColumns, compareStarts, hideRowsHandedOn, isTextOffset, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
 import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, type LineBreak } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
@@ -2183,7 +2183,7 @@ export class PagedView {
       // what the text's blocks put on the page itself (placeOnPage): put there again by them
       for (const object of element.querySelectorAll(':scope > .paged-on-page')) object.remove()
       const decoratedBy = this.measurer.decorationKey(geometry.bodyWidth)
-      const blocks = buildFlow(body, items, this.layout.sections, { ...page.start, drawnTo: next }, first > 0 ? this.cache.peek(first - 1)?.html : undefined, isThumbnail ? undefined : before?.blocks ?? [], isThumbnail ? undefined : decoratedBy)
+      const blocks = buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined, isThumbnail ? undefined : before?.blocks ?? [], isThumbnail ? undefined : decoratedBy)
       // (before the decoration: a tab's width goes by its cell's)
       if (page.start.repeatsHeader) {
         const key = this.measurer.columnsKey(geometry.bodyWidth, this.layout.sections[sectionIndex]!), known = this.cache.columnsOf(first, key)
@@ -2204,6 +2204,7 @@ export class PagedView {
         this.decorateFilled(element, refilled.filter(field => !anew.some(part => part.contains(field))))
       }
       endPagesInColumns(body)
+      hideRowsHandedOn(body, page.start, next)
       // in a section of columns also a page that ends between two blocks: what follows is here for the columns' height (pageContent drawnEnd), and headings that keep with a text further
       // than that stayed on this page
       const following = next !== null && next.block < drawnEnd() ? body.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${next.block}"], :scope > .paged-columns > .paged-block[data-block="${next.block}"]`) : null

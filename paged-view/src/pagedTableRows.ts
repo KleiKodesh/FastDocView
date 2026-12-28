@@ -1,4 +1,4 @@
-import { HELD_COLUMNS, HELD_STYLE, releaseColumns, repeatedHeader, rowsAbove, spanJoints, textBeforeStart, type PageStart } from './pagedFlow'
+import { HELD_COLUMNS, HELD_STYLE, releaseColumns, repeatedHeader, spanJoints, textBeforeStart, type PageStart } from './pagedFlow'
 import { textNodes, type TextRun } from './pagedText'
 
 /** How far (px) a width or height laid out again may be read off the first one: the browser's own unit, 1/64 (one row of a column was read so, its other rows the same). */
@@ -112,8 +112,6 @@ export class PagedTableRows {
   private over: { header: HTMLElement; rest: HTMLElement; shifted: HTMLElement } | null = null
   private isOver = false
   private goesOn: HTMLTableRowElement | null = null
-  /** The rows in the table that are not of the page's text: above it, or its repeated header rows (pagedFlow.ts keepRowsAbove). */
-  private beforePage: readonly HTMLElement[] = []
   /** The height above and below what is laid out of the block. */
   leftOutAbove = 0
   leftOutBelow = 0
@@ -175,7 +173,6 @@ export class PagedTableRows {
   /** The block as it was: every row in it again. */
   makeWhole(): void {
     this.goesOn?.classList.remove('paged-row-goes-on')
-    this.markBeforePage([])
     this.put(0, 0, this.rows.length)
     this.standOver(false)
     releaseColumns(this.table)
@@ -183,10 +180,17 @@ export class PagedTableRows {
     this.leftOutAbove = this.leftOutBelow = 0
   }
 
-  private markBeforePage(rows: readonly HTMLElement[]): void {
-    for (const row of this.beforePage) row.classList.remove('paged-row-before-page')
-    for (const row of rows) row.classList.add('paged-row-before-page')
-    this.beforePage = rows
+  /** A copy of the block with every row in it, as the whole table has them. */
+  wholeClone(): HTMLElement {
+    const { top, first, end, isOver, goesOn } = this
+    goesOn?.classList.remove('paged-row-goes-on')
+    this.put(0, 0, this.rows.length)
+    this.standOver(false)
+    const clone = this.block.cloneNode(true) as HTMLElement
+    this.standOver(isOver)
+    this.put(top, first, end)
+    goesOn?.classList.add('paged-row-goes-on')
+    return clone
   }
 
   /** In the table: its first `top` rows and those from `first` to `end`. Only rows that come or go are touched. */
@@ -249,11 +253,6 @@ export class PagedTableRows {
     this.goesOn?.classList.remove('paged-row-goes-on')
     this.goesOn = isOver ? this.rows[Math.max(0, from - 1)]! : null
     this.goesOn?.classList.add('paged-row-goes-on')
-    let shownFrom = first
-    if (!isRow) while (shownFrom < from && this.tops[shownFrom]! + this.heights[shownFrom]! <= y0 + SAME) shownFrom++
-    // (and in the row the page before cut, those of a table in it)
-    const cutRow = isRow || shownFrom >= from ? undefined : this.rows[shownFrom], inCutRow = cutRow?.querySelector('tr') ? rowsAbove(cutRow, start, this.texts[shownFrom]!).filter(row => row !== cutRow) : []
-    this.markBeforePage([...(start.holdsHeader ? isOver ? [this.over!.header] : this.rows.slice(0, this.headers) : []), ...(isRow ? [] : this.rows.slice(first, shownFrom)), ...inCutRow])
     this.put(isRow ? this.headers : 0, first, end)
     const holder = isOver ? this.over!.shifted : this.block, known = Math.min(first + 1, count - 1)
     let above = first === 0 ? 0 : this.tops[first]! - this.tops[0]!

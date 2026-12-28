@@ -37,6 +37,8 @@ const FILES = [
   ['paged-tables/cut-row-four-lines-beside-five.docx', 'a cut row, a cell of four lines beside one of five: both end with the last line that fits'],
   ['paged-tables/cut-row-line-left-at-foot.docx', 'a cut row whose line Chromium 131 leaves at the foot though it does not fit'],
   ['paged-tables/row-with-turned-drawing-begins-page.docx', 'a page that begins with a row whose turned drawing reaches above it'],
+  ['paged-tables/many-rows-cant-split-v1.docx', 'rows that may not split: none twice after the last (Chromium 131)'],
+  ['paged-tables/rows-keep-with-next-v1.docx', 'a row kept with the next that ends at the page\'s foot: painted where it is told (Chromium 131)'],
   ['paged-float/tall-floats-after-headings.docx', 'tall pictures of paragraphs after headings'],
   ['apache-poi/parentinvguid.doc', 'headings kept with the next page\'s text'],
   ['paged-real/hon-yosef.doc', 'a raised note mark on a page\'s first line', [545, 600]],
@@ -79,7 +81,19 @@ const look = ([from, to]) => [...document.querySelectorAll('.paged-page')].filte
     const box = range.getBoundingClientRect(), style = getComputedStyle(paragraph)
     if (isShown(box)) above = Math.max(above, (box.top + box.bottom) / 2 - paragraph.getBoundingClientRect().top - parseFloat(style.paddingTop) - parseFloat(style.borderTopWidth) - Math.max(box.height, parseFloat(style.lineHeight) || 0) / 2)
   }
-  return { key: `${page.dataset.block}:${page.dataset.offset}`, above, seen, outside, cut, references, marks: [...page.querySelectorAll('.paged-note .note-mark')].map(one => one.textContent) }
+  // the rows of a table told where they are not painted: a hit test at a row's first letter finds another row, or none (an older Chromium tells a row that moved whole at its old place)
+  const elsewhere = []
+  for (const row of element.querySelectorAll('.paged-block tr')) {
+    const text = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, node => /\S/.test(node.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP).nextNode()
+    if (!text || text.parentElement.closest('tr') !== row) continue
+    range.setStart(text, text.data.search(/\S/)); range.setEnd(text, text.data.search(/\S/) + 1)
+    const box = range.getBoundingClientRect(), x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2, top = document.elementFromPoint(x, y)
+    const rest = row.closest('.paged-cut-rest')?.getClientRects()[0].top ?? -Infinity
+    if (box.width === 0 || !isShown(box) || y <= rest || !top || !element.contains(top)) continue
+    if (top.closest('.word-shape, .text-box, img, svg') !== text.parentElement.closest('.word-shape, .text-box')) continue    // (an object stands over it)
+    if (!row.contains(document.caretRangeFromPoint(x, y)?.startContainer ?? null)) elsewhere.push(text.data.trim().slice(0, 12))
+  }
+  return { key: `${page.dataset.block}:${page.dataset.offset}`, elsewhere, above, seen, outside, cut, references, marks: [...page.querySelectorAll('.paged-note .note-mark')].map(one => one.textContent) }
 })
 
 const server = spawn(path.join(tree, 'FastDocView.DevServer/bin/Release/net10.0/FastDocView.DevServer' + (process.platform === 'win32' ? '.exe' : '')), [], { cwd: path.join(tree, 'FastDocView.DevServer'), stdio: 'ignore', env: { ...process.env, ASPNETCORE_URLS: devUrl } })
@@ -105,6 +119,7 @@ try {
           for (const letter of drawn.seen) pagesOf.set(letter, (pagesOf.get(letter) ?? new Set()).add(drawn.key))
           for (const letter of drawn.outside) all.add(letter)
           if (drawn.cut > 0) faults.add(`page ${drawn.key}: ${drawn.cut.toFixed(1)} px of its first line cut`)
+          if (drawn.elsewhere.length) faults.add(`page ${drawn.key}: ${drawn.elsewhere.length} rows not painted where they are told: ${drawn.elsewhere.slice(0, 3)}`)
           if (drawn.above > 3) faults.add(`page ${drawn.key}: ${drawn.above.toFixed(1)} px over the first line of a paragraph with a page break before`)
           // (a note no line of which has room goes to the next page whole, as in Word: its carry)
           const next = starts[starts.findIndex(one => `${one.block}:${one.offset}` === drawn.key) + 1], moved = (next?.carry ?? []).filter(one => one.shown === 0).length

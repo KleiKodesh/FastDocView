@@ -24,8 +24,7 @@ CASES = {
     'head-too-high': (60, [(1 + i % 7, None, True, False) for i in range(1, 60)]),
     'head-over-page-top': (34, [(1 + i % 7, None, True, False) for i in range(1, 60)]),
     # rows that keep with the next (from the first or the second row on, the last one free), more of them than a page holds: over the header row, without one, and in a table in a cell
-    # (one line each: of a row of more, LibreOffice cuts none that keeps, here the browser does. NOTES.md, "Which pages repeat the header rows")
-    'kept': (2, [(1, None, True, False, i < 120) for i in range(1, 121)]),
+    'kept': (2, [(1 + i % 3, None, True, False, i < 70) for i in range(1, 71)]),
     'kept-without-head': (0, [(1 + i % 3, None, True, False, 1 < i < 70) for i in range(1, 71)]),
     'kept-nested': (2, [(1, None, True, False), [(1 + i % 3, None, True, False, 2 < i < 60) for i in range(2, 61)], (1, None, True, False)]),
     'fits-just': (5, [(31 if i % 20 == 7 else 1, None, i % 20 != 7, False) for i in range(1, 80)]),

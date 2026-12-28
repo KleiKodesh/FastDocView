@@ -596,8 +596,7 @@ export class PagedLayout {
     for (let tries = 1; ; tries++) {
       const flow = tries > MAX_KEPT_TRIES || !isCurrent ? items : this.shortened(geometry, start, items, height, real)
       const pass = this.measurer.measure(geometry, this.sections, start, flow, isEnd, height, previousHtml, learn, pages)
-      const table = isCurrent && this.measurer.tableColumns
-      if (table) this.cache.keepColumns(table.block, table.columns)
+      if (isCurrent) for (const table of this.measurer.tableColumns) this.cache.keepColumns(table.block, table.columns)
       this.counted(pass, kind)
       this.wasShortened = flow !== items
       this.keptCounts.passes++
@@ -912,11 +911,11 @@ export class PagedLayout {
       const laying = performance.now()
       const laidOutBefore = this.keptCounts.blocks
       const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, number, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
-      if (bounded?.pass.layOutInstead) return this.measureFrom(bounded.pass.layOutInstead, number, old, isInterrupted)
+      if (bounded?.pass.withoutHeaderRows) return this.measureFrom(bounded.pass.withoutHeaderRows, number, old, isInterrupted)
       const pass = bounded?.pass ?? this.layOut(geometry, start, items, isEnd, geometry.bodyHeight, previousHtml, MeasuredKind.Pass, isOneByOne ? 1 : undefined)
-      if (pass.layOutInstead) return this.measureFrom(pass.layOutInstead, number, old, isInterrupted)
+      if (pass.withoutHeaderRows) return this.measureFrom(pass.withoutHeaderRows, number, old, isInterrupted)
       // (a flow with kept boxes tells nothing of what a whole one takes, nor one that ended at a table's repeated header rows, with the whole table in it)
-      if (!this.wasShortened && !isOneByOne && !pass.starts.at(-1)!.repeatsHeader && !this.measurer.tableColumns) this.passTook(performance.now() - laying, pass.starts.length)
+      if (!this.wasShortened && !isOneByOne && !pass.starts.at(-1)!.repeatsHeader && this.measurer.tableColumns.length === 0) this.passTook(performance.now() - laying, pass.starts.length)
       this.layingTook = performance.now() - laying
       // the live test's frame log: each pass's pages and cost (set by the test rig only)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
