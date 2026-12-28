@@ -6,19 +6,20 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/word-probe-cases.ps1"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $out = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $out | Out-Null
-function Show-Places($doc) { foreach ($shape in $doc.Shapes) { "  anchor on page $($shape.Anchor.Information(3)), $($doc.ComputeStatistics(2)) pages; top $($shape.Top) from $($shape.RelativeVerticalPosition), layout in cell $($shape.LayoutInCell)" } }
-foreach ($file in Get-ChildItem -Recurse -Path $PSScriptRoot, $PWD -Filter '*-*.docx' | Where-Object FullName -NotLike '*probe-out*' | Sort-Object FullName -Unique) {
+function Show-Places($doc) { foreach ($shape in $doc.Shapes) { "  anchor on page $($shape.Anchor.Information(3)), $($doc.ComputeStatistics(2)) pages; top $($shape.Top) from $($shape.RelativeVerticalPosition), layout in cell $($shape.LayoutInCell), wrap $($shape.WrapFormat.Type) (3 in front, 5 behind)" } }
+foreach ($file in Get-ChildItem -Path (Join-Path (Split-Path $PSScriptRoot) 'cases') -File | Sort-Object Name) {
   Invoke-WordCase $file.BaseName {
     param($doc)
     $doc.Close(0)
-    foreach ($format in $(if ($Saved) { @('docx', 12), @('doc', 0), @('rtf', 6) } else { , @('', -1) })) {
+    $formats = if ($Saved) { 'docx', 'doc', 'rtf' } else { '' }
+    foreach ($format in $formats) {
       $doc = $script:word.Documents.Open($file.FullName, $false, $true, $false); $name = $file.BaseName
-      if ($format[0]) {
-        $name = "$name.$($format[0])"; $path = Join-Path $out $name
-        $doc.SaveAs2($path, $format[1]); $doc.Close(0); $doc = $script:word.Documents.Open($path, $false, $true, $false); "  saved as $($format[0]):"
+      if ($format) {
+        $name = "$name.$format"; $path = Join-Path $out $name
+        $doc.SaveAs2($path, @{ docx = 12; doc = 0; rtf = 6 }[$format]); $doc.Close(0); $doc = $script:word.Documents.Open($path, $false, $true, $false); "  saved as ${format}:"
       }
       $doc.ExportAsFixedFormat((Join-Path $out "$name.pdf"), 17); Show-Places $doc; $doc.Close(0)
-      if ($format[0] -eq 'docx') {
+      if ($format -eq 'docx') {
         $zip = [IO.Compression.ZipFile]::OpenRead($path)
         try { $reader = New-Object IO.StreamReader($zip.GetEntry('word/document.xml').Open()); [regex]::Matches($reader.ReadToEnd(), '<wp:anchor [^>]*>|<wp:position[HV].*?</wp:position[HV]>') | ForEach-Object { "    $($_.Value -replace ' (wp14:\w+|dist\w)="\w*"', '')" }; $reader.Dispose() } finally { $zip.Dispose() }
       }

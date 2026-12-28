@@ -52,7 +52,34 @@ def cases():
         yield f'{kind}-second-0', high, lines(0, 27) + paragraph('ANCHOR', thing(kind, 0, 450)) + lines(28, 30) + paragraph('SECOND', thing(kind, 0, 100, 250)) + lines(31, 100)
         yield f'{kind}-down-60', high, lines(0, 40) + paragraph('ANCHOR', thing(kind, 60, 100)) + lines(41, 100)
 
+# .rtf: what \\shpleft / \\shptop count from when the words (\\shpbx*, \\shpby*) and the properties (posrelh, posrelv) differ, and which of \\shpfblwtxt and fBehindDocument tells the layer
+def rtf_cases():
+    words = lambda across, down, ignore='': f'\\shpbx{across}' + (f'\\shpbxignore' if ignore else '') + f'\\shpby{down}' + ('\\shpbyignore' if ignore else '')
+    yield 'rtf-words-page', words('page', 'page'), {}, 0
+    yield 'rtf-words-margin', words('margin', 'margin'), {}, 0
+    yield 'rtf-words-none', '', {}, 0
+    yield 'rtf-ignored-page', words('page', 'page', 1), {}, 0
+    yield 'rtf-ignored-margins', words('column', 'para', 1), {'posrelh': 0, 'posrelv': 0}, 0
+    yield 'rtf-ignored-pages', words('column', 'para', 1), {'posrelh': 1, 'posrelv': 1}, 0
+    yield 'rtf-words-against', words('column', 'para'), {'posrelh': 1, 'posrelv': 1}, 0
+    yield 'rtf-against-page', words('page', 'page', 1), {'posrelh': 2, 'posrelv': 2}, 0
+    yield 'rtf-centre-margins', words('column', 'para', 1), {'posrelh': 0, 'posrelv': 0, 'posh': 2, 'posv': 2}, 0
+    yield 'rtf-words-centre', words('margin', 'margin'), {'posh': 2, 'posv': 2}, 0
+    yield 'rtf-half-across', '\\shpbxpage\\shpbypage\\shpbxignore', {}, 0                                # only one of the two is ignored
+    yield 'rtf-half-down', '\\shpbxpage\\shpbypage\\shpbyignore', {}, 0
+    yield 'rtf-below-words-only', words('page', 'page'), {}, 1
+    yield 'rtf-below-word', words('page', 'page', 1), {}, 1
+    yield 'rtf-below-property', words('page', 'page', 1), {'fBehindDocument': 1}, 0
+    yield 'rtf-below-against', words('page', 'page', 1), {'fBehindDocument': 0}, 1
+
 folder = sys.argv[1]; os.makedirs(folder, exist_ok=True)
+for name, place, properties, below in rtf_cases():
+    line = lambda text, end='\\par': '\\pard\\plain\\sl-300\\slmult0\\fs20 ' + text + end + '\n'
+    told = ''.join(f'{{\\sp{{\\sn {key}}}{{\\sv {value}}}}}' for key, value in {'shapeType': 1, 'fillColor': 255, 'fFilled': 1, 'fLine': 0, **properties}.items())
+    shape = f'{{\\shp{{\\*\\shpinst\\shpleft600\\shptop400\\shpright2200\\shpbottom1600\\shpfhdr0{place}\\shpwr3\\shpwrk0\\shpfblwtxt{below}\\shpz0\\shplid1026{told}}}}}'
+    with open(os.path.join(folder, name + '.rtf'), 'w', newline='') as file:
+        file.write('{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Arial;}}\\paperw8000\\paperh8000\\margl1000\\margr1000\\margt1000\\margb1000\\headery0\\footery0\n'
+                   + ''.join(line(f'line {i}') for i in range(5)) + line(shape + 'ANCHOR') + line('the last', '') + '}')
 for name, (width, height), body in cases():
     with zipfile.ZipFile(os.path.join(folder, name + '.docx'), 'w', zipfile.ZIP_DEFLATED) as file:
         file.writestr('[Content_Types].xml', f'{HEAD}<Types xmlns="{PACKAGE}/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'

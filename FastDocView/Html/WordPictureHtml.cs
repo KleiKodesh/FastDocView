@@ -207,8 +207,8 @@ public static class WordPictureHtml
     /// <summary>
     /// What the paged view needs to draw a header's / footer's object that the text runs through (a page background, a
     /// watermark) on the page instead of in the story's flow: --text-through (behind / front of the story's text), --story-left
-    /// and --story-top (area, then alignment or points). The body and the flow view ignore them. Where a format's reader does
-    /// not say which (null: RTF, ODF), behind - the story's text is never hidden.
+    /// and --story-top (area, then alignment or points). The body and the flow view ignore them. Where a reader does
+    /// not say which (null), behind - the story's text is never hidden.
     /// </summary>
     private static void AppendStoryPlace(StringBuilder css, WordPictureLayout layout)
     {
