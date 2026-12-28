@@ -1,0 +1,11 @@
+{
+ "script": "scripts/word-body-control-probe.ps1",
+ "args": [
+  "-Only",
+  "a table before|last|three"
+ ],
+ "limit": 15.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
