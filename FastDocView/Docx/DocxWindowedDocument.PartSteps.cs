@@ -471,7 +471,8 @@ public sealed partial class DocxWindowedDocument
             if (_undoRedoChange is not { } made) return null;
             step = ([made], []);
         }
-        return new DocxUndoneChange(step.Blocks, step.Parts) { Caret = _undoRedoCaret, SelectedFrom = _undoRedoSelectedFrom };
+        bool isBesideText = step.Blocks.Length == 0 ? step.Parts.Length > 0 : step.Blocks.All(change => change.HasOtherHeaders && !change.IsWhole && change.NewLast == change.OldLast);
+        return new DocxUndoneChange(step.Blocks, step.Parts) { Caret = _undoRedoCaret, SelectedFrom = isBesideText ? null : _undoRedoSelectedFrom, KeepsCaret = isBesideText };
     }
 
     /// <summary>The next step undone or redone, all its changes; a failure on the way leaves the document as it was.</summary>

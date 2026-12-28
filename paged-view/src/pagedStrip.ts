@@ -3,6 +3,7 @@ import { sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometr
 import type { PagedSection } from './pagedDocumentSource'
 import type { PagedGap, PagedLayout, PagedRegion, PagedRun } from './pagedLayout'
 import type { PageSlice } from './pagedPageList'
+import { needsBlankForSide } from './pagedNumbers'
 
 /** What a strip entry is: a measured page, a gap of estimated pages, or a blank page. */
 export const STRIP_PAGE = 0, STRIP_GAP = 1, STRIP_BLANK = 2
@@ -32,7 +33,7 @@ export interface PagedArrangement {
 }
 
 /** What a section that starts in a part's pages gave it (StripPart): the part holds as long as these are the same, wherever its blocks are now. `first`: in the slice's own numbers. */
-interface PartSection { first: number; pageNumberStart: number; start: PagedSection['start']; width: number; height: number }
+interface PartSection { first: number; pageNumberStart: number; start: PagedSection['start']; width: number; height: number; headers: string }
 
 /**
  * The strip entries of one slice of pages, by themselves: what they are and how large, whatever is before them. Made once for a slice (16 pages at most) and kept with it,
@@ -60,6 +61,9 @@ class StripPart {
   tallest = 0
   widest = 0
   seen: PartSection[] = []
+  /** The first page laid out for another body than its header and footer leave it (PagedStripBuilder.firstWrongBody), for an odd and an even number before the part, as found at `wrongAt`; -1: none. */
+  readonly wrong: number[] = []
+  wrongAt = -1
   /** Several pages a row: the rows that start in the part, by how many of its entries end the row before and how many make a row. */
   private readonly rowsOf = new Map<number, { tops: number[]; widest: number }>()
 
@@ -279,6 +283,13 @@ export class PagedStrip {
   }
   /** The entry's run or gap, an index into `regions`. */
   regionAt(i: number): number { return this.isGap(i) ? this.last!.region : this.find(i).region }
+  /** The entry of page `page` of the run at `region`; -1: it has none. */
+  entryOfPage(region: number, page: number): number {
+    const placed = this.parts[firstOf(this.parts.length, k => this.parts[k]!.region > region || (this.parts[k]!.region === region && this.parts[k]!.page > page)) - 1]
+    if (placed?.region !== region) return STRIP_NONE
+    const k = placed.part.pages.findIndex((of, i) => placed.page + of === page && placed.part.kinds[i] === STRIP_PAGE)
+    return k < 0 ? STRIP_NONE : placed.entry + k
+  }
   /** The page in its run (a blank: the page it stands before). */
   pageIndexAt(i: number): number { if (this.isGap(i)) return STRIP_NONE; const placed = this.find(i); return placed.page + placed.part.pages[i - placed.entry]! }
   /** Which of the empty pages before a page a blank entry is; STRIP_NONE for the parity blank and other entries. */
@@ -440,6 +451,28 @@ export class PagedStripBuilder {
     return this.blankSectionAt(block, offset) === section ? block : sections[section]!.firstBlockIndex - 1
   }
 
+  /**
+   * The first entry of the first run whose page has another body than its number and its section's headers and footers leave it (PagedLayout.isRightBody); -1: none. A part is read once for each side its
+   * pages can be on, and again when a header changed (`version`: PagedHeaderFooters.version).
+   */
+  firstWrongBody(strip: PagedStrip, version: number): number {
+    for (const { part, slice, shift, region, entry, number } of strip.parts) {
+      if (region > 0) break
+      if (part.wrongAt !== version) { part.wrong.length = 0; part.wrongAt = version }
+      const found = part.wrong[number % 2] ??= this.wrongBodyIn(part, slice, shift, number)
+      if (found >= 0) return entry + found
+    }
+    return -1
+  }
+
+  private wrongBodyIn(part: StripPart, slice: PageSlice, shift: number, number: number): number {
+    this.pagesRead += slice.length
+    return part.kinds.findIndex((kind, i) => {
+      const page = part.pages[i]!
+      return kind === STRIP_PAGE && !this.layout.isRightBody({ block: slice.blockAt(page) + shift, offset: slice.offsetAt(page), y0: 0 }, slice.geometryAt(page), part.numbers[i]! + (i < part.restart ? number : 0))
+    })
+  }
+
   private partOf(slice: PageSlice, shift: number, number: number): StripPart {
     const known = this.parts.get(slice)
     if (known && (known.parity === null || known.parity === number % 2) && this.isSameSections(known.seen, slice, shift)) return known
@@ -452,8 +485,9 @@ export class PagedStripBuilder {
   private *sectionsOf(slice: PageSlice, shift: number): Iterable<PartSection> {
     const { sections } = this.layout, first = slice.blockAt(0) + shift, last = slice.blockAt(slice.length - 1) + shift
     for (let i = sectionIndexAt(sections, first - 1), k = 0; i < sections.length && (k === 0 || sections[i]!.firstBlockIndex <= last); i++, k++) {
-      const { firstBlockIndex, pageNumberStart, start, pageWidthTwips: width, pageHeightTwips: height } = sections[i]!
-      yield { first: firstBlockIndex >= first ? firstBlockIndex - shift : -1, pageNumberStart, start, width, height }
+      const { firstBlockIndex, pageNumberStart, start, pageWidthTwips: width, pageHeightTwips: height, headers, hasTitlePage, hasEvenAndOddHeaders } = sections[i]!
+      yield { first: firstBlockIndex >= first ? firstBlockIndex - shift : -1, pageNumberStart, start, width, height,
+        headers: headers ? `${hasTitlePage} ${hasEvenAndOddHeaders} ${Object.values(headers).join()}` : '' }
     }
   }
 
@@ -461,7 +495,7 @@ export class PagedStripBuilder {
     let k = 0
     for (const now of this.sectionsOf(slice, shift)) {
       const then = seen[k++]
-      if (!then || now.first !== then.first || now.pageNumberStart !== then.pageNumberStart || now.start !== then.start || now.width !== then.width || now.height !== then.height) return false
+      if (!then || now.first !== then.first || now.pageNumberStart !== then.pageNumberStart || now.start !== then.start || now.width !== then.width || now.height !== then.height || now.headers !== then.headers) return false
     }
     return k === seen.length
   }
@@ -492,7 +526,7 @@ export class PagedStripBuilder {
         if (setup.start === 'OddPage' || setup.start === 'EvenPage') {
           const isNumbered = part.length >= part.restart
           if (!isNumbered) part.parity = before % 2
-          if (((isNumbered ? number : number + before) % 2 === 0) === (setup.start === 'OddPage')) part.add(STRIP_BLANK, page, STRIP_NONE, geometry, number++)
+          if (needsBlankForSide(setup, isNumbered ? number : number + before)) part.add(STRIP_BLANK, page, STRIP_NONE, geometry, number++)
         }
       }
       part.add(STRIP_PAGE, page, STRIP_NONE, geometry, number)

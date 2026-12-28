@@ -1,5 +1,5 @@
 import type { PagedSection } from './pagedDocumentSource'
-import { FLOATS, markObjectsTooLow, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAILING } from './pagedFloats'
+import { FLOATS, markObjectsTooLow, MEDIA, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAILING } from './pagedFloats'
 import { sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 
 /**
@@ -284,17 +284,19 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     const sectionIndex = sectionIndexAt(sections, item.index)
     const section = sections[sectionIndex]!
     // what the block's drawing goes by beside its own text: what the one before leaves to it, its place in the section, and the page's start in it
-    const under = drawn && [decoratedBy, pagePoints, previousBreakWaits, previousIsBreakOnly, previousEndsWithBreak, breaksAfterPrevious, isPageDue, section.usesLargerParagraphSpacing ? previousParagraph?.afterPt ?? '' : '',
-      item.index === 0, isFirstOfSection(item.index), sectionIndex > 0 && startsNewPage(section), section.columnCount, section.isRightToLeft,
-      item.index === start.block ? [start.offset, start.y0, start.repeatsHeader] : ''].join('|')
+    const beside = drawn && [decoratedBy, previousBreakWaits, previousIsBreakOnly, previousEndsWithBreak, breaksAfterPrevious, isPageDue, section.usesLargerParagraphSpacing ? previousParagraph?.afterPt ?? '' : '',
+      item.index === 0, isFirstOfSection(item.index), sectionIndex > 0 && startsNewPage(section), section.columnCount, section.isRightToLeft].join('|')
+    const under = drawn && [pagePoints, item.index === start.block ? [start.offset, start.y0, start.repeatsHeader] : '', beside].join('|')
     const nextTakes = drawn ? spaceTakenBack(items[place + 1]?.html, pagePoints) : 0
     if (drawn) {
       while (held < drawn.length && drawn[held]!.index < item.index) held++
       const old = drawn[held]
-      if (old?.index === item.index && old.html === item.html && old.under === under && old.nextTakes === nextTakes && old.element.parentNode === container) {
+      const isPulled = old?.isPulledOnly === true && old.beside === beside && item.index === start.block && start.y0 > 0 && !start.repeatsHeader
+      if (old?.index === item.index && old.html === item.html && (old.under === under || isPulled) && old.nextTakes === nextTakes && old.element.parentNode === container) {
         while (rest !== old.element) { const gone: ChildNode = rest!; rest = gone.nextSibling; gone.remove() }
         rest = old.element.nextSibling
         if (old.element.dataset.block !== String(item.index)) old.element.dataset.block = String(item.index)
+        if (isPulled) { old.element.style.marginTop = `${-start.y0}px`; old.under = under! }
         takeBack(old.takesBack)
         columnsWrapper = paragraph = null
         columnsSection = -1
@@ -465,7 +467,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
       if (paragraph) paragraph.appendChild(block)
       else {
         put(block)
-        if (drawn) made.push({ index: item.index, html: item.html, under: under!, nextTakes, takesBack, element: block,
+        if (drawn) made.push({ index: item.index, html: item.html, under: under!, beside: beside!, nextTakes, takesBack, element: block,
           leaves: { breakWaits: previousBreakWaits, afterPt: previousParagraph?.afterPt ?? null, endsWithBreak: previousEndsWithBreak, isBreakOnly: previousIsBreakOnly, breaksAfter: breaksAfterPrevious } })
       }
     }
@@ -476,17 +478,23 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
 
 /**
  * A block as a page drew it: standing alone in the page's one column, from its text and what it stood under (`under`: what the block before leaves to it, its section, the page's
- * start in it, what its decoration goes by; `nextTakes`, `takesBack`: what the one after takes back of its space after, and it of the one before, pt). `leaves`: what the block after it takes from it. The same again, and the drawing is the same.
+ * start in it, what its decoration goes by; `beside`: those but the page's start and height, `isPulledOnly`: a page that begins inside the block pulls it up and changes nothing else of it; `nextTakes`, `takesBack`: what the one after takes back of its space after, and it of the one before, pt). `leaves`: what the block after it takes from it. The same again, and the drawing is the same.
  */
 export interface DrawnBlock {
   index: number
   html: string
   under: string
+  beside: string
+  isPulledOnly?: boolean
   nextTakes: number
   takesBack: number
   element: HTMLElement
   leaves: { breakWaits: boolean; afterPt: number | null; endsWithBreak: boolean; isBreakOnly: boolean; breaksAfter: boolean }
 }
+
+/** A page that begins inside `block` (its text: `html`) draws it whole, pulled up, whatever the page's height: a table of text, with no header rows, breaks, objects or spaces that go by it (buildFlow). */
+export const isPulledOnly = (block: HTMLElement, html: string): boolean => !html.includes('--paged-body-height') && block.className === 'paged-block word-document' && block.firstElementChild?.tagName === 'TABLE' && !block.firstElementChild.hasAttribute('data-page-break-before')
+  && !block.querySelector(`[data-header-row], .page-break, .column-break, .word-shape, .text-box, ${FLOATS}, ${OUT_OF_FLOW}, ${MEDIA.split(', ').filter(tag => tag !== 'table').join()}`)
 
 /** How much of the space after of the paragraph before it a paragraph takes back (contextual spacing), pt: buildFlow. */
 function spaceTakenBack(html: string | undefined, pagePoints: number): number {

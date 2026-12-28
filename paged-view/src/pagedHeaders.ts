@@ -54,38 +54,79 @@ export function placeStoryObjects(story: HTMLElement, geometry: PageGeometry, st
   }
 }
 
+const storyIds = ({ headers }: PagedSection): number[] => headers
+  ? [headers.headerDefault, headers.headerFirst, headers.headerEven, headers.footerDefault, headers.footerFirst, headers.footerEven].filter(id => id > 0) : []
+
 /**
  * Header and footer stories: their HTML (fetched once per story, a story is small), their height at the page's text width,
  * and what they do to the page body. A header taller than the space above the body pushes the body down: body top =
  * max(top margin, header distance + header height), and the same at the foot (Word; LibreOffice grows the header into the
  * body likewise, hffrm.cxx:114-218 - the exact Word rule is from memory, PAGED-VIEW-DESIGN.md Q6).
- * The text of a page is measured at the body of its kind before it is laid out: 'first' for a section's first page with a
- * title page, otherwise the taller of the default and even headers (a page's parity is known only once the pages before it
- * are), so every non-first page of a section lays out alike.
+ * The text of a page is measured at the body its own header and footer leave, by its kind: first, even or default. As LibreOffice, whose page frame takes the
+ * header of its own format and that header's height (hffrm.cxx SwPageFrame::PrepareHeader / PrepareFooter, SwHeadFootFrame::FormatSize). A page that
+ * comes to the other side is laid out again (PagedLayout.isRightBody), as pagechg.cxx SwFrame::CheckPageDescs gives it the other format.
  */
 export class PagedHeaderFooters {
   private readonly html = new Map<number, string>()
   private readonly heights = new Map<string, number>()
   private readonly pending = new Map<number, Promise<void>>()
+  /** Counts the changes that may give a page another body: a story read, one of another height, sections that show others (PagedStripBuilder.firstWrongBody). */
+  version = 0
 
   constructor(private readonly source: PagedDocumentSource, private readonly measurer: PagedMeasurer) {}
 
   /** Fetches and measures every story of `section` (once). */
   async prepare(section: PagedSection): Promise<void> {
-    const ids = section.headers
-    if (!ids || !this.source.renderHeaderFooter) return
-    const wanted = [ids.headerDefault, ids.headerFirst, ids.headerEven, ids.footerDefault, ids.footerFirst, ids.footerEven].filter(id => id > 0)
-    await Promise.all(wanted.map(id => {
+    if (!section.headers || !this.source.renderHeaderFooter) return
+    await Promise.all(storyIds(section).map(id => {
       if (this.html.has(id)) return undefined
       let request = this.pending.get(id)
       if (!request) {
         // a failed fetch is not "no story": it is asked for again by the next prepare (the pass fails and is retried), so a
         // page never takes a body height that depends on whether a request happened to fail
-        request = this.source.renderHeaderFooter!(id).then(html => { this.html.set(id, html ?? '') }, (error: unknown) => { this.pending.delete(id); throw error })
+        request = this.source.renderHeaderFooter!(id).then(html => { if (!this.html.has(id)) { this.html.set(id, html ?? ''); this.version++ } }, (error: unknown) => { this.pending.delete(id); throw error })
         this.pending.set(id, request)
       }
       return request
     }))
+  }
+
+  /** The last time each story was asked for again: an answer to an earlier one is not taken. */
+  private readonly asked = new Map<number, number>()
+  private turns = 0
+  /** Stories are being read again: the sections may show others already, so no page is judged by the ones known. */
+  isReading = false
+
+  /** The stories `ids` as they are now, or with null all that `sections` show (a command or an undo may have changed any). `take` puts them in use, all at once. */
+  async readAgain(ids: readonly number[] | null, sections: readonly PagedSection[]): Promise<() => void> {
+    const wanted = [...new Set(ids ?? sections.flatMap(storyIds))], turn = ++this.turns
+    for (const id of wanted) this.asked.set(id, turn)
+    this.isReading = true
+    const read = await Promise.all(wanted.map(async id => [id, await this.source.renderHeaderFooter?.(id) ?? ''] as const))
+      .finally(() => { if (this.turns === turn) this.isReading = false })
+    return () => {
+      if (ids === null) {
+        this.version++
+        const isShown = new Set(wanted)
+        for (const id of [...this.html.keys()]) if (!isShown.has(id)) this.forget(id)       // read when a section shows it
+      }
+      for (const [id, html] of read) if (this.asked.get(id) === turn) this.replace(id, html)
+    }
+  }
+
+  /** A story's new text; pages may have another body only where its height is another one (hffrm.cxx SwHeadFootFrame::FormatSize: only then GrowFrame / ShrinkFrame). */
+  private replace(id: number, html: string): void {
+    if (this.html.get(id) === html) return
+    const isNew = !this.html.has(id), before = [...this.heights].filter(([key]) => key.startsWith(`${id}:`))
+    this.forget(id)
+    this.html.set(id, html)
+    if (isNew || before.some(([key, height]) => { const [, width, pageHeight] = key.split(':').map(Number); return this.height(id, width!, pageHeight!) !== height })) this.version++
+  }
+
+  private forget(id: number): void {
+    this.html.delete(id)
+    this.pending.delete(id)
+    for (const key of [...this.heights.keys()]) if (key.startsWith(`${id}:`)) this.heights.delete(key)
   }
 
   /** The story HTML (after prepare), '' when none. */
@@ -106,6 +147,7 @@ export class PagedHeaderFooters {
     const key = `${id}:${width}:${pageHeight}`
     let height = this.heights.get(key)
     if (height === undefined) {
+      if (!this.html.has(id)) return 0                                              // not read yet: no height to keep
       const html = this.storyHtml(id)
       height = html ? this.measurer.storyHeight(html, width, pageHeight) : 0
       this.heights.set(key, height)
@@ -113,21 +155,39 @@ export class PagedHeaderFooters {
     return height
   }
 
+  /** Every story of the section was read (prepare): its pages' bodies are known. */
+  isReady(section: PagedSection): boolean {
+    return !this.source.renderHeaderFooter || storyIds(section).every(id => this.html.has(id))
+  }
+
+  /** A page laid out with `geometry` has a body the section's headers and footers leave a page of its kind, on whichever side it is. */
+  isKnownBody(section: PagedSection, isSectionFirst: boolean, geometry: PageGeometry): boolean {
+    return !this.isReady(section) || [false, true].some(isEven => this.bodyGeometry(section, isSectionFirst, isEven).key === geometry.key)
+  }
+
+  /** The section's odd and even pages have bodies of different heights: a page's number decides how much text it holds. */
+  hasOwnHeightsByKind(section: PagedSection): boolean {
+    return section.hasEvenAndOddHeaders === true && this.bodyGeometry(section, false, false).key !== this.bodyGeometry(section, false, true).key
+  }
+
   /**
-   * The page geometry with the body moved by the header and footer of a page that is (or is not) the section's first:
-   * the measuring geometry, shared by every page it applies to.
+   * Whether page `number` (not its section's first with a title page) shows the even header. Where the two leave different bodies, the one it was laid out for (`geometry`): an estimated number, or one
+   * an edit just changed, puts no header over the text; the page is laid out again on its other side.
    */
-  bodyGeometry(section: PagedSection, isSectionFirst: boolean): PageGeometry {
+  isEvenPage(section: PagedSection, number: number, geometry: PageGeometry): boolean {
+    if (section.hasEvenAndOddHeaders) {
+      const odd = this.bodyGeometry(section, false, false).key, even = this.bodyGeometry(section, false, true).key
+      if (odd !== even && (geometry.key === odd || geometry.key === even)) return geometry.key === even
+    }
+    return number % 2 === 0
+  }
+
+  /** The page geometry with the body moved by the header and footer of the page: the section's first or not, on an even number or not. */
+  bodyGeometry(section: PagedSection, isSectionFirst: boolean, isEven: boolean): PageGeometry {
     const base = pageGeometry(section)
     if (!section.headers) return base
-    const width = base.bodyWidth
-    const kinds: PageKind[] = isSectionFirst && section.hasTitlePage ? ['first'] : section.hasEvenAndOddHeaders ? ['default', 'even'] : ['default']
-    let header = 0, footer = 0
-    for (const kind of kinds) {
-      const ids = this.stories(section, kind)
-      header = Math.max(header, this.height(ids.header, width, base.pageHeight))
-      footer = Math.max(footer, this.height(ids.footer, width, base.pageHeight))
-    }
+    const ids = this.stories(section, isSectionFirst && section.hasTitlePage ? 'first' : isEven ? 'even' : 'default')
+    const header = this.height(ids.header, base.bodyWidth, base.pageHeight), footer = this.height(ids.footer, base.bodyWidth, base.pageHeight)
     const headerDistance = (section.headerDistanceTwips >= 0 ? section.headerDistanceTwips : DEFAULT_HEADER_DISTANCE_TWIPS) * PIXELS_PER_TWIP
     const footerDistance = (section.footerDistanceTwips >= 0 ? section.footerDistanceTwips : DEFAULT_HEADER_DISTANCE_TWIPS) * PIXELS_PER_TWIP
     const bottomMargin = base.pageHeight - base.bodyTop - base.bodyHeight
