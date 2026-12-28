@@ -446,6 +446,16 @@ internal static class DocxPastedCellsTest
         using DocxWindowedDocument pastedIn = open(TableXml("a|c").Replace("<w:p><w:pPr></w:pPr><w:r><w:t>c</w:t></w:r></w:p>", head) + "<w:p/>");
         string put = Try(() => pastedIn.ApplyParagraphEdit(0, new DocxPasteBlocks(2, 0, 2, [.. pasted, .. Text("e").Content])));
         TestReport.Check(put.Length == 0 && Breaks(pastedIn.BlockXmlForTest(0)) == "a 1 2 ^etext", $"and a pasted one ({put}{Breaks(pastedIn.BlockXmlForTest(0))})");
+        // the page starts with a table in the first cell, which goes: with whatever then stands first there
+        foreach ((string what, DocxPastedTable copy, string expected) in new[] { ("text", Of(new DocxPastedRow([Text("e", "f")])), "^e f e f"),
+            ("a table", Of(new DocxPastedRow([new DocxPastedCell([.. pasted, .. Text("e").Content])])), "^1 2 e 1 2 e") })
+        {
+            using DocxWindowedDocument document = open(TableXml("{x|y},a|c").Replace("<w:p><w:pPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p>", head) + "<w:p/>");
+            string before = Breaks(document.BlockXmlForTest(0));
+            int a = document.ParagraphText(0).IndexOf('a'), c = document.ParagraphText(0).IndexOf('c');
+            string wrong = Try(() => document.ApplyParagraphEdit(0, new DocxPasteTable(a, 0, c, copy) { OfSelection = true }));
+            TestReport.Check(before == "^text y a c" && wrong.Length == 0 && Breaks(document.BlockXmlForTest(0)) == expected, $"the first cell begins with a table that has the page break, {what} over it ({before}; {wrong}{Breaks(document.BlockXmlForTest(0))})");
+        }
         // a copied cell that begins with a table, put over the cell the page starts with, and over another one
         DocxPastedTable begins = Of(new DocxPastedRow([new DocxPastedCell([.. pasted, .. Text("e").Content])])), ends = Of(new DocxPastedRow([new DocxPastedCell([.. Text("e").Content, .. pasted])]));
         foreach ((string cell, DocxPastedTable copy, string expected) in new[] { ("a", begins, "^1 2 e c"), ("c", begins, "a 1 2 ^e"), ("a", ends, "^e 1 2  c") })

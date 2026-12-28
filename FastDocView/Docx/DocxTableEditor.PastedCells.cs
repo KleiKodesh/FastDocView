@@ -136,10 +136,11 @@ internal static partial class DocxTableEditor
         {
             (DocxTableText.Cell cell, DocxPastedCell source) = placed[i];
             string held = ContentOf(table, cell), paragraph = apart[i].Paragraph;
-            // (the page the table starts: with the table that now stands first in it, as InsertNested)
-            bool movesBreak = !source.IsCovered && source.Content.Length > 0 && source.Content[0].Table is not null && IsFirstCell(cell) && ReferenceEquals(table.Paragraphs[cell.Row.Table.FirstParagraph].Cell, cell) && HasPageBreak(paragraph);
-            string filled = PastedContent(table, cell, movesBreak ? DocxParagraphPropertyXml.SetChild(paragraph, "pageBreakBefore", null) : paragraph, apart[i].Stays, source, InnerWidthOf(cell), look);
-            if (movesBreak) filled = WithPageBreakOf(paragraph, filled).Table;
+            // the page break the table starts with is the table's (WithPageBreakOf): it stays with what now stands first in it, also when it was on a table the cell begins with
+            string? first = IsFirstCell(cell) ? table.XmlOf(table.Paragraphs[cell.Row.Table.FirstParagraph]) : null;
+            bool startsPage = first is not null && HasPageBreak(first);
+            string filled = PastedContent(table, cell, startsPage ? DocxParagraphPropertyXml.SetChild(paragraph, "pageBreakBefore", null) : paragraph, apart[i].Stays, source, InnerWidthOf(cell), look);
+            if (startsPage) filled = WithPageBreakOf(first!, filled).Table;
             int start = cell.PropertiesStart < 0 ? cell.OpenEnd : cell.PropertiesEnd;
             if (held != filled) replacements.Add((start, start + held.Length, filled));
         }
