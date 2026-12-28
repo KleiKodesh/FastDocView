@@ -492,7 +492,7 @@ public sealed class DocxBlockHtmlRenderer
         yield return new(RenderInlineChildren(paragraph, html, formatting.RunFormatting));
         if (WordLastLineHtml.EndsWithBreak(html, contentStart, out int lineAt)) AppendLastLine(html, lineAt, formatting.RunFormatting, pPr?.Element(W + "rPr"));
         _lastBreakRun = outerBreakRun;
-        if (html.Length == contentStart && _textBoxDepth == 0 && neighbours.MergedBefore is null && !HasVisibleContent(paragraph)) AppendTypedLook(html, paragraph, formatting.RunFormatting, pPr?.Element(W + "rPr"));
+        if (WordEmptyRunHtml.PlacesAtEnd(html) <= contentStart && _textBoxDepth == 0 && neighbours.MergedBefore is null && !HasVisibleContent(paragraph)) AppendTypedLook(html, paragraph, formatting.RunFormatting, pPr?.Element(W + "rPr"));
         if (_justifiedBreak is not null) html.Append("</span>");      // after-justified-lines (or justified-lines when the break was not reached)
         _justifiedBreak = outerJustifiedBreak;
         _isInsideRun = wasInsideRun;
@@ -587,6 +587,7 @@ public sealed class DocxBlockHtmlRenderer
         foreach (XElement child in container.Elements())
         {
             string name = child.Name.LocalName;
+            int from = html.Length;
             switch (name)
             {
                 case "r": yield return new(RenderRun(child, html, paragraphBase)); break;
@@ -629,7 +630,26 @@ public sealed class DocxBlockHtmlRenderer
                 // Tracked changes show as Word's "final" view: w:del / w:moveFrom hidden, w:ins / w:moveTo shown.
                 // w:pPr, bookmarks, proofErr, commentRange, move ranges… render nothing.
             }
+            MarkPlace(child, html, from);
         }
+    }
+
+    /// <summary>
+    /// On what is drawn of a thing that has a place of its own in the text but no length there (a picture, a symbol, a control, an insertion: <see cref="Docx.DocxRangeContent.Item.HasPlace"/>), nothing drawn too: the page
+    /// counts these beside a caret. The attribute last in the tag of the one element drawn when that has others (a bare tag, a ruby's, is known by its literal), else what is drawn is in an element of this name, which has no look: a view that is not edited takes both out by a pattern
+    /// (<c>&lt;/?fdv-place&gt;</c>, <c> data-place&gt;</c>) and has the HTML as it is without them, its text not cut (the app's censoring reads from tag to tag).
+    /// </summary>
+    internal const string PlaceAttribute = "data-place", PlaceElement = "fdv-place";
+
+    private static void MarkPlace(XElement thing, StringBuilder html, int from)
+    {
+        if (thing.Attribute(Docx.DocxRangeContent.DrawnAttribute) is null) return;
+        string drawn = html.ToString(from, html.Length - from);
+        // (not whole: its letters, which are none of the paragraph's as an edit counts it, keep the page from typing there)
+        if (!Docx.DocxNoteFields.IsWholeElements(drawn, out bool isOne)) return;
+        int tagEnd = drawn.IndexOf('>');      // (the renderer writes no '>' in an attribute, nor "/>": WordHtmlText.Encode)
+        if (!isOne || drawn.IndexOf(' ', 0, tagEnd) < 0) { html.Insert(from, $"<{PlaceElement}>").Append($"</{PlaceElement}>"); return; }
+        html.Insert(from + tagEnd, " " + PlaceAttribute);
     }
 
     /// <summary>
@@ -689,9 +709,10 @@ public sealed class DocxBlockHtmlRenderer
         yield return new(RenderRunChildren(run, html, formatting));
         string opened = (hasSpan ? openTag : "") + linkTag;
         // nothing drawn in it: no element (WordEmptyRunHtml). Opened again after the paragraph's last break, it stays only where the paragraph ends there: that line is the run's
-        if (opened.Length > 0 && WordEmptyRunHtml.EndsWith(html, opened) && (html.Length == contentAt || IsTextAfter(run)))
+        int drawnEnd = opened.Length > 0 ? WordEmptyRunHtml.PlacesAtEnd(html) : 0;
+        if (opened.Length > 0 && WordEmptyRunHtml.EndsWith(html, drawnEnd, opened) && (drawnEnd == contentAt || IsTextAfter(run)))
         {
-            html.Length -= opened.Length;
+            html.Remove(drawnEnd - opened.Length, opened.Length);
             _openInline.RemoveRange(_openInline.Count - (hasSpan ? 1 : 0) - (linkTag is null ? 0 : 1), (hasSpan ? 1 : 0) + (linkTag is null ? 0 : 1));
             yield break;
         }
@@ -1190,6 +1211,7 @@ public sealed class DocxBlockHtmlRenderer
         foreach (XElement child in run.Elements())
         {
             string childName = child.Name.LocalName;
+            int from = html.Length;
             // inside a field's code (a nested field's result there is part of the code) or a result replaced by a placeholder /
             // computed text: nothing shows
             if (_fields.Depth > 0 && childName is not ("fldChar" or "instrText" or "rPr" or "AlternateContent")
@@ -1198,6 +1220,7 @@ public sealed class DocxBlockHtmlRenderer
             {
                 // a note reference in a field's code: a placeholder in the code (the keyword rule and an EQ's drawn mark need its place)
                 if (route == Fields.WordFieldTextRoute.Instruction && IsNoteReference(childName)) _instructionNoteReferences.Add(child);
+                MarkPlace(child, html, from);
                 continue;
             }
             switch (childName)
@@ -1336,6 +1359,7 @@ public sealed class DocxBlockHtmlRenderer
                 case "separator": case "continuationSeparator": html.Append('\u200B'); break;
                 case "rPr": case "lastRenderedPageBreak": break;
             }
+            MarkPlace(child, html, from);
         }
     }
 

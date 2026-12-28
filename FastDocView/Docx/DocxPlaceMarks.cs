@@ -19,21 +19,91 @@ internal static class DocxPlaceMarks
     public static string Run(string prefix, string? look, int count) => $"<{prefix}r{MadeAttribute}>{look}<{prefix}t>{Characters(count)}</{prefix}t></{prefix}r>";
 
     /// <summary>
-    /// <paramref name="edit"/> made of the paragraph with one character behind the first <paramref name="noteMarks"/> of the notes' marks at <paramref name="offset"/> (they have
-    /// no length: an offset does not say on which side of them it is), at the place after it; null: there are none. Text put there has the look of the text around the mark, not the mark's.
-    /// In LibreOffice the mark is a character, so its place says the side (sw/source/core/txtnode/ndtxt.cxx SwTextNode::InsertText).
+    /// The paragraph with characters at the place that has <paramref name="places"/> of the things without length at <paramref name="offset"/> before it
+    /// (<see cref="DocxParagraphEdit.PlacesBefore"/>), in a run of their own with the look typed text takes there; null: no such thing stands there, the offset says the place. In
+    /// LibreOffice each of them is a character, so an index says the side (sw/source/core/txtnode/ndtxt.cxx SwTextNode::InsertText).
+    /// One character, right before the place; for a paragraph split there, or a note put there (<paramref name="splits"/>), two, one on each side of it, so that what stands behind the place
+    /// goes along: not at the paragraph's end, where nothing does.
     /// </summary>
-    public static List<string>? BehindNoteMarks(string xml, int offset, int noteMarks, Func<string, List<string>> edit)
+    /// <param name="xml">Its fields are out of it (<see cref="DocxNoteFields.TakenFrom"/>).</param>
+    public static (string Xml, int Before, int Marks)? At(string xml, int offset, int places, bool splits)
     {
-        if (noteMarks <= 0) return null;
-        string stands = xml;
-        if (DocxNoteFields.TakenFrom(ref stands) is { } fields) return BehindNoteMarks(stands, offset, noteMarks, edit) is { } withoutFields ? fields.Restored(withoutFields) : null;
-        List<(int start, int end, int position, int length)> here = DocxNoteEditor.ReferenceRuns(xml, DocxRunEditor.Runs(xml)).FindAll(mark => mark.length == 0 && mark.position == offset);
+        List<DocxRangeContent.Item> here = DocxRangeContent.PlacesAt(xml, offset);
         if (here.Count == 0) return null;
-        (int start, int end, _, _) = here[Math.Min(noteMarks, here.Count) - 1];
-        string prefix = DocxEditXmlTags.Read(xml)[0].Prefix;
-        string? look = DocxParagraphEditor.WithoutReferenceLook(DocxParagraphEditor.RunPropertiesOf(xml.Substring(start, end - start)), prefix);
-        List<string> made = edit(xml.Insert(end, Run(prefix, look, 1)));
+        int before = Math.Max(0, Math.Min(places, here.Count));
+        bool isAtEnd = before == here.Count && offset == DocxParagraphEditor.Text(xml).Length;
+        int marks = splits && !isAtEnd ? 2 : 1;
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
+        string prefix = tags[0].Prefix;
+        int run = DocxParagraphEditor.LastRunBefore(xml, tags, before == 0 ? here[0].Start : here[before - 1].End);
+        // the run before a place at the start is the one behind it, as for typed text
+        if (run < 0) run = DocxParagraphEditor.LastRunBefore(xml, tags, xml.Length);
+        string? look = run < 0 ? DocxParagraphMark.LookOf(xml, tags) : DocxParagraphEditor.WithoutReferenceLook(DocxParagraphEditor.LookOfRun(xml, tags, run), prefix);
+        string made = Run(prefix, look, marks);
+        if (isAtEnd) return (xml.Insert(tags[DocxEditXmlTags.CloseOf(tags, 0)].Start, made), before, marks);
+        (xml, int place) = before == 0 ? Beside(xml, here[0], isBehind: false) : Beside(xml, here[before - 1], isBehind: true);
+        return (xml.Insert(place, made), before, marks);
+    }
+
+    /// <summary>
+    /// Between two runs right before or behind <paramref name="item"/>, whose run is split when it holds more; and there outside a link that begins or ends with it
+    /// (<see cref="DocxLinks.OutsideAt"/>) and outside the bookmarks, permissions and comments' ranges that do (ndtxt.cxx SwTextNode::Update: a bookmark never grows, #i29942#).
+    /// </summary>
+    private static (string Xml, int Place) Beside(string xml, DocxRangeContent.Item item, bool isBehind)
+    {
+        int place = isBehind ? item.End : item.Start;
+        if (item.Kind == DocxRangeContent.ItemKind.Object)
+        {
+            string run = xml.Substring(item.RunStart, item.RunEnd - item.RunStart);
+            List<DocxEditXmlTag> held = DocxEditXmlTags.Read(run);
+            List<int> contents = DocxEditXmlTags.ChildrenOf(held, 0).FindAll(child => held[child].LocalName != "rPr");
+            int at = contents.FindIndex(content => item.RunStart + held[content].Start == item.Start) + (isBehind ? 1 : 0);
+            if (at == 0) place = item.RunStart;
+            else if (at == contents.Count) place = item.RunEnd;
+            else
+            {
+                string close = $"</{held[0].Name}>";
+                xml = xml.Insert(place, close + run.Substring(0, held[contents[0]].Start));
+                place += close.Length;
+            }
+        }
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
+        while (true)
+        {
+            int beside = isBehind ? tags.FindIndex(tag => tag.Start == place) : tags.FindIndex(tag => tag.End == place);
+            if (beside < 0) return (xml, place);
+            bool isLink = tags[beside].Kind == (isBehind ? DocxEditXmlTagKind.Close : DocxEditXmlTagKind.Open) && tags[beside].LocalName is "hyperlink" or "fldSimple";
+            if (isLink || (tags[beside].Kind == DocxEditXmlTagKind.Empty
+                && (isBehind ? tags[beside].LocalName is "bookmarkEnd" or "permEnd" or "commentRangeEnd" : tags[beside].LocalName is "bookmarkStart" or "permStart" or "commentRangeStart")))
+                place = isBehind ? tags[beside].End : tags[beside].Start;
+            else return (xml, place);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="edit"/> made at the place that has <paramref name="places"/> of the things at <paramref name="offset"/> before it, null: not told; it gets the paragraph and the offset
+    /// that says the place. For an edit that leaves one paragraph and puts no text before the place.
+    /// </summary>
+    public static string Edited(string xml, int offset, int? places, Func<string, int, string> edit)
+    {
+        if (places is not { } told) return edit(xml, offset);
+        string stands = xml;
+        if (DocxNoteFields.TakenFrom(ref stands) is { } fields) return fields.Edited(xml, stands, without => Edited(without, offset, places, edit));
+        // (one on each side: at a link's end between text and a picture the place is in the link)
+        return At(xml, offset, told, splits: true) is not { } marked ? edit(xml, offset)
+            : marked.Marks == 2 ? Removed([edit(marked.Xml, offset + 1)], offset, 0)[0] : Removed([edit(marked.Xml, offset + 1)], offset)[0];
+    }
+
+    /// <summary>
+    /// <paramref name="put"/>, which puts <paramref name="length"/> characters at <paramref name="offset"/>, before all the things that stand there: the character put between makes the offset
+    /// one before other text, where typed text goes on in the run before it.
+    /// </summary>
+    public static string TypedBefore(string xml, int offset, int length, Func<string, string> put) =>
+        At(xml, offset, 0, splits: false) is { } marked ? Removed([put(marked.Xml)], offset + length)[0] : put(xml);
+
+    /// <summary>The paragraphs an edit behind the one character at <paramref name="offset"/> of the first made, without it.</summary>
+    public static List<string> Removed(List<string> made, int offset)
+    {
         made[0] = DocxParagraphEditor.ReplaceText(made[0], offset, 1, "");
         return made.ConvertAll(WithoutMade);
     }

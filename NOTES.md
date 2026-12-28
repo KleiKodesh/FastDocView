@@ -7536,12 +7536,52 @@ LibreOffice and Word part in five rows, and ours is LibreOffice's in each: the o
 heading's reference mark. The file is one Word writes too: whole elements go, both ends of a mark or none.
 The probe's first run (51543554663) stood still for an hour in its first case; why is not known: the same paragraphs opened, alone and all together, in the second.
 
-An offset does not say on which side of a picture an edge is: `DocxParagraphReplaceRange.StartItems` / `EndItems` do, the number of such things at the place that come before it (none given: what is at an
-edge stays). A selected picture is a range of one item at one offset. The journal writes them as a record of its own (`ParagraphReplaceRangeOfItems`); without them the record is the old one.
+An offset does not say on which side of a picture an edge is: `DocxParagraphEdit.PlacesBefore` / `EndPlacesBefore` do ("The caret beside what counts no text"; none given: what is at an edge stays).
+A selected picture is a range of one place at one offset.
 Find and replace leaves what its match runs over: the match does not show it.
 Tables: one without a mark is passed by its bytes, its kind is not looked up in the index (that alone made 50,000 tables slower than before).
 The byte pass is compiled whole at once (`CompiledWhole`): else the runtime runs its first, slow code for it through a session's first cuts ("all of it, a bookmark in each: asked" 16 -> 43 ms in
 run 51555239243, while the next shape, a third of it, had the fast one). A bookmark whose two ends are in one paragraph is paired there and then, nothing of it held on.
+
+## The caret beside what counts no text (2026-12-28, journal 18)
+
+A picture in the line, a note's mark, a symbol, a hyphen, a ruby, a formula, a content control or a tracked insertion has no letter in the text the offsets count, so several places share one offset.
+`DocxParagraphEdit.PlacesBefore` says which: how many of them there are before the caret, or before the start of the range replaced; `EndPlacesBefore` the same at the range's end. One count for typing, Enter, both
+pastes, deletions, a note, a field and a table put in; `DocxCaret.PlacesBefore` gives it back with an undo or a redo. Not told (null: Find and Replace) = text before all of them, a deletion leaves what is at its edges.
+Design, Word's answers and what is left (the service, the page): docs/CARET-PLACES-DESIGN.md. The app does not tell it yet.
+
+**In the HTML each of them is marked** (2026-12-28), so that an edited page counts what the edits count: `data-place` last in the tag of the one element drawn, else an element `<fdv-place>` around what is drawn, an empty one for what draws
+nothing. `DocxRangeContent.ForDrawing` marks them in the XML before it is parsed, from the same list `PlacesAt` reads (`Items`, `HasPlace`), so there is no second rule; body, cells, and notes and headers as they are edited. A block without
+any is told from its bytes (`MayBeMarkedForDrawing`) and drawn as it was. What the marks may not do:
+- change what is drawn: taken out by a pattern the HTML is the one drawn without them (2,109 sample files compared, 6,000 random paragraphs in `--caret-places`; the empty line after a last break looks through them, `WordLastLineHtml`);
+- cut a word: the app's censoring reads from tag to tag, so a view that is not edited takes them out first, and so does a copy. **An app that does not must not take this version.**
+- stand in a bare tag: a ruby's `<ruby>` is known by its literal (the app's search marks), so that gets the element around it.
+Something whose drawing is not whole elements (a justified paragraph's last break inside an insertion) gets none, as a field's drawing: the page is not to type in that paragraph.
+Sizes: +0.09% HTML over the sample files, up to +20% in a paragraph with one after every word; drawn in the same time (12.5-14.3 s both, 2,109 files).
+**The Pages view does not know them yet** (`paged-view`): an empty run before a page break is an empty `<span>` to it (`pagedFlow.ts` isEmptyInline), a break is lifted out of `span, a, sup` only (`INLINE_ELEMENTS`). It gets its HTML
+without marks till both know `<fdv-place>`. Tried with the marks (54 pages, 4,063 marks): one page began 10.7 px lower while empty runs were still written as elements; since they are not (`WordEmptyRunHtml`, which looks through the marks
+too: `PlacesAtEnd`) no page start moves, and characters move by about 0.1 px at most where looked at (33 of 50 pages; read as rounding at an element's edge, not established).
+
+- How: `DocxPlaceMarks.At` puts one character at the place (two where the paragraph is split, one on each side), the ordinary edit is made beside it, the character is taken out. The work is that paragraph's
+  (in a table the row's); where nothing of the kind stands at the offset, no such step is made.
+- No place of their own: floating objects, ends of bookmarks and permissions, comments' marks. A floating object between two places taken goes with them; at the range's edge only as before
+  (undobj.cxx `IsDestroyFrameAnchoredAtChar`). So a floating object alone can no longer be told by a count (only tests did): it needs a field of its own when the app has that command.
+- A tracked insertion has a place and is never taken by a deletion, as before.
+- Text put in with a look of its own (a caret look, a rich paste, Enter with a look) gives it to nothing beside it (`DocxParagraphFormatter.FormatTyped`; lcl_InsAttr sets it from the first new character to the
+  last). Before, a picture or a note's mark at the paragraph's start or end took the typed text's look, told of a place or not. The paragraph's mark takes a caret look only when nothing stands behind the text.
+
+| | LibreOffice does | Ours |
+|---|---|---|
+| text at the place | each thing is a character, the index says the side: ndtxt.cxx `SwTextNode::InsertText` | the count says it |
+| Backspace, Delete beside a thing | one press takes it: delete.cxx `SwWrtShell::DelLeft` (OpenMark, Left(1), Delete), `DelRight` | the same: `ThingBeside` answers, a range over that one place takes it. **Word differs**: at a picture, a note's mark, a ruby or a control its first Backspace selects |
+| a control or an insertion beside | the control's own characters: not read yet | `DocxThingBeside.Kept`: the key takes nothing, no text lost by a guess |
+| a field mark that ends at the caret | goes whole (`DelLeft`, getFieldmarkAt, GetMarkEnd == caret) | the same: `DocxParagraphRemoveField`, asked first |
+| a variation selector before the caret | goes with its letter (`DelLeft`, isVariationSelector); `DelRight` has no such rule | the same since now: `CharacterLengthBeside` |
+| a paragraph's start beside a table or a cell's edge | nothing (`DelLeft`, pSNdOld != pSNdNew) | the same: `CharacterLengthBeside` gives 0 at a cell's mark, `DocxParagraphJoinNext` refuses a table |
+
+Check: `--caret-places`: every kind alone, in pairs and in threes, sharing a run, in a link, beside a field: 81,690 edits at every place against a plain walk; then random edits in a document (paragraphs, cells, a
+note, a header), the index against a fresh scan, all undone, redone, replayed from the journal and saved.
+Not covered: a place inside a control, a formula or an insertion (their letters have no offset); typed text with the count 0 at a bookmark's end in the middle of a paragraph goes on in the run before it, as plain typing.
 
 ## The notes an undo past a save brings back, after a crash (2026-12-24)
 
@@ -7992,8 +8032,11 @@ read may be 512 KB, not 64. The work of a key: the span it stands in, scanned ag
 | full collections in 10,000 keys, the book as opened / after a Replace All | 690 / 57 | 0 / 0 |
 | a letter, middle of all, ms (this Linux machine) | 0.83 / 0.68 | 0.45 / 0.39 |
 
-The longest letter there: 3 to 6 ms before as opened, and now one of about 60: one collection of the young objects in 10,000 keys, because .NET lets 251 MB gather first on this machine (by the size of the processor's cache). With 6 MB
-(`DOTNET_GCgen0size`) the longest is 2.3 to 2.7 ms. On Windows, with the app's settings: not measured.
+The longest letter there: 3 to 6 ms before as opened, and now one of about 60 in 10,000 keys (2026-12-28, in 7 of 8 runs). Not the young objects: 252 MB gather on this machine before a collection, 0.4 to 0.7 MB of them live on (what the undo steps and the
+pieces keep), and that takes 2.5 to 4 ms. The 57 to 73 ms are the one collection of generation 1 among them, with 2.5 MB kept. Why it takes that long is not known: not a system call (strace: none over 5 ms), and `GCRetainVM` changes nothing.
+How much gathers first follows the processor's third-level cache: .NET's gc.cpp `get_gen0_min_size` takes 4/5 of it, then 5/8 of that, so half of it (504 MB here; 12 MB: 6), and `init_static_data` lets it grow to 6 MB or to that half,
+if more. With 6 MB and the service's own settings (workstation, concurrent, `ConserveMemory` 9, no size of its own in KitveiHakodeshService.csproj): about 112 collections in 10,000 keys, 0.4 to 0.5 ms each, the longest letter 2.0 to 6.6 ms.
+On Windows, and in the service as it is compiled: not measured.
 
 The first letter after a Replace All, 60 to 70 ms in `--typing-time`: 38 of the book's 303 list spans, whose items `\n+` took out, are read again once (`ReadListRunsBefore`). In the app the window drawn after the command asks for them
 first (`RenderBlocks`, 105 ms with them); the letter after it takes 2.2 ms.
@@ -8627,7 +8670,9 @@ An edit that changed an item in a cell had the table's whole span scanned again 
   in such a table, asked for after an edit while its rows are not held, read the table once for each body: to be settled with the page's part, which is what will ask.
 - The same for a content control longer than a span (2026-12-28; before, only tables): Enter, undo and redo in the paragraph before one read all of it, to find where the numbers are the same again (`EndOfListDifference`). A scan takes the same
   from it as from a table, its kind aside: no style of its own, no heading. Bytes scanned by Enter before a control of 10,000 and 100,000 paragraphs: 3,289 (was 1,602,233 at 10,000). The first such change after the book is opened, and after an
-  edit inside the control, reads it once. A plain paragraph of over 256 KB is not known this way and is still read. Checks: `--contextual-spacing` (allocated and scanned beside 10, 10,000 and 100,000 paragraphs), `--cell-lists` (random edits beside
+  edit inside the control, reads it once. A plain paragraph of over 256 KB is not known this way and is still read. Open; its cost beside one plain paragraph
+  of 1 MB (Linux, least of 9, the edited block drawn, 2026-12-28): no list: a letter above it 20.8 ms, below 19.0, Enter above 1.2, below 31.8; all in one list: 13.7, 11.9, 8.5, 10.9; beside one of 1,000 bytes 0.9 to 2.3. The letter
+  below scans 157 bytes only, so there the time is something else (not traced). Checks: `--contextual-spacing` (allocated and scanned beside 10, 10,000 and 100,000 paragraphs), `--cell-lists` (random edits beside
   and in three such controls). `--contextual-spacing` runs without `VerifiesTreeBoundsForTest`, which reads all the table holds twice at each key (850 KB of the 954 it told); the 640 KB of buffers made by every key before had hidden the reading of the control.
 - A range from outside a table into it puts another table in its place and lets go of its rows: `TableRowsLocked(isScanned: false)` finds where its texts are and leaves out the scan and the rows' items. From the end of the paragraph
   before into the first cell of 20,000 rows of items, median of 20, order swapped (local): 380-391 ms with the scan, 229-238 without, 255-278 on master before lists in cells. The undo reads the table once, as there: 32 ms against

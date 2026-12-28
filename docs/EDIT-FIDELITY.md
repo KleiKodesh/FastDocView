@@ -227,7 +227,7 @@ covers is deleted, by a selection, letter by letter, cut or typed over, `_Toc` a
 - `cell-bold-across`, `cell-bold-from-body`, `cell-bold-to-body`: a selection over several cells is of whole cells in Word, one that begins or ends outside
   the table of whole rows; ours formats the text selected, as the page shows it. LibreOffice too selects whole cells (`crsrsh.cxx SwCursorShell::UpdateCursor`: the table cursor) and
   the whole table from outside (`swcrsr.cxx SwCursor::IsSelOvr`; from inside a table out it refuses). The page's selection has to show whole cells first; then the edit follows it.
-- `type-after-note`: the library puts text, a paste or an Enter behind a note's mark when told how many marks stand before the place (`DocxParagraphEdit.NoteMarksBefore`; in
+- `type-after-note`: the library puts text, a paste or an Enter behind a note's mark when told how many marks stand before the place (`DocxParagraphEdit.PlacesBefore`; in
   LibreOffice the mark is a character of the text, `ndtxt.cxx SwTextNode::InsertText`). The page does not tell it yet, so there it still goes before the mark.
 - `link-*-into`, `-from`, `-half`: Word selects all of a link a selection's edge falls in; ours formats what is selected.
 - `style-select-one-part`: a part of one paragraph selected: Word puts the style's look on that part alone, ours the style on the paragraph, as LibreOffice (`docfmt.cxx SwDoc::SetTextFormatColl`).
