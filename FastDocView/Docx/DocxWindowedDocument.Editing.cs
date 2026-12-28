@@ -1077,9 +1077,7 @@ public sealed partial class DocxWindowedDocument
         if (thisPaste.TryGetValue(kind, out int numId)) return numId;
         if (kind == "bullet" && _pastedBulletNumId > 0) return thisPaste[kind] = _pastedBulletNumId;
         DocxNumberingDefinitions numbering = _parts.Numbering;
-        (int maxNum, int maxAbstract) = numbering.MaxIds;
-        numId = maxNum + 1;
-        int abstractId = maxAbstract + 1;
+        (numId, int abstractId) = FreeListIdsLocked();
         (XElement abstractNum, XElement num) = PastedListDefinition(kind == "bullet", numId, abstractId);
         numbering.Add(abstractNum, num);
         _addedLists.Add((abstractNum, num));
@@ -1679,7 +1677,7 @@ public sealed partial class DocxWindowedDocument
         if (style.Name != w + "style" || (string?)style.Attribute(w + "type") != "paragraph" || string.IsNullOrEmpty(id)
             || !string.Equals((string?)style.Element(w + "name")?.Attribute(w + "val"), name, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException($"The definition is not a w:style of type paragraph named \"{name}\" with an id.", nameof(definition));
-        if (freeId)
+        if (freeId || _styles.StyleTypeOf(id!) is null && NamedIdsLocked().Styles.Contains(id!))
         {
             id = FreeStyleIdLocked(id!);
             style.SetAttributeValue(w + "styleId", id);
@@ -2218,6 +2216,7 @@ public sealed partial class DocxWindowedDocument
         {
             _openedIndex = _index;
             _live = NewLiveBodyLocked(body, _index!);
+            _live.NamedIds.Add(_index!.NamedWithoutDefinition);
             TableRowsOfNewBodyLocked();
             TakeCarriedLocked(_live);
             CaptureDefaultDirectionLocked();    // the first edit: a copy that never attached a journal rescues right too
@@ -2249,6 +2248,7 @@ public sealed partial class DocxWindowedDocument
                 _documentHead = head;
             }
             _live = new DocxLiveBody(DocxOriginalBodyBuffer.OverView(view, view.Length, table, index.BlockStarts), BlockStartsOfInserted, view.Inner);
+            _live.NamedIds.Add(index.NamedWithoutDefinition);
             TableRowsOfNewBodyLocked();
             _live.Tree.ChangeLock = _readLock;
             _live.StyleSetter = SetCascadeStyle;
@@ -4012,6 +4012,7 @@ public sealed partial class DocxWindowedDocument
                 if (LiveLocked() is not { } live) return null;
                 var copy = new FileInfo(copyPath);
                 (long Length, long LastWriteTicksUtc) stamp = (copy.Length, copy.LastWriteTimeUtc.Ticks);
+                if (live.Parts.Count > 0) NamedIdsLocked();
                 DocxCarriedHistory carried = live.Carry(OpenHistoryFile, isCopy: true);
                 live.CompleteCopied(carried);
                 return new DocxEditHistory(null, carried, stamp);
@@ -4040,6 +4041,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>A small document's save: the body held is the new document.xml; its history waits for the saved file's copy.</summary>
     private (long Length, long LastWriteTicksUtc) SaveLiveLocked(DocxLiveBody live, DocxRandomAccessIndex opened, (long Length, long Ticks)? expected)
     {
+        if (live.Parts.Count > 0) NamedIdsLocked();      // while the file has the headers as they were: the history may bring them back
         // the body streamed through the pieces in order (VS Code createSnapshot -> read chunks): original pieces read from
         // the held body or the file's inflation view, added pieces from their buffers; never flattened
         using Stream part = BodyStreamForSaveLocked(live);
