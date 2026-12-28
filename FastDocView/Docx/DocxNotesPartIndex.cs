@@ -20,6 +20,9 @@ public sealed class DocxNotesPartIndex
     /// <summary>The w:type="separator" note's id (its range is among <see cref="NoteIds"/>); null when the part has none.</summary>
     public int? SeparatorNoteId { get; init; }
 
+    /// <summary>What the part names, from the pass that read it (<see cref="DocxRandomAccessIndex.NamedWithoutDefinition"/> keeps what matters of it); null: read from a saved index.</summary>
+    internal DocxNamedIds? Named { get; init; }
+
     private Dictionary<int, int>? _positionById;
 
     public DocxNotesPartIndex(ZipEntryLocation entry, string rootOpenTag, IReadOnlyList<DeflateCheckpoint> checkpoints,
