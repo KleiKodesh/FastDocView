@@ -1,0 +1,8 @@
+{
+ "script": "scripts/word-copied-sheet-probe.ps1",
+ "args": [],
+ "limit": 3.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
