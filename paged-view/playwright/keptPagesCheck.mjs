@@ -628,11 +628,11 @@ try {
       page.remove()
     }
     tabs.dispose()
-    // a paragraph of objects alone, its places marked (an edited page): as high as without the marks
+    // a paragraph of objects alone, its places marked (an edited page): it stands where it does without them (below an object that leaves no line room)
     const heights = []
     for (const [open, end] of [['', ''], ['<fdv-place>', '</fdv-place>']]) {
       const bare = '<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%279%27 height=%279%27/%3E" style="float:left;width:90px;height:30px">'
-      const doc = await openText([p(object('left', 200, 300, '0') + 'a'), p(open + bare + end + open + end), p('b')], [plainSection], { source })
+      const doc = await openText([p(object('left', 511, 300, '0') + 'a'), p(open + bare + end + open + end), p('b b')], [plainSection], { source })
       await settled(doc.view)
       const page = doc.view.buildPage(0, () => true, () => {}, true, one => doc.viewport.box.append(one))
       await page.filled
