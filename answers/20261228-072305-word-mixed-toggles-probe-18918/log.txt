@@ -1,0 +1,75 @@
+================ CASE BorderBottomWord
+Word 16.0 build 16.0.17932, process 9256
+  BorderBottomWord: [ 0/0] -> [B 0/0]
+  BorderBottomWord: [B 0/0] -> [ 0/0]
+  BorderBottomWord: [B 0/0] [ 0/0] -> [B 0/0] [B 0/0]
+  BorderBottomWord: [ 0/0] [B 0/0] -> [B 0/0] [B 0/0]
+  BorderBottomWord: [B 0/0] [B 0/0] -> [ 0/0] [ 0/0]
+  BorderBottomWord: [B 0/0] [ 0/0] [B 0/0] -> [B 0/0] [B 0/0] [B 0/0]
+  BorderBottomWord: [ 0/0] [B 0/0] [B 0/0] -> [B 0/0] [B 0/0] [B 0/0]
+  BorderBottomWord: [B 0/0] [ 0/0] -> [B 0/0] [B 0/0]
+  BorderBottomWord: [ 0/0] [B 0/0] -> [B 0/0] [B 0/0]
+  BorderBottomWord: [B 0/0] [B 0/0] -> [ 0/0] [ 0/0]
+CASE BorderBottomWord made
+================ CASE BorderTopWord
+  BorderTopWord: [ 0/0] -> [T 0/0]
+  BorderTopWord: [T 0/0] -> [ 0/0]
+  BorderTopWord: [T 0/0] [ 0/0] -> [T 0/0] [T 0/0]
+  BorderTopWord: [ 0/0] [T 0/0] -> [T 0/0] [T 0/0]
+  BorderTopWord: [T 0/0] [T 0/0] -> [ 0/0] [ 0/0]
+  BorderTopWord: [T 0/0] [ 0/0] [T 0/0] -> [T 0/0] [T 0/0] [T 0/0]
+  BorderTopWord: [ 0/0] [T 0/0] [T 0/0] -> [T 0/0] [T 0/0] [T 0/0]
+  BorderTopWord: [T 0/0] [ 0/0] -> [T 0/0] [T 0/0]
+  BorderTopWord: [ 0/0] [T 0/0] -> [T 0/0] [T 0/0]
+  BorderTopWord: [T 0/0] [T 0/0] -> [ 0/0] [ 0/0]
+CASE BorderTopWord made
+================ CASE BorderLeftWord
+  BorderLeftWord: [ 0/0] -> [L 0/0]
+  BorderLeftWord: [L 0/0] -> [ 0/0]
+  BorderLeftWord: [L 0/0] [ 0/0] -> [L 0/0] [L 0/0]
+  BorderLeftWord: [ 0/0] [L 0/0] -> [L 0/0] [L 0/0]
+  BorderLeftWord: [L 0/0] [L 0/0] -> [ 0/0] [ 0/0]
+  BorderLeftWord: [L 0/0] [ 0/0] [L 0/0] -> [L 0/0] [L 0/0] [L 0/0]
+  BorderLeftWord: [ 0/0] [L 0/0] [L 0/0] -> [L 0/0] [L 0/0] [L 0/0]
+  BorderLeftWord: [L 0/0] [ 0/0] -> [L 0/0] [L 0/0]
+  BorderLeftWord: [ 0/0] [L 0/0] -> [L 0/0] [L 0/0]
+  BorderLeftWord: [L 0/0] [L 0/0] -> [ 0/0] [ 0/0]
+CASE BorderLeftWord made
+================ CASE BorderOutside
+  BorderOutside: [ 0/0] -> [TLBR 0/0]
+  BorderOutside: [TLBR 0/0] -> [ 0/0]
+  BorderOutside: [TLBR 0/0] [ 0/0] -> [TLBR 0/0] [TLBR 0/0]
+  BorderOutside: [ 0/0] [TLBR 0/0] -> [TLBR 0/0] [TLBR 0/0]
+  BorderOutside: [TLBR 0/0] [TLBR 0/0] -> [ 0/0] [ 0/0]
+  BorderOutside: [TLBR 0/0] [ 0/0] [TLBR 0/0] -> [TLBR 0/0] [TLBR 0/0] [TLBR 0/0]
+  BorderOutside: [ 0/0] [TLBR 0/0] [TLBR 0/0] -> [TLBR 0/0] [TLBR 0/0] [TLBR 0/0]
+  BorderOutside: [TLBR 0/0] [ 0/0] -> [TLBR 0/0] [TLBR 0/0]
+  BorderOutside: [ 0/0] [TLBR 0/0] -> [TLBR 0/0] [TLBR 0/0]
+  BorderOutside: [TLBR 0/0] [TLBR 0/0] -> [ 0/0] [ 0/0]
+CASE BorderOutside made
+================ CASE BorderInside
+CASE BorderInside try 1 FAILED: Value does not fall within the expected range. line 36
+Word 16.0 build 16.0.17932, process 5944
+CASE BorderInside try 2 FAILED: Value does not fall within the expected range. line 36
+Word 16.0 build 16.0.17932, process 2620
+CASE BorderInside try 3 FAILED: Value does not fall within the expected range. line 36
+================ CASE in a cell
+Word 16.0 build 16.0.17932, process 8824
+  bottom: 1 0 -> 1 1
+  bottom: 0 1 -> 1 1
+  bottom: 1 1 -> 0 0
+CASE in a cell made
+================ CASE space before, by the paragraphs
+  OpenOrCloseUp: [ 0/0] -> [ 12/0]
+  OpenOrCloseUp: [ 12/0] -> [ 0/0]
+  OpenOrCloseUp: [ 12/0] [ 0/0] -> [ 0/0] [ 0/0]
+  OpenOrCloseUp: [ 0/0] [ 12/0] -> [ 12/0] [ 12/0]
+  OpenOrCloseUp: [ 6/0] [ 12/0] -> [ 0/0] [ 0/0]
+  OpenOrCloseUp: [ 0/0] [ 6/0] -> [ 12/0] [ 12/0]
+CASE space before, by the paragraphs made
+CASES made 6 of 7
+Exception: D:\a\_temp\word-open\work\20261228-072305-word-mixed-toggles-probe-18918\scripts\word-probe-cases.ps1:118
+Line |
+ 118 |  … ed.Count) { throw "Not made: $($script:casesAsked.Count - $script:cas …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Not made: 1 (BorderInside)
