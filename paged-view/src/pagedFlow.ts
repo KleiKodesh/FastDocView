@@ -535,10 +535,14 @@ export function spanningCells(row: HTMLTableRowElement): HTMLTableCellElement[] 
   return cells
 }
 
+/** What can reach over the top of the row it stands in. */
+const REACHES_OVER = '.word-shape, [style*="rotate("], [style*="top:-"], [style*="top: -"]'
+
 /**
  * A drawn page that begins with a whole row of a table: nothing of the row is cut at the text's top, as nothing of a page's first paragraph is (.paged-page-body-open): a drawing turned
  * in it reaches into the margin. LibreOffice: the rows from there on are a table frame of their own on that page (tabfrm.cxx SwTabFrame::Split), and a drawing is cut at
  * the page's edge (vdraw.cxx SwViewShellImp::PaintLayer). The rows above, shown on the page before, stand in this flow over the text's top: those that reach the paper are moved off it. `paperTop`: the paper's edge on the screen.
+ * Only for a row that holds what can reach over its top: a drawing (its lines run past its box), or an object turned or lifted.
  * A page that begins inside a row or a cell running on is cut there, and one whose table has a frame or a ground of its own.
  */
 export function openAboveRow(body: HTMLElement, block: HTMLElement, paperTop: number, perPixel: number): void {
@@ -550,6 +554,7 @@ export function openAboveRow(body: HTMLElement, block: HTMLElement, paperTop: nu
   let first = 0
   for (let end = rows.length; first < end;) { const middle = (first + end) >> 1; if (rectOf(middle).bottom <= top + 0.5 * perPixel) first = middle + 1; else end = middle }
   if (first === 0 || first === rows.length || rectOf(first).top < top - perPixel || spanningCells(rows[first]!).length > 0) return
+  if (!rows[first]!.querySelector(REACHES_OVER)) return                    // (the marks lay the whole table out once more)
   const style = table.ownerDocument.defaultView!.getComputedStyle(table)
   if ([style.borderLeftStyle, style.borderTopStyle, style.borderRightStyle].some(one => one !== 'none')) return
   if (style.backgroundImage !== 'none' || !/^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor)) return
