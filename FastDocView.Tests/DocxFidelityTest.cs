@@ -45,7 +45,7 @@ public static partial class DocxFidelityTest
     internal static string AsShown(string html) => Regex.Replace(Regex.Replace(html, "<span style=\"\" data-cleared=\"[^\"]*\">((?:(?!<span |</span>).|<span [^>]*>[^<]*</span>)*)</span>", "$1"), " data-cleared=\"[^\"]*\"", "");
 
     /// <summary>The HTML without the marks of places without text (DocxPlaceMarks.cs), which DocxCaretPlacesTest checks.</summary>
-    internal static string WithoutPlaces(string html) => Regex.Replace(html, "</?fdv-place>| data-place(?=>)", "");
+    internal static string WithoutPlaces(string html) => Regex.Replace(html, "</?fdv-place( kept)?>| data-place(=\"kept\")?(?=>)", "");
 
     /// <summary>Writes a minimal package and returns every block's HTML.</summary>
     internal static List<string> RenderAll(string name, string body, string styles = "", string? numbering = null,

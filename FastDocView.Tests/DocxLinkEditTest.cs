@@ -416,20 +416,23 @@ internal static class DocxLinkEditTest
         bool isRefused = false;
         try { DocxParagraphEditor.ReplaceRange([plain, P(half + T("a")), plain], 3, 3, [""]); } catch (DocxEditRefusedException refused) { isRefused = refused.Reason == DocxEditRefusal.Field; }
         TestReport.Check(isRefused, "a link that holds one end of a field is not deleted: refused");
-        (int From, int To, bool StartsPast, bool? EndsPast, string Taken)[] copies =
+        string Control(string text) => $"<w:sdt><w:sdtContent>{T(text)}</w:sdtContent></w:sdt>";
+        string three = P(T("see ") + Control("A") + Control("B") + Control("C") + T(" now"));
+        (string Line, int From, int To, int? Before, int? EndBefore, string Taken)[] copies =
         [
-            (4, 8, false, false, "Title  now"), (4, 8, true, false, " now"), (0, 4, false, false, "see "), (0, 4, false, true, "see Title "), (4, 4, false, true, "Title "),
-            (4, 8, true, null, " now"), (0, 4, false, null, "see "),
+            (line, 4, 8, 0, 0, "Title  now"), (line, 4, 8, 1, 0, " now"), (line, 0, 4, 0, 0, "see "), (line, 0, 4, 0, 1, "see Title "), (line, 4, 4, 0, 1, "Title "),
+            (line, 4, 8, 1, null, " now"), (line, 0, 4, 0, null, "see "),
+            (three, 4, 4, 1, 2, "B"), (three, 4, 4, 0, 2, "AB"), (three, 0, 4, null, 2, "see AB"), (three, 4, 8, 2, null, "C now"), (three, 4, 8, null, null, "ABC now"),
         ];
-        foreach ((int from, int to, bool startsPast, bool? endsPast, string taken) in copies)
+        foreach ((string copied, int from, int to, int? startsPast, int? endsPast, string taken) in copies)
         {
-            string text = DocxParagraphFormatter.RangeText(line, from, to, startsPast, endsPast);
+            string text = DocxParagraphFormatter.RangeText(copied, from, to, startsPast, endsPast);
             var html = new DocxClipboardHtml(_ => 0, (_, _, _) => default, _ => false);
-            html.AddParagraph(line, from, to, startsPast, endsPast);
+            html.AddParagraph(copied, from, to, startsPast, endsPast);
             string htmlText = System.Text.RegularExpressions.Regex.Replace(html.ToString(), "<[^>]*>", "").Replace("&nbsp;", " ").Replace("&#160;", " ");
             TestReport.Check(text == taken && htmlText.Replace('\u00a0', ' ') == taken, $"a copy of {from}..{to} on its sides of the link takes '{text}', as HTML '{htmlText}'");
         }
-        TestReport.Check(DocxParagraphFormatter.RangeText(P(T("see ") + coded), 0, 4) == "see Title " && DocxParagraphFormatter.RangeText(P(T("see ") + coded), 0, 4, false, false) == "see ", "at the paragraph's end: taken unless told that the selection ends before it");
+        TestReport.Check(DocxParagraphFormatter.RangeText(P(T("see ") + coded), 0, 4) == "see Title " && DocxParagraphFormatter.RangeText(P(T("see ") + coded), 0, 4, 0, 0) == "see ", "at the paragraph's end: taken unless told that the selection ends before it");
         TestReport.Check(DocxParagraphEditor.ReplaceText(line, 0, 8, "").Contains(coded, StringComparison.Ordinal), "all the text beside it deleted: the link stays");
         string[] halves = [.. DocxParagraphEditor.ReplaceRange([line], 6, 6, ["", ""])];
         TestReport.Check(halves[0] == P(T("see ") + coded + T(" n")) && halves[1] == P(T("ow")), "Enter after it");
@@ -442,8 +445,8 @@ internal static class DocxLinkEditTest
         TestReport.Check(replaced.Replaced == 2 && document.ParagraphText(0) == "see two  now two" && document.BlockXml(0).Contains(coded, StringComparison.Ordinal), "Replace All beside it, the link byte for byte");
         document.Undo();
         TestReport.Check(document.ParagraphText(0) == "see one  now one", "undone");
-        TestReport.Check(document.SelectionText(0, 8, 0, 12) == "Title  now" && document.SelectionText(0, 8, 0, 12, startsPastNested: true) == " now" && document.SelectionText(0, 8, 0, 8, endsPastNested: true) == "Title "
-                         && document.SelectionText(0, 8, 1, 3, startsPastNested: true) == " now one\nEnd" && document.SelectionHtml(0, 8, 0, 8) == "" && document.SelectionHtml(0, 8, 0, 8, endsPastNested: true).Contains("Title"), "a selection's text and HTML on its sides of the link");
+        TestReport.Check(document.SelectionText(0, 8, 0, 12) == "Title  now" && document.SelectionText(0, 8, 0, 12, placesBefore: 1) == " now" && document.SelectionText(0, 8, 0, 8, endPlacesBefore: 1) == "Title "
+                         && document.SelectionText(0, 8, 1, 3, placesBefore: 1) == " now one\nEnd" && document.SelectionHtml(0, 8, 0, 8) == "" && document.SelectionHtml(0, 8, 0, 8, endPlacesBefore: 1).Contains("Title"), "a selection's text and HTML on its sides of the link");
         string before = document.BlockXml(0);
         document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(4, 8, ""));
         TestReport.Check(document.ParagraphText(0) == "see  one" && !document.BlockXml(0).Contains("delText"), "a deletion over it in the document");

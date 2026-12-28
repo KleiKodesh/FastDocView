@@ -56,7 +56,11 @@ public sealed record DocxParagraphSetNoteText(int Ordinal, string[] Lines, (Word
 public sealed record DocxParagraphEditNote(int Ordinal, DocxNoteStep[] Steps, (WordDocumentNoteKind Kind, int NoteId)? ExpectedNote = null) : DocxParagraphEdit;
 
 /// <summary>One edit of <see cref="DocxParagraphEditNote"/>, from the note's paragraph <paramref name="Paragraph"/> on.</summary>
-public sealed record DocxNoteStep(int Paragraph, DocxParagraphEdit Edit);
+public sealed record DocxNoteStep(int Paragraph, DocxParagraphEdit Edit)
+{
+    /// <summary>A replaced range is one press beside a thing without length: refused when that is <see cref="DocxThingBeside.Kept"/>, nothing beside a <see cref="DocxThingBeside.Control"/>. Not journaled: it was made.</summary>
+    public bool IsOfOneThing { get; init; }
+}
 
 /// <summary>
 /// The <paramref name="Ordinal"/>-th note reference of the paragraph is deleted, and with it the note (Word: deleting the

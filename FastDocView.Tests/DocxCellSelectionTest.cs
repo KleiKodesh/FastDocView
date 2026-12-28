@@ -457,7 +457,7 @@ public static class DocxCellSelectionTest
             using DocxWindowedDocument document = Open(body);
             string was = document.ParagraphText(0);
             DocxCellsTextChange[]? told = document.ApplyParagraphEdit(0, edit(document)).TextChanges;
-            string made = told is null ? "not told" : string.Join(" ", told.Select(one => $"{one.Offset}+{one.Length}:{one.Text.Replace('\r', '/').Replace('\x07', '|')}{(one.IsBehind ? "<" : "")}"));
+            string made = told is null ? "not told" : string.Join(" ", told.Select(one => $"{one.Offset}+{one.Length}:{one.Text.Replace('\r', '/').Replace('\x07', '|')}{(one.IsBehind ? "<" : "")}{(one is { PlacesBefore: 0, EndPlacesBefore: 0, Things: 0 } ? "" : $"@{one.PlacesBefore}-{one.EndPlacesBefore}+{one.Things}")}"));
             TestReport.Check(made == expected && (told is null || Changed(was, told) == document.ParagraphText(0)), $"{what}: {made}{(made == expected ? "" : $", not {expected}")}");
         }
         DocxParagraphReplaceText Typed(DocxWindowedDocument document, string from, string to, string text) => new(At(document, from), At(document, to) - At(document, from), text);
@@ -479,6 +479,29 @@ public static class DocxCellSelectionTest
         Check("text of one cell over a whole table in it", nested, document => new DocxParagraphReplaceRange(0, 0, At(document, "p") + 1, ["X"]), "0+1:X 2+2: 5+2: 8+2: 11+2: 14+2: 17+2: 20+1:");
         Check("the same typed", nested, document => new DocxParagraphReplaceText(0, At(document, "p") + 1, "X"), "0+1:X 2+2: 5+2: 8+2: 11+2: 14+2: 17+2: 20+1:");
         string first = Table(Row(Cell(two + P("p")), Cell(P("q"))), Row(Cell(P("r")), Cell(P("s"))));      // aa|bb|cc|dd|ee|ff|p|q|r|s
+        // what stands in the text without a length: told with the change, so that a caret beside it in another view follows
+        const string sym = "<w:r><w:sym w:font=\"Wingdings\" w:char=\"F04A\"/></w:r>";
+        string With(string text, string end) => P(text).Replace("</w:p>", end + "</w:p>");
+        string held = Table(Row(Cell(With("", sym)), Cell(With("bb", sym + sym))), Row(Cell(With("cc", sym)), Cell(P("dd"))));      // |bb|cc|dd
+        Check("cells that end with symbols, one holding nothing else, deleted", held, document => new DocxParagraphReplaceText(0, 7, ""), "0+0:@0-1+0 1+2:@0-2+0 4+2:@0-1+0 7+2:");
+        Check("the same typed over", held, document => new DocxParagraphReplaceText(0, 1, "X"), "0+0:@0-1+0 1+2:X@0-2+0");
+        Check("a cell pasted over one that says the same and holds a symbol", held, document => new DocxPasteTable(4, 0, 7, One("cc")), "4+2:cc@0-1+0 7+2:cc");
+        Check("rows added behind a cell that ends with a symbol", Table(Row(Cell(With("aa", sym)))), document => new DocxPasteTable(0, 0, 0, new DocxPastedTable([new DocxPastedRow([Pasted("X")]), new DocxPastedRow([Pasted("Y")])])), "0+2:X@0-1+0 2+0:|Y<@1-1+0");
+        string twoOfOne = Table(Row(Cell(With("aa", sym + sym) + With("bb", sym + sym)), Cell(P("q"))));      // aa/bb|q
+        Check("text over two paragraphs of a cell, from between two symbols to between two", twoOfOne, document => new DocxParagraphReplaceText(2, 3, "X") { PlacesBefore = 1, EndPlacesBefore = 1 }, "2+3:X@1-1+0");
+        using (DocxWindowedDocument document = Open(twoOfOne))
+        {
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(2, 3, "X") { PlacesBefore = 1, EndPlacesBefore = 1 });
+            int symbols = document.BlockXmlForTest(0).Split(["<w:sym "], StringSplitOptions.None).Length - 1;
+            TestReport.Check(symbols == 2 && document.ParagraphText(0) == "aaX\aq", $"the two symbols between go, the ones outside stay: {symbols}, {document.ParagraphText(0)}");
+        }
+        // a copy writes text and HTML: the cells come whole, what has no letter is in neither
+        using (DocxWindowedDocument document = Open(Table(Row(Cell(With("", sym)), Cell(With("bb", "<w:r><w:footnoteReference w:id=\"2\"/></w:r>" + sym))), Row(Cell(With("cc", sym)), Cell(P("dd"))))))
+        {
+            string text = document.SelectionText(0, 0, 0, 7).Replace("\n", "/"), html = document.SelectionHtml(0, 0, 0, 7);
+            string shape = string.Concat(System.Text.RegularExpressions.Regex.Matches(html, "</?(?:table|tr|td|sup|img|span|a)\\b|(?<=>)[^<>]+").Select(part => part.Value.Trim('<')));
+            TestReport.Check(text == "/bb/cc/dd" && shape == "tabletrtd/tdtdbb/td/trtrtdcc/tdtddd/td/tr/table", $"cells holding symbols and a note's mark copied: {text}, {shape}");
+        }
         Check("a cell that begins with a table, which stays", first, document => Typed(document, "p", "r", ""), "0+2: 3+2: 6+2: 9+2: 12+2: 15+2: 18+1: 22+1:");
     }
 

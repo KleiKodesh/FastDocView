@@ -135,7 +135,7 @@ public static class PagePlacementFidelityTest
                 TestReport.Check(document.ReadPicture("m:rIdS") is null && document.ReadPicture("x:rIdP") is null && document.ReadPicture("m:nothing") is null,
                                  "ReadPicture: only picture relationships resolve (not the styles part, not a bad prefix)");
             });
-        TestReport.Check(DocxFidelityTest.WithoutPlaces(html[0]).Contains("<img class=\"word-picture\" alt=\"\" data-word-picture=\"m:rIdP\" width=\"96\" height=\"48\" loading=\"lazy\" decoding=\"async\" style=\"width:72pt;aspect-ratio:72/36;\">"),
+        TestReport.Check(html[0].Contains("<img class=\"word-picture\" alt=\"\" data-word-picture=\"m:rIdP\" width=\"96\" height=\"48\" loading=\"lazy\" decoding=\"async\" style=\"width:72pt;aspect-ratio:72/36;\" data-place>"),
                          "inline: the picture by id (no bytes) at its extent, in the line, px size for layout (" + html[0] + ")");
         TestReport.Check(html.Take(6).All(IsLazyPicture), "every picture is lazy, by id, without a data: URI");
         TestReport.Check(html[1].Contains("float:right;margin:10pt 0pt 10pt 20pt;"), "wrapSquare right: floats right, the gap only on the text side (" + html[1] + ")");

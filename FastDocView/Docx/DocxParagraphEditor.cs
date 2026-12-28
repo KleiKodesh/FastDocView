@@ -1105,5 +1105,12 @@ public static class DocxParagraphEditor
         return null;
     }
 
+    /// <summary>A run of the look of <paramref name="run"/> that holds <paramref name="content"/>.</summary>
+    internal static string RunHolding(string run, string content)
+    {
+        string name = run.Substring(1, run.IndexOfAny([' ', '>', '/', '\t', '\r', '\n']) - 1);
+        return $"<{name}>{RunPropertiesOf(run)}{content}</{name}>";
+    }
+
     private static string RunWithProperties(string prefix, string? runProperties) => $"<{prefix}r>{runProperties}</{prefix}r>";
 }
