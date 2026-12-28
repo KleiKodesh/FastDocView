@@ -5929,7 +5929,7 @@ stood on two pages. It is the whole paragraph's height less that line (`splitSta
 The probe that finds how far down its table a page begins copied the rows the pass had hidden, so the page after stood too high by them and showed them again (forcepoint-xstor-1.odt: 792 letters twice). It lays the table out
 with all its rows (`PagedMeasurer.probeBlock`).
 
-## Where Word and LibreOffice put an object that does not fit, or stands beside a second part (2026-12-28, read and measured; nothing built yet)
+## Where Word and LibreOffice put an object that does not fit, or stands beside a second part (2026-12-28, read and measured; the readers tell the place, the page part is not built yet)
 
 60 documents (`scripts/make-object-cases.py`), printed by real Word (`scripts/word-object-places-probe.ps1`) and by LibreOffice; every place in `paged-view/playwright/object-places.json`. LibreOffice's source: a418e2d4.
 
@@ -5940,6 +5940,11 @@ with all its rows (`PagedMeasurer.probeBlock`).
   In a row over two pages Word does the same with the anchor's paragraph; with layoutInCell off it counted 75 pt less there (from the top of the row's part, or of the page's text: the case does not tell which).
 - An object with text beside it that does not fit under its line: Word moves it up until it ends at the PAPER's edge, beside the lines above its anchor, a picture, a shape and a text box alike. LibreOffice does so with a picture;
   a shape or text box of a .docx it leaves, cut at the edge; in the .doc and .rtf it moves them up too.
+- What an .rtf's \shpleft / \shptop count from (16 cases of real Word, `rtf_cases`): the words \shpbx* / \shpby*, each axis on its own, none = the margin; where \shpbxignore / \shpbyignore stands, posrelh / posrelv instead, none = the
+  column / paragraph. posh / posv align in the same area. Behind the text goes by `fBehindDocument` alone; \shpfblwtxt changes nothing. LibreOffice does not read the ignore words, lets the property win, and reads \shpfblwtxt.
+- `--kept-on-page:1` beside `--text-through`: one past the page's edge is moved in; without it, cut there or on no page. Told by the reader, one value an object (LibreOffice anchoredobjectposition.cxx `GetInfoAboutObj`): .docx never (WriterFilter.cxx
+  sets DoNotCaptureDrawObjsOnPage); .doc and .rtf always, a difference from Word, which cuts there too; .odt by its settings.xml, true where the setting stands false or is missing, not in settings older than StarOffice 8
+  (no ConsiderTextWrapOnObjPos, xmlimp.cxx `SetConfigurationSettings`), and always with style:flow-with-text. Check: `--object-places`.
 
 ## An .odt text box as wide as its text (2026-12-28)
 
