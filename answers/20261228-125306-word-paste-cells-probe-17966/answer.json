@@ -1,0 +1,14 @@
+{
+  "id": "20261228-125306-word-paste-cells-probe-17966",
+  "script": "scripts/word-paste-cells-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 11.0,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52290146042",
+  "at": "2026-12-28T12:53:13Z",
+  "args": [],
+  "commit": "62d3b4ea2f6a6901996eb8cfad7dc6d20b7f0187",
+  "scriptSeconds": 10.6,
+  "files": [],
+  "leftOut": []
+}
