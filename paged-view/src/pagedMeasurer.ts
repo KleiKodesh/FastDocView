@@ -779,7 +779,13 @@ export class PagedMeasurer {
       if (y0 !== null) return withTableCut({ block: index, offset: placeOffset(textAbove ?? total, y0), y0 })
     }
     let y0 = 0
-    for (const rect of this.rectsOf(block)) if (!inColumn(rect)) y0 += rect.height
+    const rest: DOMRect[] = []
+    for (const rect of this.rectsOf(block)) if (!inColumn(rect)) y0 += rect.height; else if (rect.height > 0) rest.push(rect)
+    // the empty line after a paragraph's last break: Chromium stretches the piece above it to the page's foot, past its last line, so the line's place is the whole paragraph's height less it
+    if (total > 0 && rest.length === 1) y0 = this.probeTop(block, index, sections, geometry, probe => {
+      const whole = this.rectOf(probe)
+      return new DOMRect(whole.left, whole.bottom - rest[0]!.height, whole.width, rest[0]!.height)
+    }, rest[0]!.top - boxTop) ?? y0
     return { block: index, offset: placeOffset(textAbove ?? total, hiddenAbove + y0), y0 }
   }
 

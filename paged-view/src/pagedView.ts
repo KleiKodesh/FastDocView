@@ -6,6 +6,7 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
+import { PARAGRAPH_SELECTOR } from './tabs'
 import { blockStart, buildFlow, cutsRowsAnywhere, endPagesInColumns, compareStarts, isTextOffset, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
 import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, type LineBreak } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
@@ -1907,11 +1908,11 @@ export class PagedView {
       if (element.dataset.number !== String(number) + isExact) {
         element.dataset.number = String(number) + isExact
         this.updateNumber(element, number, isExact, section)
-        if (!element.classList.contains('paged-page-loading')) this.fillFields(element, number, isExact, section)
+        if (!element.classList.contains('paged-page-loading')) this.decorateFilled(element, this.fillFields(element, number, isExact, section))
         element.dataset.fields = fieldsVersion
       } else if (element.dataset.fields !== fieldsVersion && !element.classList.contains('paged-page-loading')) {
         element.dataset.fields = fieldsVersion
-        this.fillFields(element, number, isExact, section)
+        this.decorateFilled(element, this.fillFields(element, number, isExact, section))
       }
     }
     // VS Code's view layer never takes a visible line out before its replacement is drawn: an invalid line's new DOM is
@@ -2100,12 +2101,15 @@ export class PagedView {
       const notes = this.notesArea(body, page.notes, geometry, page.bodyHeight, before?.notes ?? null, section, decoratedBy)
       const frame = this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry, before?.frame ?? null, decoratedBy)
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
+      // before the decoration: a tab's width goes by the number after it
+      const refilled = this.fillFields(element, number, isExact, sectionIndex)
       if (!before) this.decorate(element)
       else {
         const isNew = (part: PagePart | null, old: PagePart | null) => part !== old ? part?.elements ?? [] : []
         const stay = new Set(blocks.filter(block => stood.has(block)).map(block => block.element))
-        for (const child of [...body.children] as HTMLElement[]) if (!stay.has(child)) this.decorate(child)
-        for (const part of [...isNew(notes, before.notes), ...isNew(frame, before.frame)]) this.decorate(part)
+        const anew = [...([...body.children] as HTMLElement[]).filter(child => !stay.has(child)), ...isNew(notes, before.notes), ...isNew(frame, before.frame)]
+        for (const part of anew) this.decorate(part)
+        this.decorateFilled(element, refilled.filter(field => !anew.some(part => part.contains(field))))
       }
       endPagesInColumns(body)
       // in a section of columns also a page that ends between two blocks: what follows is here for the columns' height (pageContent drawnEnd), and headings that keep with a text further
@@ -2117,8 +2121,7 @@ export class PagedView {
         const startBlock = body.querySelector<HTMLElement>('.paged-block'), perPixel = body.getBoundingClientRect().height / (page.bodyHeight + page.lastLineGap)
         if (startBlock && perPixel > 0) openAboveRow(body, startBlock, element.getBoundingClientRect().top, perPixel)
       }
-      this.fillFields(element, number, isExact, sectionIndex)
-      // after the host's decoration and the fields: they can change the text's height
+      // after the host's decoration: it can change the text's height
       this.alignVertically(body, geometry, page.bodyHeight, section)
       if (this.levelColumnEnds) this.levelColumns(body)
       this.placeOnPage(element, body, geometry)
@@ -2251,7 +2254,7 @@ export class PagedView {
     try {
       await element.filled
       // the page numbers of its references too (fillFields writes them when the source has told where their bookmarks are): a print is not drawn again
-      await Promise.all([...element.querySelectorAll<HTMLElement>('.field-page-placeholder[data-bookmark]')].map(field => this.bookmarks.get(field.dataset.bookmark!)))
+      await this.referencesFilled.get(element)
     } catch { return false }                                                        // logged where it failed
     finally { if (stage) { frame.appendChild(element); stage.remove() } }
     return !element.classList.contains('paged-page-loading')
@@ -2287,8 +2290,8 @@ export class PagedView {
       void this.layout.headers.prepare(section).then(() => {
         if (this.isDisposed) return
         this.addHeaderFooter(element, sectionIndex, number, isExact, false, geometry)
-        this.decorate(element)
         this.fillFields(element, number, isExact, sectionIndex)
+        this.decorate(element)
         delete element.dataset.number          // the next attachRow refreshes the number if it changed while the header loaded
       }, error => console.error('PagedView: an empty page\'s header / footer could not be read', { page: start, error }))
     }
@@ -2738,8 +2741,23 @@ export class PagedView {
     return { of, html, elements }
   }
 
-  /** Fills the page fields of a page (body, notes, header, footer) from the page index (PAGINATION-CONTRACT.md §5). */
-  private fillFields(element: HTMLElement, number: number, isExact: boolean, sectionIndex: number): void {
+  /** When the page numbers of a page's references are written: a print waits for them. */
+  private readonly referencesFilled = new WeakMap<HTMLElement, Promise<void>>()
+
+  /**
+   * The host's decoration again where a page field's text changed: the tab before a number is as much narrower as the number is wider (LibreOffice lays the field's line out anew,
+   * txtfrm.cxx SwTextFrame::SwClientNotify, RES_TXTATR_FIELD). Of one paragraph alone; of more, the page in one layout (44 lines of
+   * contents: 5 ms, 28 ms one by one).
+   */
+  private decorateFilled(element: HTMLElement, fields: readonly HTMLElement[]): void {
+    const around = new Set(fields.map(field => field.closest(PARAGRAPH_SELECTOR)?.parentElement ?? field.parentElement!))
+    if (around.size === 1) this.decorate([...around][0]!)
+    else if (around.size > 1) this.decorate(element)
+  }
+
+  /** Fills the page fields of a page (body, notes, header, footer) from the page index (PAGINATION-CONTRACT.md §5). Returns those whose text changed; the references' follow, decorated here. */
+  private fillFields(element: HTMLElement, number: number, isExact: boolean, sectionIndex: number): HTMLElement[] {
+    const changed: HTMLElement[] = [], references: Promise<() => HTMLElement | null>[] = []
     const entry = { number, isExact, section: sectionIndex }
     const sections = this.layout.sections
     const section = sections[entry.section]!
@@ -2756,22 +2774,29 @@ export class PagedView {
         text = formatPageNumber(target.number, field.dataset.format ?? sections[target.section]!.pageNumberFormat ?? null)
       } else if (name === 'PAGEREF' && field.dataset.bookmark && this.source.findBookmark) {
         const bookmark = field.dataset.bookmark, request = this.bookmarkBlock(bookmark)
-        void request.then(block => {
-          if (block === null || this.bookmarks.get(bookmark) !== request) return       // (asked before an edit that moved it: the fields are filled again with that one)
+        references.push(request.then(block => () => {
+          if (block === null || this.bookmarks.get(bookmark) !== request) return null       // (asked before an edit that moved it: the fields are filled again with that one)
           const target = this.numberAtBookmark(block, bookmark)
           const text = field.dataset.relative !== undefined ? (target.number < entry.number ? 'above' : 'below')
             : formatPageNumber(target.number, field.dataset.format ?? sections[target.section]!.pageNumberFormat ?? null)
-          if (field.textContent !== text) field.textContent = text
           field.classList.add('paged-field')
-        })
+          if (field.textContent === text) return null
+          field.textContent = text
+          return field
+        }))
         continue
       }
       if (text === null) continue
-      if (field.textContent !== text) field.textContent = text
+      if (field.textContent !== text) { field.textContent = text; changed.push(field) }
       field.classList.add('paged-field')
       if (!entry.isExact) field.title = ESTIMATED
       else if (field.title === ESTIMATED) field.removeAttribute('title')
     }
+    // written together and decorated once
+    if (references.length > 0) this.referencesFilled.set(element, Promise.all(references).then(writes => {
+      if (!this.isDisposed) this.decorateFilled(element, writes.map(write => write()).filter(field => field !== null))
+    }))
+    return changed
   }
 
   /** The blocks bookmarks are in, as asked for since the last edit that may have moved one (bookmarksMoved). */

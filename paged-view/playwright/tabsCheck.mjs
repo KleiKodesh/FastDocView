@@ -46,6 +46,28 @@ try {
   // sideways-lr came with Chromium 132: an older one draws it level
   const modes = await page.evaluate(all => all.filter(mode => CSS.supports('writing-mode', mode)), MODES)
   console.log(`${browser.version()}: ${modes.join(', ')}`)
+  // a page number written after the tabs were placed (a line of contents), and changed later: placed again, the line stays one and the number ends at its stop
+  // a paragraph over two pages (columns): each tab goes by the part its line stands in, as in the same paragraph laid out whole
+  for (const direction of ['ltr', 'rtl']) {
+    const { numbers, cut, whole } = await page.evaluate(async ({ source, css, direction }) => {
+      const { placeTabs } = await import(source)
+      const line = 'word word word word word word word word word word word\tafter ', box = (id, style) => `<div class="word-document" id="${id}" style="inline-size:300pt;${style}">`
+      document.body.innerHTML = `<style>${css} body { font: 12pt "Liberation Sans", Arial, sans-serif } p { margin: 0; white-space: pre-wrap }</style>`
+        + box('contents', '') + `<p dir="${direction}" data-tabs="36 0 0 0;299.5 r d">A heading\t<span>#</span></p></div>`
+        + ['cut', 'whole'].map(id => box(id, id === 'cut' ? 'block-size:70pt;column-width:300pt;column-gap:400pt;column-fill:auto' : '') + `<p dir="${direction}" data-tabs="36 0 0 0;290 l ">${line.repeat(8)}</p></div>`).join('')
+      const contents = document.querySelector('#contents'), number = contents.querySelector('p > span:last-child'), numbers = []
+      placeTabs(document.body)
+      for (const text of ['#', '9', '10', '1234', '8']) {
+        number.textContent = text; placeTabs(contents)
+        const outer = contents.getBoundingClientRect(), own = number.getBoundingClientRect()
+        numbers.push({ text, lines: Math.round(contents.getBoundingClientRect().height / parseFloat(getComputedStyle(contents).fontSize) / 1.15), short: (direction === 'rtl' ? own.left - outer.left : outer.right - own.right) * 0.75 })
+      }
+      const [cut, whole] = ['cut', 'whole'].map(id => [...document.querySelectorAll(`#${id} .tab-space`)].map(span => `${span.style.paddingInlineEnd}${span.previousSibling?.classList?.contains('tab-break') ? ' on the next line' : ''}`).join(', '))
+      return { numbers, cut: document.querySelector('#cut p').getClientRects().length > 1 ? cut : 'not cut', whole }
+    }, { source, css, direction })
+    for (const { text, lines, short } of numbers) check(lines === 1 && Math.abs(short - 0.5) < 0.2, `${direction} page number ${text} after its tab: ${lines} lines, ends ${short.toFixed(2)} pt before the line's end`)
+    check(cut === whole, `${direction} a paragraph over two columns: ${cut}; whole ${whole}`)
+  }
   for (const scale of [1, 1.5]) for (const direction of ['ltr', 'rtl']) for (const [name, one] of Object.entries(CASES)) {
     const shown = await page.evaluate(async ({ source, css, one, direction, modes, scale }) => {
       const { placeTabs } = await import(source)

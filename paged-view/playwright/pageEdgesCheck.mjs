@@ -24,6 +24,8 @@ const FILES = [
   ['libreoffice/sw/qa/extras/layout/data/tdf135035.odt', 'a text box as wide as its text: it was a letter wide and higher than the page'],
   ['paged-spacing/contextual-spacing-v1.docx', 'paragraphs with a page break before: their first line begins at their top'],
   ['libreoffice/sw/qa/core/data/odt/fail/forcepoint-xstor-1.odt', 'a page that begins at a whole row under repeated header rows, the next one inside a row'],
+  ['libreoffice/sw/qa/extras/ooxmlexport/data/FDO77715.docx', 'a table of contents: a tab gives way to the page number written after it, no line of it in two', [0, 60]],
+  ['libreoffice/sw/qa/core/data/rtf/fail/forcepoint-4.rtf', 'a page that begins with the empty line after a paragraph\'s last break', [890, 925]],
   ['paged-float/kept-heading-tall-float.docx', 'a kept heading that fills the page with the next paragraph\'s tall picture'],
   ['paged-float/kept-chain-float.docx', 'kept paragraphs above the line whose picture does not fit'],
   ['paged-float/tall-float-under-space.docx', 'a picture nearly as high as the page under its paragraph\'s space before: lifted'],

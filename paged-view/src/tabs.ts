@@ -118,11 +118,23 @@ function boxOf(rect: DOMRect, { isVertical, isReversed }: Flow): Box {
   return { start: isReversed ? -to : from, end: isReversed ? -from : to, lineStart, lineEnd }
 }
 
-/** Width of the part of `range` on the line of `line` (px), from its first to its last box there. */
-function widthOnLine(range: Range, line: Box, flow: Flow): number {
+/** The part of the paragraph that holds `box`'s start: a paragraph laid out in columns has one in each (LibreOffice: an SwTextFrame each, whose own width a tab goes by, txttab.cxx SwTabPortion::PreFormat). */
+function partOf(box: Box, parts: Box[]): Box {
+  let nearest = parts[0]!, least = Infinity
+  for (const part of parts) {
+    const middle = (box.lineStart + box.lineEnd) / 2
+    const distance = Math.max(0, part.start - box.start, box.start - part.end) + Math.max(0, part.lineStart - middle, middle - part.lineEnd)
+    if (distance < least) { least = distance; nearest = part }
+  }
+  return nearest
+}
+
+/** Width of the part of `range` on the line of `line` (px), from its first to its last box there; `parts`: the paragraph's, `part` the line's. */
+function widthOnLine(range: Range, line: Box, flow: Flow, parts: Box[], part: Box): number {
   let start = Infinity, end = -Infinity
   for (const rect of range.getClientRects()) {
     const box = boxOf(rect, flow)
+    if (parts.length > 1 && partOf(box, parts) !== part) continue
     if (box.lineEnd <= line.lineStart + 1 || box.lineStart >= line.lineEnd - 1) continue
     start = Math.min(start, box.start); end = Math.max(end, box.end)
   }
@@ -273,20 +285,22 @@ function planTabs({ paragraph, from }: Job, pixelsPerPoint: number) {
   const { element, data, tabs } = paragraph
   const style = getComputedStyle(element)
   const flow = paragraph.flow = flowOf(style)
-  const box = boxOf(element.getBoundingClientRect(), flow)
+  const parts = [...element.getClientRects()].map((rect) => boxOf(rect, flow))
+  if (!parts.length) parts.push(boxOf(element.getBoundingClientRect(), flow))
   const zoom = pixelsPerPoint * 0.75      // a computed style's lengths are CSS px before the zoom, the boxes after it
-  const contentStart = box.start + (parseFloat(style.paddingInlineStart) + parseFloat(style.borderInlineStartWidth)) * zoom
-  const contentEnd = box.end - (parseFloat(style.paddingInlineEnd) + parseFloat(style.borderInlineEndWidth)) * zoom
-  const toPoints = (x: number) => (x - contentStart) / pixelsPerPoint + data.start
-  const right = toPoints(contentEnd)
+  const insetStart = (parseFloat(style.paddingInlineStart) + parseFloat(style.borderInlineStartWidth)) * zoom
+  const insetEnd = (parseFloat(style.paddingInlineEnd) + parseFloat(style.borderInlineEndWidth)) * zoom
   // widths, line by line (a tab moves everything after it on its line); positions read live, so earlier tabs count as set
-  let shift = 0, lineAt = NaN
+  let shift = 0, lineAt = NaN, partAt: Box | null = null
   const lineStart = data.start + Math.max(0, data.firstLine) + 0.5
   const planned: { span: HTMLElement; line: number; width: number; leader: string; underline: Underline | null; wraps: boolean }[] = []
   for (let i = from; i < tabs.length; i++) {
     const tab = tabs[i]!
     const line = boxOf(tab.span.getBoundingClientRect(), flow)
-    if (Math.abs(line.lineStart - lineAt) > 1) { shift = 0; lineAt = line.lineStart }
+    const part = parts.length > 1 ? partOf(line, parts) : parts[0]!
+    if (part !== partAt || Math.abs(line.lineStart - lineAt) > 1) { shift = 0; lineAt = line.lineStart; partAt = part }
+    const toPoints = (x: number) => (x - part.start - insetStart) / pixelsPerPoint + data.start
+    const right = toPoints(part.end - insetEnd)
     const x = toPoints(line.start) + shift
     let stop: Stop
     if (tab.ptab) {
@@ -300,9 +314,9 @@ function planTabs({ paragraph, from }: Job, pixelsPerPoint: number) {
     }
     // the text after the tab is measured only for a stop that needs it (right / centre / decimal)
     const next = tabs[i + 1]?.span
-    const segment = stop.alignment === 'l' ? 0 : widthOnLine(segmentRange(element, tab.span, next), line, flow) / pixelsPerPoint
+    const segment = stop.alignment === 'l' ? 0 : widthOnLine(segmentRange(element, tab.span, next), line, flow, parts, part) / pixelsPerPoint
     const beforePoint = stop.alignment === 'd' ? decimalRange(element, tab.span, next, stop.decimal ?? '.') : null
-    const decimal = beforePoint ? widthOnLine(beforePoint, line, flow) / pixelsPerPoint : null
+    const decimal = beforePoint ? widthOnLine(beforePoint, line, flow, parts, part) / pixelsPerPoint : null
     const width = tabWidth(stop, x, segment, decimal, right)
     shift += width
     planned.push({ span: tab.span, line: line.lineStart, width, leader: width > 0 ? stop.leader : '', underline: width > 0 ? underlineOf(tab.span, element) : null, wraps: false })

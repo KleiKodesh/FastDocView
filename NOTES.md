@@ -5893,6 +5893,19 @@ ended by luck). There is no counter: `footnoteFixpoint` (`firstLine`) gives the 
 Real Word, asked where page 2 begins (`scripts/word-note-pages-probe.ps1`, compatibility mode 12): lines-1, -2, -4 and c as LibreOffice and we. Different, and we follow LibreOffice: lines-3 P004 (P006), lines-5 P004 (P005),
 lines-6 P003 (P007), lines-7 P004 (P005), e P003 (P004), m1 P013 (P012). Which page holds which part of a note Word's API does not say (`Information` gives a whole note its mark's page).
 
+## Tabs in the Pages view (2026-12-28)
+
+Since the page library places the tabs (`placeTabs`), text was lost or drawn twice in two cases (FDO77715.docx 573 letters on no page, forcepoint50-rows-1.doc, ofz21385-1.doc, random documents of `breakWordsCheck`):
+
+- A tab was placed before the page number after it was known (`#`, then 25): the line went in two and the page was longer than measured. Page fields are filled before the host's decoration now, and where a reference's number comes or
+  changes later its paragraph is decorated again (pagedView.ts `decorateFilled`). LibreOffice: a field that changes has its line formatted again (txtfrm.cxx `SwTextFrame::SwClientNotify`, RES_TXTATR_FIELD).
+  The measurer goes by `#`: a number that does not fit its line though the tab gives way would take a line more than measured (not seen).
+- In a paragraph over two columns the line's end was read from the box around both parts. A tab goes by the part its line stands in (tabs.ts `partOf`; LibreOffice: each part is a frame with its own width, txttab.cxx
+  `SwTabPortion::PreFormat`).
+
+A page that begins with the empty line after a paragraph's last break: its place counted the room left at the foot of the page before (Chromium stretches a cut paragraph's piece to the column's foot), 2.5 px in forcepoint-4.rtf, and a line
+stood on two pages. It is the whole paragraph's height less that line (`splitStart`).
+
 ## A page after one that begins at a whole row under repeated header rows (2026-12-28)
 
 The probe that finds how far down its table a page begins copied the rows the pass had hidden, so the page after stood too high by them and showed them again (forcepoint-xstor-1.odt: 792 letters twice). It lays the table out
