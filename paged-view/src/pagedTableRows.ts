@@ -11,9 +11,9 @@ export interface TableColumns { key: string; widths: readonly number[]; width: n
 /**
  * A table of so many characters is never whole in the columns of the measuring box: Chromium keeps every row of a table for each column the table reaches, and 20,000 rows of eight lines ended
  * the page's process. It is laid out whole once, in the probe's one column, and each of its pages has the rows near it (PagedTableRows), as LibreOffice's table has a frame for each page with
- * the rows of that page in it (tabfrm.cxx SwTabFrame::Split).
+ * the rows of that page in it (tabfrm.cxx SwTabFrame::Split). A smaller one is laid out faster in the columns, with what stands around it (measured: NOTES.md, isLongTable).
  */
-const LONG_TABLE = 200_000
+const LONG_TABLE = 35_000
 export const isLongTable = (html: string | undefined): boolean => html !== undefined && html.length >= LONG_TABLE && /^\s*<table\b/i.test(html)
 
 const FOOTNOTES = '.note-reference[data-note-kind="footnote"]'

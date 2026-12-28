@@ -8563,6 +8563,23 @@ which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::Set
   begins them at, on every page (a .docx of the same rows and column widths); before, on 6 of 17 and 2 of 26 pages. With two heights (even pages with a header of nine lines) the same: 19 and 29 page starts, all LibreOffice's; before, 4 and 2 of them.
   305 documents of `test-data` (paged-*, word-tables, LibreOffice's layout ones), 10 of them with header rows that repeat: every page start as before.
   Drawing: a page has the table's columns from the block cache, beside its height (`PagedBlockCache.columnsOf`), or lays the table out once more to learn them. As before it has the whole table in it, only the rows before it hidden.
+  Why a border at all: LibreOffice has one way for every table (`Split`). Ours lays a table out twice (whole in the probe, then page by page) and gives each of its pages a pass of its own; Chromium lays a small one out in the columns at once, with what stands around it.
+  Page by page for every table, ms to the end of the document, before -> all page by page (Linux, local, 2 runs each): 200 tables of 12 rows 175 -> 253; 60 of 40 rows 175 -> 303; 200 of 5 rows the pages cut 333 -> 514. In the columns the work grows
+  with rows times pages. Both meet at about 34,000 characters (15 tables of 19,000 to 53,000: rows of a line, of eight lines, cut ones, cells over several rows, pictures, footnotes; 3 runs each). From there on page by page is as fast or faster,
+  its longest frame shorter: 360 rows of eight lines 292 -> 271 ms, longest frame 201 -> 42; 130 rows with footnotes 518 -> 166 and 148 -> 59. The page starts are the same either way.
+- NOT BUILT: a drawn page that holds only its rows. It is one piece with places in a table named by row (row + offset in the row's text, as LibreOffice's SwPosition names a node), after command speed and cell selection are on master.
+  Now a page has the whole table in it (`pagedView.ts buildPage`, `buildFlow`), the other rows hidden or above the paper. Elements in three drawn pages, one-line rows with a header row: 200 rows 1,924; 2,000 rows 18,116; 20,000 rows 180,553. 20,000 rows of eight lines run out of memory.
+  What the drawing needs:
+  1. A page start in a table says its row: the number in the whole table, header rows counted (`PageStart.row`, beside offset and y0; the measurer has it, `SplitBlock.placeOf`; stored with the page starts, `pagedLayoutCodec`). A page then takes the rows from its own start's to the next start's
+     and the one after, and from the first row back to one no cell from above reaches into (`spanJoints`).
+  2. Each of the table's own rows drawn carries that number (an attribute on the `tr`). The header rows shown again carry none, whether a copy above a cut row (`.paged-repeated-header`) or, today, the rows themselves: with rows left out they are copies too, and nothing is typed in them.
+     Rows of a table inside a cell carry none: they are their own row's text.
+  3. Beside the column widths in the block's cache entry (`PagedBlockCache.keepColumns`): the rows' tops, px, nothing else; no text starts.
+  4. A row typed in goes back as a row. Today the app hands the whole block's html back (`drawnHtmlOf` -> `PagedView.blocksChanged(..., drawnHtml)`): with rows left out it would lose them. It becomes the row's number and its html, and the library puts it in the block's.
+     Open: where row n stands in the block's html without reading all of it. Either the service sends the table's html as rows, or the entry keeps where each row begins, moved on by an edit.
+  Who counts through a whole block now and must go by row: here the footnote references (`numberFootnotesByPage`, by ordinal in the block), `rowStarts` and the next page's first letter in the pages' own check; in the app `textBefore`, `domPosition`, `domOffset`, `domText` (notebookDomText.ts)
+  and `adoptTypedCopy`, which compares the block's whole text.
+  Proof when built: the elements of the drawn pages and the time of a jump into the table are the same for 200, 2,000 and 20,000 rows; 20,000 rows of eight lines are shown.
 - Which pages repeat the header rows (PAGED_LAYOUT_VERSION 53). Before: a row that did not fit under them began page after page, without end (1,600 pages of a 9-page document in 4.5 s, and on), and so did a table whose header rows fill a page.
 
   | | LibreOffice (tabfrm.cxx) | ours |
@@ -8576,7 +8593,7 @@ which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::Set
   and 4 without end. For three of the nine (`too-high*`) the pages expected are derived from the source at 9360d14, not printed by it: 24.2.7 is older and puts the row under the header rows, its foot cut off. Not run in Word.
   193 of 196 documents of `test-data` have the page starts they had; the other three are new ones of these nine.
   Still other than LibreOffice: a row that may not be split and is higher than a page goes to the next page before it is cut, there it is cut where it stands (`SetForceRowSplitAllowed`, 1237; TABLE-ROWS-DESIGN.md); a row of an exact height is cut by a page here, there never (`IsRowSplitAllowed`, 5928).
-- A long table (`isLongTable`: 200,000 characters) is never whole in the columns of the measuring box. Chromium keeps a table's rows once for every column it reaches; 20,000 rows of eight lines ended the page's process at 10 GB.
+- A long table (`isLongTable`: 35,000 characters) is never whole in the columns of the measuring box. Chromium keeps a table's rows once for every column it reaches; 20,000 rows of eight lines ended the page's process at 10 GB.
   It is laid out whole once, in the probe's one column, also when it begins in the middle of a pass; the box gets the rows near each page (`PagedTableRows`), with or without header rows, with footnotes too. LibreOffice: a table frame for each page with
   the rows of that page (`SwTabFrame::Split`, 1171). Work: the whole table once, then each page what it holds (at most 131 one-line rows of 6,000 and of 20,000; 19 rows of eight lines of 2,000 and of 6,000).
 
