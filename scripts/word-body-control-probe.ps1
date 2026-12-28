@@ -43,6 +43,8 @@ $bodies = [ordered]@{
   'two controls beside each other' = (P (T 'ab')) + (Held 'none' (P (T 'one'))) + ((Held 'none' (P (T 'two'))) -replace '77', '78') + (P (T 'cd'))
   'one in another' = (P (T 'ab')) + (Held 'none' ((P (T 'one')) + ((Held 'none' (P (T 'two'))) -replace '77', '78') + (P (T 'three')))) + (P (T 'cd'))
   'the document''s last' = (P (T 'ab')) + (Held 'none' $three)
+  'a table before it' = $table + (Held 'none' (P (T 'one'))) + (P (T 'cd'))
+  'a table before the one it begins with' = $table + (Held 'none' ($table + (P (T 'one')))) + $table + (P (T 'cd'))
 }
 function At([string]$text, [int]$offset = 0) {      # the place $offset letters after the start of the first paragraph with that text
   foreach ($paragraph in $doc.Paragraphs) { if ($paragraph.Range.Text.Trim([char]13, [char]7) -eq $text) {
@@ -89,6 +91,12 @@ $steps = [ordered]@{
   'two paragraphs pasted in the middle one' = { $doc.Range((At 'ab'), (At 'ab' 2)).InsertParagraphAfter(); $doc.Range((At 'ab'), (At 'ab' 2) + 1).Copy(); Put (At 'two' 1); $s.Paste() }
   'bold from before into the middle one' = { Put (At 'ab' 1) (At 'two' 1); $s.Font.Bold = 1 }
   'centred from the last to behind' = { Put (At 'three' 1) (At 'cd' 1); $s.ParagraphFormat.Alignment = 1 }
+  'a table put in at the first''s start' = { Put (At 'one'); [void]$doc.Tables.Add($s.Range, 1, 1) }
+  'a table put in behind the control' = { Put (At 'cd'); [void]$doc.Tables.Add($s.Range, 1, 1) }
+  'opened and saved' = { }
+  'everything deleted' = { $s.WholeStory(); [void]$s.Delete() }
+  'everything deleted, and X' = { $s.WholeStory(); [void]$s.Delete(); $s.TypeText('X') }
+  'everything typed over' = { $s.WholeStory(); $s.TypeText('X') }
   'Replace All ^p, u' = { $find = $doc.Content.Find; [void]$find.Execute('^p', $false, $false, $false, $false, $false, $true, 0, $false, 'u', 2) }
 }
 $asks = @{
@@ -97,7 +105,9 @@ $asks = @{
   'a table at both its ends' = 'before$|after$|to behind$|before, twice|three times'
   'two controls beside each other' = 'middle|before into the middle|inside|first''s start$|to behind$'
   'one in another' = 'middle|inside|last''s|from before into|to behind$'
-  'the document''s last' = 'last''s|all its|from before into'
+  'the document''s last' = 'last''s|all its|from before into|everything'
+  'a table before it' = 'put in|everything|first''s start$'
+  'a table before the one it begins with' = 'opened|put in'
 }
 
 $folder = Join-Path (Get-Location).Path 'probe-out'
@@ -114,7 +124,7 @@ foreach ($name in $bodies.Keys) {
         $doc.TrackRevisions = $false; $script:word.Options.ReplaceSelection = $true; $script:word.Options.SmartCutPaste = $false
         $s = $script:word.Selection; $c = $doc.ContentControls.Item(1).Range; $said = ''
         try { . $steps[$step] } catch { $said = " [Word refuses: $($_.Exception.Message -replace '\s+', ' ')]" }
-        $where = "$($s.Start) of $($doc.Content.End)"
+        $where = "$($s.Start) of $($doc.Content.End)$(if ($doc.Tables.Count) { ", tables $($doc.Tables.Count)" })"
         Remove-Item $saved -ErrorAction SilentlyContinue
         $doc.SaveAs2($saved, 12)
       } finally { $doc.Close(0) }

@@ -195,7 +195,7 @@ public sealed partial class DocxWindowedDocument
         }
         // LibreOffice does: every paragraph of the range alike, in cells and content controls too (sw/source/core/edit/ednumber.cxx SwEditShell::SetCurNumRule,
         // docnum.cxx SwDoc::SetNumRule: the nodes from the selection's start to its end)
-        bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, Formatted, countTable: () => tables++, inTable: (edit.Offset, edit.EndOffset), takesControls: true,
+        bool changed = ReplaceParagraphsLocked(live, blockIndex, edit.EndBlock, Formatted, countTable: () => tables++, inTable: (edit.Offset, edit.EndOffset),
             editTable: (block, text, textStart) =>
             {
                 var indented = new HashSet<DocxTableText.Cell>();
@@ -206,13 +206,10 @@ public sealed partial class DocxWindowedDocument
                     {
                         if (!setsIndents) return Formatted(block, paragraph);
                         DocxTableText.Cell cell = text.Paragraphs[at].Cell;
-                        // a content control's own paragraphs are the body's
-                        bool isInCell = !text.IsControl || !text.IsOwn(text.Paragraphs[at]);
-                        context.InCell(isInCell ? text : null, isInCell ? cell : null);
-                        context.Around = () => AroundInCell(text, at) is var (before, after) && isInCell ? (before, after)
-                            : (before ?? (at == 0 ? BodyParagraph(block - 1) : null), after ?? (at == text.Paragraphs.Count - 1 ? BodyParagraph(block + 1) : null));
+                        context.InCell(text, cell);
+                        context.Around = () => AroundInCell(text, at);
                         string made = Formatted(block, paragraph);
-                        if (isInCell && !ReferenceEquals(made, paragraph) && DocxParagraphPropertyXml.Child(made, "ind") != DocxParagraphPropertyXml.Child(paragraph, "ind")) indented.Add(cell);
+                        if (!ReferenceEquals(made, paragraph) && DocxParagraphPropertyXml.Child(made, "ind") != DocxParagraphPropertyXml.Child(paragraph, "ind")) indented.Add(cell);
                         return made;
                     }, more: () => DocxTableCellConditions.MarksOf(text, indented, _styles));
                 }
@@ -234,16 +231,9 @@ public sealed partial class DocxWindowedDocument
     private long StartOfFirstParagraphLocked(DocxLiveBody live, int blockIndex, int offset)
     {
         long start = _blocks.BlockStartOffset(blockIndex);
-        if (_blocks.BlockKindOf(blockIndex) == WordDocumentBlockKind.Paragraph) return start;
-        if (IsTableLocked(blockIndex))
-        {
-            if (RowsOfRangeLocked(live, blockIndex, offset, offset, keepsCodes: true) is not { } read) return start;
-            int at = read.Table.Paragraphs[read.Table.ParagraphAt(offset - read.TextStart)].Start;
-            return start + read.Rows.StartOf(read.First) + Encoding.UTF8.GetByteCount(read.Table.Xml.Substring(read.Head.Length, at - read.Head.Length));
-        }
-        string xml = live.ReadString(start, _blocks.BlockEndOffset(blockIndex) - start);
-        DocxTableText control = DocxTableText.Read(xml, keepsCodes: true);
-        return control.Paragraphs.Count == 0 ? start : start + Encoding.UTF8.GetByteCount(xml.Substring(0, control.Paragraphs[control.ParagraphAt(offset)].Start));
+        if (!IsTableLocked(blockIndex) || RowsOfRangeLocked(live, blockIndex, offset, offset, keepsCodes: true) is not { } read) return start;
+        int at = read.Table.Paragraphs[read.Table.ParagraphAt(offset - read.TextStart)].Start;
+        return start + read.Rows.StartOf(read.First) + Encoding.UTF8.GetByteCount(read.Table.Xml.Substring(read.Head.Length, at - read.Head.Length));
     }
 
     /// <summary>

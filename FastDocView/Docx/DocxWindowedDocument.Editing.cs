@@ -1211,13 +1211,13 @@ public sealed partial class DocxWindowedDocument
 
     private DocxEditOutcome MakeParagraphEditLocked(int blockIndex, DocxParagraphEdit edit)
     {
+        (blockIndex, edit) = WithinDrawnLocked(blockIndex, edit);
         if (edit is DocxSetNoteProperties noteProperties) return SetNotePropertiesLocked(noteProperties);
         if (edit is DocxRenameStyle or DocxDeleteStyle) { }       // the document's styles: no block is meant
         else if (edit is DocxParagraphReplacePlain or DocxParagraphReplaceEach)      // the range may begin at any block, a content control too: only those with a match are edited (ReplaceRun.Replace looks what they are)
         {
             if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
         }
-        else if (edit is DocxParagraphSetFormat) ThrowUnlessHoldsParagraphs(blockIndex);
         else if (TakesTables(edit)) ThrowUnlessParagraphOrTable(blockIndex);
         else ThrowUnlessParagraph(blockIndex);
         DocxLiveBody live = LiveForEditLocked();
@@ -1810,14 +1810,12 @@ public sealed partial class DocxWindowedDocument
     /// (<paramref name="countTable"/>) - but a range inside that one table is refused, so the user is told. <paramref name="editTable"/> gets the rows of
     /// <paramref name="inTable"/> alone (its places in the table's text) when the range is inside one table, and where their text starts in the table's.
     /// Without <paramref name="inTable"/> (a style deleted, not a range the user chose) one table alone is kept and counted too.
-    /// <paramref name="takesControls"/>: a content control's paragraphs are edited as a table's are, else it is kept.
     /// </summary>
     private bool ReplaceParagraphsLocked(DocxLiveBody live, int firstBlock, int lastBlock, Func<int, string, string> edit, Action? countTable = null, Func<int, DocxTableText, int, string>? editTable = null,
-                                         TextOnlyChangesFound? texts = null, (int From, int To)? inTable = null, bool takesControls = false)
+                                         TextOnlyChangesFound? texts = null, (int From, int To)? inTable = null)
     {
         if (lastBlock < firstBlock) throw new ArgumentException("The range ends before it starts.");
         if (countTable is null) ThrowUnlessParagraph(lastBlock);
-        else if (takesControls) ThrowUnlessHoldsParagraphs(lastBlock);
         else ThrowUnlessParagraphOrTable(lastBlock);
         if (inTable is { } places && firstBlock == lastBlock && editTable is not null && IsTableLocked(firstBlock))
         {

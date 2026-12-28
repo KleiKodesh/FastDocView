@@ -739,7 +739,7 @@ public sealed partial class DocxWindowedDocument
             if (xml.Contains("noteReference", StringComparison.Ordinal) || DocxNoteFields.MayHold(xml) || DocxParagraphFind.MayHoldBreak(xml))
                 foreach (DocxTableText.Paragraph paragraph in table.Paragraphs)
                     foreach (int place in DocxParagraphFind.MarkPlaces(table.XmlOf(paragraph))) marks.Add(place < 0 ? place : paragraph.TextStart + place);
-            return new(text, marks.Count > 0 ? marks.ToArray() : null, table.Edges);
+            return new(text, marks.Count > 0 ? marks.ToArray() : null, DocxFindEdges.Marks);
         }
         // text the editor does not model, or cannot read: not found, as it could not be replaced
         catch (Exception exception) when (exception is DocxEditRefusedException or InvalidDataException) { return default; }

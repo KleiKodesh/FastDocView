@@ -26,10 +26,44 @@ public sealed partial class DocxWindowedDocument
         if (_index is null || !IsTableLocked(blockIndex)) ThrowUnlessParagraph(blockIndex);
     }
 
-    /// <summary>A paragraph, a table or an end of a content control: where a range of whole paragraphs that is formatted may begin and end.</summary>
-    private void ThrowUnlessHoldsParagraphs(int blockIndex)
+    /// <summary>
+    /// A formatting command over blocks, its two ends at blocks that are drawn: all of a document selected begins or ends at whatever its body does, a content control's end or a
+    /// bookmark, where there is nothing to format. LibreOffice's selection of everything has only text nodes at its ends (sw/source/core/crsr/crsrsh.cxx SwCursorShell::ExtendedSelectAll, GoNext / GoPrevious).
+    /// </summary>
+    private (int Block, DocxParagraphEdit Edit) WithinDrawnLocked(int blockIndex, DocxParagraphEdit edit)
     {
-        if (_index is null || blockIndex < 0 || blockIndex >= _blocks.BlockCount || !_blocks.BlockKindOf(blockIndex).IsControlEdge()) ThrowUnlessParagraphOrTable(blockIndex);
+        int last = edit switch
+        {
+            DocxParagraphFormatRange format => format.EndBlock,
+            DocxParagraphSetStyle style => style.EndBlock,
+            DocxParagraphCreateStyle create => create.EndBlock,
+            DocxParagraphUpdateStyle update => update.EndBlock,
+            DocxParagraphSetFormat paragraphs => paragraphs.EndBlock,
+            _ => -1,
+        };
+        if (_index is null || blockIndex < 0 || last <= blockIndex || last >= _blocks.BlockCount) return (blockIndex, edit);
+        int from = blockIndex, to = last;
+        while (from < to && _blocks.BlockKindOf(from).DrawsNothing()) from++;
+        while (to > from && _blocks.BlockKindOf(to).DrawsNothing()) to--;
+        if (from != blockIndex)
+            edit = edit switch
+            {
+                DocxParagraphFormatRange format => format with { Offset = 0, StartsPastNested = null },
+                DocxParagraphSetStyle style => style with { Offset = 0 },
+                DocxParagraphCreateStyle create => create with { Offset = 0 },
+                DocxParagraphUpdateStyle update => update with { Offset = 0 },
+                _ => ((DocxParagraphSetFormat)edit) with { Offset = 0 },
+            };
+        if (to == last) return (from, edit);
+        int length = CaretTextLengthLocked(to);
+        return (from, edit switch
+        {
+            DocxParagraphFormatRange format => format with { EndBlock = to, EndOffset = length, EndsPastNested = null },
+            DocxParagraphSetStyle style => style with { EndBlock = to, EndOffset = length },
+            DocxParagraphCreateStyle create => create with { EndBlock = to, EndOffset = length },
+            DocxParagraphUpdateStyle update => update with { EndBlock = to, EndOffset = length },
+            _ => ((DocxParagraphSetFormat)edit) with { EndBlock = to, EndOffset = length },
+        });
     }
 
     /// <summary>A block's text as the edit offsets count it: a paragraph's, or a table's or a content control's (<see cref="DocxTableText"/>).</summary>

@@ -21,6 +21,7 @@ internal static class DocxBodyControlTest
         {
             AsWord(folder);
             WholeDocument(folder);
+            FormattedFromEnds();
             RandomEdits(folder);
             Costs(folder);
         }
@@ -163,6 +164,35 @@ internal static class DocxBodyControlTest
             string made = Said(document);
             document.Undo();
             TestReport.Check(made == "X" && Said(document) == body, $"all of {body} typed over: {made}, undone {Said(document)}");
+        }
+    }
+
+    /// <summary>A format over a range that begins and ends at what draws nothing, as all of a document's does: the paragraphs in it, once, undone in one step.</summary>
+    private static void FormattedFromEnds()
+    {
+        int n = 0;
+        const string Mark = "<w:bookmarkStart w:id=\"9\" w:name=\"m\"/>", MarkEnd = "<w:bookmarkEnd w:id=\"9\"/>";
+        foreach (string body in new[] { Body("[one|two]"), Body("[one|two]|cd"), Body("ab|[one|two]"), Body("[[one]|two]"), Mark + Body("one|two") + MarkEnd })
+        {
+            using var document = (DocxWindowedDocument)WordWindowedDocumentOpener.Open(DocxFormatEditTest.WritePackage($"body-control-ends-{n++}.docx", "<w:style w:type=\"paragraph\" w:styleId=\"Given\"><w:name w:val=\"Given\"/></w:style>", body + "<w:sectPr/>"));
+            int last = document.BlockCount - 1;
+            while (document.BlockXml(last).Contains("<w:sectPr")) last--;
+            string All() => string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
+            string before = All();
+            int paragraphs = Regex.Matches(before, "<w:p[ >]").Count;
+            foreach ((DocxParagraphEdit edit, string made) in new (DocxParagraphEdit, string)[]
+                     {
+                         (new DocxParagraphFormatRange(0, last, 0, new DocxRunFormat(Bold: true), ToDocumentEnd: true), "<w:r><w:rPr><w:b/>"),
+                         (new DocxParagraphSetFormat(last, new DocxParagraphFormat { Alignment = "center" }), "<w:jc "),
+                         (new DocxParagraphSetStyle(last, "Given"), "<w:pStyle "),
+                         (new DocxParagraphCreateStyle(last, "Mine", 0, 0), "<w:pStyle "),
+                     })
+            {
+                document.ApplyParagraphEdit(0, edit);
+                string after = All();
+                document.Undo();
+                TestReport.Check(Regex.Matches(after, made).Count == paragraphs && All() == before, $"{edit.GetType().Name} over all of {before}: {after}");
+            }
         }
     }
 
