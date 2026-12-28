@@ -75,6 +75,13 @@ jobs:
         if: ${{ matrix.run.breaks && matrix.chromium == 'current' }}
         shell: bash
         run: cd paged-view && node playwright/breakLiftCheck.mjs
+      # which blocks a pass lays out follows the machine's speed: tabs in justified text gave other pages by it (bug65649.docx, Bug50936_2.doc)
+      - name: Passes that begin elsewhere - the same page starts
+        if: ${{ !cancelled() && matrix.run.breaks }}
+        shell: bash
+        run: |
+          cd paged-view && node playwright/layoutGolden.mjs playwright/layout-justified-tabs.txt --record "$RUNNER_TEMP/starts.txt" --pages-per-pass 2
+          for pages in 1 3 6; do node playwright/layoutGolden.mjs playwright/layout-justified-tabs.txt --check "$RUNNER_TEMP/starts.txt" --pages-per-pass $pages; done
       - name: Every word on one page
         shell: bash
         run: cd paged-view && node playwright/breakWordsCheck.mjs --documents ${{ matrix.run.documents }} --seed ${{ matrix.run.seed }} ${{ matrix.run.options }}

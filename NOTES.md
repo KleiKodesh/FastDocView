@@ -5905,6 +5905,17 @@ Since the page library places the tabs (`placeTabs`), text was lost or drawn twi
 - In a paragraph over two columns the line's end was read from the box around both parts. A tab goes by the part its line stands in (tabs.ts `partOf`; LibreOffice: each part is a frame with its own width, txttab.cxx
   `SwTabPortion::PreFormat`).
 
+Three more faults of `placeTabs`, in the continuous view as well; the first two gave a paragraph other heights by where a layout pass began, so other page starts from run to run (bug65649.docx in one of about 60, under load):
+
+- The scale (pixels in a point) was read from the first tab of a pass. In a justified line Chromium stretches the tab: 1.45 to 1.52 for 1.333, and every tab of the pass went by it. It is read from an empty box out of the line now, the
+  same whatever the first paragraph is, and again at every call, so it follows the zoom. It costs what the old one did: one layout a call (one more where the first paragraph is hidden).
+- A tab right after another could go to the stop the text stood on already and have no width ("a", three tabs: the third had none), by a hundredth of a point. The place is taken in whole twips, as LibreOffice counts (txttab.cxx
+  `SwTextFormatter::NewTabPortion`, `SwLineInfo::GetTabStop`: the first stop past it).
+- A tab in hidden text took a width and ended the text of the tab before it. It is no tab there (itrform2.cxx `lcl_BuildHiddenPortion`: one hidden portion), read in the scale's layout.
+
+Checks: `tabsCheck` has each, and the first tab of a pass in seven kinds of paragraph, a hidden one among them; `layoutGolden` over `layout-justified-tabs.txt` (26 documents with a tab in justified text) with passes of 1, 2, 3 and 6 pages gives the same starts (break-words.yml).
+A page drawn hidden (`drawThumbnail`) is laid out in a box without a size at the window's corner, not at -100000 px, where places are coarser.
+
 A page that begins with the empty line after a paragraph's last break: its place counted the room left at the foot of the page before (Chromium stretches a cut paragraph's piece to the column's foot), 2.5 px in forcepoint-4.rtf, and a line
 stood on two pages. It is the whole paragraph's height less that line (`splitStart`).
 
