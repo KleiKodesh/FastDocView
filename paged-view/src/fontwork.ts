@@ -227,8 +227,14 @@ function layoutPair(texts: SVGTextElement[], byFont: boolean, context: CanvasRen
 
   // 3. every point between the outlines; on curved ones a long straight edge gets points between its ends (InsertMissingOutlinePoints)
   const upper = pointsAlong(upperPoints), lower = pointsAlong(lowerPoints), isCurved = upperPoints.length > 2 || lowerPoints.length > 2
+  // by the letters: what the followed edges cover, for a browser tells the letters' bounds only roughly (on Windows two letters stretched over a wide shape stood 2 pt inside it)
+  let [x0, y0, x1, y1] = [2 - inkLeft * em, 2 - (inkTop - top) * em, 2 + (width - inkLeft) * em, 2 + (top + height - inkTop) * em]
+  if (!byFont && edges.length > 0) {
+    [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity]
+    for (const edge of edges) for (const { x, y } of edge) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y) }
+  }
   const bent = (p: Point): Point => {
-    const fx = ((p.x - 2) / em + inkLeft) / width, fy = ((p.y - 2) / em + inkTop - top) / height
+    const fx = (p.x - x0) / (x1 - x0), fy = (p.y - y0) / (y1 - y0)
     const u = upper(fx), l = lower(fx)
     return { x: u.x + (l.x - u.x) * fy, y: u.y + (l.y - u.y) * fy }
   }
