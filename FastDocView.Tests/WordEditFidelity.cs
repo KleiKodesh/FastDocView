@@ -80,6 +80,20 @@ public static class WordEditFidelity
         return lines.Length > 1 && lines[lines.Length - 1].Length == 0 ? lines.Take(lines.Length - 1).ToArray() : lines;
     }
 
+    /// <summary>The table of the copy's HTML, as the page reads it (fastDocViewPasteHtml.ts tableOf, fastDocViewPasteTables.ts): no merged cells, headings and unstyled paragraphs only.</summary>
+    private static DocxPastedTable CopiedTable(string html)
+    {
+        XElement table = XElement.Parse("<copy>" + html.Replace("&nbsp;", " ") + "</copy>").Descendants("table").First();
+        static string? Look(XElement one) => (string?)one.Attribute("data-word-properties");
+        return new DocxPastedTable([.. table.Descendants("tr").Select(row => new DocxPastedRow([.. row.Elements("td").Select(cell => new DocxPastedCell(
+            [.. cell.Elements().Select(paragraph => new DocxPastedBlock(new DocxPastedParagraph([new DocxPastedRun(paragraph.Value, new DocxRunFormat(Clear: true))], paragraph.Name.LocalName is ['h', var level] ? "heading " + level : "Normal")))]) { Properties = Look(cell) })])
+            { Properties = Look(row) })])
+        {
+            Properties = Look(table), Widths = [.. ((string)table.Attribute("data-word-grid")!).Split(' ').Select(int.Parse)],
+            Styles = (string?)table.Attribute("data-word-styles") is { } styles ? Regex.Split(styles, "(?=<w:style )").Where(style => style.Length > 0).ToArray() : null,
+        };
+    }
+
     private static void Apply(DocxWindowedDocument document, JsonElement op, bool entersByReplace = false)
     {
         string Text(string name) => op.GetProperty(name).GetString()!;
@@ -100,6 +114,16 @@ public static class WordEditFidelity
                 document.ApplyParagraphEdit(block, endBlock == block
                     ? new DocxParagraphReplaceText(offset, endOffset - offset, "")
                     : new DocxParagraphReplaceRange(offset, endBlock, endOffset, [""]));
+                break;
+            case "deleteCells": document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(offset, endBlock, endOffset, [""]) { OfSelection = true }); break;
+            case "copyTo":      // cells or a whole table copied ("cut": and emptied), pasted at `into` (up to `intoEnd`): the clipboard's own HTML, read as the page reads it
+                DocxPastedTable copied = CopiedTable(document.SelectionHtml(block, offset, endBlock, endOffset));
+                if (op.TryGetProperty("cut", out _)) document.ApplyParagraphEdit(block, new DocxParagraphReplaceRange(offset, endBlock, endOffset, [""]) { OfSelection = true });
+                (int place, int placeOffset) = Place(document, Text("into"), 0);
+                (int placeEnd, int placeEndOffset) = op.TryGetProperty("intoEnd", out JsonElement intoEnd) ? Place(document, intoEnd.GetString()!, 0) : (place, placeOffset);
+                document.ApplyParagraphEdit(place, place == placeEnd && document.BlockXml(place).StartsWith("<w:tbl", StringComparison.Ordinal)
+                    ? new DocxPasteTable(placeOffset, placeEnd, placeEndOffset, copied) { OfSelection = true }
+                    : new DocxPasteBlocks(placeOffset, placeEnd, placeEndOffset, [new DocxPastedBlock(null, copied)]) { OfSelection = true });
                 break;
             case "enter":      // as the page sends it (useFastDocViewEditor.ts): "split", in a table a "replace"; the replace, which closing and pasting send, must do the same
                 if (op.TryGetProperty("format", out JsonElement chosen)) document.ApplyParagraphEdit(block, new DocxParagraphEnter(offset, RunFormat(chosen)));

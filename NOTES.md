@@ -8688,7 +8688,8 @@ The keys: 57 cases in test-data/cell-selection/libreoffice-cell-keys.txt, asked 
 - A cell takes the copied content whole and keeps its own shading, width and merging. A cell merged into the one above uses up a copied cell and is not written. Which goes where: `Placed`, the one place of the rule.
 - Then the caret is at the start of its cell, or the same cells are selected. One undo step, back to the selection. A locked content control (w:lock) in a cell to be filled refuses all of it, and pasted text too.
 - Work: the rows from the first to the last one filled, and the copied cells; the last row too when rows are added; every row only when the table style's conditions are written on the cells and rows are added.
-- Word 16 (`Selection.Paste`, run): a table of its own at the caret and in every selected cell, also for the same number of cells. The user may choose; ours is LibreOffice's.
+- Word 16 (`Selection.Paste`, scripts/word-paste-cells-probe.ps1, run) goes cell by cell too, from a caret on and over selected cells, again and again, and adds rows. (These notes said that it puts a table of its own into each cell: wrong.)
+  Different there: what is too wide gets new columns; a whole copied column goes in as a new column before the place; a pasted unstyled paragraph takes the style of the one in the cell. Ours is LibreOffice's in all three.
 - What follows the table on the clipboard is not pasted there, as in LibreOffice (`SwFEShell::Paste` takes the node the clipboard begins with; read). In the body all of it goes in (below).
 - The two lines that tell the user (cells left out; only the table was pasted) are ours: `InsNewTable` and `Paste` drop both without a word (read). One line for a paste, the cells first.
 - Our choice: a table from any program goes by these rules. LibreOffice runs an HTML table's text together in the cell (run); nearest: its spreadsheets, cell by cell (tdf#37223).
