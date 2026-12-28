@@ -854,6 +854,8 @@ export class PagedMeasurer {
     if (block.parentElement?.classList.contains('paged-columns')) clone.dir = block.parentElement.dir
     // (whole: with what this pass's own first page hides of it)
     if (from === undefined && clone.querySelector('.paged-goes-on')) for (const name of ['paged-goes-on', 'paged-cut-hidden']) for (const part of clone.querySelectorAll(`.${name}`)) part.classList.remove(name)
+    // (and the rows a pass that begins at a whole row hides, buildFlow: the pages after it stood too high by them, and showed what was shown before)
+    if (from === undefined) for (const row of clone.querySelectorAll('.paged-row-shown-before')) row.classList.remove('paged-row-shown-before')
     if (from !== undefined) { markBreaksDone(clone, from); if (!goOnFrom(clone, from)) return null }
     this.probe.replaceChildren(clone)
     this.probed = from === undefined ? { block, clone } : null

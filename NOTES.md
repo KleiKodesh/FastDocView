@@ -5873,6 +5873,11 @@ ended by luck). There is no counter: `footnoteFixpoint` (`firstLine`) gives the 
 Real Word, asked where page 2 begins (`scripts/word-note-pages-probe.ps1`, compatibility mode 12): lines-1, -2, -4 and c as LibreOffice and we. Different, and we follow LibreOffice: lines-3 P004 (P006), lines-5 P004 (P005),
 lines-6 P003 (P007), lines-7 P004 (P005), e P003 (P004), m1 P013 (P012). Which page holds which part of a note Word's API does not say (`Information` gives a whole note its mark's page).
 
+## A page after one that begins at a whole row under repeated header rows (2026-12-28)
+
+The probe that finds how far down its table a page begins copied the rows the pass had hidden, so the page after stood too high by them and showed them again (forcepoint-xstor-1.odt: 792 letters twice). It lays the table out
+with all its rows (`PagedMeasurer.probeBlock`).
+
 ## An .odt text box as wide as its text (2026-12-28)
 
 `fo:min-width` was the box's width: tdf135035.odt, 0.041 cm, a letter a line, and 26 of 75 letters below the page. LibreOffice (fly.cxx `SwFlyFrame::Format`, `lcl_CalcAutoWidth`) takes the widest paragraph, at least the
