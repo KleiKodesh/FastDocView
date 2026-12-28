@@ -1,0 +1,17 @@
+left: tables 1, text x/ab/head|top right||tall|one/two|z|||low|||cd/y/
+  OTHER table : in the file style Table Grid, right to left False, alignment 1; pasted style Table Normal, right to left False, alignment 1
+  67 facts
+     defaults <w:rPrDefault><w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi" w:cstheme="minorBidi"/><w:kern w:val="2"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/><w14:ligatures w14:val="standardContextual"/></w:rPr></w:rPrDefault>
+     defaults <w:rPrDefault><w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:eastAsiaTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi" w:cstheme="minorBidi"/><w:kern w:val="2"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/><w14:ligatures w14:val="standardContextual"/></w:rPr></w:rPrDefault>
+hebrew: tables 1, text x/ab/head|ראש הטבלה||tall|one/two|z|||שורה|||cd/y/
+  OTHER table : in the file style Table Grid, right to left False, alignment 0; pasted style Table Normal, right to left True, alignment 0
+  OTHER 2,2 margins : in the file 0 5.4 0 15; pasted 0 15 0 5.4
+  OTHER 3,2 letters 1 : in the file Times New Roman 12 bold 0 italic 0 colour -16777216; pasted Arial 12 bold 0 italic 0 colour -16777216
+  67 facts
+     <w:p w:rsidR="008F7EE9" w:rsidRDefault="008F7EE9" w:rsidP="00872F0A"><w:pPr><w:bidi/></w:pPr><w:r><w:rPr><w:rtl/></w:rPr><w:t>ראש הטבלה</w:t></w:r></w:p>
+     <w:p w:rsidR="008F7EE9" w:rsidRDefault="008F7EE9" w:rsidP="00872F0A"/></w:tc><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p w:rsidR="008F7EE9" w:rsidRDefault="008F7EE9" w:rsidP="00872F0A"><w:r><w:rPr><w:rtl/></w:rPr><w:t>שורה</w:t></w:r></w:p>
+     defaults <w:rPrDefault><w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi" w:cstheme="minorBidi"/><w:kern w:val="2"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/><w14:ligatures w14:val="standardContextual"/></w:rPr></w:rPrDefault>
+     <w:p w:rsidR="00FE60E7" w:rsidRDefault="00FE60E7" w:rsidP="00764BA9"><w:pPr><w:bidi/></w:pPr><w:r><w:rPr><w:rtl/><w:lang w:bidi="he-IL"/></w:rPr><w:t>ראש הטבלה</w:t></w:r></w:p>
+     <w:p w:rsidR="00FE60E7" w:rsidRDefault="00FE60E7" w:rsidP="00764BA9"><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/></w:rPr><w:t>שורה</w:t></w:r></w:p>
+     defaults <w:rPrDefault><w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:eastAsiaTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi" w:cstheme="minorBidi"/><w:kern w:val="2"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/><w14:ligatures w14:val="standardContextual"/></w:rPr></w:rPrDefault>
+4 other than in the file
