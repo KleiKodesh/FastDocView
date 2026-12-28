@@ -16,12 +16,26 @@ public static class ContextualSpacingCostTest
     public static void RunBesideControl()
     {
         TestReport.Step("A paragraph beside a content control: the same work however much the control holds");
-        Dictionary<string, long> small = Measure(10), large = Measure(10_000);
-        foreach ((string what, long bytes) in small)
-            TestReport.Check(large[what] < bytes * 1.5 + 40_000, $"{what}: {bytes:N0} bytes allocated beside 10 paragraphs, {large[what]:N0} beside 10,000");
+        bool verified = DocxWindowedDocument.VerifiesTreeBoundsForTest;
+        DocxWindowedDocument.VerifiesTreeBoundsForTest = false;      // as in the app: the check reads all that is held of the body, twice
+        try
+        {
+            Dictionary<string, (long Made, long Scanned)> small = Measure(10);
+            foreach (int inside in new[] { 10_000, 100_000 })
+            {
+                Dictionary<string, (long Made, long Scanned)> large = Measure(inside);
+                foreach ((string what, (long bytes, long scanned)) in small)
+                {
+                    TestReport.Check(large[what].Made < bytes * 1.5 + 40_000, $"{what}: {bytes:N0} bytes allocated beside 10 paragraphs, {large[what].Made:N0} beside {inside:N0}");
+                    // (a scan reads 64 KB at a time: two such reads are the most a key makes where the control goes on)
+                    TestReport.Check(large[what].Scanned <= scanned + (2 << 16), $"{what}: {scanned:N0} bytes scanned beside 10 paragraphs, {large[what].Scanned:N0} beside {inside:N0}");
+                }
+            }
+        }
+        finally { DocxWindowedDocument.VerifiesTreeBoundsForTest = verified; }
     }
 
-    private static Dictionary<string, long> Measure(int inside)
+    private static Dictionary<string, (long Made, long Scanned)> Measure(int inside)
     {
         string path = Write($"beside-control-{inside}.docx", body =>
         {
@@ -33,21 +47,21 @@ public static class ContextualSpacingCostTest
         });
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
         document.ScanAhead(int.MaxValue);
-        var allocated = new Dictionary<string, long>();
+        var allocated = new Dictionary<string, (long, long)>();
         foreach ((string where, int block) in new[] { ("above", Beside - 1), ("below", Beside + 1) })
         {
             void Count(string what, Action act)
             {
-                long least = long.MaxValue;
+                long least = long.MaxValue, scanned = long.MaxValue;
                 for (int i = 0; i < 5; i++)
                 {
-                    long before = GC.GetAllocatedBytesForCurrentThread();
+                    long before = GC.GetAllocatedBytesForCurrentThread(), scannedBefore = DocxCompactBlockTable.FedBytesForTest;
                     act();
                     long one = GC.GetAllocatedBytesForCurrentThread() - before;
-                    if (i > 1) least = Math.Min(least, one);          // the first ones hold what is made once
+                    if (i > 1) (least, scanned) = (Math.Min(least, one), Math.Min(scanned, DocxCompactBlockTable.FedBytesForTest - scannedBefore));          // the first ones hold what is made once
                     if (what != "draw") document.Undo();
                 }
-                allocated[$"{what} {where}"] = least;
+                allocated[$"{what} {where}"] = (least, scanned);
             }
             Count("draw", () => document.RenderBlocks(block, 1));
             Count("typing", () => { document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "x")); document.RenderBlocks(block, 1); });
