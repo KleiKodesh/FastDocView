@@ -80,18 +80,25 @@ void Find(string query)
 Times(5, () => Find("absent"));
 Report("50,000 paragraphs: find, no match", Times(120, () => Find("absent")));
 Report("50,000 paragraphs: find, a match in each", Times(120, () => Find("a word")));
-var replace = new DocxParagraphReplacePlain(0, 49_999, int.MaxValue, new DocxPlainFind("a word", false, false), 6, "one term");
-var replaced = new List<double>();
-for (int i = 0; i < 60; i++)
+var replace = new DocxParagraphReplacePlain(0, 49_999, int.MaxValue, new DocxPlainFind("a word", false, false), new DocxReplaceText("one term", false, false));
+void ReplaceAll(string what, DocxWindowedDocument there, DocxParagraphReplacePlain change, int least, int rounds)
 {
-    long start = Stopwatch.GetTimestamp();
-    int count = document.ApplyParagraphEdit(0, replace).Replaced;
-    double time = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-    if (count < 49_000) throw new InvalidOperationException($"{count} replaced");
-    if (i > 9) replaced.Add(time);
-    document.Undo();
+    var replaced = new List<double>();
+    for (int i = 0; i < rounds + 10; i++)
+    {
+        long start = Stopwatch.GetTimestamp();
+        int count = there.ApplyParagraphEdit(0, change).Replaced;
+        double time = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        if (count < least) throw new InvalidOperationException($"{count} replaced");
+        if (i > 9) replaced.Add(time);
+        there.Undo();
+    }
+    Report(what, replaced);
 }
-Report("50,000 paragraphs: Replace All, 50,000 matches", replaced);
+ReplaceAll("50,000 paragraphs: Replace All, 50,000 matches", document, replace, 49_000, 50);
+// over paragraph ends: an empty paragraph after each other one goes (find \n+, replace with x\n)
+using (DocxWindowedDocument ends = Opened("-ends", 60_000, i => i % 2 == 0 ? $"<w:p>{Run($"paragraph {i} of ordinary text with some more words after it")}</w:p>" : "<w:p/>"))
+    ReplaceAll("60,000 paragraphs: Replace All over their ends, 30,000 matches", ends, new DocxParagraphReplacePlain(0, 59_999, int.MaxValue, new DocxExpressionFind(@"\n+", true, false), new DocxReplaceText(@"x\n", true, false)), 29_000, 20);
 
 // a cut over 50,000 paragraphs (asked first, then deleted: the clipboard is written between), all of the document and a third of it, and its undo
 string[] looks = ["<w:rPr><w:rFonts w:ascii=\"Arial\" w:cs=\"David\"/><w:b/><w:sz w:val=\"28\"/><w:rtl/></w:rPr>", "<w:rPr><w:i/><w:color w:val=\"FF0000\"/></w:rPr>", "", "<w:rPr><w:u w:val=\"single\"/></w:rPr>", "<w:rPr><w:rtl/></w:rPr>"];
