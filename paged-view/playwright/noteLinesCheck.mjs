@@ -76,6 +76,27 @@ const openPage = async () => {
         await new Promise(resolve => setTimeout(resolve, 5))
       }
       const total = view.state().measuredPages, seen = new Map(), wrong = []
+// a page ends with more than two thirds of it empty and no note only where the line that went on brings a note: of which no line had room above the page's foot, or behind a note that waits for the
+      // next page already, or in a paragraph that began lower on the page and may not leave one line (LibreOffice's widow and orphan control, NOTES.md "Every page takes something")
+      const pages = view.layout.regions.flatMap(({ run }) => Array.from({ length: run.pages.length }, (_, i) => ({ start: run.pages.startAt(i), body: run.pages.bodyHeightAt(i), notes: run.pages.notesAt(i).length, carry: run.pages.carryAt(i) })))
+      const goesOnWithNote = (here, next) => {
+        const element = document.createElement('div'); element.innerHTML = blocks[next.start.block]?.html ?? ''
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+        let offset = 0, lines = 0, ordinal = -1
+        while (walker.nextNode() && lines < 2) {
+          const node = walker.currentNode
+          if (node.nodeType === 3) { offset += node.data.length; continue }
+          if (node.matches('.note-reference')) ordinal++
+          if (offset < next.start.offset) continue
+          if (node.tagName === 'BR') lines++
+          if (!node.matches('.note-reference')) continue
+          if (next.carry?.length || next.start.offset > 0 && here.start.block !== next.start.block || lines === 1 && (next.start.offset > 0 || here.start.block !== next.start.block)) return true
+          const least = [...view.layout.noteLines].find(([key]) => key.startsWith(`${next.start.block}:${ordinal}:`))?.[1].find(line => !line.isAlone)?.end
+          return least === undefined || here.body + 16 + 16 + least > made.room - 3
+        }
+        return false
+      }
+      pages.forEach((here, i) => { const next = pages[i + 1]; if (next && here.notes === 0 && here.body < made.room / 3 && !goesOnWithNote(here, next)) wrong.push(`page ${i + 1} of ${total} holds ${Math.round(here.body)} px of text and no note`) })
       for (let p = 1; p <= total; p++) {
         await view.drawThumbnail(p, sheet, 600)
         const body = sheet.querySelector('.paged-page-body').getBoundingClientRect(), area = sheet.querySelector('.paged-page-notes')?.getBoundingClientRect()

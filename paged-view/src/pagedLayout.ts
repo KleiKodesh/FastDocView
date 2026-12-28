@@ -1045,11 +1045,12 @@ export class PagedLayout {
      * the text, or a line of its first note; and once the text is over that note gets at least the half of the page the separator leaves.
      */
     let firstLine = 0
-    /** The notes of a page with these references in its text, the body's height with them, and the last line with a note here (`least`: the lowest that line may end); `left`: the bottom of the line that goes on with its note. */
+    /** The notes of a page with these references in its text, the body's height with them, and the last line with a note here (`least`: the lowest that line may end); `left`: the bottom of the line that goes on with its note; `columns`: how low the columns reach
+     * that a line with a note here stands behind. */
     const place = (references: MeasuredNoteReference[], height: number) => {
       const notes: PagedPageNote[] = [], carry: NoteCarry[] = []
       let used = 0, body = full, lowest = 0, left = 0
-      let noted: { line: string; bottom: number; pitch: number; least: number } | null = null
+      let noted: { line: string; bottom: number; pitch: number; least: number } | null = null, columns = 0
       const taken = () => notes.length > 0 ? separator + used : 0
       /** Whether any of the note is on this page. */
       const put = (note: { block: number; ordinal: number; from: number; height: number }, bottom: number, isCarried = false) => {
@@ -1085,7 +1086,7 @@ export class PagedLayout {
         lowest = Math.max(lowest, lineBottom)
         const least = full - separator - used - (carry.length > 0 ? 0 : Math.min(noteHeight(first.block, first.ordinal), linesOf(first.block, first.ordinal).find(one => !one.isAlone)?.end ?? 0))
         const isHere = line.map(r => put({ block: r.block, ordinal: r.ordinal, from: 0, height: noteHeight(r.block, r.ordinal) }, bottom)).includes(true)
-        if (isHere) noted = { line: lineOf(first), bottom: lineBottom, pitch, least }
+        if (isHere) { noted = { line: lineOf(first), bottom: lineBottom, pitch, least }; columns = Math.max(columns, ...line.map(r => r.columnsBottom ?? 0)) }
         else if (first.lineTop > 1 && lineBottom > firstLine + 0.5 && !first.isInTable && !isBeside && (notes.length === 0 || lineBottom + pitch > full - before + 0.5)) {
           // the page ends above it: at its middle, so that the line above it surely stays
           body = Math.min((first.lineTop + lineBottom) / 2, full - before)
@@ -1093,7 +1094,7 @@ export class PagedLayout {
           break
         }
       }
-      return { notes, carry, noted, left, body: Math.max(1, Math.min(full - taken(), Math.max(minimum, firstLine, body))) }
+      return { notes, carry, noted, columns, left, body: Math.max(1, Math.min(full - taken(), Math.max(minimum, firstLine, body))) }
     }
     const previousHtml = blocks.find(block => block.index === start.block - 1)?.html
     // the page's first three lines (widow control holds no more together), read in a page of the whole height: a lower one than a line cuts it into two columns (Chromium 131)
@@ -1105,7 +1106,7 @@ export class PagedLayout {
     }
     let height = place([], full).body
     let chosen: Page
-    let planned: ReturnType<typeof place>['noted'] = null, wider: { page: Page; left: number } | null = null
+    let planned: ReturnType<typeof place>['noted'] = null, wider: { page: Page; left: number; columns: number } | null = null
     for (let isFirst = true; ; isFirst = false) {
       // the first layout at the full height may be given: the same flow laid out already (measurePass's bounded pass)
       const pass = isFirst && firstLayout && height === full ? firstLayout
@@ -1123,16 +1124,18 @@ export class PagedLayout {
         if (room > height + 0.5) { height = room; continue }
       }
       let placed = place(references, height)
-      // nothing of the text stays above the line that was to go on: it stays too (each time a lower line of the page, so it ends)
-      if (wider && isStuck) {
-        firstLine = wider.left
+      // nothing of the text stays above the line that was to go on: it stays too. Or a line with a note went on, in a later column, since the columns before it did not fit above the note: they keep their
+      // height and the note gets what is left. (Each time a lower place of the page, so it ends)
+      const keeps = !wider ? 0 : isStuck ? wider.left : planned && !references.some(r => lineOf(r) === planned!.line) ? wider.columns : 0
+      if (wider && keeps > firstLine + 0.5) {
+        firstLine = keeps
         chosen = wider.page
         height = chosen.height
         placed = place(chosen.references, height)
         wider = null
       }
       if (placed.body < height - 0.5) {
-        if (placed.left > 0) wider = { page: chosen, left: placed.left }
+        wider = placed.left > 0 || placed.columns > 0 ? { page: chosen, left: placed.left, columns: placed.columns } : null
         height = placed.body
         planned = placed.noted
         continue
@@ -1140,8 +1143,9 @@ export class PagedLayout {
       // the page ends at a line with a note, a paragraph's first, and orphan control moved it on: Word keeps the next line too and cuts the note shorter (its PDF of hon-yosef.doc page 17: notes 39
       // and 40 on a 4-line paragraph's first line, the body down to its second line, note 39 cut to 8 of 10 lines). Once, and only where the least of the note is left
       if (held || !planned || references.some(r => lineOf(r) === planned!.line) || planned.bottom + planned.pitch <= height + 0.5 || planned.bottom + planned.pitch > planned.least + 0.5) break
-      held = { line: planned.line, pitch: planned.pitch }
-      height = planned.bottom + planned.pitch
+      // (a pixel more: a line's bottom is read from its text, up to half a pixel above the line's own)
+      held = { line: planned.line, pitch: planned.pitch + 1 }
+      height = planned.bottom + held.pitch
     }
     // (a page that ends before a floating object's line has room below its last line)
     if (chosen.pass.floatCut !== 0) chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen, needOf, full)

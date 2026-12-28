@@ -27,6 +27,8 @@ export interface MeasuredNoteReference {
   lineBottom: number
   /** It stays where it is, its notes on this page or not (txtftn.cxx SwTextFormatter::NewFootnotePortion: IsInTab). */
   isInTable: boolean
+  /** In a later column of its section: how low the section's columns reach on the page (px below its top). */
+  columnsBottom?: number
 }
 
 export interface MeasuredPass {
@@ -264,7 +266,9 @@ export class PagedMeasurer {
         // (nor a reference that itself stands above it: its line's bottom is read from the next line's text, which stands lower
         // than that line's top beside a picture)
         if (c === 0 && start.y0 > 0 && (lineBottom <= 1 || rect.bottom - boxTop <= 1)) return
-        list.push({ block: Number(block.dataset.block), ordinal, lineTop: line.top - boxTop, lineBottom, isInTable: reference.closest('td, th') !== null })
+        const columns = reference.closest<HTMLElement>('.paged-columns'), columnsHere = columns && [...this.rectsOf(columns)].find(part => columnOf(part) === c)
+        list.push({ block: Number(block.dataset.block), ordinal, lineTop: line.top - boxTop, lineBottom, isInTable: reference.closest('td, th') !== null,
+          ...(columnsHere && isInLaterColumn(columns, columnsHere, rect) ? { columnsBottom: Math.min(bodyHeight, columnsHere.bottom - boxTop) } : {}) })
         footnotes.set(page, list)
       })
     }
@@ -958,3 +962,8 @@ export function textNodes(root: HTMLElement): TextRun[] {
   return runs
 }
 
+/** Whether a place stands in another column than the first of `columns`, whose part on its page is `part`. */
+function isInLaterColumn(columns: HTMLElement, part: DOMRect, place: DOMRect): boolean {
+  const style = getComputedStyle(columns), count = parseInt(style.columnCount) || 1, width = (part.width - (count - 1) * (parseFloat(style.columnGap) || 0)) / count
+  return style.direction === 'rtl' ? place.right < part.right - width - 1 : place.left > part.left + width + 1
+}

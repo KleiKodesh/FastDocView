@@ -21,6 +21,7 @@ const FILES = [
   ['apache-tika/testWORD_2006ml.doc', 'a cover with floating boxes at its foot, among objects placed on the page'],
   ['libreoffice/sw/qa/extras/ooxmlexport/data/tdf133065.odt', 'a justified paragraph cut before the line whose object does not fit'],
   ['libreoffice/sw/qa/core/doc/data/at-char-image-copy.odt', 'a picture far below its line, which Chromium moves on though it fits'],
+  ['libreoffice/sw/qa/extras/layout/data/tdf135035.odt', 'a text box as wide as its text: it was a letter wide and higher than the page'],
   ['paged-float/kept-heading-tall-float.docx', 'a kept heading that fills the page with the next paragraph\'s tall picture'],
   ['paged-float/kept-chain-float.docx', 'kept paragraphs above the line whose picture does not fit'],
   ['paged-float/tall-float-under-space.docx', 'a picture nearly as high as the page under its paragraph\'s space before: lifted'],

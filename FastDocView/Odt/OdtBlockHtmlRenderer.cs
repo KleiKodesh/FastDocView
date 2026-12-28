@@ -974,7 +974,7 @@ public sealed partial class OdtBlockHtmlRenderer
         var box = new StringBuilder();
         WordPictureHtml.OpenTextBox(box, layout,
                                     new WordTextBoxStyle(Padding(frame, "left"), Padding(frame, "top"), Padding(frame, "right"), Padding(frame, "bottom"),
-                                                         borderColor, borderWidth, borderDash, FillCss(frame, isTextBox: true), 0, null, grows),
+                                                         borderColor, borderWidth, borderDash, FillCss(frame, isTextBox: true), 0, null, grows, GrowsInWidth: minWidth is not null),
                                     // a frame that goes on on the next page (a floating table's): the paged view cuts it, no other, and none that stands at the foot of the text
                                     // (LibreOffice fly.cxx SwFlyFrame::IsFlySplitAllowed; nor one in columns: pagedFlow.ts)
                                     (string?)frame.Attribute(LibreOfficeNs + "may-break-between-pages") is "true"

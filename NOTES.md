@@ -5844,6 +5844,29 @@ The line's box is read halfway between its letters and the next line's (`PagedMe
 pages with notes are laid out twice at most (51 layouts, were 185, up to 7 a page). Word's PDFs of paged-notes: the lines of each note on each page are Word's. The seven `lines-*-v1.docx` are LibreOffice's answers
 (make-note-line-fixtures.py). hon-yosef.doc 172 pages without the document's fonts (was 174). `notePagesCheck.mjs`. Not checked: real Word on `lines-3` (a mark's line that stays without its note).
 
+## Every page takes something (2026-12-28)
+
+A page whose notes left the text no line, or whose separator filled the page, took nothing: the same page began again without end (31 of 100 random documents, `noteLinesCheck.mjs`; tdf143793_noBodyWrapping.odt
+ended by luck). There is no counter: `footnoteFixpoint` (`firstLine`) gives the page the first line of its text whatever the notes from the page before take, and else a line of its first note.
+
+- A page's first note that comes from the page before has no orphans or keep (LibreOffice widorp.cxx `WidowsAndOrphans`, bResetFlags); a line of it higher than its room is cut through (ours; LibreOffice leaves it out).
+- The separator takes at most half the page (ours).
+- The text above a line that goes on with its note went too (widow control, a row that may not split), and the page was empty: then that line stays.
+- In columns of one height, a line with a note in a later column went on when the columns before it did not fit above the whole note (forcepoint-swfootnoteframe-1.rtf: two pages of 168 and 148 px without a note):
+  the columns keep their height and the note is cut (`columnsBottom`). 5 pages, LibreOffice 5.
+- The line kept with a note's line ("keeps its next line", below) was read half a pixel short and went on.
+- A page may still be more than two thirds empty where a line and its note go on: no line of the note fits, a note already waits, or widow control moves the line. LibreOffice does the same (five .fodt, page for page).
+- Not repaired: a text line with a picture higher than the body the notes leave is cut at the page's foot (Chromium 131; in columns 147 too).
+
+Real Word, asked where page 2 begins (`scripts/word-note-pages-probe.ps1`, compatibility mode 12): lines-1, -2, -4 and c as LibreOffice and we. Different, and we follow LibreOffice: lines-3 P004 (P006), lines-5 P004 (P005),
+lines-6 P003 (P007), lines-7 P004 (P005), e P003 (P004), m1 P013 (P012). Which page holds which part of a note Word's API does not say (`Information` gives a whole note its mark's page).
+
+## An .odt text box as wide as its text (2026-12-28)
+
+`fo:min-width` was the box's width: tdf135035.odt, 0.041 cm, a letter a line, and 26 of 75 letters below the page. LibreOffice (fly.cxx `SwFlyFrame::Format`, `lcl_CalcAutoWidth`) takes the widest paragraph, at least the
+minimum, at most the width it stands in: `width:fit-content` with both limits. Difference: with more than one paragraph LibreOffice takes the whole width in documents from Word (FRAME_AUTOWIDTH_WITH_MORE_PARA); we do not.
+A box higher than its page that may not split is cut at the page's foot, its text below on no page: LibreOffice does so too (flylay.cxx `CheckClip`; 40 lines in a 360 pt page: 29 shown).
+
 ## A cut note's reference line that orphan control would move keeps its next line (2026-12-05, PAGED_LAYOUT_VERSION 20)
 
 - Word's PDFs of test-data/paged-notes/fill-on-{a,b,c}-v1.docx (one-line paragraphs, word-pdf.yml): with a note cut or
