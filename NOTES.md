@@ -309,8 +309,13 @@ so the host lists the notes of the visible blocks without a second round trip.
   snapToGrid, spacing, ind, contextualSpacing, mirrorIndents, suppressOverlap, jc, textDirection, ...; then CT_PPr's rPr, sectPr,
   pPrChange). pBdr children in CT_PBdr order top, left, bottom, right, between, bar (from memory). One splice, one undo step;
   paragraphs with the same head (start tag + w:pPr) formatted once.
-- w:jc is logical as the renderer reads it (left = start, right = end; DocxStyleCascade.ApplyParagraphProperties): the page maps
-  Word's visual Align Left / Right buttons from the paragraph's direction. Word's own writing of jc in bidi paragraphs: not checked.
+- w:jc is logical as the renderer reads it (left = start, right = end; DocxStyleCascade.ApplyParagraphProperties):
+  Word's visual Align Left / Right buttons are "visualLeft" / "visualRight", made logical here by the first paragraph's direction. Word's own writing of jc in bidi paragraphs: not checked.
+- A button that takes away what is there (`Toggle`: bullet, number, list, borders, spaceBefore, spaceAfter) is decided inside the edit: one call, no
+  look asked first. Lists by LibreOffice's rule (txtnum.cxx SwTextShell::ExecEnterNum, FN_NUM_BULLET_ON / FN_NUM_NUMBERING_ON; ednumber.cxx
+  SwEditShell::SelectionHasBullet / SelectionHasNumber): the list goes when every paragraph with text in the range is such an item, else all get it
+  (before 2026-12-28 the first paragraph alone decided). Read up to the first paragraph that is none: at most the range the edit writes anyway. Borders
+  and spacing: by the first paragraph, as before (LibreOffice's and Word's rule for a mixed range: not checked).
 - Lists: Bullets / Numbering / Multilevel make a w:abstractNum + w:num (ids above the document's, saved into numbering.xml by the
   paste lists' path, a numbering part made when missing). A bullet spec shares one list. "none"
   removes w:numPr (numId 0 when the style gives a list, §17.9.18).

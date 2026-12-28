@@ -160,8 +160,8 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private DocxEditOutcome SetParagraphFormatLocked(DocxLiveBody live, int blockIndex, DocxParagraphSetFormat edit)
     {
-        DocxParagraphFormat format = edit.Format;
-        format.Validate();
+        edit.Format.Validate();
+        DocxParagraphFormat format = edit.Format.Decided(() => LooksToDecideLocked(blockIndex, edit.Offset), kind => DocxParagraphFormat.IsWholeRange(ListItemsLocked(kind, blockIndex, edit.EndBlock)));
         // a marker the paragraph does not hold is refused before a list is made for it
         if (format.DeleteTextStart > 0) DocxParagraphEditor.ReplaceText(CurrentBlockXmlLocked(blockIndex).TrimStart(), 0, format.DeleteTextStart, "");
         // nothing in the range can hold a list: refused before one is made (a definition no journal record brings back)
@@ -224,6 +224,34 @@ public sealed partial class DocxWindowedDocument
         (table.Paragraphs[at].IsJoinedToPrevious ? table.XmlOf(table.Paragraphs[at - 1]) : null,
          at + 1 < table.Paragraphs.Count && table.Paragraphs[at + 1].IsJoinedToPrevious ? table.XmlOf(table.Paragraphs[at + 1]) : null);
 
+    /// <summary>The look a toggle or a visual alignment is decided by; null: the block has no paragraph whose look is read.</summary>
+    private DocxParagraphLooks? LooksToDecideLocked(int block, int offset)
+    {
+        try { return ParagraphLooksAtLocked(block, offset); }
+        catch (DocxEditRefusedException) { return null; }
+    }
+
+    /// <summary>The body paragraphs of a range, each with whether it is an item of a list of <paramref name="kind"/> ("bullet", "number", "list": either). Read as they are asked for.</summary>
+    private IEnumerable<(bool Is, Func<bool> HasText)> ListItemsLocked(string kind, int first, int last)
+    {
+        for (int block = first; block <= last; block++)
+        {
+            if (_blocks.BlockKindOf(block) != WordDocumentBlockKind.Paragraph) continue;
+            string xml = CurrentBlockXmlLocked(block).TrimStart();
+            (bool isList, bool isBullet, _) = ListOfParagraphLocked(xml);
+            yield return (isList && (kind == "list" || isBullet == (kind == "bullet")), () => DocxParagraphEditor.Text(xml).Length > 0);
+        }
+    }
+
+    /// <summary>The list a paragraph is an item of, by its own w:numPr or its style's.</summary>
+    private (bool IsList, bool IsBullet, int NumId) ListOfParagraphLocked(string xml)
+    {
+        string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
+        (int numId, int level) = DocxParagraphPropertyXml.DirectNumbering(xml, prefix);
+        (bool isList, bool isBullet, int listNumId, _) = ListOfLocked(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val"), numId, level);
+        return (isList, isBullet, listNumId);
+    }
+
     private bool HasParagraphLocked(int first, int last)
     {
         for (int block = first; block <= last; block++)
@@ -264,10 +292,7 @@ public sealed partial class DocxWindowedDocument
     {
         int above = blockIndex - 1;
         if (above < 0 || _blocks.BlockKindOf(above) != WordDocumentBlockKind.Paragraph) return null;
-        string xml = CurrentBlockXmlLocked(above).TrimStart();
-        string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
-        (int numId, int level) = DocxParagraphPropertyXml.DirectNumbering(xml, prefix);
-        (bool isList, bool isBullet, int listNumId, _) = ListOfLocked(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val"), numId, level);
+        (bool isList, bool isBullet, int listNumId) = ListOfParagraphLocked(CurrentBlockXmlLocked(above).TrimStart());
         return isList && !isBullet ? listNumId : null;
     }
 
@@ -371,26 +396,28 @@ public sealed partial class DocxWindowedDocument
         lock (_readLock)
         {
             ThrowIfSavedOver();
-            try
-            {
-                ThrowUnlessParagraphOrTable(blockIndex);
-                // (once the document is edited its rows are known or read once: a caret moved about in the table then reads its row)
-                if (_live is { } live && IsTableLocked(blockIndex))
-                {
-                    int place = (int)Math.Min(offset, TableRowsLocked(live, blockIndex).TextTotal - 1);
-                    TableRowsRead read = RowsOfRangeLocked(live, blockIndex, place, place, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
-                    return ParagraphLooksLocked(read.Table.XmlOf(read.Table.Paragraphs[read.Table.ParagraphAt(place - read.TextStart)]));
-                }
-                string xml = CurrentBlockXmlLocked(blockIndex).TrimStart();
-                if (IsTableLocked(blockIndex))
-                {
-                    DocxTableText table = DocxTableText.Read(xml);
-                    xml = table.XmlOf(table.Paragraphs[table.ParagraphAt(Math.Min(offset, table.Text.Length))]);
-                }
-                return ParagraphLooksLocked(xml);
-            }
+            try { return ParagraphLooksAtLocked(blockIndex, offset); }
             finally { _releasableFile?.Release(); }
         }
+    }
+
+    private DocxParagraphLooks ParagraphLooksAtLocked(int blockIndex, int offset)
+    {
+        ThrowUnlessParagraphOrTable(blockIndex);
+        // (once the document is edited its rows are known or read once: a caret moved about in the table then reads its row)
+        if (_live is { } live && IsTableLocked(blockIndex))
+        {
+            int place = (int)Math.Min(offset, TableRowsLocked(live, blockIndex).TextTotal - 1);
+            TableRowsRead read = RowsOfRangeLocked(live, blockIndex, place, place, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
+            return ParagraphLooksLocked(read.Table.XmlOf(read.Table.Paragraphs[read.Table.ParagraphAt(place - read.TextStart)]));
+        }
+        string xml = CurrentBlockXmlLocked(blockIndex).TrimStart();
+        if (IsTableLocked(blockIndex))
+        {
+            DocxTableText table = DocxTableText.Read(xml);
+            xml = table.XmlOf(table.Paragraphs[table.ParagraphAt(Math.Min(offset, table.Text.Length))]);
+        }
+        return ParagraphLooksLocked(xml);
     }
 
     /// <summary>The resolved look of one paragraph's XML (a body, cell or note paragraph).</summary>

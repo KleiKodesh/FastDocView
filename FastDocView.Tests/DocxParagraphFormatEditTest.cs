@@ -17,6 +17,7 @@ public static class DocxParagraphFormatEditTest
         RunXmlChecks();
         RunCharacterUnitIndentChecks();
         RunIndentStepChecks();
+        RunToggleChecks();
         RunDocumentChecks();
     }
 
@@ -362,6 +363,85 @@ public static class DocxParagraphFormatEditTest
             foreach (string list in new[] { "bullet:\u2022", "number:decimal:%1.", "none" }) document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { List = list }, 0, 4));
             string got = System.Text.RegularExpressions.Regex.Match(document.BlockXml(0), "<w:pPr>.*?</w:pPr>").Value;
             TestReport.Check(got == System.Text.RegularExpressions.Regex.Match(P(wanted), "<w:pPr>.*?</w:pPr>").Value, $"{held}: bullets, numbers, then no list: the text back where it began: {got}");
+        }
+    }
+
+    /// <summary>A button's press decided in the edit: LibreOffice's SelectionHasBullet / SelectionHasNumber for lists, the first paragraph for the rest; replayed from the journal the same.</summary>
+    private static void RunToggleChecks()
+    {
+        var policy = new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory };
+        // o: bullet, n: number, p: plain, each with text; O, N, P: the same, empty
+        foreach ((string range, string toggle, bool isOff) in new[]
+        {
+            ("p", "bullet", false), ("o", "bullet", true), ("n", "bullet", false), ("o", "number", false), ("n", "number", true), ("n", "list", true), ("o", "list", true), ("p", "list", false),
+            ("oo", "bullet", true), ("op", "bullet", false), ("po", "bullet", false), ("oPo", "bullet", true), ("Po", "bullet", true), ("oP", "bullet", true), ("Pp", "bullet", false), ("O", "bullet", true),
+            ("OP", "bullet", true), ("on", "bullet", false), ("on", "list", true), ("onp", "list", false), ("P", "number", false),
+        })
+        {
+            string path = DocxFormatEditTest.WritePackage($"toggle-{string.Concat(range.Select(c => (int)c))}-{toggle}-v1.docx", "",
+                string.Concat(range.Select(c => char.IsUpper(c) ? "<w:p/>" : "<w:p><w:r><w:t>text</w:t></w:r></w:p>")) + "<w:p><w:r><w:t>after</w:t></w:r></w:p>");
+            string journals = path + "-journals";
+            if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+            string list = toggle == "number" ? "continue:number:decimal:%1." : "bullet:\u2022", got, before;
+            int last = range.Length - 1;
+            string Kinds(DocxWindowedDocument held) => string.Concat(range.Select((_, i) => held.ParagraphLooks(i).ListKind switch { "bullet" => 'o', "number" => 'n', _ => 'p' }));
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, policy))
+            {
+                document.ScanAhead(int.MaxValue);
+                document.AttachJournal(journals);
+                for (int i = 0; i <= last; i++)
+                    if (char.ToLowerInvariant(range[i]) is ('o' or 'n') and var kind) document.ApplyParagraphEdit(i, new DocxParagraphSetFormat(i, new DocxParagraphFormat { List = kind == 'o' ? "bullet:\u2022" : "number:decimal:%1." }));
+                before = Kinds(document);
+                document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(last, new DocxParagraphFormat { List = list, Toggle = toggle }));
+                got = Kinds(document);
+                document.FlushJournalToDisk();
+                document.Undo();
+                bool isBack = Kinds(document) == before;
+                document.Redo();
+                TestReport.Check(isBack && Kinds(document) == got, $"{range}: {toggle} pressed, undone and redone");
+                document.FlushJournalToDisk();
+            }
+            string wanted = new(isOff ? 'p' : toggle == "number" ? 'n' : 'o', range.Length);
+            using DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy);
+            recovered.ScanAhead(int.MaxValue);
+            recovered.AttachJournal(journals);
+            TestReport.Check(got == wanted && Kinds(recovered) == got, $"{range}: {toggle} pressed: {got} (wanted {wanted}), from the journal {Kinds(recovered)}");
+        }
+
+        string body = "<w:p><w:pPr><w:bidi/></w:pPr><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two</w:t></w:r></w:p>";
+        using DocxWindowedDocument pressed = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("toggle-looks-v1.docx", "", body), policy);
+        pressed.ScanAhead(int.MaxValue);
+        void Press(int first, int end, DocxParagraphFormat format) => pressed.ApplyParagraphEdit(first, new DocxParagraphSetFormat(end, format));
+        string Look(int block) => pressed.ParagraphLooks(block) is var look ? $"{string.Join(",", look.Borders)} {look.SpaceBefore} {look.SpaceAfter} {look.Alignment}" : "";
+        void Is(string wanted, string what) => TestReport.Check($"{Look(0)}; {Look(1)}" == wanted, $"{what}: {Look(0)}; {Look(1)} (wanted {wanted})");
+        var bottom = new DocxParagraphFormat { Borders = "bottom+", Toggle = "borders" };
+        var outside = new DocxParagraphFormat { Borders = "top+,bottom+,left+,right+", Toggle = "borders" };
+        Press(1, 1, bottom); Is(" 0 0 left; bottom 0 0 left", "a border on");
+        Press(0, 1, bottom); Is("bottom 0 0 left; bottom 0 0 left", "the first paragraph has none: on both");
+        Press(0, 1, outside); Is("top,bottom,left,right 0 0 left; top,bottom,left,right 0 0 left", "a side missing: the outside border on");
+        Press(0, 1, outside); Is(" 0 0 left;  0 0 left", "every side there: all off");
+        var before240 = new DocxParagraphFormat { SpaceBefore = 240, Toggle = "spaceBefore" };
+        var after240 = new DocxParagraphFormat { SpaceAfter = 240, Toggle = "spaceAfter" };
+        Press(0, 0, before240); Press(0, 1, after240); Is(" 240 240 left;  0 240 left", "space added");
+        Press(0, 1, before240); Press(1, 1, after240); Is(" 0 240 left;  0 0 left", "space taken away by the first paragraph's");
+        Press(0, 1, new DocxParagraphFormat { Alignment = "visualLeft" }); Is(" 0 240 right;  0 0 right", "Align Left from a right-to-left paragraph");
+        Press(1, 1, new DocxParagraphFormat { Alignment = "visualLeft" }); Is(" 0 240 right;  0 0 left", "Align Left in a left-to-right paragraph");
+
+        // in a table: by the cell paragraph the range begins in
+        string cell(string text, string properties) => $"<w:tc><w:p>{properties}<w:r><w:t>{text}</w:t></w:r></w:p></w:tc>";
+        using DocxWindowedDocument cells = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("toggle-table-v1.docx", "",
+            $"<w:tbl><w:tr>{cell("one", "")}{cell("two", "<w:pPr><w:spacing w:before=\"240\"/></w:pPr>")}</w:tr></w:tbl><w:p/>"), policy);
+        cells.ScanAhead(int.MaxValue);
+        string Spaces() => $"{cells.ParagraphLooks(0, 1).SpaceBefore} {cells.ParagraphLooks(0, 5).SpaceBefore}";
+        cells.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, before240, 5, 5));
+        TestReport.Check(Spaces() == "0 0", $"a cell's space pressed in it: taken away: {Spaces()}");
+        cells.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, before240, 1, 1));
+        TestReport.Check(Spaces() == "240 0", $"the cell before: added, the other stays: {Spaces()}");
+        foreach (DocxParagraphFormat wrong in new[] { new DocxParagraphFormat { Toggle = "bullet" }, new DocxParagraphFormat { List = "none", Toggle = "list" }, new DocxParagraphFormat { Borders = "top+", Toggle = "other" } })
+        {
+            bool isRefused = false;
+            try { Press(0, 0, wrong); } catch (ArgumentException) { isRefused = true; }
+            TestReport.Check(isRefused, $"refused: {wrong.Encode()}");
         }
     }
 
