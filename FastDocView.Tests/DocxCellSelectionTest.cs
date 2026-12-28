@@ -203,16 +203,26 @@ public static class DocxCellSelectionTest
     private static void RunMuchText()
     {
         var wrong = new List<string>();
-        foreach ((string to, int lines, bool isRefused) in new[] { ("i", 11_111, false), ("i", 11_112, true), ("a", 100_001, false) })
+        void Case(string what, string to, bool isRefused, Func<DocxWindowedDocument, int, DocxParagraphEdit> edit)
         {
             using DocxWindowedDocument document = Open(Table(Row(Cell(P("a")), Cell(P("b")), Cell(P("c"))), Row(Cell(P("d")), Cell(P("e")), Cell(P("f"))), Row(Cell(P("g")), Cell(P("h")), Cell(P("i")))) + P("z"));
             string before = document.BlockXmlForTest(0);
             DocxEditRefusal? refused = null;
-            try { document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 0, At(document, to) + (to == "a" ? 1 : 0), [.. Enumerable.Repeat("t", lines)])); }
+            try { document.ApplyParagraphEdit(0, edit(document, At(document, to) + (to == "a" ? 1 : 0))); }
             catch (DocxEditRefusedException refusal) { refused = refusal.Reason; }
-            if (refused != (isRefused ? DocxEditRefusal.TooMuchPasted : null) || (document.BlockXmlForTest(0) == before) != isRefused) wrong.Add($"{lines} to {to}: {refused}");
+            if (refused != (isRefused ? DocxEditRefusal.TooMuchPasted : null) || (document.BlockXmlForTest(0) == before) != isRefused) wrong.Add($"{what} to {to}: {refused}");
         }
-        TestReport.Check(wrong.Count == 0, $"text of many lines over cells: 99,999 paragraphs go in, 100,008 do not and nothing changes, 100,001 into one cell do {string.Join("; ", wrong)}");
+        DocxPastedBlock Line() => new(new DocxPastedParagraph([new DocxPastedRun("t", null)]));
+        DocxPastedTable Rows(int rows) => new([.. Enumerable.Range(0, rows).Select(_ => new DocxPastedRow([Pasted("x"), Pasted("y"), Pasted("z")]))]);
+        foreach ((string to, int lines, bool isRefused) in new[] { ("i", 11_111, false), ("i", 11_112, true), ("a", 100_001, false) })
+        {
+            Case($"{lines} lines", to, isRefused, (_, end) => new DocxParagraphReplaceRange(0, 0, end, [.. Enumerable.Repeat("t", lines)]));
+            Case($"a cell of {lines} paragraphs", to, isRefused, (_, end) => new DocxPasteTable(0, 0, end, new DocxPastedTable([new DocxPastedRow([new DocxPastedCell([.. Enumerable.Repeat(0, lines).Select(_ => Line())])])])));
+        }
+        // a line, 3,703 rows of three and the paragraph after them: 11,111
+        foreach ((string to, int rows, bool isRefused) in new[] { ("i", 3_703, false), ("i", 3_704, true), ("a", 33_334, false) })
+            Case($"a line and {rows} rows", to, isRefused, (_, end) => new DocxPasteBlocks(0, 0, end, [Line(), new DocxPastedBlock(null, Rows(rows))]));
+        TestReport.Check(wrong.Count == 0, $"lines, a copied cell of many paragraphs and a copy with a table over nine cells: 99,999 paragraphs go in, more do not and nothing changes, over 100,000 into one cell do {string.Join("; ", wrong)}");
     }
 
     /// <summary>The ends of a tracked move and of tracked custom XML, in cells and paragraphs that go: one whose other end stays, stays; both go together (Word: scripts/word-cells-marks-probe.ps1, run).</summary>
@@ -456,6 +466,8 @@ public static class DocxCellSelectionTest
         Check("cells of a table in a cell", nested, document => Typed(document, "aa", "cc", "X"), "2+2: 8+2:X");
         Check("rows added in a table in a cell", nested, document => new DocxPasteTable(At(document, "ee"), 0, At(document, "ee"), new DocxPastedTable([new DocxPastedRow([Pasted("X")]), new DocxPastedRow([Pasted("Y")])])), "14+2:X 19+0:|Y|<");
         Check("a cell with a table in it, between text", nested, document => Typed(document, "o", "r", ""), "0+1: 1+20: 24+1:");
+        Check("text of one cell over a whole table in it", nested, document => new DocxParagraphReplaceRange(0, 0, At(document, "p") + 1, ["X"]), "0+1:X 2+2: 5+2: 8+2: 11+2: 14+2: 17+2: 20+1:");
+        Check("the same typed", nested, document => new DocxParagraphReplaceText(0, At(document, "p") + 1, "X"), "0+1:X 2+2: 5+2: 8+2: 11+2: 14+2: 17+2: 20+1:");
         string first = Table(Row(Cell(two + P("p")), Cell(P("q"))), Row(Cell(P("r")), Cell(P("s"))));      // aa|bb|cc|dd|ee|ff|p|q|r|s
         Check("a cell that begins with a table, which stays", first, document => Typed(document, "p", "r", ""), "0+2: 3+2: 6+2: 9+2: 12+2: 15+2: 18+1: 22+1:");
     }

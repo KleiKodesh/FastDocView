@@ -88,22 +88,33 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>
-    /// The most paragraphs that text of several lines pasted into several cells may make. OURS: LibreOffice has no limit and puts it into each (run: 3,000 lines over 10 cells, 2.7 s; 12,000 not done after three minutes);
+    /// The most paragraphs that what is pasted into several selected cells may make, those of its tables too (<see cref="ThrowIfTooMuch"/>). OURS: LibreOffice has no limit and puts it into each (run: 3,000 lines over 10 cells, 2.7 s; 12,000 not done after three minutes);
     /// 130,000 over 10 took 7 s here, and a page draws a table whole.
     /// </summary>
     internal const int MostParagraphsIntoCells = 100_000;
 
+    /// <summary>The one check of <see cref="MostParagraphsIntoCells"/>, before anything is made: <paramref name="made"/> is what each cell filled gets. As many paragraphs as cells are never too many: each had one.</summary>
+    private static void ThrowIfTooMuch(IEnumerable<int> made)
+    {
+        long all = 0;
+        int cells = 0;
+        foreach (int one in made)
+        {
+            all += one;
+            if (++cells > 1 && all > cells && all > MostParagraphsIntoCells) throw new DocxEditRefusedException($"More than {MostParagraphsIntoCells} paragraphs into the selected cells: too much for one table.", DocxEditRefusal.TooMuchPasted);
+        }
+    }
+
     /// <summary>
     /// Every selected cell emptied (eddel.cxx SwEditShell::DeleteSel goes over the boxes), <paramref name="lines"/> put into <paramref name="target"/>, or <paramref name="intoEach"/> of them
-    /// that is drawn (pasted text); the place after them in the target, and the table read again.
+    /// that is drawn (pasted text, and with it <paramref name="tables"/>, which <paramref name="formatNew"/> puts between the lines); the place after them in the target, and the table read again.
     /// One paragraph is left in a cell, with its first one's properties, and the look of its first text for what is typed there. A table the cell begins with stays, emptied the same way,
     /// before that paragraph; what else is in the cell goes. A cell merged into the one above is emptied with the rest.
     /// </summary>
     public static (string Xml, int CaretOffset, DocxTableText Made) ReplaceCells(DocxTableText table, SelectedCells cells, DocxTableText.Cell target, IReadOnlyList<string> lines, bool intoEach, Action<DocxTableText.Cell, List<string>, int>? formatNew,
-        Func<string, string>? afterEnd)
+        Func<string, string>? afterEnd, IEnumerable<DocxPastedTable>? tables = null)
     {
-        if (intoEach && lines.Count > 1 && cells.Cells.Count(cell => cell.IsDrawn) is > 1 and int filled && (long)filled * lines.Count > MostParagraphsIntoCells)
-            throw new DocxEditRefusedException($"{lines.Count} lines into each of {filled} cells: too much for one table.", DocxEditRefusal.TooMuchPasted);
+        if (intoEach) ThrowIfTooMuch(Enumerable.Repeat(lines.Count + (tables?.Sum(table => table.ParagraphsMade) ?? 0), cells.Cells.Count(cell => cell.IsDrawn)));
         // every cell is taken apart before one is filled: a cell that refuses leaves no list or style of the others behind
         List<CellContent> apart = [.. cells.Cells.Select(cell => TakenApart(ContentOf(table, cell), table.Prefix, keepsTable: true))];
         var replacements = new List<(int start, int end, string xml)>();

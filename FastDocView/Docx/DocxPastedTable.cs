@@ -112,6 +112,9 @@ public sealed record DocxPastedTable(DocxPastedRow[] Rows)
     /// <summary>Its paragraphs, those of tables in it too.</summary>
     internal IEnumerable<DocxPastedParagraph> Paragraphs() => Rows.SelectMany(row => row.Cells).SelectMany(cell => cell.Content)
         .SelectMany(block => block.Table is { } inner ? inner.Paragraphs() : [block.Paragraph!]);
+
+    /// <summary>How many paragraphs it is in a document.</summary>
+    internal int ParagraphsMade => Rows.Sum(row => row.Cells.Sum(cell => cell.ParagraphsMade));
 }
 
 /// <param name="Before">Columns left out before its first cell (cells copied from a table with edges not above one another).</param>
@@ -125,6 +128,10 @@ public sealed record DocxPastedRow(DocxPastedCell[] Cells, int Before = 0)
 /// <param name="IsCovered">The cell above goes down over it: it holds its place among the others and has nothing in it.</param>
 public sealed record DocxPastedCell(DocxPastedBlock[] Content, int Span = 1, bool IsCovered = false)
 {
+    /// <summary>How many paragraphs a cell with its content has: one stands after each table that no paragraph follows, and in a cell of nothing (<see cref="DocxTableEditor.PastedContent"/>).</summary>
+    internal int ParagraphsMade => IsCovered || Content.Length == 0 ? 1
+        : Content.Select((block, i) => block.Table is { } inner ? inner.ParagraphsMade + (i + 1 < Content.Length && Content[i + 1].Table is null ? 0 : 1) : 1).Sum();
+
     /// <summary>Its w:tcPr (<see cref="DocxPastedTable.Properties"/>).</summary>
     public string? Properties { get; init; }
 }

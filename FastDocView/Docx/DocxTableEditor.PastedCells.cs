@@ -80,7 +80,9 @@ internal static partial class DocxTableEditor
             if (rows.Count == 0 || !ReferenceEquals(rows[rows.Count - 1].Item1, cell.Row)) rows.Add((cell.Row, []));
             rows[rows.Count - 1].Item2.Add(cell);
         }
-        string edited = Filled(table, Placed(rows, null, source, out _), look);
+        List<(DocxTableText.Cell Cell, DocxPastedCell Source)> placed = Placed(rows, null, source, out _);
+        ThrowIfTooMuch(placed.Select(place => place.Source.ParagraphsMade));
+        string edited = Filled(table, placed, look);
         (DocxTableText.Cell point, DocxTableText.Cell mark) = pointIsStart ? (cells.First, cells.Last) : (cells.Last, cells.First);
         (int[] places, DocxTableText made) = PlacesInCells(edited, inner.Start, [(inner.Rows.IndexOf(point.Row), point.Column), (inner.Rows.IndexOf(mark.Row), mark.Column)]);
         return new PastedCells(edited, made, places[0], places[1]);

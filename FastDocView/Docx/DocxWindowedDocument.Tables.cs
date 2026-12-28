@@ -149,11 +149,13 @@ public sealed partial class DocxWindowedDocument
 
     private static DocxCellsTextChange[]? TextChangesOf(TableRowsRead read, DocxTableText made) => DocxTableEditor.TextChanges(read.Table, made, read.TextStart)?.ToArray();
 
-    /// <summary>The same for an edit from one place to another: in one cell, that one change.</summary>
+    /// <summary>The same for an edit from one place to another: in one cell, no other cell's text between them (a table in it, whose marks stay), that one change.</summary>
     private static DocxCellsTextChange[]? TextChangesOf(DocxTableText table, DocxTableText made, int textStart, int from, int to)
     {
         to = Math.Min(to, table.Text.Length);
-        bool isInCell = ReferenceEquals(table.Paragraphs[table.ParagraphAt(from)].Cell, table.Paragraphs[table.ParagraphAt(to)].Cell);
+        int first = table.ParagraphAt(from), last = table.ParagraphAt(to), next = first + 1;
+        while (next <= last && ReferenceEquals(table.Paragraphs[next].Cell, table.Paragraphs[first].Cell)) next++;
+        bool isInCell = next > last;
         return DocxTableEditor.TextChanges(table, made, textStart, isInCell ? (from, to) : null)?.ToArray();
     }
 
@@ -616,7 +618,8 @@ public sealed partial class DocxWindowedDocument
         if (blocks is not null)
         {
             DocxPastedBlocks parts = blocks.At(isAtStart: true);
-            (string filled, int end, DocxTableText full) = DocxTableEditor.ReplaceCells(read.Table, cells, target, parts.Lines, intoEach: true, (cell, made, at) => PutBlocksLocked(made, at, parts, blocks, read.Table, cell, followsTable: false, isFirst: DocxTableEditor.IsFirstCell(cell)), null);
+            (string filled, int end, DocxTableText full) = DocxTableEditor.ReplaceCells(read.Table, cells, target, parts.Lines, intoEach: true, (cell, made, at) => PutBlocksLocked(made, at, parts, blocks, read.Table, cell, followsTable: false, isFirst: DocxTableEditor.IsFirstCell(cell)), null,
+                parts.Tables.Select(put => put.Table));
             return (read, filled, read.TextStart + end - (parts.Lines.Sum(line => line.Length) + parts.Lines.Length - 1) + blocks.CaretInTable, full, null);
         }
         bool isPaste = pasted is not null || !IsDeleteOrEnter(lines);
