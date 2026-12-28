@@ -1174,8 +1174,8 @@ public sealed partial class DocxWindowedDocument
         private void AddOtherCount(int block, List<byte[]> held, byte[][] made, JoinedSlot? batch)
         {
             int most = Math.Min(held.Count, made.Length), first = 0, last = 0;
-            while (first < most && DocxTextOnlyChanges.OnlyTextsDiffer(held[first], made[first], out _)) first++;
-            while (last < most - first && DocxTextOnlyChanges.OnlyTextsDiffer(held[held.Count - 1 - last], made[made.Length - 1 - last], out _)) last++;
+            while (first < most && _texts.IsTextChange(held[first], made[first])) first++;
+            while (last < most - first && _texts.IsTextChange(held[held.Count - 1 - last], made[made.Length - 1 - last])) last++;
             // blank paragraphs that go after one that stays
             int gone = held.Count - first - last;
             if (first > 0 && first + last == made.Length && block + first + gone < _tree.BlockCount && held.Skip(first).Take(gone).All(paragraph => LeavesNothing(paragraph)) && _texts.AreBlank(block + first, gone))
@@ -1429,6 +1429,13 @@ public sealed partial class DocxWindowedDocument
         }
 
         private DocxBodyBlockScanner Scanned(byte[] bytes) => document.ScanBlocksAlone(bytes, 0, bytes.Length)!;
+
+        /// <summary>
+        /// Whether <see cref="Add"/> tells the block by its text alone: also when runs came or went, as with new text behind a bookmark's end that stands last (a book has hundreds of
+        /// those, and each told as a block that became another one made the index be read anew from the body, a scan of all of it).
+        /// </summary>
+        public bool IsTextChange(byte[] before, byte[] after) =>
+            DocxTextOnlyChanges.OnlyTextsDiffer(before, after, out _) || HaveSameFacts(Scanned(before), Scanned(after), isRecounted: false) && HaveSameSection(before, after);
 
         public void Add(int block, byte[] before, byte[] after)
         {
