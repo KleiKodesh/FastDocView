@@ -1,0 +1,53 @@
+[margin-top:4pt;margin-bottom:8pt] v -> 4/8 4/8 0/0
+[margin-top:4pt;margin-bottom:8pt] k -> 4/0 4/0 0/0
+[mso-margin-bottom-alt:8pt] v -> 0/8 0/8 0/0
+[mso-margin-bottom-alt:8pt] k -> 0/0 0/0 0/0
+[margin-bottom:8pt;mso-margin-bottom-alt:8pt] v -> 0/8 0/8 0/0
+[margin-bottom:8pt;mso-margin-bottom-alt:8pt] k -> 0/0 0/0 0/0
+[mso-para-margin-bottom:8pt] v -> 0/8 0/8 0/0
+[mso-para-margin-bottom:8pt] k -> 0/0 0/0 0/0
+[margin-bottom:8pt;mso-para-margin-bottom:8pt] v -> 0/8 0/8 0/0
+[margin-bottom:8pt;mso-para-margin-bottom:8pt] k -> 0/0 0/0 0/0
+[margin:4pt 0pt 8pt 0pt] v -> 4/8 4/8 0/0
+[margin:4pt 0pt 8pt 0pt] k -> 4/0 4/0 0/0
+[margin-bottom:8pt;mso-list:l0 level1 lfo1] v -> 0/8 0/8 0/0
+[margin-bottom:8pt;mso-list:l0 level1 lfo1] k -> 0/0 0/0 0/0
+[margin-bottom:8pt;mso-add-space:auto] v -> 0/8 0/8 0/0
+[margin-bottom:8pt;mso-add-space:auto] k -> 0/0 0/0 0/0
+[padding-bottom:8pt] v -> 0/0 0/0 0/0
+[padding-bottom:8pt] k -> 0/0 0/0 0/0
+Word itself
+
+Application                         : System.__ComObject
+Creator                             : 1297307460
+Parent                              : System.__ComObject
+NameLocal                           : List Paragraph
+BaseStyle                           : System.__ComObject
+Description                         : Indent:    Left:  0.5", Don't add space between paragraphs of the same style, Style: Show in the Styles gallery, Priority: 35    Based on: Normal
+Type                                : 1
+BuiltIn                             : True
+NextParagraphStyle                  : System.__ComObject
+InUse                               : True
+Shading                             : System.__ComObject
+Borders                             : System.__ComObject
+ParagraphFormat                     : System.__ComObject
+Font                                : System.__ComObject
+Frame                               : System.__ComObject
+LanguageID                          : 1033
+AutomaticallyUpdate                 : False
+ListTemplate                        : 
+ListLevelNumber                     : 0
+LanguageIDFarEast                   : 1033
+Hidden                              : False
+NoProofing                          : 0
+LinkStyle                           : System.__ComObject
+Visibility                          : False
+NoSpaceBetweenParagraphsOfSameStyle : True
+Table                               : 
+Locked                              : False
+Priority                            : 35
+UnhideWhenUsed                      : False
+QuickStyle                          : True
+Linked                              : False
+
+<!--StartFragment--> <p class=MsoListParagraphCxSpFirst style='text-indent:-.25in;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-bidi-font-family:Aptos;mso-bidi-theme-font:minor-latin'><span style='mso-list:Ignore'>1.<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>ab<o:p></o:p></p> <p class=MsoListParagraphCxSpMiddle style='margin-top:4.0pt;margin-right:0in; margin-bottom:0in;margin-left:.5in;mso-add-space:auto;text-indent:-.25in; mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-bidi-font-family: Aptos;mso-bidi-theme-font:minor-latin'><span style='mso-list:Ignore'>2.<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>cd<o:p></o:p></p> <p class=MsoListParagraphCxSpLast style='margin-bottom:0in;mso-add-space:auto; text-indent:-.25in;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-bidi-font-family:Aptos;mso-bidi-theme-font:minor-latin'><span style='mso-list:Ignore'>3.<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>ef<o:p></o:p></p> <!--EndFragment--> </body> </html> 
