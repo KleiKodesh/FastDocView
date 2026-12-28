@@ -250,6 +250,12 @@ internal sealed partial class DocxLiveBody
 
     private readonly int[] _maxNoteIdSeen = new int[2];
 
+    /// <summary>The lists and styles the document names, or named at any time in this history, without having them.</summary>
+    public DocxNamedIds NamedIds { get; } = new();
+
+    /// <summary>Those of the headers, footers and comments are among <see cref="NamedIds"/>.</summary>
+    public bool AreNamedIdsWhole { get; set; }
+
     /// <summary>The change the next <see cref="Undo"/> takes back (null: none).</summary>
     public Splice? NextUndo => Next(_undo);
 

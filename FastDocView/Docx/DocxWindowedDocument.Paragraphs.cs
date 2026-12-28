@@ -291,11 +291,11 @@ public sealed partial class DocxWindowedDocument
                 && _parts.Numbering.LevelOf(listAbove, abstractId, 0) is { } first && (first.Format, first.Text) == levels[0]) return listAbove;
         }
         DocxNumberingDefinitions numbering = _parts.Numbering;
-        (int maxNum, int maxAbstract) = numbering.MaxIds;
-        (XElement abstractNum, XElement num) = DocxParagraphLists.Definition(spec, maxNum + 1, maxAbstract + 1, newFrom ?? 1);
+        (int numId, int newAbstractId) = FreeListIdsLocked();
+        (XElement abstractNum, XElement num) = DocxParagraphLists.Definition(spec, numId, newAbstractId, newFrom ?? 1);
         numbering.Add(abstractNum, num);
         _addedLists.Add((abstractNum, num));
-        return _formatListNumIds[spec] = maxNum + 1;
+        return _formatListNumIds[spec] = numId;
     }
 
     /// <summary>The number (not bullet) list the paragraph is an item of, by its own w:numPr or its style's; null for none.</summary>

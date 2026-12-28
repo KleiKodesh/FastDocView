@@ -31,6 +31,7 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
     private readonly DocxIncrementalNotesPart? _footnotes;
     private readonly DocxIncrementalNotesPart? _endnotes;
     private bool _isBodyScanned;
+    private readonly Func<DocxNotesPartIndex?, DocxNotesPartIndex?, DocxNamedIds> _namedWithoutDefinition;
     private string? _rootOpenTag;
 
     public ZipEntryLocation BodyEntry { get; }
@@ -59,6 +60,7 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
         _scanner = new DocxBodyBlockScanner(labeller, parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
         _anchors = new DocxIndexAnchorRecorder(_scanner);
         _package = package;
+        _namedWithoutDefinition = (inFootnotes, inEndnotes) => DocxRandomAccessIndexBuilder.NamedWithoutDefinition(parts, _scanner, inFootnotes, inEndnotes);
         _createSectionScanner = () => new DocxBodyBlockScanner(parts.CreateListLabeller(), parts.Styles.HeadingLevelOf, parts.Compatibility, parts.HeaderFooterPartOf);
         _footnotes = footnotes is null ? null : new DocxIncrementalNotesPart(package, footnotes, checkpointSpanBytes);
         _endnotes = endnotes is null ? null : new DocxIncrementalNotesPart(package, endnotes, checkpointSpanBytes);
@@ -122,7 +124,8 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
         DocxNotesPartIndex? endnotesPart = _endnotes?.Complete();
         _progress?.Report(new WordDocumentIndexProgress(_totalBytes, _totalBytes, _scanner.BlockStartOffsets.Count));
         CompletedIndex = DocxRandomAccessIndexBuilder.CreateIndex(_sourceLength, _sourceLastWriteTicksUtc, BodyEntry, _scanner,
-                                                                  _bodyCursor.Checkpoints, _anchors, footnotesPart, endnotesPart);
+                                                                  _bodyCursor.Checkpoints, _anchors, footnotesPart, endnotesPart)
+            .WithNamed(_namedWithoutDefinition(footnotesPart, endnotesPart));
         return CompletedIndex;
     }
 
