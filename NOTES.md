@@ -8042,6 +8042,24 @@ The body's own section (`w:sectPr`) is its last block, and `DocxBlockSpans.Find`
 spans whose list items it changed (`ReadListRunsBefore`). In the book, `\n+` after an undo: 106 to 155 ms of the 560 to 750 it took (Linux). Now the bytes tell; there, where the number of blocks alone would let through tags that do
 not match, the places are held against the pairing by depth (`AreSameByDepth`, the last batch only). Test: `--replace-line-ends` counts the blocks asked of the index (12,016 before, 0 now).
 
+Tried and not taken (2026-12-28), to make a run's work for the collector less: its buffers allocated not cleared and not moved, groups of paragraphs made several in a task, a match alone keeping its worker's array.
+Turns on a Linux machine gave the first one some of `\n+` (566 and 491 ms, wide spread), the others nothing. In one Windows run beside master (52280481450, six rounds in turned order, EditSpeed) it gave nothing: 50,000 words 190.7 and
+193.8 ms, 30,000 matches over paragraph ends 77.8 and 77.7. (That book is smaller than the Linux one: 50,000 and 60,000 paragraphs, not 123,007.)
+
+Beside Monaco, the same text on the same machine (0.58, its own find widget's Replace All, a CPU profile of it): it shows the change after 470 ms, about 40 of them to find and make the text (`_largeReplaceAll`), 190 for the edit
+(`pushEditOperations`), 110 to write the undo step (`pushStackElement`), 40 for the view, 40 to search again. Ours, without the page: 566. We write each changed paragraph's XML whole, 99 MB in all, and the step holds it.
+
+Tried and dropped (2026-12-28): a changed paragraph keeps its old bytes by reference, only what is new is written. The same bytes after 1 and 10 runs; on the book, Linux, two runs each, today's way and that one:
+`\n+` 351 to 398 and 475 to 534 ms, at the tenth run after one another 308 to 397 and 1,327 to 1,354, its undo 15 and 380, pieces 1,768 and 1,140,047; held after the first 91 and 44 MB, after the tenth 974 and 686. A word: 185 and 215 ms,
+undo 11 and 37, 46 and 21 MB a run. The pieces pile up, and each run, undo and redo walks them. VS Code does not let them: past 1,000 edits the whole span is written anew as one (pieceTreeTextBuffer.ts `_reduceOperations`,
+`_toSingleEditOperation`), in chunks of 65,535 (`createNewPieces`). So does ours.
+
+What an undo step holds. VS Code: the old text and the new of the whole span, two bytes a character each (textChange.ts `write`; `applyEdits` makes the undo from the reduced operation): for this book's 15.9 million characters about 64 MB,
+by count, not measured. No limit on an open file's steps or bytes (undoRedoService.ts `ResourceEditStack.pushElement`; editStack.ts): the 20 MB of modelService.ts `MAX_MEMORY_FOR_CLOSED_FILES_UNDO_STACK` are closed files' (`_onWillDispose`), and
+textModel.ts' large-file limits (20 MB, 300,000 lines) turn off tokens, not undo. Ours: 46 MB for a word, 97 for `\n+` (the new paragraphs' XML, UTF-8; the old ones are the file's or the step's before), no limit either.
+
+**Fault, not mended yet: the page asks for all weights (435 KB) and all sections (735 KB) again after a Replace All** (run 52255853309), work by the size of the document, beside the rows it waits for.
+
 A picture that is a paragraph's last is a character, so new text for the paragraph's end stands behind it (`DocxParagraphEditor.RunAtEnd`, "A paragraph's end" below): where the end stayed, it was put before it, and the journal, replayed, put it behind.
 A match over a section's end is left also where a content control stands before it and a bookmark after it (was: neither made nor counted).
 
