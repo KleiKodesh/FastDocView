@@ -1,0 +1,60 @@
+================ CASE w-caps-fitshape
+Word 16.0 build 16.0.17932, process 7188
+  gtextUNICODE = EXAMPLE ONLY
+  gtextFont = Arial Black
+  fGtext = 1
+  gtextFKern = 1
+  gtextFStretch = 1
+  gtextFBestFit = 1
+CASE w-caps-fitshape made
+================ CASE w-caps-nofit
+  gtextUNICODE = EXAMPLE ONLY
+  gtextFont = Arial Black
+  fGtext = 1
+  gtextFKern = 1
+  gtextFStretch = 0
+  gtextFBestFit = 1
+CASE w-caps-nofit made
+================ CASE w-caps-trim
+  gtextUNICODE = EXAMPLE ONLY
+  gtextFont = Arial Black
+  fGtext = 1
+  gtextFKern = 1
+  gtextFStretch = 1
+  gtextFShrinkFit = 1
+  gtextFBestFit = 1
+CASE w-caps-trim made
+================ CASE w-caps
+  gtextUNICODE = EXAMPLE ONLY
+  gtextFont = Arial Black
+  fGtext = 1
+  gtextFKern = 1
+  gtextFStretch = 1
+  gtextFBestFit = 1
+CASE w-caps made
+================ CASE w-two-nofit
+  gtextUNICODE = FIRST LINE\'0dSECOND
+  gtextFont = Arial Black
+  fGtext = 1
+  gtextFKern = 1
+  gtextFStretch = 0
+  gtextFBestFit = 1
+CASE w-two-nofit made
+================ CASE w-two-trim
+  gtextUNICODE = FIRST LINE\'0dSECOND
+  gtextFont = Arial Black
+  fGtext = 1
+  gtextFKern = 1
+  gtextFStretch = 1
+  gtextFShrinkFit = 1
+  gtextFBestFit = 1
+CASE w-two-trim made
+================ CASE w-two
+  gtextUNICODE = FIRST LINE\'0dSECOND
+  gtextFont = Arial Black
+  fGtext = 1
+  gtextFKern = 1
+  gtextFStretch = 1
+  gtextFBestFit = 1
+CASE w-two made
+CASES made 7 of 7
