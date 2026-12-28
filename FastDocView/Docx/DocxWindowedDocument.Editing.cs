@@ -2324,7 +2324,7 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>For tests: the bytes edits wrote into the live body's buffers so far.</summary>
-    internal long BytesWrittenForTest { get { lock (_readLock) return _live?.Tree.BytesWrittenForTest ?? 0; } }
+    internal long BytesWrittenForTest { get { lock (_readLock) return _live?.Tree.BytesWritten ?? 0; } }
 
     /// <summary>For tests: the bytes the last change (top of the undo stack) took out and put in; (0, 0) when none.</summary>
     internal (long Removed, long Inserted) LastChangeBytesForTest

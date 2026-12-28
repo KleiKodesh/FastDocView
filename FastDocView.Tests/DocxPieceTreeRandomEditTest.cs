@@ -175,11 +175,11 @@ public static class DocxPieceTreeRandomEditTest
         if (node.Piece.Length <= 0) error ??= "empty piece left in the tree";
         // the piece's cached block counts against its buffer (VS Code: lineFeedCnt against getLineFeedCnt)
         DocxPieceTree.Piece piece = node.Piece;
-        DocxPieceBuffer buffer = tree.BufferOf(piece);
+        DocxPieceBuffer buffer = piece.Buffer;
         int firstStart = buffer.StartsBefore(piece.Start), firstEnd = buffer.EndsAtOrBefore(piece.Start);
         if (piece.FirstStart != firstStart || piece.StartCount != buffer.StartsBefore(piece.End) - firstStart
             || piece.FirstEnd != firstEnd || piece.EndCount != buffer.EndsAtOrBefore(piece.End) - firstEnd)
-            error ??= $"piece block counts stale (buffer {piece.BufferIndex}, {piece.Start}..{piece.End})";
+            error ??= $"piece block counts stale ({buffer.GetType().Name}, {piece.Start}..{piece.End})";
         if (node.Color == DocxPieceTree.NodeColor.Red
             && (node.Left.Color == DocxPieceTree.NodeColor.Red || node.Right.Color == DocxPieceTree.NodeColor.Red))
             error ??= "red node with a red child";
@@ -245,6 +245,79 @@ public static class DocxPieceTreeRandomEditTest
         string text = System.Text.Encoding.UTF8.GetString(tree.Read(0, tree.Length));
         TestReport.Check(failed && afterFailure == "<w:p>abone</w:p>" && text == "<w:p>abcone</w:p>",
                          $"the failed change is undone and the next append reads only its own bytes ({text})");
+    }
+
+    /// <summary>
+    /// What a change wrote lives as long as something can read it: it goes once its step was dropped, but not while a state to go back to holds the step
+    /// (a replay that takes a half made step back), nor while the body shows it though a failed undo dropped the history.
+    /// </summary>
+    public static void RunFreedBuffers()
+    {
+        TestReport.Step("Docx live body: what a dropped step wrote is freed, and only then");
+        const string body = "<w:p>one</w:p><w:p>two</w:p><w:p>three</w:p>";
+        static DocxLiveBody NewBody()
+        {
+            byte[] bytes = System.Text.Encoding.UTF8.GetBytes(body);
+            return new DocxLiveBody(bytes, new FixedBlocks([0, 14, 28], [14, 28, bytes.Length]), _ => [0]);
+        }
+        static string Big(char letter) => "<w:p>" + new string(letter, 3 * DocxPieceTree.AverageBufferSize) + "</w:p>";
+        static string Text(DocxLiveBody live) => live.ReadString(0, live.Length);
+        // the buffers of the step just made, not held by the caller's frame
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static WeakReference[] Replace(DocxLiveBody live, char letter)
+        {
+            live.Replace(14, 28, Big(letter), 1);
+            return live.NextUndo!.Value.Inserted.Pieces.Select(piece => new WeakReference(piece.Buffer)).ToArray();
+        }
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static void Small(DocxLiveBody live, string text) => live.Replace(0, 14, $"<w:p>{text}</w:p>", 0);
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static void Undo(DocxLiveBody live) => live.Undo();
+        static int Alive(WeakReference[] buffers)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            return buffers.Count(buffer => buffer.IsAlive);
+        }
+
+        DocxLiveBody live = NewBody();
+        WeakReference[] written = Replace(live, 'a');
+        int all = written.Length, made = Alive(written);
+        Undo(live);
+        int undone = Alive(written);
+        Small(live, "x");
+        int cleared = Alive(written);       // (the redo comes back when the change's journal record cannot be written)
+        Small(live, "y");
+        int dropped = Alive(written);
+        TestReport.Check(all >= 3 && made == all && undone == all && cleared == all && dropped == 0,
+                         $"of {all} buffers there are {made} after the change, {undone} after its undo, {cleared} after the next change, {dropped} after the one after it");
+        GC.KeepAlive(live);
+
+        // a step of the journal whose second change does not apply: its first dropped the redo, the state before it brings it back
+        live = NewBody();
+        written = Replace(live, 'b');
+        Undo(live);
+        DocxLiveBody.State before = live.Snapshot();
+        live.BeginStep();
+        live.DropRedo();
+        Small(live, "half");
+        int held = Alive(written);
+        live.Restore(before);
+        live.Redo();
+        TestReport.Check(held == all && Text(live) == $"<w:p>one</w:p>{Big('b')}<w:p>three</w:p>", "a step taken back brings the redo it dropped back whole");
+
+        // an undo that fails drops the history (VS Code _onError); the body still shows what those steps wrote
+        live = NewBody();
+        Replace(live, 'c');
+        Small(live, "last");
+        string shown = Text(live);
+        live.Tree.FailAfterDeleteForTest = () => throw new InvalidOperationException("test failure");
+        bool failed = false;
+        try { live.Undo(); } catch (InvalidOperationException) { failed = true; }
+        live.Tree.FailAfterDeleteForTest = null;
+        Alive([]);
+        TestReport.Check(failed && !live.CanUndo && !live.CanRedo && Text(live) == shown, "a failed undo drops the history, and the body reads as before it");
     }
 
     /// <summary>

@@ -6634,7 +6634,7 @@ Ours differs because the document is not held in memory: a step names bytes, and
   journal never reads it. Limit 1 GB; past it, or on a full disk, the save goes on and `TakeEditHistory` gives null: the host tells the user.
 - A held document that grew over the limit writes what its steps need of its old text out the same way when the saved copy takes the history
   over. That can be much more than the document ever was: every text its steps took out.
-- A step waiting on the stack knows only the buffers it reads (`DocxCarriedBuffers`), never the body it came from: with a reference to that,
+- A step waiting on the stack knows only the buffers it reads and a mark for the saved body (`DocxSavedBodyMark`), never the body it came from: with a reference to that,
   each autosave kept one more closed document in memory.
 - A save with nothing edited since the last one hands the waiting history on as it is.
 - Cost: no step's bytes are read but text newly gone. `DocxUndoAcrossSaveTest` prints it: 20 edits and a save, 200 times, on 50,000 paragraphs.
@@ -7442,7 +7442,25 @@ headings, bookmarks, fields, SEQ, sections, tables, tracked insertions, text box
 breaks stay as they were (`KeepsSections`); that is checked wherever the tests check the tree's bounds.
 
 Held after the step, the book: about 3 MB more than before (which blocks changed and by how much, 12 bytes a block; the blank ones' places; their records until a save). It is bounded by the paragraphs changed. The step as a whole
-holds 84-112 MB there, as before it: the new paragraphs' bytes. They stay when it is undone and another Replace All takes its place, until a save or the document closes, as VS Code's buffers do.
+holds 84-112 MB there, as before it: the new paragraphs' bytes. They go when nothing can read them any more, below.
+
+**What a dropped step wrote is freed (2026-12-28).** VS Code's pieces name their buffer by number, and its list of buffers only grows (pieceTreeBase.ts `_buffers.push`): what a Replace All wrote stays after it is undone and
+another takes its place. LibreOffice deletes what a step took out with the step (undel.cxx `SwUndoDelete::~SwUndoDelete`: `Delete` in the undo's nodes array). Ours: a piece names the buffer itself (`DocxPieceTree.Piece.Buffer`) and there is no list, so a buffer
+lives as long as a tree, an undo step, a state to go back to or a snapshot reads it, and the collector does the rest; nothing decides that a buffer is no longer needed. A carried step's place in the saved body, which no
+document has opened yet, is a mark (`DocxSavedBodyMark`) that is exchanged for the body when the step is next, and says so when read before.
+
+Held, MB, the book, ten rounds of Replace All, undo, redo, undo on one open document; after each round's Replace All:
+
+| | before | now |
+| --- | --- | --- |
+| `\n+` to `x\n` | 160, 258, 353, 447 ... 1,014 | 160, 258, 259, 259 ... 259 |
+| `(.)\n(.)` to `$1x\n$2` | 147, 237, 321, 405 ... 909 | 147, 236, 238, 238 ... 238 |
+| a plain word | 84, 129, 172, 215 ... 472 | 84, 129, 129, 129 ... 129 |
+
+Two steps' text and not one: the redo a change drops comes back when the change's journal record cannot be written (`RestoreClearedRedo`), so it is kept until the change after it. The change buffer is one and is not freed (typing and
+inserts up to 64 KB each), as VS Code's. Times and pauses are the same within what the rounds differ: Replace All, its undo and redo, and 20,000 letters and Enters typed in the middle of the book (`--typing-time`: a letter 0.82 ms as
+opened, 0.68 after a Replace All, before and now).
+Test: `--piece-tree` (`RunFreedBuffers`: freed only once dropped; a step of the journal taken back; an undo that fails), `--undo-across-save`.
 
 A look for a tag in an edit's blocks (`DocxPieceRun.IndexOf`) took a window of 64 KB each time, however few the blocks; now one of their size, from the pool. The book, `\n+`: undo 52 MB allocated before, 21 now, redo 55 and 25.
 
