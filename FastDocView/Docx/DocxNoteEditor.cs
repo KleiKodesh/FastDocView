@@ -399,12 +399,30 @@ public static class DocxNoteEditor
         return xml.Append($"</w:{element}>").ToString();
     }
 
-    /// <summary>The note's own paragraphs (its direct children: a table's are not among them), each one's place in the note's XML.</summary>
+    /// <summary>The element a story edited by these editors is: a note, or a header / footer part's.</summary>
+    internal static bool IsStoryRoot(DocxEditXmlTag tag) => tag.LocalName is "footnote" or "endnote" or "hdr" or "ftr";
+
+    /// <summary>
+    /// The note's own paragraphs (its direct children: a table's are not among them), each one's place in the note's XML. Of a header or footer
+    /// all that stand in no other paragraph, those in its tables and content controls too: headers are often laid out in a table.
+    /// </summary>
     internal static List<(int start, int end)> ParagraphSpans(string noteXml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(noteXml);
-        int root = tags.FindIndex(tag => tag.LocalName is "footnote" or "endnote" && tag.Kind == DocxEditXmlTagKind.Open);
+        int root = tags.FindIndex(tag => IsStoryRoot(tag) && tag.Kind == DocxEditXmlTagKind.Open);
         if (root < 0) return [];
+        if (tags[root].LocalName is "hdr" or "ftr")
+        {
+            var spans = new List<(int start, int end)>();
+            for (int i = root + 1; i < tags.Count; i++)
+            {
+                if (tags[i].LocalName != "p" || tags[i].Prefix != tags[root].Prefix || tags[i].Kind == DocxEditXmlTagKind.Close) continue;
+                int close = DocxEditXmlTags.CloseOf(tags, i);
+                spans.Add((tags[i].Start, tags[close].End));
+                i = close;
+            }
+            return spans;
+        }
         return DocxEditXmlTags.ChildrenOf(tags, root).Where(child => tags[child].LocalName == "p")
             .Select(child => (tags[child].Start, tags[DocxEditXmlTags.CloseOf(tags, child)].End)).ToList();
     }
@@ -426,6 +444,63 @@ public static class DocxNoteEditor
         }).ToArray();
     }
 
+    /// <summary>Whether nothing lies between the paragraphs <paramref name="first"/>..<paramref name="last"/>: no table, no cell's or content control's edge, no mark.</summary>
+    internal static bool AreTogether(string noteXml, List<(int start, int end)> spans, int first, int last)
+    {
+        for (int i = first + 1; i <= last && i < spans.Count; i++)
+            if (!string.IsNullOrWhiteSpace(noteXml.Substring(spans[i - 1].end, spans[i].start - spans[i - 1].end))) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// The paragraphs <paramref name="first"/>..<paramref name="last"/> each as <paramref name="edit"/> makes it, one for one; what lies between stays. A header's over cells and
+    /// content controls too; a note's tables have their paragraphs not among a note's, so it is refused there.
+    /// </summary>
+    internal static string EditEach(string noteXml, int first, int last, Func<IReadOnlyList<string>, IReadOnlyList<string>> edit)
+    {
+        List<(int start, int end)> spans = ParagraphSpans(noteXml);
+        if (first < 0 || last < first || last >= spans.Count) throw new DocxEditRefusedException($"The note has no paragraphs {first} to {last}.");
+        if (!IsHeaderFooter(noteXml) && !AreTogether(noteXml, spans, first, last)) throw new DocxEditRefusedException("Something that is not text lies between the note's paragraphs.");
+        List<(int start, int end)> taken = spans.GetRange(first, last - first + 1);
+        IReadOnlyList<string> edited = edit(taken.ConvertAll(span => noteXml.Substring(span.start, span.end - span.start)));
+        return DocxTableEditor.Splice(noteXml, [.. taken.Select((span, i) => (span.start, span.end, edited[i]))]);
+    }
+
+    /// <summary>Whether the story is a header or a footer, no note.</summary>
+    internal static bool IsHeaderFooter(string storyXml) => DocxEditXmlTags.Read(storyXml).Find(IsStoryRoot) is { LocalName: "hdr" or "ftr" };
+
+    /// <summary>
+    /// For each of the paragraphs <paramref name="first"/>..<paramref name="last"/> the cell it is in and the outermost table around that (their places in the XML; -1: none),
+    /// and whether it is the header's own: in no table and no content control.
+    /// </summary>
+    internal static List<(int Cell, int Table, bool IsOwn)> PlacesOf(string storyXml, List<(int start, int end)> spans, int first, int last)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(storyXml);
+        int root = tags.FindIndex(IsStoryRoot);
+        var open = new List<(int Close, bool IsCell, bool IsTable)>();
+        var places = new List<(int Cell, int Table, bool IsOwn)>();
+        var starts = new List<int>();
+        for (int i = root + 1, paragraph = first; i < tags.Count && paragraph <= last; i++)
+        {
+            if (tags[i].Kind == DocxEditXmlTagKind.Close) continue;
+            while (open.Count > 0 && open[open.Count - 1].Close < i) { open.RemoveAt(open.Count - 1); starts.RemoveAt(starts.Count - 1); }
+            if (tags[i].Start == spans[paragraph].start)
+            {
+                int cell = open.FindLastIndex(one => one.IsCell), table = open.FindIndex(one => one.IsTable);
+                places.Add((cell < 0 ? -1 : starts[cell], table < 0 ? -1 : starts[table], open.Count == 0));
+                paragraph++;
+                i = DocxEditXmlTags.CloseOf(tags, i);
+            }
+            else if (tags[i].Kind == DocxEditXmlTagKind.Open)
+            {
+                if (tags[i].LocalName == "p") { i = DocxEditXmlTags.CloseOf(tags, i); continue; }
+                open.Add((DocxEditXmlTags.CloseOf(tags, i), tags[i].LocalName == "tc", tags[i].LocalName == "tbl"));
+                starts.Add(tags[i].Start);
+            }
+        }
+        return places;
+    }
+
     /// <summary>
     /// The note with the paragraphs <paramref name="first"/>..<paramref name="last"/> changed by <paramref name="edit"/>; refused when
     /// the note has no such paragraphs, or anything but paragraphs lies between them.
@@ -434,13 +509,8 @@ public static class DocxNoteEditor
     {
         List<(int start, int end)> spans = ParagraphSpans(noteXml);
         if (first < 0 || last < first || last >= spans.Count) throw new DocxEditRefusedException($"The note has no paragraphs {first} to {last}.");
-        var paragraphs = new List<string>(last - first + 1);
-        for (int i = first; i <= last; i++)
-        {
-            if (i > first && !string.IsNullOrWhiteSpace(noteXml.Substring(spans[i - 1].end, spans[i].start - spans[i - 1].end)))
-                throw new DocxEditRefusedException("Something that is not text lies between the note's paragraphs.");
-            paragraphs.Add(noteXml.Substring(spans[i].start, spans[i].end - spans[i].start));
-        }
+        if (!AreTogether(noteXml, spans, first, last)) throw new DocxEditRefusedException("Something that is not text lies between the note's paragraphs.");
+        List<string> paragraphs = spans.GetRange(first, last - first + 1).ConvertAll(span => noteXml.Substring(span.start, span.end - span.start));
         return noteXml.Substring(0, spans[first].start) + string.Concat(edit(paragraphs)) + noteXml.Substring(spans[last].end);
     }
 
@@ -448,12 +518,13 @@ public static class DocxNoteEditor
     /// The text range of the note's paragraphs replaced (<see cref="DocxParagraphEditor.ReplaceRange"/>), the note's own mark kept out
     /// of it: the mark has no length, so text typed or a paragraph split at the note's start would go into its superscript run or before it.
     /// </summary>
-    internal static IReadOnlyList<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items = default)
+    /// <param name="afterEnd">As <see cref="DocxParagraphEditor"/>'s: a paragraph split off at another's end, in its next style.</param>
+    internal static IReadOnlyList<string> ReplaceRange(IReadOnlyList<string> paragraphs, int offset, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items = default, Func<string, string>? afterEnd = null)
     {
         string gaps = "";
         (string first, string mark) = WithoutOwnMark(paragraphs[0]);
-        if (mark.Length == 0) return DocxParagraphEditor.ReplaceRange(paragraphs, ref gaps, offset, endOffset, lines, false, false, null, items);
-        List<string> edited = DocxParagraphEditor.ReplaceRange([first, .. paragraphs.Skip(1)], ref gaps, offset, endOffset, lines, false, false, null, items);
+        if (mark.Length == 0) return DocxParagraphEditor.ReplaceRange(paragraphs, ref gaps, offset, endOffset, lines, false, false, afterEnd, items);
+        List<string> edited = DocxParagraphEditor.ReplaceRange([first, .. paragraphs.Skip(1)], ref gaps, offset, endOffset, lines, false, false, afterEnd, items);
         edited[0] = WithOwnMark(edited[0], mark);
         return edited;
     }

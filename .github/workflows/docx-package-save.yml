@@ -64,6 +64,7 @@ on:
       - 'scripts/word-edit-fidelity.ps1'
       - 'test-data/word-edit-fidelity/**'
       - 'scripts/word-indent-check.ps1'
+      - 'scripts/word-headers-check.ps1'
       - 'FastDocView/Docx/DocxTextDirection.cs'
       - 'FastDocView.Tests/DocxTextDirectionTest.cs'
       - 'scripts/word-text-direction-check.ps1'
@@ -595,6 +596,12 @@ jobs:
         timeout-minutes: 20
         shell: pwsh
         run: ./scripts/beside.ps1 -Wait scripts/install-libreoffice.ps1 -Minutes 19
+
+      - name: Word and LibreOffice show the headers and footers made and edited, on every page (first, odd and even, three sections, page breaks)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./scripts/word-headers-check.ps1
 
       - name: LibreOffice opens the saved package
         shell: pwsh
