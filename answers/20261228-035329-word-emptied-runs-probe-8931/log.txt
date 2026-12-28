@@ -1,0 +1,6 @@
+================ CASE comment mark
+Word 16.0 build 16.0.17932, process 4020
+  the style Comment Reference of 8 pt: typed 8 pt, character style 'Comment Reference'  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:commentRangeStart w:id="0"/><w:commentRangeEnd w:id="0"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="0"/></w:r><w:r><w:rPr></w:rPr><w:t>x</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+  the style Comment Reference of 9 pt: typed 9 pt, character style 'Comment Reference'  <w:p><w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:pPr><w:r><w:rPr></w:rPr><w:t>ab</w:t></w:r><w:commentRangeStart w:id="0"/><w:commentRangeEnd w:id="0"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="0"/></w:r><w:r><w:rPr></w:rPr><w:t>x</w:t></w:r><w:r><w:rPr><w:sz w:val="28"/></w:rPr><w:t>cd</w:t></w:r></w:p>
+CASE comment mark made
+CASES made 1 of 1
