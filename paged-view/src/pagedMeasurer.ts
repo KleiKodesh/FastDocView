@@ -4,8 +4,8 @@ import type { PageGeometry } from './pagedGeometry'
 import { pageGeometry, sectionIndexAt } from './pagedGeometry'
 import { alignColumns, PagedTableRows, type TableColumns } from './pagedTableRows'
 import { runPast, textNodes, type TextRun } from './pagedText'
-import { containerOf, fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, objectPlaces, type ObjectPlace, OUT_OF_FLOW, removeFloatDrawing, unitsPerPixel } from './pagedFloats'
-import { isObjectBesideText, BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, lastFreeRow, movedRow, ownRows, placeOffset, repeatHeader, rowKeeps, spanJoints, spanningCells, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart } from './pagedFlow'
+import { fillColumnsThatGoOn, containerOf, fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, objectPlaces, type ObjectPlace, OUT_OF_FLOW, removeFloatDrawing, unitsPerPixel } from './pagedFloats'
+import { isObjectBesideText, isTextOffset, BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, lastFreeRow, movedRow, ownRows, placeOffset, repeatHeader, rowKeeps, spanJoints, spanningCells, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart } from './pagedFlow'
 
 /**
  * The room between two pages' columns, px. Half of it belongs to the column on each side (columnsLeft): 22 inches, Word's widest
@@ -47,6 +47,11 @@ export interface MeasuredPass {
   withoutHeaderRows?: PageStart
   /** The first page (in `starts`) that ends before the line of a floating object that does not fit there (pagedFloats.ts). 0: it ends so in this flow; a later one: only in a flow that begins with it. */
   floatCut?: number
+  /**
+   * The first page after this one (its place in `starts`) that begins a pass of its own: one that a section of columns with objects ends on, balanced there (fillColumnsThatGoOn), or one that begins
+   * where no text does, in a paragraph beside objects: what those left free on it differs when the page is laid out alone, as it is drawn.
+   */
+  ownCut?: number
   /** Footnote references per column (page), in DOM order; columns without any are absent. */
   footnotes: Map<number, MeasuredNoteReference[]>
   /** All of the pass's blocks fitted: every start is a complete page. Otherwise the last start begins the next pass. */
@@ -253,7 +258,10 @@ export class PagedMeasurer {
     const pitch = geometry.bodyWidth + COLUMN_GAP
     const columnOf = (rect: DOMRect) => Math.max(0, this.columnAt(rect, boxLeft, pitch))
     const columns = { of: (rect: DOMRect) => columnOf(this.unzoomed(rect)), perPixel: this.cssZoom, units: this.unitsPerPixel() }
+    const filled = fillColumnsThatGoOn(box, columns)
     const cut = fitFloats(box, bodyHeight, columns, part => this.decorate(part))
+    // the page each of them ends on
+    const filledTo = filled.map(wrapper => Math.max(0, ...[...wrapper.querySelectorAll<HTMLElement>('.paged-block')].slice(-1).flatMap(block => [...this.rectsOf(block)].filter(rect => rect.height > 0).map(columnOf))))
 
     this.objects = objectPlaces(box, columns).map(place => ({ ...place, top: place.top / this.cssZoom, bottom: place.bottom / this.cssZoom }))
 
@@ -397,11 +405,13 @@ export class PagedMeasurer {
       if ((rect.width > 0 || rect.height > 0) && columnOf(rect) === column - 1) lastColumnUsed = Math.max(lastColumnUsed, Math.min(bodyHeight, rect.bottom - boxTop))
     // (a page that hands a row on ends there: the row went with the text after the table, and that text's object is on the next page too)
     const isEndedByRow = handedOn !== null && cut === startColumns.at(-2)
+    const isBelowObjects = ({ block, offset }: PageStart) => !isTextOffset(offset) && flow.find(one => Number(one.dataset.block) === block)?.classList.contains('paged-beside') === true
+    const alone = [...filledTo.map(at => startColumns.indexOf(at)), starts.findIndex((one, i) => i > 0 && isBelowObjects(one))].filter(at => at > 0), ownCut = alone.length > 0 ? Math.min(...alone) : undefined
     const floatCut = cut !== null && !isEndedByRow && cut < column && startColumns.includes(cut) ? startColumns.indexOf(cut) : undefined
     const second = starts[1], isStuck = start.repeatsHeader === true && second !== undefined && compareStarts(second, start) <= 0
     const withoutHeaderRows = isStuck ? { ...start, y0: start.y0 > 0 ? start.y0 : this.rowTopAt(start, flow[0]!, sections, geometry) } : undefined
     if (withoutHeaderRows) delete withoutHeaderRows.repeatsHeader
-    const pass: MeasuredPass = { starts, withoutHeaderRows, floatCut, footnotes, isComplete, undecidedAt, besideKept, trailingBlanks, milliseconds: performance.now() - began,
+    const pass: MeasuredPass = { starts, withoutHeaderRows, floatCut, ownCut, footnotes, isComplete, undecidedAt, besideKept, trailingBlanks, milliseconds: performance.now() - began,
       laidOutHeight: Math.max(0, column - 1) * bodyHeight + lastColumnUsed + start.y0, laidOutColumnsHeight: column * bodyHeight + start.y0 }
     this.shown = pass
     this.split = null

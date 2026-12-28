@@ -194,12 +194,15 @@ export const PAGED_FLOW_CSS = `
 .paged-story [style*="--text-through:behind"] { z-index: -1; }
 .paged-cut-rest { display: flow-root; overflow-y: clip; overflow-x: visible; }
 .paged-repeated-header { margin-bottom: 0 !important; }
-/* Columns that begin beside an object: beside it where all of them have room, else below it, as a table; never narrower (no room at all: columns 0 wide, the last off the page). LibreOffice
-   24.2.7 keeps them where they begin, as wide, and the text of each goes round the object (measured): a named difference (NOTES.md). */
-.paged-columns { column-fill: balance; min-width: 100%; }
+/* Columns that begin beside an object stand beside it, narrower, while each has room for text (buildFlow's min-width), else below it. LibreOffice 24.2.7 keeps them where they begin, as wide,
+   and the text of each goes round the object (measured): a named difference (NOTES.md). */
+.paged-columns { column-fill: balance; }
 .paged-endnotes-separator { height: 18px; position: relative; }
 .paged-endnotes-separator::after { content: ''; position: absolute; top: 60%; inset-inline-start: 0; width: 144px; border-top: 1px solid currentColor; }
 .paged-columns.paged-columns-unbalanced { column-fill: auto; }
+/* Columns the flow ends in go on past its last page, with nothing: Chromium (131, 147) sends the whole box to the next page beside an object where all that is left of it fits there, and cuts it where more
+   follows, so a page would begin elsewhere by how many blocks its flow holds. */
+.paged-columns.paged-columns-unbalanced:last-child::after { content: ''; display: block; height: calc(var(--paged-body-height) * var(--paged-columns)); }
 `
 
 let areRowsMisplaced: boolean | undefined                    // of the browser: the same in every window
@@ -504,7 +507,9 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
         columnsWrapper.className = 'paged-columns' + (columns.isBalanced ? '' : ' paged-columns-unbalanced') + (breaksPage ? ' paged-new-page' : '')
         columnsWrapper.dir = columns.isRightToLeft ? 'rtl' : 'ltr'
         columnsWrapper.style.columnCount = String(columns.count)
+        columnsWrapper.style.setProperty('--paged-columns', String(columns.count))
         columnsWrapper.style.columnGap = `${columns.gap}px`
+        columnsWrapper.style.minWidth = `min(100%, ${columns.count * LEAST_TEXT_WIDTH + (columns.count - 1) * columns.gap}px)`
         if (columns.hasSeparator) columnsWrapper.style.columnRule = '1px solid currentColor'
         columnsSection = sectionIndex
         put(columnsWrapper)
@@ -562,6 +567,8 @@ function beginsWithBreak(block: HTMLElement): boolean {
   return true
 }
 
+/** The least room beside an object for text to go there (px): LibreOffice's TEXT_MIN, 1134 twips (txtfly.cxx SwTextFly::GetSurroundForTextWrap). */
+const LEAST_TEXT_WIDTH = 1134 / 15
 /** A paragraph with nothing in it that stands in a line: no text, at most its objects (and names: a bookmark's place). Marked places round them (an edited page) change nothing. */
 const isWithoutLine = (root: HTMLElement) => /^(P|H[1-6])$/.test(root.tagName) && [...root.childNodes].every(takesNoLine)
 const takesNoLine = (node: Node): boolean => node instanceof Element

@@ -995,6 +995,7 @@ export class PagedLayout {
       let cut = this.ownLayoutAt(geometry, pass.starts, numbers, pageCount)
       // a page that ends before a floating object's line: the first one does so in this flow, a later one in a pass of its own
       if (pass.floatCut !== undefined) cut = Math.min(cut, Math.max(1, pass.floatCut))
+      if (pass.ownCut !== undefined) cut = Math.min(cut, pass.ownCut)
       const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
       if (firstNotePage === 0) {
         // the note page alone: its text only shrinks below what the full-height layout put on it, so the blocks up to the

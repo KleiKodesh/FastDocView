@@ -9025,6 +9025,7 @@ test-data/paged-float: clicks, arrows, selections, copied text, find marks. `pla
 Of the 931 documents of layout-corpus.txt 14 begin a page elsewhere than without it (Chromium 147, one machine, both trees): 60316.docx (15 pages, now 1), tdf122607_leerzeile.odt and
 tdf135595_HFtableWrap_c12.docx (2, now 1) have LibreOffice's number now, tdf133437.rtf 7, not 24 (LibreOffice 3), TCI-TN65GP-DDRHDLL-partial.rtf 2, not 4 (1), testWORD_2006ml.doc 9, not 10 (7); no letter more is lost.
 One is further: Bug61268.doc 125, not 126 (138): a drawing we show as "[image]" stands beside the object before it, in LibreOffice the drawing itself is too wide for that and goes to the next page.
+Those are EMF and WMF drawings, about 60: `DocBinaryPictures.Locate` tells PNG and JPEG alone, so they stand there as a word, without their size. In 60316.docx a box that LibreOffice puts at the left, outside the text, stands inside the column here.
 Of 86 test files with such an object 65 have LibreOffice's number of pages as before, 5 came to it, 4 nearer, 12 as far as before, none further (Chromium 147).
 
 Named differences:
@@ -9033,8 +9034,9 @@ Named differences:
 - B. An indent beside an object at the left counts from the page's side, as in Word; in LibreOffice from the object's.
 - C. A bordered paragraph: its border runs behind the object, as in LibreOffice; Word draws it round the text's part.
 - D. Two objects of one paragraph at one side stand side by side, as in Word's modes to 14; in LibreOffice and Word's mode 15 one over the other.
-- E. Columns that begin beside an object begin below it (`.paged-columns`, min-width). LibreOffice 24.2.7 lets them begin where they are, as wide, and the text of each goes round the object (measured: a picture
-  200, 400 and 560 px wide at either side). They used to be narrower as a whole, below the object too: beside a wide one letter in a line, and with no room at all 0 wide, their words on no page (random document 280).
+- E. Columns that begin beside an object stand beside it, narrower as a whole down to their end, while each has 1134 twips (LibreOffice's TEXT_MIN, txtfly.cxx `SwTextFly::GetSurroundForTextWrap`), else below it (`buildFlow`, min-width).
+  LibreOffice 24.2.7 lets them begin where they are, as wide, and the text of each goes round the object (measured: a picture 200, 400 and 560 px wide at either side). Without the least width they stood beside
+  a wide one with one letter in a line, and with no room at all 0 wide, their words on no page (random document 280).
 - A tab's width goes by its line as it stands beside the objects in the end (`fitFloats`, settle): it was measured before an object was moved into its page (LibreOffice txttab.cxx `NewTabPortion`: by the line being
   formatted). An object placed on the page is drawn on one page, by the letters on either side of it where its line's place is at both pages' edge (`sideOfStart`; anchoredobject.cxx `FindAnchorCharFrame`): the boxes of
   testWORD_2006ml.doc and TCI-TN65GP-DDRHDLL-partial.rtf were on two. An upright line at the text's edge is 0 wide and was on none (tdf133437.rtf, 18 of its 285).
@@ -9070,6 +9072,19 @@ Found by a reviewer and by random edits with real pictures and shapes up to 1,00
 | words above the page's top (131) | a paragraph with a page break before was a context of its own, so what its object left over was a piece without lines | what a block holds after its own break begins a reach (`paged-after-break`) |
 | a kept page unlike a new one | drawn into at another height, Chromium leaves an object where it stood | the page is laid out from nothing before the decoration (`forgetLayout`) |
 | the text beside an object on both pages, on a screen at 125 % | the object is moved up by its line's place, which Chromium tells only to about a thousandth of a pixel far down the strip, and a length is cut to a whole layout unit (there 1/80 px): one unit too low, an object as high as its column does not fit it | reckoned in the browser's whole layout units (`lift`, `unitsPerPixel`; a page's scale by the whole units of its height) |
+| the same at 90 % | the object's width written as it was read, 559.99999 px, and cut to a unit less: a word fitted beside it on the page and not in the measurer | the width in whole units too |
+| an endless layout, the tab's memory full (131, 147) | Chromium never ends on a float lower than one layout unit after a high one that leaves no room at the page's foot, with a line after both; `lift` tried an object without height | tried with one unit, and one unit is left of an object lifted by all its height (`leastHeight`) |
+| words on no page: the page drawn otherwise than measured | the page sent its last line on before its objects were lifted, the measurer after | objects first in both (`fitPage`) |
+| an Enter lost the last page | a page that begins inside the paragraph: the letters before are hidden, and a hidden letter tells the place of the next shown one, so the next page began before this one | never before the pass's own start (`splitStart`) |
+| two columns: words on no page, other pages after an edit | a section whose end is in the flow is balanced, on a page that does not reach it filled; around such objects Chromium sets these differently | filled on every page but its last, which begins a pass of its own (`fillColumnsThatGoOn`, `ownCut`): LibreOffice sectfrm.cxx `SwSectionFrame::ToMaximize`, a section with a follow takes the page's height |
+| ... and by how many blocks follow | Chromium sends the box of columns whole to the next page where all that is left fits there, and cuts it where more follows | columns the flow ends in go on past it, with nothing (`.paged-columns-unbalanced:last-child::after`) |
+| words on two pages after a page that begins beside a paragraph's objects | laid out alone, as it is drawn, it has more room than in the flow of the page before | it begins a pass of its own (`ownCut`) |
+
+Check: keptPagesCheck "objects of a page's height", "hard documents beside objects" (eleven cases of a reviewer, and random documents in one and two columns with objects of 880 to 1,900 px, notes and right-to-left
+text: 70 of them, 20 wrong on master, 7 of those without end; none now, Chromium 131 and 147) and "beside high objects, random edits". Chromium 131 tells the letters of a paragraph that moved whole to the next page at
+the place it would have had, and paints them moved (random document 2004, margins): the check looks where a word is painted.
+Left: with notes in two columns a page can end elsewhere when the pass begins a page earlier (random document 202 with columns and notes, its edits: the page from 19:79 ends before block 24 when the pass begins at 15:14,
+at 28 when it begins with that page; older than this, no word lost). At 90 % an object 1/57 px off its fresh drawing (131, random edits 2107).
 
 Difference, until objects are moved up as LibreOffice does: an object lifted to the text area's foot lies over lines of its own page (three in the case tried); LibreOffice keeps it at its line, down to the paper's foot.
 Three objects at the column's left, of three paragraphs one after the other (scripts/make-object-cases.py `three-*`; Word 16.0.17932 through its API, LibreOffice 24.2.7, 2026-12-28). Aligned left or by an offset of 0: the same in both programs, only the mode decides:
