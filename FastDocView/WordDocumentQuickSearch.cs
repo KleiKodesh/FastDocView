@@ -472,8 +472,11 @@ public static class WordDocumentQuickSearch
 
             void CaptureHit(int end)
             {
+                int? readTo = fieldContext.CurrentBlock;
+                fieldContext.CurrentBlock = pendingHit;      // its text is read when the block after it has ended: a STYLEREF in it looks from itself
                 hits.Add(new WordDocumentQuickHit(pendingHit, -1, BlockText(rootOpenTag!, buffer, pendingHitStart, end - pendingHitStart, fieldContext, pendingDrawings, fileParts,
                                                                      indexScanner is null ? null : OpenFieldsAt(pendingHit))));
+                fieldContext.CurrentBlock = readTo;
                 pendingHit = -1;
                 pendingDrawings = null;
             }

@@ -553,6 +553,7 @@ public sealed partial class DocxWindowedDocument
                     (byte[] bytes, List<(int blockIndex, int start, int length)> blocks) = _blockReader.ReadBlockBytes(first, count);
                     foreach ((int current, int start, int length) in blocks)
                     {
+                        if (_blocks.BlockKindOf(current).IsControlEdge()) continue;      // a list goes on over it
                         string xml = WithShownFieldsLocked(current, Encoding.UTF8.GetString(bytes, start, length));
                         int from = current == block ? Math.Max(0, offset) : 0;
                         int to = current == endBlock ? Math.Max(from, endOffset) : int.MaxValue;
