@@ -395,10 +395,15 @@ public static class DocxCaretPlacesTest
             }
             // a note and a header
             int noted = Enumerable.Range(0, document.BlockCount).First(block => All(block).Contains("footnoteReference w:id=\"1\"", StringComparison.Ordinal));
-            document.ApplyParagraphEdit(noted, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, ["x"]) { PlacesBefore = 1, EndPlacesBefore = 1 }), new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, [""]) { PlacesBefore = 0, EndPlacesBefore = 1 })]));
+            document.ApplyParagraphEdit(noted, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, ["x"]) { PlacesBefore = 1, EndPlacesBefore = 1 }), new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, [""]) { PlacesBefore = 0, EndPlacesBefore = 1 }) { IsOfOneThing = true }]));
             document.ApplyParagraphEdit(0, new DocxEditHeaderFooter("word/header1.xml", [new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, ["x", "y"]) { PlacesBefore = 1, EndPlacesBefore = 1 })]));
             string headerNow = Placed(Letters(document.PartTextForTest("word/header1.xml")!));
             TestReport.Check(headerNow == "aSx\nyPb", $"in a header: {headerNow.Replace("\n", "/")}");
+            // one press where no such thing stands beside the caret: refused, nothing made
+            bool isRefused = false;
+            try { document.ApplyParagraphEdit(noted, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, [""]) { PlacesBefore = 5, EndPlacesBefore = 6 }) { IsOfOneThing = true }])); }
+            catch (DocxEditRefusedException) { isRefused = true; }
+            TestReport.Check(isRefused, "one press in a note beside nothing: refused");
             last = Blocks();
             while (document.CanUndo) document.Undo();
             bool isFirst = Blocks().SequenceEqual(first);

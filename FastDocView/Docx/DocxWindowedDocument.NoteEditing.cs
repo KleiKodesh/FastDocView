@@ -34,6 +34,8 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphReplaceRange range:
                 if (range.Lines.Length == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(step));      // as its journal record is read
                 DocxNoteFields.RefuseNotEdited(noteXml, step.Paragraph, range.EndBlock);
+                if (step.IsOfOneThing) DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, step.Paragraph, held => DocxRangeContent.Beside(held[0], range.Offset, range.PlacesBefore ?? 0, backward: false) == DocxThingBeside.Deleted ? held
+                    : throw new DocxEditRefusedException("What stands beside the caret holds text that is not edited."));
                 if (GoesOverBlocks(noteXml, step.Paragraph, range.EndBlock))
                     return HeaderRangeReplaced(noteXml, step.Paragraph, range.Offset, range.EndBlock, range.EndOffset, range.Lines, DocxRangePlaces.Of(range),
                         (made, offset) => DirectLinesLocked(made, offset, range.Lines, range.TypedBefore));
