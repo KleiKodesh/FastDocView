@@ -58,6 +58,9 @@ jobs:
       - name: Pages shown far apart
         if: ${{ !cancelled() }}
         run: node playwright/farPagesCheck.mjs
+      - name: Tab stops in level and turned text
+        if: ${{ !cancelled() }}
+        run: node playwright/tabsCheck.mjs
       # answers for the design of tables drawn by rows (docs/paged-view/TABLE-ROWS-DESIGN.md), not a check
       - name: What Chromium does with a table cut into parts
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}

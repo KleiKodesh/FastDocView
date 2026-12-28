@@ -141,7 +141,8 @@ internal sealed partial class DocxLiveBody
 {
     /// <summary>Everything of a history but its steps.</summary>
     internal readonly record struct CarriedState(long NextId, long SavedId, Dictionary<(WordDocumentNoteKind, int), string> Notes, Dictionary<string, string?> Styles,
-                                                 Dictionary<string, string?> StylesAtStart, Dictionary<string, string?> StylesInFile, int[] MaxNoteIdSeen);
+                                                 Dictionary<string, string?> StylesAtStart, Dictionary<string, string?> StylesInFile, int[] MaxNoteIdSeen,
+                                                 Dictionary<DocxPartKey, HeldPart> Parts);
 
     /// <summary>The tree's buffer over the body as opened (0 is the change buffer).</summary>
     internal const int BodyBuffer = 1;
@@ -363,19 +364,19 @@ internal sealed partial class DocxLiveBody
     }
 
     /// <summary>The rest of the history put with its steps, once the save is done (<see cref="MarkSaved"/>).</summary>
-    public void CompleteCarried(DocxCarriedHistory carried) => CompleteCarried(carried, _savedId, new(_stylesInFile, StringComparer.Ordinal));
+    public void CompleteCarried(DocxCarriedHistory carried) => CompleteCarried(carried, _savedId, new(_stylesInFile, StringComparer.Ordinal), new(_parts));
 
     /// <summary><see cref="CompleteCarried(DocxCarriedHistory)"/> for a copy written of this body as it stands: the copy is saved at this step (as <see cref="MarkSaved"/>), this document is not.</summary>
     public void CompleteCopied(DocxCarriedHistory carried)
     {
         var inFile = new Dictionary<string, string?>(_stylesInFile, StringComparer.Ordinal);
         foreach (KeyValuePair<string, string?> style in _styles) inFile[style.Key] = style.Value;
-        CompleteCarried(carried, TopId, inFile);
+        CompleteCarried(carried, TopId, inFile, PartsAsSaved());
     }
 
-    private void CompleteCarried(DocxCarriedHistory carried, long savedId, Dictionary<string, string?> stylesInFile) =>
+    private void CompleteCarried(DocxCarriedHistory carried, long savedId, Dictionary<string, string?> stylesInFile, Dictionary<DocxPartKey, HeldPart> parts) =>
         carried.State = new CarriedState(_nextId, savedId, new(_notes), new(_styles, StringComparer.Ordinal), new(_stylesAtStart, StringComparer.Ordinal),
-                                         stylesInFile, (int[])_maxNoteIdSeen.Clone());
+                                         stylesInFile, (int[])_maxNoteIdSeen.Clone(), parts);
 
     /// <summary>
     /// Takes over a history (this body: the saved one, no change made yet): its steps read this body and the buffers it brought. All its
@@ -394,6 +395,8 @@ internal sealed partial class DocxLiveBody
         _nextId = state.NextId;
         _savedId = state.SavedId;
         _notes = new(state.Notes);
+        _parts = new(state.Parts);
+        _partOfRelationship = null;
         _styles = new(state.Styles, StringComparer.Ordinal);
         foreach (KeyValuePair<string, string?> style in state.StylesAtStart) _stylesAtStart[style.Key] = style.Value;
         foreach (KeyValuePair<string, string?> style in state.StylesInFile) _stylesInFile[style.Key] = style.Value;

@@ -224,7 +224,8 @@ public static class DocxUndoRangeTest
     {
         string path = WriteDocument($"undo-range-random-{seed}-v2.docx", 160, contextual);
         string journals = Fresh("undo-range-random-journals");
-        var random = new Random(seed);
+        Random random = new(seed), stepRandom = new(seed + 1);
+        int severalPlaces = 0;
         bool big = true;
         int undos = 0, wide = 0, saves = 0, carried = 0, needlesslyWide = 0, needlesslyWhole = 0;
         var wholeNames = new SortedDictionary<string, int>();
@@ -241,6 +242,23 @@ public static class DocxUndoRangeTest
                     int block = random.Next(document.BlockCount), end = Math.Min(document.BlockCount - 1, block + random.Next(5));
                     DocxParagraphEdit edit = RandomEdit(random, block, end, i);
                     WordDocumentBlockHtml[] drawnBefore = Drawn(document);
+                    if (stepRandom.Next(4) == 0)
+                    {
+                        // one step over several places
+                        var places = new List<(int First, int Last, string Xml)>();
+                        for (int at = stepRandom.Next(40); at < document.BlockCount - 3 && places.Count < 4; at += 1 + stepRandom.Next(60))
+                        {
+                            int last = at + stepRandom.Next(3);
+                            if (!Enumerable.Range(at, last - at + 1).Any(one => document.BlockXml(one).Contains("sectPr")))
+                                places.Add((at, last, string.Concat(Enumerable.Range(0, 1 + stepRandom.Next(3)).Select(_ => StepBlock(stepRandom, i)))));
+                            at = last;
+                        }
+                        if (places.Count < 2 || !document.ApplyStepForTest(places[0].First, places)) continue;
+                        if (Difference(Followed(drawnBefore, document.ToldByStepForTest), Drawn(document)) is { } differs) { wrong = $"step {i}, places {string.Join(" ", places)}: {differs}; told {string.Join(" ", document.ToldByStepForTest)}"; break; }
+                        if (!document.LiveIndexMatchesFreshScan(out string problem)) { wrong = $"step {i}, places {string.Join(" ", places)}: {problem}"; break; }
+                        severalPlaces++;
+                        continue;
+                    }
                     try
                     {
                         DocxEditOutcome outcome = document.ApplyParagraphEdit(block, edit);
@@ -297,8 +315,9 @@ public static class DocxUndoRangeTest
         }
         finally { document.Dispose(); }
         Console.WriteLine($"   seed {seed}: {undos} undos / redos, {wide} told as reaching past their range ({needlesslyWide} where nothing did), {needlesslyWhole} told whole where three blocks at most changed ({string.Join(", ", wholeNames.Select(name => $"{name.Key} {name.Value}"))}), {carried} of {saves} saves carried the history; edits {string.Join(", ", kinds.Select(kind => $"{kind.Key} {kind.Value}"))}");
+        TestReport.Check(severalPlaces > steps / 20, $"{severalPlaces} steps over several places among them");
         // told whole only where a style others are in or a section's note settings were undone too
-        TestReport.Check(wholeNames.Keys.All(names => names.Split(new[] { ", " }, StringSplitOptions.None).Any(name => name is "Note" or "Other")), $"no other step is told whole for a few blocks (seed {seed})");
+        TestReport.Check(wholeNames.Keys.All(names => names.Split(new[] { ", " }, StringSplitOptions.None).Any(name => name is "Note" or "Other" || name == "Style" && kinds.ContainsKey(nameof(DocxParagraphUpdateStyle)))), $"no other step is told whole for a few blocks (seed {seed})");
         TestReport.Check(wrong is null && undos > steps / 6 && carried > 5, $"every block not told draws as before, after edits, undos and redos (seed {seed}) {wrong}");
     }
 
@@ -333,6 +352,14 @@ public static class DocxUndoRangeTest
 
     internal static string Text(WordDocumentBlockHtml block) => block.Html + string.Concat(block.Notes.Select(note => $"|{note.Number} {note.Label} {note.Html}"));
 
+    private static string StepBlock(Random random, int step) => random.Next(5) switch
+    {
+        0 => $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"{random.Next(2)}\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:r><w:t>item of step {step}</w:t></w:r></w:p>",
+        1 => $"<w:p><w:pPr><w:pStyle w:val=\"ListParagraph\"/></w:pPr><w:r><w:t>styled {step}</w:t></w:r></w:p>",
+        2 => $"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>cell {step}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
+        _ => $"<w:p><w:r><w:t>text of step {step}</w:t></w:r></w:p>",
+    };
+
     private static DocxParagraphEdit RandomEdit(Random random, int block, int end, int step) => random.Next(26) switch
     {
         0 or 1 => new DocxParagraphReplaceText(0, 0, $"typed {step} "),
@@ -358,7 +385,7 @@ public static class DocxUndoRangeTest
         _ => new DocxParagraphUpdateStyle(end, "heading 1", 0, 2, null, new DocxRunFormat(Italic: random.Next(2) == 0)),
     };
 
-    private static DocxWindowedDocument Opened(string path, bool big, string journals, DocxEditHistory? history)
+    internal static DocxWindowedDocument Opened(string path, bool big, string journals, DocxEditHistory? history)
     {
         DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, IndexesOnDemand = big, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "package-save", "undo-range-index") });
         if (history is not null) document.AdoptEditHistory(history);
@@ -367,7 +394,7 @@ public static class DocxUndoRangeTest
         return document;
     }
 
-    private static string Fresh(string name)
+    internal static string Fresh(string name)
     {
         string folder = Path.Combine(TestReport.OutputDirectory, "package-save", name);
         if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
@@ -376,7 +403,7 @@ public static class DocxUndoRangeTest
 
     /// <summary>Paragraphs with lists, footnotes, headings, counted fields, tables and three sections among them, by a pattern of ten.</summary>
     /// <param name="contextual">Many with contextual spacing and unlike spaces, in three styles or none named, with bookmarks and content controls between them, in a document that adds two spaces up.</param>
-    private static string WriteDocument(string name, int paragraphs, bool contextual = false)
+    internal static string WriteDocument(string name, int paragraphs, bool contextual = false)
     {
         string folder = Path.Combine(TestReport.OutputDirectory, "package-save");
         Directory.CreateDirectory(folder);

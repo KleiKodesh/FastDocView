@@ -22,6 +22,9 @@
  * - Leaders fill the tab's width (a pseudo-element, not text); bar stops draw a vertical line through the paragraph and take no
  *   tab (Word draws them; LibreOffice ignores them, ww8par.cxx Read_Tab).
  *
+ * - Turned text (a frame, cell or text box whose lines run down or up the page): the same rules along the line, wherever it runs. NewTabPortion turns the frame's end into the line's coordinates
+ *   (SwitchHorizontalToVertical) and goes on as in level text; here every box is read along the line and across it (`boxOf`).
+ *
  * All positions are in the paragraph's own coordinates (pt), so zooming does not need a new pass; after a width change the host
  * runs it again (line breaks move). The host runs it on what it draws only.
  */
@@ -29,7 +32,7 @@
 type Stop = { position: number; alignment: string; leader: string; decimal?: string }
 type Data = { interval: number; start: number; firstLine: number; fromIndent: boolean; stops: Stop[] }
 type Tab = { span: HTMLElement; ptab: string[] | null }
-type Paragraph = { element: HTMLElement; data: Data; tabs: Tab[]; rightToLeft: boolean }
+type Paragraph = { element: HTMLElement; data: Data; tabs: Tab[]; flow: Flow }
 
 export const PARAGRAPH_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, .word-paragraph-block, .text-box-paragraph'
 const OWNER_SELECTOR = `${PARAGRAPH_SELECTOR}, td, .list-marker, .text-box, .word-shape`
@@ -99,25 +102,43 @@ function ownTabs(paragraph: HTMLElement): Tab[] {
     .map((span) => ({ span, ptab: span.parentElement?.closest<HTMLElement>('[data-ptab]')?.dataset.ptab?.split(' ') ?? null }))
 }
 
+/** Which way a paragraph's lines run on the page: down or up it (turned text) or across it, and whether against the axis (`left` or `top` growing). */
+type Flow = { isVertical: boolean; isReversed: boolean }
+/** A box in the paragraph's own directions (px): `start` to `end` along the line, growing the way the text runs; `lineStart` to `lineEnd` across it. */
+type Box = { start: number; end: number; lineStart: number; lineEnd: number }
+
+function flowOf(style: CSSStyleDeclaration): Flow {
+  const mode = style.writingMode
+  // sideways-lr runs up the page, the other turned modes down it; right-to-left text the other way
+  return { isVertical: mode !== 'horizontal-tb', isReversed: (mode === 'sideways-lr') !== (style.direction === 'rtl') }
+}
+
+function boxOf(rect: DOMRect, { isVertical, isReversed }: Flow): Box {
+  const [from, to, lineStart, lineEnd] = isVertical ? [rect.top, rect.bottom, rect.left, rect.right] : [rect.left, rect.right, rect.top, rect.bottom]
+  return { start: isReversed ? -to : from, end: isReversed ? -from : to, lineStart, lineEnd }
+}
+
 /** Width of the part of `range` on the line of `line` (px), from its first to its last box there. */
-function widthOnLine(range: Range, line: DOMRect): number {
-  let left = Infinity, right = -Infinity
-  for (const box of range.getClientRects()) {
-    if (box.bottom <= line.top + 1 || box.top >= line.bottom - 1) continue
-    left = Math.min(left, box.left); right = Math.max(right, box.right)
+function widthOnLine(range: Range, line: Box, flow: Flow): number {
+  let start = Infinity, end = -Infinity
+  for (const rect of range.getClientRects()) {
+    const box = boxOf(rect, flow)
+    if (box.lineEnd <= line.lineStart + 1 || box.lineStart >= line.lineEnd - 1) continue
+    start = Math.min(start, box.start); end = Math.max(end, box.end)
   }
-  return right > left ? right - left : 0
+  return end > start ? end - start : 0
 }
 
 // Not the run text after a tab: what sits inside the paragraph's text but is not part of it (note marks, fields shown as
 // placeholders, shapes and text boxes, list labels, nested cells, equations) - a decimal point there does not count
 const NOT_RUN_TEXT = '.note-reference, .note-mark, .field-page-placeholder, .text-box, .word-shape, .word-picture-missing, .list-marker, td, math, sup, sub'
 
-/** The text after `tab` up to the next tab (or the paragraph's end). */
+/** The text after `tab` up to the next tab (or the paragraph's end, its bar stops' lines, drawn last, not taken). */
 function segmentRange(paragraph: HTMLElement, tab: HTMLElement, next: HTMLElement | undefined): Range {
   const segment = document.createRange()
   segment.setStartAfter(tab)
-  if (next) segment.setEndBefore(next); else segment.setEnd(paragraph, paragraph.childNodes.length)
+  const end = next ?? paragraph.querySelector(':scope > .tab-bar')
+  if (end) segment.setEndBefore(end); else segment.setEnd(paragraph, paragraph.childNodes.length)
   return segment
 }
 
@@ -155,7 +176,7 @@ function drawBars(paragraph: Paragraph) {
   const style = getComputedStyle(element)
   if (style.position === 'static') element.style.position = 'relative'
   // the bar's inset counts from the padding box; the text starts after the padding (CSS px -> pt: 3/4)
-  const padding = parseFloat(style.direction === 'rtl' ? style.paddingRight : style.paddingLeft) * 0.75
+  const padding = parseFloat(style.paddingInlineStart) * 0.75
   for (const bar of bars) {
     const line = document.createElement('span')
     line.className = 'tab-bar'
@@ -188,7 +209,7 @@ export function placeTabs(root: Element) {
   for (const element of candidates) {
     const data = parseTabData(element.dataset.tabs)
     const hasTab = (element.textContent ?? '').includes('\t')
-    const paragraph: Paragraph = { element, data, tabs: hasTab ? ownTabs(element) : [], rightToLeft: false }
+    const paragraph: Paragraph = { element, data, tabs: hasTab ? ownTabs(element) : [], flow: { isVertical: false, isReversed: false } }
     if (data.stops.some((s) => s.alignment === 'b')) drawBars(paragraph)
     if (!paragraph.tabs.length) continue
     paragraphs.push(paragraph)
@@ -209,9 +230,11 @@ export function placeTabs(root: Element) {
       })
     // one layout: the scale (pt -> px, zoom included) from a probe, then every tab and its text
     if (!pixelsPerPoint) {
-      const probe = jobs[0]!.paragraph.tabs[0]!.span
+      const { element, tabs } = jobs[0]!.paragraph
+      const probe = tabs[0]!.span
       probe.style.paddingInlineEnd = '100pt'
-      pixelsPerPoint = probe.getBoundingClientRect().width / 100 || 4 / 3
+      const box = boxOf(probe.getBoundingClientRect(), flowOf(getComputedStyle(element)))
+      pixelsPerPoint = (box.end - box.start) / 100 || 4 / 3
       probe.style.paddingInlineEnd = '0px'
     }
     const results = jobs.map((job) => planTabs(job, pixelsPerPoint))
@@ -238,7 +261,7 @@ export function placeTabs(root: Element) {
       const wrapped = result.findIndex((r) => r.wraps)
       if (wrapped === 0 && jobs[j]!.wrapped === from) return     // already on its own line: no stop fits there either
       if (wrapped >= 0) { next.push({ paragraph, from: from + wrapped, wrapped: from + wrapped }); return }
-      const moved = result.findIndex(({ span, line }, k) => k > 0 && Math.abs(span.getBoundingClientRect().top - line) > 1)
+      const moved = result.findIndex(({ span, line }, k) => k > 0 && Math.abs(boxOf(span.getBoundingClientRect(), paragraph.flow).lineStart - line) > 1)
       if (moved > 0) next.push({ paragraph, from: from + moved })
     })
     jobs = next
@@ -249,23 +272,22 @@ export function placeTabs(root: Element) {
 function planTabs({ paragraph, from }: Job, pixelsPerPoint: number) {
   const { element, data, tabs } = paragraph
   const style = getComputedStyle(element)
-  paragraph.rightToLeft = style.direction === 'rtl'
-  const box = element.getBoundingClientRect()
-  const contentStart = paragraph.rightToLeft ? box.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth)
-                                             : box.left + parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth)
-  const contentEnd = paragraph.rightToLeft ? box.left + parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth)
-                                           : box.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth)
-  const toPoints = (x: number) => (paragraph.rightToLeft ? contentStart - x : x - contentStart) / pixelsPerPoint + data.start
+  const flow = paragraph.flow = flowOf(style)
+  const box = boxOf(element.getBoundingClientRect(), flow)
+  const zoom = pixelsPerPoint * 0.75      // a computed style's lengths are CSS px before the zoom, the boxes after it
+  const contentStart = box.start + (parseFloat(style.paddingInlineStart) + parseFloat(style.borderInlineStartWidth)) * zoom
+  const contentEnd = box.end - (parseFloat(style.paddingInlineEnd) + parseFloat(style.borderInlineEndWidth)) * zoom
+  const toPoints = (x: number) => (x - contentStart) / pixelsPerPoint + data.start
   const right = toPoints(contentEnd)
   // widths, line by line (a tab moves everything after it on its line); positions read live, so earlier tabs count as set
-  let shift = 0, lineTop = NaN
+  let shift = 0, lineAt = NaN
   const lineStart = data.start + Math.max(0, data.firstLine) + 0.5
   const planned: { span: HTMLElement; line: number; width: number; leader: string; underline: Underline | null; wraps: boolean }[] = []
   for (let i = from; i < tabs.length; i++) {
     const tab = tabs[i]!
-    const line = tab.span.getBoundingClientRect()
-    if (Math.abs(line.top - lineTop) > 1) { shift = 0; lineTop = line.top }
-    const x = toPoints(paragraph.rightToLeft ? line.right : line.left) + shift
+    const line = boxOf(tab.span.getBoundingClientRect(), flow)
+    if (Math.abs(line.lineStart - lineAt) > 1) { shift = 0; lineAt = line.lineStart }
+    const x = toPoints(line.start) + shift
     let stop: Stop
     if (tab.ptab) {
       const [alignment = 'l', leader = '-', relativeTo = 'm'] = tab.ptab
@@ -273,17 +295,17 @@ function planTabs({ paragraph, from }: Job, pixelsPerPoint: number) {
       stop = { position: alignment === 'r' ? right : alignment === 'c' ? (start + right) / 2 : start, alignment, leader: leader === '-' ? '' : leader }
     } else stop = nextStop(data, x, right)
     if (!tab.ptab && stop.alignment === 'l' && stop.position >= right - 0.01 && x > lineStart) {   // bFull: Width() <= X + PrtWidth()
-      planned.push({ span: tab.span, line: line.top, width: 0, leader: '', underline: null, wraps: true })
+      planned.push({ span: tab.span, line: line.lineStart, width: 0, leader: '', underline: null, wraps: true })
       break                                    // the rest is laid out after the break, on the next line
     }
     // the text after the tab is measured only for a stop that needs it (right / centre / decimal)
     const next = tabs[i + 1]?.span
-    const segment = stop.alignment === 'l' ? 0 : widthOnLine(segmentRange(element, tab.span, next), line) / pixelsPerPoint
+    const segment = stop.alignment === 'l' ? 0 : widthOnLine(segmentRange(element, tab.span, next), line, flow) / pixelsPerPoint
     const beforePoint = stop.alignment === 'd' ? decimalRange(element, tab.span, next, stop.decimal ?? '.') : null
-    const decimal = beforePoint ? widthOnLine(beforePoint, line) / pixelsPerPoint : null
+    const decimal = beforePoint ? widthOnLine(beforePoint, line, flow) / pixelsPerPoint : null
     const width = tabWidth(stop, x, segment, decimal, right)
     shift += width
-    planned.push({ span: tab.span, line: line.top, width, leader: width > 0 ? stop.leader : '', underline: width > 0 ? underlineOf(tab.span, element) : null, wraps: false })
+    planned.push({ span: tab.span, line: line.lineStart, width, leader: width > 0 ? stop.leader : '', underline: width > 0 ? underlineOf(tab.span, element) : null, wraps: false })
   }
   return planned
 }

@@ -144,10 +144,12 @@ public sealed class DocxDocumentParts
         return set;
     }
 
-    private static Dictionary<string, string> LoadHyperlinkTargets(ZipArchive zip, string relationshipsPartName)
+    private static Dictionary<string, string> LoadHyperlinkTargets(ZipArchive zip, string relationshipsPartName) => HyperlinkTargetsIn(LoadPart(zip, relationshipsPartName)?.Root);
+
+    /// <summary>The external hyperlink targets a .rels' root holds.</summary>
+    internal static Dictionary<string, string> HyperlinkTargetsIn(XElement? root)
     {
         var targets = new Dictionary<string, string>(StringComparer.Ordinal);
-        XElement? root = LoadPart(zip, relationshipsPartName)?.Root;
         if (root is null) return targets;
         foreach (XElement relationship in root.Elements())
         {
@@ -175,10 +177,13 @@ public sealed class DocxDocumentParts
         return LoadRelatedParts(zip, sourcePartName);
     }
 
-    private static Dictionary<string, (string Type, string PartName)> LoadRelatedParts(ZipArchive zip, string? sourcePartName)
+    private static Dictionary<string, (string Type, string PartName)> LoadRelatedParts(ZipArchive zip, string? sourcePartName) =>
+        RelatedPartsIn(sourcePartName is null ? null : LoadPart(zip, DocxPackagePartNames.RelationshipsPartName(sourcePartName))?.Root, sourcePartName);
+
+    /// <summary>The internal relationships the root of <paramref name="sourcePartName"/>'s .rels holds.</summary>
+    internal static Dictionary<string, (string Type, string PartName)> RelatedPartsIn(XElement? root, string? sourcePartName)
     {
         var parts = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
-        XElement? root = sourcePartName is null ? null : LoadPart(zip, DocxPackagePartNames.RelationshipsPartName(sourcePartName))?.Root;
         if (root is null) return parts;
         foreach (XElement relationship in root.Elements())
         {

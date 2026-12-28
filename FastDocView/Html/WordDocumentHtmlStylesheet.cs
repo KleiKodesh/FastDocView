@@ -40,15 +40,15 @@ public static class WordDocumentHtmlStylesheet
             .word-document .list-marker { display: inline-block; text-indent: 0; }
             .word-document p, .word-document .word-paragraph-block, .word-document h1, .word-document h2, .word-document h3, .word-document h4, .word-document h5, .word-document h6 { tab-size: 36pt; }
             .word-document .tab-space { position: relative; tab-size: 0; }
-            .word-document .tab-space[data-leader]::before { position: absolute; inset-inline: 0; top: 0; line-height: normal; overflow: hidden; white-space: nowrap; text-align: end; pointer-events: none; }
+            .word-document .tab-space[data-leader]::before { position: absolute; inset-inline: 0; inset-block-start: 0; line-height: normal; overflow: hidden; white-space: nowrap; text-align: end; pointer-events: none; }
             .word-document .tab-space[data-leader="d"]::before { content: "{{TabLeaders.Dots}}"; }
             .word-document .tab-space[data-leader="h"]::before { content: "{{TabLeaders.Hyphens}}"; }
             .word-document .tab-space[data-leader="u"]::before, .word-document .tab-space[data-leader="H"]::before { content: "{{TabLeaders.Underscores}}"; }
             .word-document .tab-space[data-leader="H"]::before { font-weight: bold; }
             .word-document .tab-space[data-leader="m"]::before { content: "{{TabLeaders.MiddleDots}}"; }
-            .word-document .tab-space[data-underline]::after { content: "{{TabLeaders.Spaces}}"; position: absolute; inset-inline: 0; top: 0; line-height: normal; overflow: hidden; white-space: pre; pointer-events: none; text-decoration-line: underline; text-decoration-style: var(--fdv-tab-underline-style, solid); text-decoration-color: var(--fdv-tab-underline-color, currentColor); text-decoration-thickness: var(--fdv-tab-underline-thickness, auto); }
+            .word-document .tab-space[data-underline]::after { content: "{{TabLeaders.Spaces}}"; position: absolute; inset-inline: 0; inset-block-start: 0; line-height: normal; overflow: hidden; white-space: pre; pointer-events: none; text-decoration-line: underline; text-decoration-style: var(--fdv-tab-underline-style, solid); text-decoration-color: var(--fdv-tab-underline-color, currentColor); text-decoration-thickness: var(--fdv-tab-underline-thickness, auto); }
             .word-document .tab-break::before { content: "\A"; white-space: pre; }
-            .word-document .tab-bar { position: absolute; top: 0; bottom: 0; border-inline-start: 0.75pt solid currentColor; pointer-events: none; }
+            .word-document .tab-bar { position: absolute; inset-block: 0; border-inline-start: 0.75pt solid currentColor; pointer-events: none; }
             .word-document [style*="vertical-align:super"] :is(.text-box, .word-shape, math), .word-document [style*="vertical-align:sub"] :is(.text-box, .word-shape, math) { line-height: 1.15; }
             .word-document [style^="line-height:0;"] :is(.text-box, .word-shape, math, rt), .word-document [style*=";line-height:0;"] :is(.text-box, .word-shape, math, rt) { line-height: 1.15; }
             .word-document :not(span)[style^="line-height:0;"] > br, .word-document :not(span)[style*=";line-height:0;"] > br { line-height: normal; }
