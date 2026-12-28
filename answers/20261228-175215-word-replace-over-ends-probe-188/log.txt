@@ -1,0 +1,423 @@
+================ CASE plain table | '^p' -> ' '
+Word 16.0 build 16.0.17932, process 2404
+  True before\rone two\r\athree\r\a\r\a\r\afour\r\a\r\aafter end \r
+  tables 1: 4 cells, 6 paragraphs; body paragraphs 8
+CASE plain table | '^p' -> ' ' made
+================ CASE plain table | '^p' -> 'x^p'
+  True before\ronex\rtwo\r\athree\r\a\r\a\r\afour\r\a\r\aafterx\rendx\r\r
+  tables 1: 4 cells, 7 paragraphs; body paragraphs 11
+CASE plain table | '^p' -> 'x^p' made
+================ CASE plain table | '^p' -> '^p^p'
+  True before\rone\r\rtwo\r\athree\r\a\r\a\r\afour\r\a\r\aafter\r\rend\r\r\r
+  tables 1: 4 cells, 8 paragraphs; body paragraphs 14
+CASE plain table | '^p' -> '^p^p' made
+================ CASE plain table | '^p' -> ''
+  True before\ronetwo\r\athree\r\a\r\a\r\afour\r\a\r\aafterend\r
+  tables 1: 4 cells, 6 paragraphs; body paragraphs 8
+CASE plain table | '^p' -> '' made
+================ CASE plain table | '^p^p' -> '^p'
+  False AS IT WAS before\rone\rtwo\r\athree\r\a\r\a\r\afour\r\a\r\aafter\rend\r
+  tables 1: 4 cells, 7 paragraphs; body paragraphs 10
+CASE plain table | '^p^p' -> '^p' made
+================ CASE plain table | '^13' -> ' ' wildcards
+  True before\rone two\r\athree\r\a\r\a\r\afour\r\a\r\aafter end \r
+  tables 1: 4 cells, 6 paragraphs; body paragraphs 8
+CASE plain table | '^13' -> ' ' wildcards made
+================ CASE plain table | '^13{1,}' -> '^p' wildcards
+  True before\rone\rtwo\r\athree\r\a\r\a\r\afour\r\a\r\aafter\rend\r\r
+  tables 1: 4 cells, 7 paragraphs; body paragraphs 11
+CASE plain table | '^13{1,}' -> '^p' wildcards made
+================ CASE plain table | 'three^p' -> 'X'
+  False AS IT WAS before\rone\rtwo\r\athree\r\a\r\a\r\afour\r\a\r\aafter\rend\r
+  tables 1: 4 cells, 7 paragraphs; body paragraphs 10
+CASE plain table | 'three^p' -> 'X' made
+================ CASE plain table | 'four^p' -> 'X'
+  False AS IT WAS before\rone\rtwo\r\athree\r\a\r\a\r\afour\r\a\r\aafter\rend\r
+  tables 1: 4 cells, 7 paragraphs; body paragraphs 10
+CASE plain table | 'four^p' -> 'X' made
+================ CASE plain table | 'two^p' -> 'X'
+  False AS IT WAS before\rone\rtwo\r\athree\r\a\r\a\r\afour\r\a\r\aafter\rend\r
+  tables 1: 4 cells, 7 paragraphs; body paragraphs 10
+CASE plain table | 'two^p' -> 'X' made
+================ CASE plain table | 'one^p' -> 'X'
+  True before\rXtwo\r\athree\r\a\r\a\r\afour\r\a\r\aafter\rend\r
+  tables 1: 4 cells, 6 paragraphs; body paragraphs 9
+CASE plain table | 'one^p' -> 'X' made
+================ CASE plain table | 'before^p' -> 'X'
+  True AS IT WAS before\rone\rtwo\r\athree\r\a\r\a\r\afour\r\a\r\aafter\rend\r
+  tables 1: 4 cells, 7 paragraphs; body paragraphs 10
+CASE plain table | 'before^p' -> 'X' made
+================ CASE plain table | '^pafter' -> 'X'
+  False AS IT WAS before\rone\rtwo\r\athree\r\a\r\a\r\afour\r\a\r\aafter\rend\r
+  tables 1: 4 cells, 7 paragraphs; body paragraphs 10
+CASE plain table | '^pafter' -> 'X' made
+================ CASE nested table | '^p' -> ' '
+  True before\rone two\r\athree\r\a\r\a\r\ain1\r\ain2\r\a\r\afour\r\a\r\aafter end \r
+  tables 1: 4 cells, 9 paragraphs; body paragraphs 11
+CASE nested table | '^p' -> ' ' made
+================ CASE nested table | '^p' -> 'x^p'
+  True before\ronex\rtwo\r\athree\r\a\r\a\r\ain1\r\ain2\r\a\r\afour\r\a\r\aafterx\rendx\r\r
+  tables 1: 4 cells, 10 paragraphs; body paragraphs 14
+CASE nested table | '^p' -> 'x^p' made
+================ CASE nested table | '^p' -> '^p^p'
+  True before\rone\r\rtwo\r\athree\r\a\r\a\r\ain1\r\ain2\r\a\r\afour\r\a\r\aafter\r\rend\r\r\r
+  tables 1: 4 cells, 11 paragraphs; body paragraphs 17
+CASE nested table | '^p' -> '^p^p' made
+================ CASE nested table | '^p' -> ''
+  True before\ronetwo\r\athree\r\a\r\a\r\ain1\r\ain2\r\a\r\afour\r\a\r\aafterend\r
+  tables 1: 4 cells, 9 paragraphs; body paragraphs 11
+CASE nested table | '^p' -> '' made
+================ CASE merged table | '^p' -> ' '
+  True before\rone two\r\athree\r\a\r\afour\r\a\r\aafter end \r
+  tables 1: 3 cells, 5 paragraphs; body paragraphs 7
+CASE merged table | '^p' -> ' ' made
+================ CASE merged table | '^p' -> 'x^p'
+  True before\ronex\rtwo\r\athree\r\a\r\afour\r\a\r\aafterx\rendx\r\r
+  tables 1: 3 cells, 6 paragraphs; body paragraphs 10
+CASE merged table | '^p' -> 'x^p' made
+================ CASE merged table | '^p' -> '^p^p'
+  True before\rone\r\rtwo\r\athree\r\a\r\afour\r\a\r\aafter\r\rend\r\r\r
+  tables 1: 3 cells, 7 paragraphs; body paragraphs 13
+CASE merged table | '^p' -> '^p^p' made
+================ CASE merged table | '^p' -> ''
+  True before\ronetwo\r\athree\r\a\r\afour\r\a\r\aafterend\r
+  tables 1: 3 cells, 5 paragraphs; body paragraphs 7
+CASE merged table | '^p' -> '' made
+================ CASE nothing | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:p><w:pPr><w:ind w:left="400"/></w:pPr><w:r><w:t>X</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE nothing | 'one^ptwo' -> 'X' made
+================ CASE nothing | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:t>one</w:t></w:r><w:r><w:t> </w:t></w:r><w:r><w:t>two</w:t></w:r><w:r><w:t> </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE nothing | '^p' -> ' ' made
+================ CASE note at the first one's end | 'one^ptwo' -> 'X'
+  False AS IT WAS one^\rtwo\rthree\r
+    <w:p><w:r><w:t>one</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>
+    <w:p><w:r><w:t>two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE note at the first one's end | 'one^ptwo' -> 'X' made
+================ CASE note at the first one's end | '^p' -> ' '
+  True one^ two three \r
+    <w:p><w:r><w:t>one</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:t> </w:t></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE note at the first one's end | '^p' -> ' ' made
+================ CASE note at the second one's start | 'one^ptwo' -> 'X'
+  False AS IT WAS one\r^two\rthree\r
+    <w:p><w:r><w:t>one</w:t></w:r></w:p>
+    <w:p><w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:t>two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE note at the second one's start | 'one^ptwo' -> 'X' made
+================ CASE note at the second one's start | '^p' -> ' '
+  True one ^two three \r
+    <w:p><w:r><w:t>one </w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE note at the second one's start | '^p' -> ' ' made
+================ CASE bookmark over both | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:p><w:r><w:t>X</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE bookmark over both | 'one^ptwo' -> 'X' made
+================ CASE bookmark over both | '^p' -> ' '
+  True one two three \r
+    <w:p>[START both]<w:r><w:t>one </w:t></w:r><w:r><w:t>two</w:t></w:r>[END both]<w:r><w:t> </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE bookmark over both | '^p' -> ' ' made
+================ CASE bookmark from inside to inside | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:p><w:r><w:t>X</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE bookmark from inside to inside | 'one^ptwo' -> 'X' made
+================ CASE bookmark from inside to inside | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:t>o</w:t></w:r>[START both]<w:r><w:t>ne </w:t></w:r><w:r><w:t>t</w:t></w:r>[END both]<w:r><w:t>wo </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE bookmark from inside to inside | '^p' -> ' ' made
+================ CASE bookmark at the first one's end | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:p><w:r><w:t>X</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE bookmark at the first one's end | 'one^ptwo' -> 'X' made
+================ CASE bookmark at the first one's end | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:t>one</w:t></w:r>[START point][END point]<w:r><w:t> </w:t></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE bookmark at the first one's end | '^p' -> ' ' made
+================ CASE bookmark's end between the paragraphs | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:p><w:r><w:t>X</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE bookmark's end between the paragraphs | 'one^ptwo' -> 'X' made
+================ CASE bookmark's end between the paragraphs | '^p' -> ' '
+  True one two three \r
+    <w:p>[START first]<w:r><w:t>one </w:t></w:r>[END first]<w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE bookmark's end between the paragraphs | '^p' -> ' ' made
+================ CASE comment over both | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:p><w:r><w:t>X</w:t></w:r><w:commentRangeStart w:id="0"/><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE comment over both | 'one^ptwo' -> 'X' made
+================ CASE comment over both | '^p' -> ' '
+  True one two three \r
+    <w:p><w:commentRangeStart w:id="0"/><w:r><w:t>one </w:t></w:r><w:r><w:t>two</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r><w:r><w:t> </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE comment over both | '^p' -> ' ' made
+================ CASE comment's end between the paragraphs | 'one^ptwo' -> 'X'
+  False AS IT WAS one\rtwo\rthree\r
+    <w:p><w:commentRangeStart w:id="0"/><w:r><w:t>one</w:t></w:r></w:p><w:commentRangeEnd w:id="0"/>
+    <w:p><w:r><w:commentReference w:id="0"/></w:r><w:r><w:t>two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE comment's end between the paragraphs | 'one^ptwo' -> 'X' made
+================ CASE comment's end between the paragraphs | '^p' -> ' '
+  True one two three \r
+    <w:p><w:commentRangeStart w:id="0"/><w:r><w:t>one </w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE comment's end between the paragraphs | '^p' -> ' ' made
+================ CASE field over both | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> QUOTE "a" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>X</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE field over both | 'one^ptwo' -> 'X' made
+================ CASE field over both | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> QUOTE "a" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>one </w:t></w:r><w:r><w:t>two</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t> </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE field over both | '^p' -> ' ' made
+================ CASE link at the first one's end | 'one^ptwo' -> 'X'
+  False AS IT WAS one\rtwo\rthree\r
+    <w:p><w:r><w:t>o</w:t></w:r><w:hyperlink w:anchor="nowhere"><w:r><w:t>ne</w:t></w:r></w:hyperlink></w:p>
+    <w:p><w:r><w:t>two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE link at the first one's end | 'one^ptwo' -> 'X' made
+================ CASE link at the first one's end | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:t>o</w:t></w:r><w:hyperlink w:anchor="nowhere"><w:r><w:t>ne</w:t></w:r></w:hyperlink><w:r><w:t> </w:t></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE link at the first one's end | '^p' -> ' ' made
+================ CASE link at the second one's start | 'one^ptwo' -> 'X'
+  False AS IT WAS one\rtwo\rthree\r
+    <w:p><w:r><w:t>one</w:t></w:r></w:p>
+    <w:p><w:hyperlink w:anchor="nowhere"><w:r><w:t>tw</w:t></w:r></w:hyperlink><w:r><w:t>o</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE link at the second one's start | 'one^ptwo' -> 'X' made
+================ CASE link at the second one's start | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:t>one </w:t></w:r><w:hyperlink w:anchor="nowhere"><w:r><w:t>tw</w:t></w:r></w:hyperlink><w:r><w:t>o </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE link at the second one's start | '^p' -> ' ' made
+================ CASE first mark inserted | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:p><w:r><w:t>X</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE first mark inserted | 'one^ptwo' -> 'X' made
+================ CASE first mark inserted | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:t>one </w:t></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE first mark inserted | '^p' -> ' ' made
+================ CASE second mark inserted | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:p><w:pPr></w:pPr><w:r><w:t>X</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE second mark inserted | 'one^ptwo' -> 'X' made
+================ CASE second mark inserted | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:t>one </w:t></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE second mark inserted | '^p' -> ' ' made
+================ CASE first mark deleted | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:p><w:r><w:t>X</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE first mark deleted | 'one^ptwo' -> 'X' made
+================ CASE first mark deleted | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:t>one </w:t></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE first mark deleted | '^p' -> ' ' made
+================ CASE second mark deleted | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:p><w:pPr></w:pPr><w:r><w:t>X</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE second mark deleted | 'one^ptwo' -> 'X' made
+================ CASE second mark deleted | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:t>one </w:t></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE second mark deleted | '^p' -> ' ' made
+================ CASE first one's end text inserted | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:p><w:r><w:t>X</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE first one's end text inserted | 'one^ptwo' -> 'X' made
+================ CASE first one's end text inserted | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:t>o</w:t></w:r><w:ins w:id="0" w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:t>ne</w:t></w:r></w:ins><w:r><w:t> </w:t></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE first one's end text inserted | '^p' -> ' ' made
+================ CASE second one's start text deleted | 'one^ptwo' -> 'X'
+  False AS IT WAS one\rgonetwo\rthree\r
+    <w:p><w:r><w:t>one</w:t></w:r></w:p>
+    <w:p><w:del w:id="0" w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:delText>gone</w:delText></w:r></w:del><w:r><w:t>two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE second one's start text deleted | 'one^ptwo' -> 'X' made
+================ CASE second one's start text deleted | '^p' -> ' '
+  True one gonetwo three \r
+    <w:p><w:r><w:t>one </w:t></w:r><w:del w:id="0" w:author="A" w:date="2026-01-01T00:00:00Z"><w:r><w:delText>gone</w:delText></w:r></w:del><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE second one's start text deleted | '^p' -> ' ' made
+================ CASE properties changed, first | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:p><w:pPr><w:ind w:left="400"/></w:pPr><w:r><w:t>X</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE properties changed, first | 'one^ptwo' -> 'X' made
+================ CASE properties changed, first | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:t>one </w:t></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE properties changed, first | '^p' -> ' ' made
+================ CASE properties changed, second | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:p><w:pPr><w:ind w:left="400"/><w:pPrChange w:id="0" w:author="A" w:date="2026-01-01T00:00:00Z"><w:pPr/></w:pPrChange></w:pPr><w:r><w:t>X</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE properties changed, second | 'one^ptwo' -> 'X' made
+================ CASE properties changed, second | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:t>one </w:t></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE properties changed, second | '^p' -> ' ' made
+================ CASE list numbers, first | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:p><w:r><w:t>X</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE list numbers, first | 'one^ptwo' -> 'X' made
+================ CASE list numbers, first | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:t>one </w:t></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE list numbers, first | '^p' -> ' ' made
+================ CASE list numbers, second | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>X</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE list numbers, second | 'one^ptwo' -> 'X' made
+================ CASE list numbers, second | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:t>one </w:t></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE list numbers, second | '^p' -> ' ' made
+================ CASE control round the first | 'one^ptwo' -> 'X'
+  False AS IT WAS one\rtwo\rthree\r
+    <w:sdt><w:sdtPr><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>one</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:p><w:r><w:t>two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE control round the first | 'one^ptwo' -> 'X' made
+================ CASE control round the first | '^p' -> ' '
+  True one two three \r
+    <w:p><w:sdt><w:sdtPr><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent><w:r><w:t>one</w:t></w:r>
+    </w:sdtContent></w:sdt><w:r><w:t> </w:t></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE control round the first | '^p' -> ' ' made
+================ CASE control round the second | 'one^ptwo' -> 'X'
+  False AS IT WAS one\rtwo\rthree\r
+    <w:p><w:r><w:t>one</w:t></w:r></w:p><w:sdt><w:sdtPr><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>two</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE control round the second | 'one^ptwo' -> 'X' made
+================ CASE control round the second | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:t>one </w:t></w:r><w:sdt><w:sdtPr><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent><w:r><w:t>two</w:t></w:r>
+    </w:sdtContent></w:sdt><w:r><w:t> </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE control round the second | '^p' -> ' ' made
+================ CASE control round both | 'one^ptwo' -> 'X'
+  True X\rthree\r
+    <w:sdt><w:sdtPr><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>X</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE control round both | 'one^ptwo' -> 'X' made
+================ CASE control round both | '^p' -> ' '
+  True one two three \r
+    <w:p><w:sdt><w:sdtPr><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent><w:r><w:t>one </w:t></w:r><w:r><w:t>two</w:t></w:r>
+    </w:sdtContent></w:sdt><w:r><w:t> </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE control round both | '^p' -> ' ' made
+================ CASE control in the text at the first's end | 'one^ptwo' -> 'X'
+  False AS IT WAS one\rtwo\rthree\r
+    <w:p><w:r><w:t>o</w:t></w:r><w:sdt><w:sdtPr><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent><w:r><w:t>ne</w:t></w:r>
+    </w:sdtContent></w:sdt></w:p>
+    <w:p><w:r><w:t>two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE control in the text at the first's end | 'one^ptwo' -> 'X' made
+================ CASE control in the text at the first's end | '^p' -> ' '
+  True one two three \r
+    <w:p><w:r><w:t>o</w:t></w:r><w:sdt><w:sdtPr><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent><w:r><w:t>ne</w:t></w:r>
+    </w:sdtContent></w:sdt><w:r><w:t> </w:t></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE control in the text at the first's end | '^p' -> ' ' made
+================ CASE nothing in the first but a bookmark | 'one^ptwo' -> 'X'
+  False AS IT WAS \rtwo\rthree\r
+    <w:p>[START point][END point]</w:p>
+    <w:p><w:r><w:t>two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE nothing in the first but a bookmark | 'one^ptwo' -> 'X' made
+================ CASE nothing in the first but a bookmark | '^p' -> ' '
+  True  two three \r
+    <w:p><w:r><w:t> </w:t></w:r><w:r><w:t>two </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE nothing in the first but a bookmark | '^p' -> ' ' made
+================ CASE nothing in the second but a bookmark | 'one^ptwo' -> 'X'
+  False AS IT WAS one\r\rthree\r
+    <w:p><w:r><w:t>one</w:t></w:r></w:p>
+    <w:p>[START point][END point]</w:p>
+    <w:p><w:r><w:t>three</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE nothing in the second but a bookmark | 'one^ptwo' -> 'X' made
+================ CASE nothing in the second but a bookmark | '^p' -> ' '
+  True one  three \r
+    <w:p><w:r><w:t>one </w:t></w:r>[START point][END point]<w:r><w:t> </w:t></w:r><w:r><w:t>three </w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE nothing in the second but a bookmark | '^p' -> ' ' made
+CASES made 77 of 77
