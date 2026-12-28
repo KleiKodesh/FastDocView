@@ -1,7 +1,7 @@
 import type { PagedSection } from './pagedDocumentSource'
 import type { BlockHeight } from './pagedKeptHeights'
 import type { PageGeometry } from './pagedGeometry'
-import { sectionIndexAt } from './pagedGeometry'
+import { pageGeometry, sectionIndexAt } from './pagedGeometry'
 import { containerOf, fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, objectPlaces, type ObjectPlace, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
 import { BREAKING, buildFlow, cutsRowsAnywhere, endPagesInColumns, blockStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, placeOffset, spanningCells, type FlowItem, type PageStart } from './pagedFlow'
 
@@ -662,6 +662,8 @@ export class PagedMeasurer {
   /** Where block `index`, cut by a page, continues in `column`: the first character (or leaf element) laid out there. */
   private splitStart(block: HTMLElement, index: number, column: number, pitch: number, boxLeft: number, boxTop: number,
                      sections: PagedSection[], geometry: PageGeometry, bodyHeight: number, hiddenAbove = 0): PageStart {
+    // the page it goes on to has its own section's text width (the last page of a section before a continuous one with other margins has that section's): the block is probed as it is there
+    const nextGeometry = pageGeometry(sections[sectionIndexAt(sections, index)]!), isOtherWidth = Math.abs(nextGeometry.bodyWidth - geometry.bodyWidth) > 0.01
     const inColumn = (rect: DOMRect | null) => rect !== null && this.columnAt(rect, boxLeft, pitch) >= column
     const texts = textNodes(block)
     const total = texts.length === 0 ? 0 : texts[texts.length - 1]!.end
@@ -757,9 +759,9 @@ export class PagedMeasurer {
       if (isCut) hasCutLine = true
       // a page starting at a whole row after the table's header rows starts at the row: y0 is 0 whatever the probe says
       const rowStart = repeatsHeader ? textRange(texts, repeatsHeader)?.[0] : undefined
-      const known = rowStart === offset ? 0 : rows.length === 0 && !hasFloatDrawing(block) ? this.paragraphY0(block, column, pitch, boxLeft, fragmentRect, lineOffset) : null
+      const known = rowStart === offset ? 0 : rows.length === 0 && !isOtherWidth && !hasFloatDrawing(block) ? this.paragraphY0(block, column, pitch, boxLeft, fragmentRect, lineOffset) : null
       const y0 = known !== null && !this.verifyY0 ? known
-        : this.probeTop(block, index, sections, geometry, probe => this.characterRect(textNodes(probe), offset), lineOffset)
+        : this.probeTop(block, index, sections, nextGeometry, probe => this.characterRect(textNodes(probe), offset), lineOffset)
       if (known !== null && this.verifyY0) { this.y0Checks[0]!++; if (y0 === null || (rowStart !== offset && Math.abs(y0 - known) > 1e-6)) this.y0Checks[1]!++ }
       // the highest cell places the page; the smallest offset any cell goes on from names it: it only grows from page to page, whichever is the highest
       if (y0 === null) continue
@@ -777,11 +779,12 @@ export class PagedMeasurer {
       const range = textRange(texts, repeatsHeader)
       if (range && best.offset === range[0]) return { block: index, offset: insideOffset(best.offset, 0), y0: 0, repeatsHeader: true }
     }
-    // some of its lines above stood beside an object of a block before: whole, without it, its lines end elsewhere
-    const isAnew = rows.length === 0 && ((index === this.passStart?.block && this.passStart.beginsAnew === true) || this.isBesideObject(block, column - 1, geometry, false))
+    // some of its lines above stood beside an object of a block before, or on a page with another text width: whole on the next page, its
+    // lines end elsewhere. LibreOffice formats the rest by its own page alone (frmform.cxx SwTextFrame::SplitFrame)
+    const isAnew = rows.length === 0 && (isOtherWidth || (index === this.passStart?.block && this.passStart.beginsAnew === true) || this.isBesideObject(block, column - 1, geometry, false))
     if (best && rows.length === 0) {
       const from = insideOffset(best.offset, best.y0)
-      const y0 = this.goOnTop(block, index, sections, geometry, from, isAnew, probe => this.characterRect(textNodes(probe), best!.offset), firstOffset)
+      const y0 = this.goOnTop(block, index, sections, nextGeometry, from, isAnew, probe => this.characterRect(textNodes(probe), best!.offset), firstOffset)
       return { ...best, offset: from, y0: y0 ?? best.y0, ...(isAnew && y0 !== null ? { beginsAnew: true } : {}) }
     }
     if (best) return withTableCut({ ...best, offset: insideOffset(best.offset, best.y0) })
@@ -793,13 +796,13 @@ export class PagedMeasurer {
     for (let leaf = 0; leaf < leaves.length; leaf++) {
       const rect = this.rectOf(leaves[leaf]!)
       if (rect.height === 0 || !inColumn(rect)) continue
-      const y0 = this.probeTop(block, index, sections, geometry, probe => {
+      const y0 = this.probeTop(block, index, sections, nextGeometry, probe => {
         const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header, .paged-column-passed, .paged-line-moves'))
         return (probeLeaves[leaf] ? this.rectOf(probeLeaves[leaf]!) : null)
       }, rect.top - boxTop)
       const above = textAbove ?? texts.filter(run => leaves[leaf]!.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0
       const offset = placeOffset(above, y0 ?? 0), at = [...block.querySelectorAll('*')].filter(isDocument).indexOf(leaves[leaf]!)
-      const goOn = rows.length === 0 ? this.goOnTop(block, index, sections, geometry, offset, isAnew, probe => { const own = [...probe.querySelectorAll('*')].filter(isDocument)[at]; return own ? this.rectOf(own) : null }, rect.top - boxTop) : null
+      const goOn = rows.length === 0 ? this.goOnTop(block, index, sections, nextGeometry, offset, isAnew, probe => { const own = [...probe.querySelectorAll('*')].filter(isDocument)[at]; return own ? this.rectOf(own) : null }, rect.top - boxTop) : null
       return withTableCut({ block: index, offset, y0: goOn ?? y0 ?? 0, ...(isAnew && goOn !== null ? { beginsAnew: true } : {}) })
     }
     // no text and no leaf there (an empty paragraph's height is its min-height, which Chromium splits anywhere): the heights
@@ -812,7 +815,7 @@ export class PagedMeasurer {
     // (in a row whose cells all end on the page before, its height alone goes on: at its place in the block laid out whole, as the page draws it)
     if (row) {
       const shown = [...this.rectsOf(row)].reduce((sum, rect) => inColumn(rect) ? sum : sum + rect.height, 0), at = rows.indexOf(row)
-      const y0 = this.probeTop(block, index, sections, geometry, probe => {
+      const y0 = this.probeTop(block, index, sections, nextGeometry, probe => {
         const whole = [...probe.querySelectorAll('tr')].filter(one => !one.closest('.paged-repeated-header'))[at]
         return whole ? this.rectOf(whole) : null
       }, -shown)
@@ -822,7 +825,7 @@ export class PagedMeasurer {
     const rest: DOMRect[] = []
     for (const rect of this.rectsOf(block)) if (!inColumn(rect)) y0 += rect.height; else if (rect.height > 0) rest.push(rect)
     // the empty line after a paragraph's last break: Chromium stretches the piece above it to the page's foot, past its last line, so the line's place is the whole paragraph's height less it
-    if (total > 0 && rest.length === 1) y0 = this.probeTop(block, index, sections, geometry, probe => {
+    if (total > 0 && rest.length === 1) y0 = this.probeTop(block, index, sections, nextGeometry, probe => {
       const whole = this.rectOf(probe)
       return new DOMRect(whole.left, whole.bottom - rest[0]!.height, whole.width, rest[0]!.height)
     }, rest[0]!.top - boxTop) ?? y0

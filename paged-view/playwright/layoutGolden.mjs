@@ -147,7 +147,8 @@ await vite.listen()
 // --pages-per-pass <n>: layout passes of another size (page starts must not depend on where a pass starts)
 const query = [argv.includes('--verify-y0') ? 'verifyY0' : '', option('--pages-per-pass') ? `pagesPerPass=${option('--pages-per-pass')}` : ''].filter(Boolean).join('&')
 const url = (vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`) + (query ? `?${query}` : '')
-let browser = await chromium.launch()
+const launch = () => chromium.launch(process.env.PAGED_CHROMIUM ? { executablePath: process.env.PAGED_CHROMIUM } : {})      // (another browser's path)
+let browser = await launch()
 // a golden file is one browser's: Chromium below 143 (137 seen, 143 not) cuts a table row's first line in two at a page's foot (NOTES.md)
 console.log(`BROWSER ${browser.version()}`)
 if (parseInt(browser.version()) < 143) { console.log('the golden files are of a Chromium from 143 on'); devServer?.kill(); process.exit(1) }
@@ -259,7 +260,7 @@ try {
     }
     if (pageError && status === 'complete') status = 'complete-pageerror'
     // a page that is still busy is not waited for: the browser goes and a new one lays out the next file
-    if (!(await within(page.close().catch(() => null), 30_000))) { await within(browser.close().catch(() => null), 30_000); browser = await chromium.launch() }
+    if (!(await within(page.close().catch(() => null), 30_000))) { await within(browser.close().catch(() => null), 30_000); browser = await launch() }
     // no connection for one request to the demo's web server, which passes it to the service (seen twice on a Windows runner, 7 s into a long document): laid out once more
     if (status === 'error' && isUnanswered && !isAgain) { console.log(`AGAIN ${i}${isWarmup ? ' (warmup)' : ''}`); runs.splice(place + 1, 0, { i, file, isWarmup, isAgain: true }); continue }
     const line = starts.map(formatStart).join(' ')

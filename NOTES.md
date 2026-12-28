@@ -8651,5 +8651,18 @@ Work: an Enter above a picture as high as its page lays out 56-68 blocks, 118 wh
 shown"). A pass through the document that an object ended aims the next one at the pages it kept (`aimAfterObject`). Whole layout, one machine, medians: 1,800 paragraphs with 300 such pictures 1.69 s, before 2.51 s
 (100 pages, not 150; of it in the measurer 0.89 s, before 0.40 s: more for each page, the layouts from nothing); the sample book (4,420 pages) 29-30 s both before and after.
 
-Saved layouts: a document without such an object has the same page starts (81 documents: the only ones that changed hold one). The version goes up for all of them, as a saved layout does not say which it is; they are
+Saved layouts: a document without such an object has the same page starts (931 documents: 14 changed with this step). The version goes up for all of them, as a saved layout does not say which it is; they are
 laid out again once.
+
+## A paragraph that goes on to a page with other margins (2026-12-28; Pages view)
+
+A continuous section with other margins in the middle of a page: the page's lines keep the width of the section the page begins with, the next page has the section's own. A paragraph cut there was drawn whole on the
+next page and pulled up by what the page before showed of it; its lines end elsewhere in the other width, so whole lines stood on both pages or on neither (narrower-next-page.docx 350 letters twice, wider-next-page.docx
+350 on no page, both Chromium versions; tdf168017.docx 21 twice in the golden run; Chromium 147, before and now, letters on no page: forcepoint-layout-1.doc 1,110 and 236, tdf117187.odt 93 and 0,
+dor-hamelaktim-shabbat.doc 8 and 0). Now it begins again at its letter there (`PageStart.beginsAnew`), as LibreOffice's follow is formatted by its own page alone
+(frmform.cxx `SwTextFrame::SplitFrame`). Check: pageEdgesCheck, test-data/paged-sections.
+Which margins the next page has: the second section's, as real Word (page 2 holds 2,561 letters where it is the narrower one, 3,200 where it is the wider; modes 15 and none). LibreOffice 24.2.7 keeps the first section's.
+A table is still pulled up, by its height in the next page's width (`splitStart`: nextGeometry; before, 200 letters of a row twice or on no page). Difference: of a row cut in the middle the line that holds the first
+letter is drawn whole, so what the page before showed of that line stands on both pages (38 letters in the case tried), none is lost; for LibreOffice's way each cell would have to begin again at its letter.
+Older, Chromium 131 only, open: the page after a table's last row is named by the wrong row, and shows rows again (25 rows of two cells of 39 words, one section: 905 letters twice). 147 does not.
+`layoutGolden.mjs` starts the browser of PAGED_CHROMIUM (from 143 on); before 2026-12-28 it took Playwright's own whatever was set.
