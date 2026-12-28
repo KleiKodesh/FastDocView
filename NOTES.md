@@ -7908,6 +7908,9 @@ The body is still scanned whole when: there are more groups than 64 and than the
 section's end whose w:sectPr changed); blank paragraphs went and it is undone after a save, their records gone with the old tree; it is redone after a save and one of the index's anchors stands among them now. In the sample book
 `\n+` to `x\n` and `(.)\n(.)` to `$1x\n$2` need no scan in any of the three; `\n` to a space, which makes one paragraph of nearly all, needs one in each.
 
+A paragraph whose new text stands behind a bookmark's end, a picture or a note's mark (in a run of its own, as Word does) is no group: `TextOnlyChangesFound.IsTextChange` compares what the two versions scan to, not their markup alone. Before
+that, some 550 paragraphs of the sample book (counted in the file) were groups, more than its 349 spans, and all three were scans again (888558ff: undo 264-271 ms, redo 239-242). Check: `--replaced-run`, 600 such paragraphs, no scan.
+
 The sample book, just opened, ms, cloud machine, 4 processors, nothing drawn, before / now (rounds 4-6 of two runs in turns):
 
 | | Replace All | undo | redo |
