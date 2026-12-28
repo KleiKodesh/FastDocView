@@ -57,6 +57,31 @@ public abstract class DocxTextFind
         return new DocxBlockMatches(starts, lengths, texts);
     }
 
+    /// <summary>
+    /// The same in some cells of a table alone, each looked through by itself: no other text is searched (LibreOffice: swcrsr.cxx SwTableCursor::MakeBoxSels, lcl_FindSelection, a cursor a box).
+    /// </summary>
+    /// <param name="cells">Start and end of each stretch, ascending, whole paragraphs (<see cref="DocxWindowedDocument.CellPlaces"/>).</param>
+    internal DocxBlockMatches MatchesInCells(ReadOnlySpan<char> text, int[]? marks, int[] cells, int from, int to, bool seesLines, DocxReplaceText? replace, CancellationToken stop)
+    {
+        DocxBlockMatches found = default;
+        int mark = 0;
+        for (int i = 0; i < cells.Length && cells[i] <= to; i += 2)
+        {
+            int start = cells[i], end = Math.Min(cells[i + 1], text.Length);
+            if (end < from) continue;
+            int[]? marksHere = null;
+            if (marks is not null)
+            {
+                while (mark < marks.Length && marks[mark] < start) mark += 2;
+                int last = mark;
+                while (last < marks.Length && marks[last] <= end) last += 2;
+                if (last > mark) marksHere = [.. marks.Skip(mark).Take(last - mark).Select(place => place < 0 ? place : place - start)];
+            }
+            found = found.And(Matches(text.Slice(start, end - start), marksHere, Math.Max(0, from - start), to - start, seesLines, replace, stop), start, Length);
+        }
+        return found;
+    }
+
     private protected abstract DocxBlockMatches MatchesIn(ReadOnlySpan<char> text, int[]? marks, int from, int to, bool seesLines, DocxReplaceText? replace, CancellationToken stop);
 
     /// <summary>
@@ -78,22 +103,18 @@ internal readonly record struct DocxBlockMatches(List<int>? Starts, List<int>? L
 {
     public int Count => Starts?.Count ?? 0;
 
-    /// <summary>Those that <paramref name="isTaken"/>, asked with the start and the length of each.</summary>
-    /// <param name="length">The find's <see cref="DocxTextFind.Length"/>.</param>
-    public DocxBlockMatches Where(Func<int, int, bool> isTaken, int length)
+    /// <summary>What one more part of the text holds, that part beginning at <paramref name="at"/>.</summary>
+    /// <param name="length">The find's <see cref="DocxTextFind.Length"/>: a part without a soft hyphen or a mark tells no lengths of its own.</param>
+    public DocxBlockMatches And(DocxBlockMatches more, int at, int length)
     {
-        if (Count == 0) return this;
-        List<int> starts = [];
-        List<int>? lengths = Lengths is null ? null : [];
-        List<string>? texts = Texts is null ? null : [];
-        for (int i = 0; i < Starts!.Count; i++)
-        {
-            if (!isTaken(Starts[i], Lengths?[i] ?? length)) continue;
-            starts.Add(Starts[i]);
-            lengths?.Add(Lengths![i]);
-            texts?.Add(Texts![i]);
-        }
-        return new DocxBlockMatches(starts, lengths, texts);
+        if (more.Count == 0) return this;
+        for (int i = 0; i < more.Starts!.Count; i++) more.Starts[i] += at;
+        if (Count == 0) return more;
+        List<int>? lengths = Lengths ?? (more.Lengths is null ? null : [.. Enumerable.Repeat(length, Count)]);
+        lengths?.AddRange(more.Lengths ?? Enumerable.Repeat(length, more.Count));
+        Starts!.AddRange(more.Starts);
+        Texts?.AddRange(more.Texts!);
+        return this with { Lengths = lengths };
     }
 }
 
@@ -272,12 +293,20 @@ public sealed class DocxExpressionFind : DocxTextFind
     /// All that was found in the same text from an earlier place. The search ends at the first match that was found then too: what comes after one is told by the text and by that match alone
     /// (textModelSearch.ts Searcher.next: lastIndex, and the match before), so the rest is the same.
     /// </param>
-    internal JoinedMatches MatchesIn(DocxJoinedText joined, JoinedRange range, int first, int last, (int Block, int Offset)? from, bool isGoingOn, DocxReplaceText? replace, int limit, CancellationToken stop, JoinedMatches? known = null)
+    internal JoinedMatches MatchesIn(DocxJoinedText joined, JoinedRange range, int first, int last, (int Block, int Offset)? from, bool isGoingOn, DocxReplaceText? replace, int limit, CancellationToken stop, JoinedMatches? known = null, int[]? cells = null)
     {
         var found = new JoinedMatches { Ended = from };
         if (from is { } past && past.Block >= last) return found;      // one match went over all of them
         (int Block, int Offset) begin = from ?? (first, first == range.Block ? range.Offset : 0);
-        MatchesIn(joined, joined.IndexOf(begin.Block, begin.Offset), joined.EndOf(last - 1), isGoingOn, replace, limit, stop, found, known, out int end);
+        int end = -1;
+        if (cells is null) MatchesIn(joined, joined.IndexOf(begin.Block, begin.Offset), joined.EndOf(last - 1), isGoingOn, replace, limit, stop, found, known, out end);
+        // cells of one block: each by itself, as MatchesInCells
+        else for (int i = 0; i < cells.Length && found.Matches.Count < limit; i += 2)
+        {
+            if (cells[i + 1] < begin.Offset) continue;
+            MatchesIn(joined, joined.IndexOf(first, Math.Max(cells[i], begin.Offset)), joined.IndexOf(first, cells[i + 1]), isGoingOn && cells[i] <= begin.Offset, replace, limit, stop, found, known, out int here);
+            if (here >= 0) end = here;
+        }
         if (found.Known < 0) found.Ended = end >= 0 ? joined.PlaceAfter(end) : null;
         return found;
     }

@@ -168,18 +168,6 @@ public sealed partial class DocxWindowedDocument
         return places.ToArray();
     }
 
-    /// <summary>Whether a match stands in the cells searched (<see cref="CellPlaces"/>).</summary>
-    private static bool StandsIn(int[] cells, int start, int end)
-    {
-        int low = 0, high = cells.Length / 2 - 1;
-        while (low < high)
-        {
-            int middle = (low + high + 1) / 2;
-            if (cells[2 * middle] <= start) low = middle; else high = middle - 1;
-        }
-        return cells.Length > 0 && cells[2 * low] <= start && end <= cells[2 * low + 1];
-    }
-
     /// <summary>A find step's batch, once read, is searched for this long at least before the step's time ends it.</summary>
     private const int BatchMilliseconds = 50;
     /// <summary>While a batch is searched, how often it is asked whether the step is to end without it.</summary>
@@ -523,8 +511,7 @@ public sealed partial class DocxWindowedDocument
             else
             {
                 (string? text, int[]? marks, _) = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
-                if (text is not null) found[i] = find!.Matches(text.AsSpan(), marks, from, to, seesLines, with, cancel);
-                if (Cells is not null) found[i] = found[i].Where((start, length) => StandsIn(Cells, start, start + length), find!.Length);
+                if (text is not null) found[i] = Cells is null ? find!.Matches(text.AsSpan(), marks, from, to, seesLines, with, cancel) : find!.MatchesInCells(text.AsSpan(), marks, Cells, from, to, seesLines, with, cancel);
             }
             if (slot is null || found[i] is not { Count: > 0 } matches) return;
             here = ChangesAt(block, matches, find!, with!);

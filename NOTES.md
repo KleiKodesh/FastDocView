@@ -8932,13 +8932,16 @@ VS Code read: findController.ts `_start`, `toggleSearchScope`; findModel.ts `res
 | Replace All | the selected cells alone, one undo step; they stay selected (run) | the cursors stay where they were | the cells stay selected; when a query was typed first, its first match is the selection and stays it (VS Code) |
 | Next | the first match in the cells is selected and the selection of cells is gone; "in selection" again then looks in that match (run) | the match is selected, the scope stays | VS Code's: from the first selected cell's start on, around within the cells |
 | Next past the last match, several places searched | - | goes on in the FIRST of the scopes (`getFindScope`) | around all the cells: with VS Code's rule the matches of the other cells would never come again |
-| The scope while the text changes | - | a decoration, kept on its text | the same cells, by which cell of the table's text the two ends stand in: typing, a replace and rows added above move them on; the table gone: nothing is left to look in |
+| The scope while the text changes | - | a decoration, kept on its text | the same cells, by which cell of the table's text the two ends stand in: through typing, a replace, rows and columns that come and go, undo, redo and another window's edits (live); the table or all of those cells gone: nothing is left to look in |
 | Drawn | the cells selected | the scope's lines | each cell by itself, the cells held as selected while the box has the focus too |
 | Letters typed while the box opens | - | the scope is read in the step that opens it | what is typed waits for the selection to be read (before: the first match took its place, and the whole document was searched) |
 
-Work: the cells are asked for once a search (`TakeCells`), by the rows between the two ends (the table whole before the document's first change), beside a search of that table's text; the page keeps the
-places, two numbers a stretch. The text from the first selected cell to the last is searched and the matches in
-no selected cell left out: a column over many rows costs those rows whole, where LibreOffice looks through the boxes alone (not measured).
+What tells where the cells went is the table's text before and after (`movedCells`, vsCodeFindPlaces.ts), not the edit: with cells of the same text beside one another that go or come in one step the scope may take in one of them more. More than
+1,000,000 pairs of changed cells (two different edits of a big table in one step): only the unchanged start and end of the table tell.
+
+Work: only the selected cells' text is searched (`MatchesInCells`), and a limit counts matches in them. In a table of 15,000 cells (harness, on an ordinary Linux machine): one column 43,890 of 128,889 characters, 3 cells 18; 40,000 matches
+outside are not looked at. The table's text is read once a search, 25 ms there, as by every find in that table; the cells' places, by the rows between the two ends once the document has changed: 27 ms for the column, under 0.1 ms for 3 cells
+(before the first change the table is read whole: about 30 ms). The page keeps two numbers for each stretch of selected cells. An expression the service cannot read is searched by the page in the whole table's text, the limit counted after the cells are told apart.
 
 ## Sections lost after a page with a footnote (2026-12-28; Pages view)
 

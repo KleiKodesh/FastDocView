@@ -248,9 +248,7 @@ public sealed partial class DocxWindowedDocument
                                      DocxExpressionFind.JoinedMatches? known, CancellationToken stop) => DocxSearchThreads.Run(() =>
         {
             using var low = new DocxSearchThreads.LowOnceStopped(stop);
-            DocxExpressionFind.JoinedMatches found = find.MatchesIn(group.Joined ??= find.Joined(group.Blocks, group.Before, range), range, group.First, group.Last, from, isGoingOn, with, cells is null ? limit : int.MaxValue, stop, known);
-            // (one block, so never searched again from inside: At and Known are not read)
-            if (cells is not null) found.Matches.RemoveAll(match => !StandsIn(cells, match.Offset, match.EndOffset));
+            DocxExpressionFind.JoinedMatches found = find.MatchesIn(group.Joined ??= find.Joined(group.Blocks, group.Before, range), range, group.First, group.Last, from, isGoingOn, with, limit, stop, known, cells);
             group.Found = found;
             if (!replaces) return;
             // what the first search made stays from the first match on that both found; with none, behind the last one of either

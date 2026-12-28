@@ -44,6 +44,7 @@ public static class DocxCellSelectionTest
         RunRowsRead();
         RunFound();
         foreach (int seed in new[] { 1, 2 }) RunFoundRandom(seed);
+        RunFoundInMany();
         RunSaved();
         RunCopiedForWord();
     }
@@ -72,11 +73,46 @@ public static class DocxCellSelectionTest
         }
     }
 
+    /// <summary>In a table of 5,000 rows of 3: the matches outside the cells take no room from those in them, and are not looked for. Times are told, not checked.</summary>
+    private static void RunFoundInMany()
+    {
+        const int Rows = 5000;
+        using DocxWindowedDocument document = Open(P("first") + Table([.. Enumerable.Range(0, Rows).Select(row => Row(Cell(P($"n{row} abc")), Cell(P("w w w w")), Cell(P("w w w w"))))]));
+        int length = document.ParagraphText(1).Length;
+        (double Ms, T Value) Timed<T>(Func<T> work)
+        {
+            work();
+            long began = System.Diagnostics.Stopwatch.GetTimestamp();
+            T value = work();
+            return ((System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000.0 / System.Diagnostics.Stopwatch.Frequency, value);
+        }
+        foreach (string state in new[] { "read from the file", "after a change of the document" })
+        {
+            if (state[0] == 'a') document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "x"));
+            string text = document.ParagraphText(1);
+            foreach ((string what, int first, int last, int cells) in new[] { ("one column", 0, Rows - 1, Rows), ("3 cells at the top", 0, 2, 3), ("3 cells at the end", Rows - 3, Rows - 1, 3) })
+            {
+                var selected = new DocxFindCells(text.IndexOf($"n{first} ", StringComparison.Ordinal), text.IndexOf($"n{last} ", StringComparison.Ordinal) + 1, false);
+                (double placesMs, int[] places) = Timed(() => document.CellPlaces(1, selected));
+                int searched = Enumerable.Range(0, places.Length / 2).Sum(i => places[2 * i + 1] - places[2 * i]);
+                foreach (DocxTextFind[] pair in new DocxTextFind[][] { [new DocxPlainFind("abc", false, false), new DocxPlainFind("w", false, false)], [new DocxExpressionFind("ab.", false, false), new DocxExpressionFind("w", false, false)] })
+                {
+                    // `limit` is far below the matches outside the cells
+                    (double ms, DocxPlainMatches found) = Timed(() => document.FindPlain(pair[0], 1, places[0], 1, places[places.Length - 1], cells, 10_000, cells: selected));
+                    DocxPlainMatches none = document.FindPlain(pair[1], 1, places[0], 1, places[places.Length - 1], 1, 10_000, cells: selected), more = document.FindPlain(new DocxExpressionFind("abc|w", false, false), 1, places[0], 1, places[places.Length - 1], cells, 10_000, cells: selected);
+                    double whole = Timed(() => document.FindPlain(pair[0], 1, 0, 1, int.MaxValue, int.MaxValue, 10_000)).Ms;
+                    TestReport.Check(found.Places.Length == 2 * cells && more.Places.SequenceEqual(found.Places) && none.Places.Length == 0 && searched < 12 * cells,
+                        $"15,000 cells, {what}, {pair[0].Key.Replace('\n', ' ')}, {state}: {found.Places.Length / 2} found, none of the {2 * 4 * Rows} outside, {searched} of {length} characters searched; places {placesMs:0.0} ms, found {ms:0.0} ms, the whole table {whole:0.0} ms");
+                }
+            }
+        }
+    }
+
     /// <summary>In random tables, merged cells and tables in cells among them: what is found in the selected cells is what each of them has by itself, whatever is looked for and wherever a step begins.</summary>
     private static void RunFoundRandom(int seed)
     {
         var random = new Random(seed);
-        string Text() => new([.. Enumerable.Range(0, random.Next(5)).Select(_ => "ab "[random.Next(3)])]);
+        string Text() => new([.. Enumerable.Range(0, random.Next(5)).Select(_ => "ab \u00AD"[random.Next(4)])]);
         string Content(bool nests) => string.Concat(Enumerable.Range(0, 1 + random.Next(3)).Select(_ => P(Text()))) + (nests && random.Next(6) == 0 ? Table(Row(Cell(P(Text())), Cell(P(Text())))) + P(Text()) : "");
         int wrong = 0, asked = 0, found = 0, left = 0, outside = 0;
         for (int round = 0; round < 60; round++)
