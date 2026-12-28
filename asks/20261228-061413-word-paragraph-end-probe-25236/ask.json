@@ -1,0 +1,8 @@
+{
+ "script": "scripts/word-paragraph-end-probe.ps1",
+ "args": [],
+ "limit": 12.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
