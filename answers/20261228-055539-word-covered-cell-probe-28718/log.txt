@@ -1,0 +1,23 @@
+================ CASE opened and saved
+Word 16.0 build 16.0.17932, process 3672
+  saved as opened: 'a1' 'b1' 'a2' 'under'(covered) 'a3' 'b3'
+CASE opened and saved made
+================ CASE both columns
+  saved as opened: 'a1' 'b1' 'a2' 'under'(covered) 'a3' 'b3'
+  selected: type 4 'a1||b1||'
+  deleted: '' '' '' ''(covered) '' ''
+  undone: 'a1' 'b1' 'a2' 'under'(covered) 'a3' 'b3'
+CASE both columns made
+================ CASE the row of the covered cell and the next
+  saved as opened: 'a1' 'b1' 'a2' 'under'(covered) 'a3' 'b3'
+  selected: type 4 'a2||under||'
+  deleted: 'a1' 'b1' '' ''(covered) '' ''
+  undone: 'a1' 'b1' 'a2' 'under'(covered) 'a3' 'b3'
+CASE the row of the covered cell and the next made
+================ CASE the merged cell alone
+  saved as opened: 'a1' 'b1' 'a2' 'under'(covered) 'a3' 'b3'
+  selected: type 4 'b1||'
+  deleted: 'a1' '' 'a2' ''(covered) 'a3' 'b3'
+  undone: 'a1' 'b1' 'a2' 'under'(covered) 'a3' 'b3'
+CASE the merged cell alone made
+CASES made 4 of 4
