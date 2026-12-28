@@ -4808,6 +4808,8 @@ SaveAs2 .docx, ExportAsFixedFormat PDF, Documents.Open of a test-data .docx, Sav
   installed Word each time (111-127 s of 174-247 s). No run open: the script says so and how to start one (about 3 min); it closes after 40 min without an ask.
 - Asks run one after the other, each in a clean work folder with Word as installed, up to 5 minutes (`--limit`). `--at <branch>` for the files of a pushed
   branch, `--harness '<mode>'` for the files a harness mode writes. Asks and answers are public. Files over 2 MB (8 MB together) are named, not sent.
+- A script that can open a dialog holds the shared Word until its limit, for every session (`DisplayAlerts = 0` does not stop them all). Seen 2026-12-28: `Selection.TypeBackspace` over
+  selected table cells never came back (the dialog itself was not seen; three asks stopped at their limit). Leave such a call out, and give a new script a short `--limit`.
 - Each runner is a fresh install, so every run is inside Office's first-use grace period; this was not
   tested past that (not needed on CI).
 - Only COM automation was tested; running Word's own UI unactivated was not.
