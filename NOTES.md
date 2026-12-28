@@ -8563,6 +8563,10 @@ which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::Set
   begins them at, on every page (a .docx of the same rows and column widths); before, on 6 of 17 and 2 of 26 pages. With two heights (even pages with a header of nine lines) the same: 19 and 29 page starts, all LibreOffice's; before, 4 and 2 of them.
   305 documents of `test-data` (paged-*, word-tables, LibreOffice's layout ones), 10 of them with header rows that repeat: every page start as before.
   Drawing: a page has the table's columns from the block cache, beside its height (`PagedBlockCache.columnsOf`), or lays the table out once more to learn them. As before it has the whole table in it, only the rows before it hidden.
+  Why a border at all: LibreOffice has one way for every table (`Split`). Ours lays a table out twice (whole in the probe, then page by page) and gives each of its pages a pass of its own; Chromium lays a small one out in the columns at once, with what stands around it.
+  Page by page for every table, ms to the end of the document, before -> all page by page (Linux, local, 2 runs each): 200 tables of 12 rows 175 -> 253; 60 of 40 rows 175 -> 303; 200 of 5 rows the pages cut 333 -> 514. In the columns the work grows
+  with rows times pages. Both meet at about 34,000 characters (15 tables of 19,000 to 53,000: rows of a line, of eight lines, cut ones, cells over several rows, pictures, footnotes; 3 runs each). From there on page by page is as fast or faster,
+  its longest frame shorter: 360 rows of eight lines 292 -> 271 ms, longest frame 201 -> 42; 130 rows with footnotes 518 -> 166 and 148 -> 59. The page starts are the same either way.
 - Which pages repeat the header rows (PAGED_LAYOUT_VERSION 53). Before: a row that did not fit under them began page after page, without end (1,600 pages of a 9-page document in 4.5 s, and on), and so did a table whose header rows fill a page.
 
   | | LibreOffice (tabfrm.cxx) | ours |
@@ -8576,7 +8580,7 @@ which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::Set
   and 4 without end. For three of the nine (`too-high*`) the pages expected are derived from the source at 9360d14, not printed by it: 24.2.7 is older and puts the row under the header rows, its foot cut off. Not run in Word.
   193 of 196 documents of `test-data` have the page starts they had; the other three are new ones of these nine.
   Still other than LibreOffice: a row that may not be split and is higher than a page goes to the next page before it is cut, there it is cut where it stands (`SetForceRowSplitAllowed`, 1237; TABLE-ROWS-DESIGN.md); a row of an exact height is cut by a page here, there never (`IsRowSplitAllowed`, 5928).
-- A long table (`isLongTable`: 200,000 characters) is never whole in the columns of the measuring box. Chromium keeps a table's rows once for every column it reaches; 20,000 rows of eight lines ended the page's process at 10 GB.
+- A long table (`isLongTable`: 35,000 characters) is never whole in the columns of the measuring box. Chromium keeps a table's rows once for every column it reaches; 20,000 rows of eight lines ended the page's process at 10 GB.
   It is laid out whole once, in the probe's one column, also when it begins in the middle of a pass; the box gets the rows near each page (`PagedTableRows`), with or without header rows, with footnotes too. LibreOffice: a table frame for each page with
   the rows of that page (`SwTabFrame::Split`, 1171). Work: the whole table once, then each page what it holds (at most 131 one-line rows of 6,000 and of 20,000; 19 rows of eight lines of 2,000 and of 6,000).
 
