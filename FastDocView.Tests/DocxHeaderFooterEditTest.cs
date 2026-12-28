@@ -192,6 +192,7 @@ public static class DocxHeaderFooterEditTest
                 TestReport.Check(sections.Contains("none") || DocxWindowedDocument.WholeRescansForTest == rescans, "the body is not scanned again");
                 TestReport.Check(document.Undo(out DocxUndoneChange? undone) is not null && Shown(document) == before && document.EditSteps(9).Undo.Length == 1 && document.LiveIndexMatchesFreshScan(out problem), $"undone in one step {problem}");
                 bool hasSections = undone!.Blocks.Length > 0, isTold = sections.Contains("none") || !undone.Blocks.Any(change => change.IsWhole) && undone.Blocks.All(change => change.HasOtherHeaders) && (hasSections || undone.Parts.Contains("word/settings.xml"));
+                TestReport.Check(sections.Contains("none") || undone.KeepsCaret, "its undo leaves the body's caret where it is");
                 TestReport.Check(isTold, "its undo tells the sections' ends and that the headers are others, never the whole document");
                 document.Redo();
                 TestReport.Check(Shown(document) == after && document.LiveIndexMatchesFreshScan(out problem), $"redone {problem}");

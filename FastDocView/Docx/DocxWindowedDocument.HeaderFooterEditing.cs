@@ -82,6 +82,12 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>The id (<see cref="WordDocumentSection.Headers"/>) of a header or footer part a change names (<see cref="DocxUndoneChange.Parts"/>); 0: it is none.</summary>
+    public int HeaderFooterId(string partName)
+    {
+        lock (_readLock) return _index is { } index ? Array.IndexOf(index.HeaderFooterParts, partName) + 1 : 0;
+    }
+
     /// <summary>The resolved look of paragraph <paramref name="paragraph"/> of that part (<see cref="ParagraphLooks(int, int)"/> of a body paragraph).</summary>
     public DocxParagraphLooks HeaderFooterParagraphLooks(string partName, int paragraph)
     {

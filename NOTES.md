@@ -8367,6 +8367,15 @@ from run 51456381298.
 Check: `--header-edit` (also in `--editing`): 20 switches, small and big: before, after, the index against a fresh scan, undone, redone, after a crash, saved; a copy with a link, a
 picture, a VML text box, a bookmark and a content control; linked and not; fields; page breaks in a header.
 
+**The caret of its undo.** `DocxUndoneChange.KeepsCaret`: a step beside the body's text (which headers are shown, a header's own text) leaves the body's
+caret where it is. LibreOffice: SwUndoPageDesc.cxx `UndoImpl` / `RedoImpl` give the undo's cursor no place (they only leave the header,
+`ExitHeaderFooterEdit`), and edundo.cxx `SwEditShell::Undo` keeps the cursor there was. Before this the caret went to the paragraph that holds the
+section's properties, its last one. `Caret` then names a block of the section the step was made from: a header's text undone goes to that header
+(unins.cxx `SwUndoInsert::UndoImpl`), which the host opens there. Several steps undone at once: the place of the last one that has one.
+
+**For the host:** `HeaderFooterId(partName)` tells which story a changed part is; each page element has `data-header-kind` (`default`, `first`, `odd`, `even`),
+which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::SetOffset` names it so).
+
 ## Headers and footers on the page (2026-12-28)
 
 `paged-view`: each page has the room its own header and footer leave it, and an edited header is drawn where it is shown. LibreOffice at 9360d142:

@@ -2763,6 +2763,8 @@ export class PagedView {
   private addHeaderFooter(element: HTMLElement, sectionIndex: number, number: number, isExact: boolean, isFirst: boolean, paper: PageGeometry, before: PagePart | null = null, decoratedBy = ''): PagePart {
     const section = this.layout.sections[sectionIndex]!
     const kind: PageKind = isFirst && section.hasTitlePage ? 'first' : section.hasEvenAndOddHeaders && this.layout.headers.isEvenPage(section, number, paper) ? 'even' : 'default'
+    // which one the page shows, or would: a host names it (HeaderFooterWin.cxx SwHeaderFooterWin::SetOffset)
+    element.dataset.headerKind = kind === 'default' && section.hasEvenAndOddHeaders ? 'odd' : kind
     const stories = this.layout.headers.stories(section, kind)
     const placement = this.layout.headers.placement(section)
     const geometry = this.sideGeometry(paper, sectionIndex, number)
