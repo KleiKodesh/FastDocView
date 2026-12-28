@@ -51,7 +51,7 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
             if (places is not { } next) continue;
             all = all is { } before ? before with { Redone = next.Redone } : next with { InStory = true };
         }
-        return all is { } only && steps is [{ Edit: DocxParagraphFormatRange or DocxParagraphSetStyle or DocxParagraphSetFormat { Format.DeleteTextStart: 0 } } look] && SelectionStartOf(look.Paragraph, look.Edit) is { } from
+        return all is { } only && steps.Length == 1 && steps[0] is { Edit: DocxParagraphFormatRange or DocxParagraphSetStyle or DocxParagraphSetFormat { Format.DeleteTextStart: 0 } } look && SelectionStartOf(look.Paragraph, look.Edit) is { } from
             ? only with { SelectedFrom = from, RedoneFrom = from } : all;
     }
 
@@ -122,6 +122,10 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
     /// this one's did - past what <paramref name="next"/> took out after this one's text (a Delete key held down); a selection is the first one's.
     /// </summary>
     public DocxStepCarets Continued(DocxStepCarets next) => SelectedFrom is not null ? this with { Redone = next.Redone } :
-        new(next.Undone.Offset > Redone.Offset ? new(Undone.Block, Undone.Offset + next.Undone.Offset - Redone.Offset, next.Undone.PlacesBefore)
-            : next.Undone.Offset == Redone.Offset ? Undone with { PlacesBefore = Undone.PlacesBefore + Math.Max(0, next.Undone.PlacesBefore - Redone.PlacesBefore ?? 0) } : Undone, next.Redone, InStory: InStory);
+        this with
+        {
+            Undone = next.Undone.Offset > Redone.Offset ? Undone with { Offset = Undone.Offset + next.Undone.Offset - Redone.Offset, PlacesBefore = next.Undone.PlacesBefore }
+                : next.Undone.Offset == Redone.Offset ? Undone with { PlacesBefore = Undone.PlacesBefore + Math.Max(0, next.Undone.PlacesBefore - Redone.PlacesBefore ?? 0) } : Undone,
+            Redone = next.Redone,
+        };
 }
