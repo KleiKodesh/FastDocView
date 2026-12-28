@@ -28,14 +28,18 @@ internal sealed class DocxClipboardHtml
     /// <summary>The class each other style got, by style id ("": it needs none).</summary>
     private readonly Dictionary<string, string> _styleClasses = new(StringComparer.Ordinal);
 
+    private readonly DocxHtml.DocxStyleCascade _tableStyles;
+    private readonly HashSet<string> _copiedTableStyles = new(StringComparer.Ordinal);
+
     /// <param name="headingLevelOf">A paragraph style's heading level (1-9; 0: not a heading).</param>
     /// <param name="listOf">A paragraph's list from its style and direct w:numPr (numId / ilvl, -1 when not set): whether it is a list item, a bullet one, at which level.</param>
     /// <param name="styleIsRightToLeft">Whether a paragraph of that style (null: the default) runs right to left without a direct w:bidi.</param>
     /// <param name="titleStyleId">The document's "Title" style and (<paramref name="subtitleStyleId"/>) "Subtitle" (null: none): they have no HTML tag, so they carry Word's class for them.</param>
     /// <param name="styleCssOf">Any other style's rule as Word's clipboard CSS has it (null: none): the style's first paragraph carries it in <c>data-word-style</c>, all of them its class.</param>
     public DocxClipboardHtml(Func<string?, int> headingLevelOf, Func<string?, int, int, (bool IsList, bool IsBullet, int NumId, int Level)> listOf, Func<string?, bool> styleIsRightToLeft,
-        string? titleStyleId = null, string? subtitleStyleId = null, Func<string, string?>? styleCssOf = null)
+        string? titleStyleId = null, string? subtitleStyleId = null, Func<string, string?>? styleCssOf = null, DocxHtml.DocxStyleCascade? tableStyles = null)
     {
+        _tableStyles = tableStyles ?? new DocxHtml.DocxStyleCascade((System.Xml.Linq.XDocument?)null);
         _headingLevelOf = headingLevelOf;
         _listOf = listOf;
         _styleIsRightToLeft = styleIsRightToLeft;
@@ -135,42 +139,53 @@ internal sealed class DocxClipboardHtml
     public void AddCells(DocxTableText text, DocxTableEditor.SelectedCells cells) =>
         AddTable(text, cells.Range.Table, cells.Range.Table.Rows.Skip(cells.Range.FirstRow).Take(cells.Range.LastRow - cells.Range.FirstRow + 1), [.. cells.Cells]);
 
+    /// <summary>A whole table.</summary>
+    public void AddTable(DocxTableText text) => AddTable(text, text.Root);
+    private void AddTable(DocxTableText text, DocxTableText.Table table) =>
+        AddTable(text, table, table.Rows.Where(row => !row.IsDeleted), [.. table.Rows.SelectMany(row => row.Cells).Where(cell => !cell.IsDeleted)]);
+
     private void AddTable(DocxTableText text, DocxTableText.Table table, IEnumerable<DocxTableText.Row> rows, HashSet<DocxTableText.Cell> taken)
     {
         while (_lists.Count > 0) CloseList();
         List<(DocxTableText.Row Row, List<DocxTableText.Cell> Cells)> shown = [.. rows.Select(row => (row, row.Cells.FindAll(taken.Contains)))];
         List<int> grid = DocxTableEditor.GridOf(table), edges = [.. shown.SelectMany(row => row.Cells).SelectMany(cell => new[] { cell.Column, cell.Column + cell.Span }).Distinct().OrderBy(edge => edge)];
-        bool rightToLeft = table.PropertiesStart >= 0 && Value(text.Xml.Substring(table.PropertiesStart, table.PropertiesEnd - table.PropertiesStart), text.Prefix, "bidiVisual", allowEmpty: true) is { } bidi && IsOn(bidi);
-        _html.Append("<table dir=\"").Append(rightToLeft ? "rtl" : "ltr").Append("\" style=\"border-collapse:collapse;\">");
+        int WidthOf(int from, int to) => grid.Skip(from).Take(to - from).Sum();
+        var look = new DocxCopiedTableLook(text, table, _tableStyles);
+        bool isWhole = table.RowsBefore + table.RowsAfter == 0 && taken.Count == table.Rows.Sum(row => row.Cells.Count);
+        _html.Append("<table").Append(look.Table([.. edges.Skip(1).Select((edge, i) => WidthOf(edges[i], edge))], isWhole, _copiedTableStyles)).Append('>');
+        int headers = shown.TakeWhile(row => look.IsHeader(row.Row)).Count();
+        if (headers > 0) _html.Append("<thead>");
         for (int row = 0; row < shown.Count; row++)
         {
-            _html.Append("<tr>");
+            if (row > 0 && row == headers) _html.Append("</thead>");
+            _html.Append("<tr").Append(look.Row(shown[row].Row)).Append('>');
             int at = edges.Count > 0 ? edges[0] : 0;
-            // `isGap`: the row has no selected cell there, marked as Word marks the room beside a shorter row
-            void Open(int to, int down, bool isGap = false)
+            // no `cell`: the row has no selected cell there, marked as Word marks the room beside a shorter row
+            void Open(int to, int down, DocxTableText.Cell? cell = null)
             {
                 int across = edges.IndexOf(to) - edges.IndexOf(at);
                 _html.Append("<td");
                 if (across > 1) _html.Append(" colspan=\"").Append(across).Append('"');
                 if (down > 1) _html.Append(" rowspan=\"").Append(down).Append('"');
-                _html.Append(" style=\"").Append(isGap ? "mso-cell-special:placeholder;border:none;" : "").Append("vertical-align:top;width:").Append((grid.Skip(at).Take(to - at).Sum() / 20.0).ToString("0.#", CultureInfo.InvariantCulture)).Append("pt;\">");
+                string width = "width:" + (WidthOf(at, to) / 20.0).ToString("0.#", CultureInfo.InvariantCulture) + "pt;";
+                _html.Append(cell is null ? " style=\"mso-cell-special:placeholder;border:none;vertical-align:top;" + width + "\"" : look.Cell(cell, row == 0, row + down == shown.Count, at == edges[0], to == edges[edges.Count - 1], width)).Append('>');
                 at = to;
             }
             foreach (DocxTableText.Cell cell in shown[row].Cells)
             {
-                if (cell.Column > at) { Open(cell.Column, 1, isGap: true); _html.Append("</td>"); }
+                if (cell.Column > at) { Open(cell.Column, 1); _html.Append("</td>"); }
                 bool Goes(int down) => row + down < shown.Count && shown[row + down].Cells.Exists(below => below.Column == cell.Column && below.VerticalMerge == "continue");
                 if (cell.VerticalMerge == "continue" && row > 0 && shown[row - 1].Cells.Exists(above => above.Column == cell.Column && above.VerticalMerge.Length > 0)) { at = cell.Column + cell.Span; continue; }
                 int rowsDown = 1;
                 if (cell.VerticalMerge.Length > 0) while (Goes(rowsDown)) rowsDown++;
-                Open(cell.Column + cell.Span, rowsDown);
+                Open(cell.Column + cell.Span, rowsDown, cell);
                 AddCellContent(text, cell);
                 _html.Append("</td>");
             }
-            if (edges.Count > 0 && at < edges[edges.Count - 1]) { Open(edges[edges.Count - 1], 1, isGap: true); _html.Append("</td>"); }
+            if (edges.Count > 0 && at < edges[edges.Count - 1]) { Open(edges[edges.Count - 1], 1); _html.Append("</td>"); }
             _html.Append("</tr>");
         }
-        _html.Append("</table>");
+        _html.Append(headers > 0 && headers == shown.Count ? "</thead></table>" : "</table>");
     }
 
     private void AddCellContent(DocxTableText text, DocxTableText.Cell cell)
@@ -188,7 +203,7 @@ internal sealed class DocxClipboardHtml
             }
             DocxTableText.Table inner = paragraph.Cell.Row.Table;
             while (!ReferenceEquals(inner.Parent, cell)) inner = inner.Parent!.Row.Table;
-            AddTable(text, inner, inner.Rows, [.. inner.Rows.SelectMany(row => row.Cells)]);
+            AddTable(text, inner);
             i = inner.LastParagraph + 1;
         }
         while (_lists.Count > 0) CloseList();

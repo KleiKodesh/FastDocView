@@ -1,0 +1,29 @@
+# A clipboard with a table in it, pasted into the body (--cell-selection, DocxPasteBlocks), beside what LibreOffice 24.2.7.2 and Word 16.0.17932 (through its API) make of it.
+# name ; copied ; the body ; the place (block.offset, or two with a dash) ; ours ; our caret ; LibreOffice ; Word ("=": as ours; "?": not asked)
+# Blocks by spaces: a paragraph's text ("-": empty; _ centred; ^ page break before), or a table in braces as in libreoffice-pasted-cells.txt.
+# (A copied paragraph brings no alignment yet, so one put between two has the place's: "s T T e".)
+# LibreOffice's own caret is another at a paragraph's end (it keeps the old offset, in the next paragraph) and nowhere else. Its "T e" was not asked: it would not copy it.
+start ; {a|b/c|d} ; x _abcd yyyyyyyy zz ; 1.0 ; x {a|b/c|d} _abcd yyyyyyyy zz ; 2.0 ; = ; =
+middle ; {a|b/c|d} ; x _abcd yyyyyyyy zz ; 1.2 ; x _ab {a|b/c|d} _cd yyyyyyyy zz ; 3.0 ; = ; =
+end ; {a|b/c|d} ; x _abcd yyyyyyyy zz ; 1.4 ; x _abcd {a|b/c|d} yyyyyyyy zz ; 3.0 ; = ; x _abcd {a|b/c|d} _- yyyyyyyy zz
+over bc ; {a|b/c|d} ; x _abcd yyyyyyyy zz ; 1.1-1.3 ; x _a {a|b/c|d} _d yyyyyyyy zz ; 3.0 ; = ; =
+over all of it ; {a|b/c|d} ; x _abcd yyyyyyyy zz ; 1.0-1.4 ; x {a|b/c|d} _- yyyyyyyy zz ; 2.0 ; = ; =
+over bcd and yyyy ; {a|b/c|d} ; x _abcd yyyyyyyy zz ; 1.1-2.4 ; x _a {a|b/c|d} _yyyy zz ; 3.0 ; = ; =
+empty ; {a|b/c|d} ; x _- y ; 1.0 ; x {a|b/c|d} _- y ; 2.0 ; = ; =
+end of the last paragraph ; {a|b/c|d} ; x _abcd ; 1.4 ; x _abcd {a|b/c|d} _- ; 3.0 ; = ; =
+empty document ; {a|b/c|d} ; - ; 0.0 ; {a|b/c|d} - ; 1.0 ; = ; =
+start of the paragraph after a table ; {a|b/c|d} ; x {1|b/c|d} abcd y ; 2.0 ; x {1|b/c|d} - {a|b/c|d} abcd y ; 4.0 ; x {1|b/c|d} {a|b/c|d} abcd y ; x {1|b/c|d/a|b/c|d} abcd y
+the empty paragraph after a table ; {a|b/c|d} ; x {1|b/c|d} - y ; 2.0 ; x {1|b/c|d} - {a|b/c|d} - y ; 4.0 ; x {1|b/c|d} {a|b/c|d} - y ; x {1|b/c|d/a|b/c|d} - y
+end of the paragraph before a table ; {a|b/c|d} ; x _abcd {1|b/c|d} y ; 1.4 ; x _abcd {a|b/c|d} _- {1|b/c|d} y ; 3.0 ; = ; =
+page break before ; {a|b/c|d} ; x ^abcd y ; 1.0 ; x {^a|b/c|d} abcd y ; 2.0 ; = ; x {a|b/c|d} ^abcd y
+s T e in the middle ; s {a|b/c|d} e ; x _abcd y ; 1.2 ; x _abs {a|b/c|d} _ecd y ; 3.1 ; = ; =
+s T e at the start ; s {a|b/c|d} e ; x _abcd y ; 1.0 ; x _s {a|b/c|d} _eabcd y ; 3.1 ; = ; ?
+s T e at the end ; s {a|b/c|d} e ; x _abcd y ; 1.4 ; x _abcds {a|b/c|d} _e y ; 3.1 ; = ; ?
+T e in the middle ; {a|b/c|d} e ; x _abcd y ; 1.2 ; x _ab {a|b/c|d} _ecd y ; 3.1 ; ? ; =
+s T in the middle ; s {a|b/c|d} ; x _abcd y ; 1.2 ; x _abs {a|b/c|d} _cd y ; 3.0 ; = ; ?
+s T at the end ; s {a|b/c|d} ; x _abcd y ; 1.4 ; x _abcds {a|b/c|d} _- y ; 3.0 ; = ; ?
+s T T e in the middle ; s {a|b/c|d} - {5|6} e ; x _abcd y ; 1.2 ; x _abs {a|b/c|d} _- {5|6} _ecd y ; 5.1 ; x _abs {a|b/c|d} - {5|6} _ecd y ; ?
+two tables with nothing between ; {a|b} {5|6} ; x abcd y ; 1.2 ; x ab {a|b} - {5|6} cd y ; 5.0 ; ? ; ?
+from a paragraph into a table ; {a|b/c|d} ; x abcd {1|2/3|4} y ; 1.2-2.1 ; x ab {a|b/c|d} - {|2/3|4} y ; 3.0 ; ? ; ?
+from a cell on ; {a|b/c|d} ; x {1|2/3|4} abcd y ; 1.5-2.2 ; x {1|2/3,{a|b/c|d},|} cd y ; 1.14 ; ? ; ?
+s T e in a cell ; s {a|b} e ; x {1|23/3|4} y ; 1.3 ; x {1|2s,{a|b},e3/3|4} y ; 1.10 ; ? ; ?

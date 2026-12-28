@@ -186,7 +186,7 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>The paragraph with its properties and without content; the look of its first text on an empty run, for what is typed there.</summary>
-    private static string WithoutContent(string xml)
+    internal static string WithoutContent(string xml)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
         string p = tags[0].Prefix, properties = "", look = "";

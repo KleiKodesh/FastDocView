@@ -297,13 +297,18 @@ internal static partial class DocxTableEditor
         return xml.Append($"</{p}tbl>").ToString();
     }
 
-    /// <summary>The same with the cells of a pasted table: over as many columns, merged down and as far in as there; <paramref name="contentOf"/> gets a cell and the width of its text.</summary>
-    public static string NewTable(string prefix, DocxPastedTable source, int widthTwips, string? styleId, bool isRightToLeft, Func<DocxPastedCell, int, string> contentOf)
+    /// <summary>
+    /// The same with the cells of a pasted table: over as many columns, merged down and as far in as there; <paramref name="contentOf"/> gets a cell and the width of its text. One that
+    /// brings its own look (<see cref="DocxPastedTable.Properties"/>) has it, its rows' and its cells' too, and its columns' widths.
+    /// </summary>
+    /// <param name="styleOf">The document's id for the table style of that name; null: it has none.</param>
+    public static string NewTable(string prefix, DocxPastedTable source, int widthTwips, string? styleId, bool isRightToLeft, Func<string, string?> styleOf, Func<DocxPastedCell, int, string> contentOf)
     {
         string p = prefix;
         int columns = source.Columns;
         if (columns > DocxInsertTable.MaxColumns) throw new DocxEditRefusedException($"A table of {columns} columns is not put into a cell.");
-        var xml = new StringBuilder(NewTableHead(p, columns, widthTwips, styleId, isRightToLeft, 0, out int[] widths));
+        var xml = new StringBuilder(NewTableHead(p, columns, widthTwips, styleId, isRightToLeft, 0, out int[] widths,
+            source.Properties is null ? null : DocxPastedProperties.Read(source.Properties, "w:", styleOf), source.Widths is { } own && own.Length == columns ? own : null));
         for (int i = 0; i < source.Rows.Length; i++)
         {
             DocxPastedRow row = source.Rows[i];
@@ -312,12 +317,16 @@ internal static partial class DocxTableEditor
             string Out(string side, int count) => count == 0 ? "" : $"<{p}grid{side} {p}val=\"{Number(count)}\"/>";
             string Width(string side, int from, int count) => count == 0 ? "" : $"<{p}w{side} {p}w=\"{Number(widths.Skip(from).Take(count).Sum())}\" {p}type=\"dxa\"/>";
             xml.Append($"<{p}tr>");
-            if (row.Before > 0 || after > 0) xml.Append($"<{p}trPr>{Out("Before", row.Before)}{Out("After", after)}{Width("Before", 0, row.Before)}{Width("After", columns - after, after)}</{p}trPr>");
+            string rowLook = string.Concat(DocxPastedProperties.Read(row.Properties, "w:").Select(property => property.Xml));
+            if (row.Before > 0 || after > 0 || rowLook.Length > 0)
+                xml.Append($"<{p}trPr>{Out("Before", row.Before)}{Out("After", after)}{Width("Before", 0, row.Before)}{Width("After", columns - after, after)}{rowLook}</{p}trPr>");
             foreach (DocxPastedCell cell in row.Cells)
             {
                 int width = widths.Skip(column).Take(cell.Span).Sum();
                 string merge = cell.IsCovered && IsAt(i - 1, column, covered: null) ? $"<{p}vMerge/>" : IsAt(i + 1, column, covered: true) ? $"<{p}vMerge {p}val=\"restart\"/>" : "";
-                xml.Append($"<{p}tc><{p}tcPr><{p}tcW {p}w=\"{Number(width)}\" {p}type=\"dxa\"/>{(cell.Span > 1 ? $"<{p}gridSpan {p}val=\"{Number(cell.Span)}\"/>" : "")}{merge}</{p}tcPr>{contentOf(cell, Math.Max(0, width - 2 * CellMarginTwips))}</{p}tc>");
+                List<(string Name, string Xml)> look = DocxPastedProperties.Read(cell.Properties, "w:");
+                string ownWidth = look.Find(property => property.Name == "tcW").Xml ?? $"<{p}tcW {p}w=\"{Number(width)}\" {p}type=\"dxa\"/>";
+                xml.Append($"<{p}tc><{p}tcPr>{ownWidth}{(cell.Span > 1 ? $"<{p}gridSpan {p}val=\"{Number(cell.Span)}\"/>" : "")}{merge}{string.Concat(look.Where(property => property.Name != "tcW").Select(property => property.Xml))}</{p}tcPr>{contentOf(cell, Math.Max(0, width - 2 * CellMarginTwips))}</{p}tc>");
                 column += cell.Span;
             }
             xml.Append($"</{p}tr>");
@@ -339,25 +348,39 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>A new table's start, properties and grid.</summary>
-    private static string NewTableHead(string prefix, int columns, int widthTwips, string? styleId, bool isRightToLeft, int indentTwips, out int[] widths)
+    /// <param name="own">A pasted one's own properties, in place of a new table's.</param>
+    /// <param name="ownWidths">Its columns' widths.</param>
+    private static string NewTableHead(string prefix, int columns, int widthTwips, string? styleId, bool isRightToLeft, int indentTwips, out int[] widths, List<(string Name, string Xml)>? own = null, int[]? ownWidths = null)
     {
         string p = prefix;
         var xml = new StringBuilder();
         xml.Append($"<{p}tbl><{p}tblPr>");
-        if (styleId is not null) xml.Append($"<{p}tblStyle {p}val=\"{DocxEditXmlText.EscapeAttribute(styleId)}\"/>");
-        if (isRightToLeft) xml.Append($"<{p}bidiVisual/>");
-        xml.Append($"<{p}tblW {p}w=\"0\" {p}type=\"auto\"/>");
-        if (indentTwips > 0) xml.Append($"<{p}tblInd {p}w=\"{Number(indentTwips)}\" {p}type=\"dxa\"/>");
-        if (styleId is null) xml.Append(GridBorders(p)).Append(CellMargins(p));
-        xml.Append($"<{p}tblLook {p}val=\"04A0\" {p}firstRow=\"1\" {p}lastRow=\"0\" {p}firstColumn=\"1\" {p}lastColumn=\"0\" {p}noHBand=\"0\" {p}noVBand=\"1\"/></{p}tblPr><{p}tblGrid>");
+        if (own is not null)
+        {
+            // (w:tblW is there in every table Word writes)
+            int at = own.FindIndex(property => property.Name is "tblW" or "jc" or "tblCellSpacing" or "tblInd" or "tblBorders" or "shd" or "tblLayout" or "tblCellMar" or "tblLook" or "tblCaption" or "tblDescription");
+            if (at < 0 || own[at].Name != "tblW") own.Insert(at < 0 ? own.Count : at, ("tblW", $"<{p}tblW {p}w=\"0\" {p}type=\"auto\"/>"));
+            xml.Append(string.Concat(own.Select(property => property.Xml))).Append($"</{p}tblPr><{p}tblGrid>");
+        }
+        else AppendNewLook();
         widths = new int[columns];
         for (int column = 0; column < columns; column++)
         {
             // the twips left over by the division spread over the columns: their sum is the width
-            widths[column] = Math.Max(1, (int)((long)widthTwips * (column + 1) / columns - (long)widthTwips * column / columns));
+            widths[column] = ownWidths is not null ? Math.Max(1, ownWidths[column]) : Math.Max(1, (int)((long)widthTwips * (column + 1) / columns - (long)widthTwips * column / columns));
             xml.Append($"<{p}gridCol {p}w=\"{Number(widths[column])}\"/>");
         }
         return xml.Append($"</{p}tblGrid>").ToString();
+
+        void AppendNewLook()
+        {
+            if (styleId is not null) xml.Append($"<{p}tblStyle {p}val=\"{DocxEditXmlText.EscapeAttribute(styleId)}\"/>");
+            if (isRightToLeft) xml.Append($"<{p}bidiVisual/>");
+            xml.Append($"<{p}tblW {p}w=\"0\" {p}type=\"auto\"/>");
+            if (indentTwips > 0) xml.Append($"<{p}tblInd {p}w=\"{Number(indentTwips)}\" {p}type=\"dxa\"/>");
+            if (styleId is null) xml.Append(GridBorders(p)).Append(CellMargins(p));
+            xml.Append($"<{p}tblLook {p}val=\"04A0\" {p}firstRow=\"1\" {p}lastRow=\"0\" {p}firstColumn=\"1\" {p}lastColumn=\"0\" {p}noHBand=\"0\" {p}noVBand=\"1\"/></{p}tblPr><{p}tblGrid>");
+        }
     }
 
     /// <summary>
@@ -394,7 +417,7 @@ internal static partial class DocxTableEditor
         DocxTableText.Paragraph paragraph = table.Paragraphs[table.ParagraphAt(offset)];
         string held = table.XmlOf(paragraph);
         DocxTableText.Cell cell = paragraph.Cell;
-        bool followsTable = table.Tables.Any(t => ReferenceEquals(t.Parent, cell) && t.End <= paragraph.Start && OnlyEmptyMarkup(tableXml.Substring(t.End, paragraph.Start - t.End)));
+        bool followsTable = FollowsTable(table, paragraph);
         string inserted = AtPlace(held, offset - paragraph.TextStart, newTable(InnerWidthOf(cell), held, offset - paragraph.TextStart), followsTable, out int tableAt);
         string xml = Splice(tableXml, [(paragraph.Start, paragraph.End, inserted)]);
         int tableStart = paragraph.Start + tableAt;
@@ -405,7 +428,7 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>The width of a cell's text in twips; 0: not known.</summary>
-    private static int InnerWidthOf(DocxTableText.Cell cell) =>
+    internal static int InnerWidthOf(DocxTableText.Cell cell) =>
         Math.Max(0, (cell.WidthTwips > 0 ? cell.WidthTwips : cell.Row.Table.Grid.Skip(cell.Column).Take(cell.Span).Sum()) - 2 * CellMarginTwips);
 
     /// <summary>The paragraph with a table at <paramref name="offset"/> of its text: before it at its start, else between its two halves.</summary>

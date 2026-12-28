@@ -116,16 +116,19 @@ internal static class DocxPastedCellsTest
     public static void Run(string?[] modes, Func<string, string?, DocxWindowedDocument> open)
     {
         foreach (string? mode in modes) RunLibreOffice(mode, body => open(body, mode));
+        foreach (string? mode in modes) RunBody(mode, body => open(body, mode));
         RunLeftOut(body => open(body, null));
         RunLooks(body => open(body, null));
+        RunTableLooks(body => open(body, null));
         RunRefused(body => open(body, null));
+        foreach (int seed in new[] { 1, 2, 3 }) RunBodyRandom(seed, body => open(body, null));
     }
 
-    private static string CasesFile()
+    private static string CasesFile(string name = "libreoffice-pasted-cells.txt")
     {
         string root = AppContext.BaseDirectory;
         while (!Directory.Exists(Path.Combine(root, "test-data"))) root = Path.GetDirectoryName(root)!;
-        return Path.Combine(root, "test-data", "cell-selection", "libreoffice-pasted-cells.txt");
+        return Path.Combine(root, "test-data", "cell-selection", name);
     }
 
     private static void RunLibreOffice(string? mode, Func<string, DocxWindowedDocument> open)
@@ -172,6 +175,128 @@ internal static class DocxPastedCellsTest
             }
         }
         TestReport.Check(cases == 40 && wrong.Count == 0, $"mode {mode ?? "none"}: {cases} pastes of copied cells, each as LibreOffice's, undone and redone{string.Concat(wrong.Select(one => "\n      " + one))}");
+    }
+
+    // ---- in the body ----
+
+    /// <summary>Blocks in the notation of body-pastes.txt.</summary>
+    private static string BodyXml(string text) => string.Concat(Split(text, ' ').Select(block => block[0] == '{' ? ParagraphXml(block)
+        : ParagraphXml(block.Trim('-', '^')).Replace("<w:pPr>", block[0] == '^' ? "<w:pPr><w:pageBreakBefore/>" : "<w:pPr>")));
+
+    private static string BodyWritten(DocxWindowedDocument document) => string.Join(" ", Enumerable.Range(0, document.BlockCount).Select(i => document.BlockXmlForTest(i)).Where(xml => xml.StartsWith("<w:p", StringComparison.Ordinal) || xml.StartsWith("<w:tbl", StringComparison.Ordinal))
+        .Select(xml =>
+        {
+            if (xml.StartsWith("<w:tbl", StringComparison.Ordinal)) return "{" + (xml.Contains("pageBreakBefore") ? "^" : "") + Written(xml) + "}";
+            XElement paragraph = XElement.Parse(xml.Insert(4, $" xmlns:w=\"{W}\""));
+            return (xml.Contains("<w:jc w:val=\"center\"/>") ? "_" : "") + (xml.Contains("pageBreakBefore") ? "^" : "") + (paragraph.Value.Length > 0 ? paragraph.Value : "-");
+        }));
+
+    private static DocxPastedBlock[] Clipboard(string text) => [.. Split(text, ' ').Select(block => block[0] == '{' ? new DocxPastedBlock(null, new DocxPastedTable(
+        [.. Split(block.Substring(1, block.Length - 2), '/').Select(row => new DocxPastedRow([.. Split(row, '|').Select(cell => new DocxPastedCell([new DocxPastedBlock(new DocxPastedParagraph([new DocxPastedRun(cell, null)], "Normal"))]))]))]))
+        : new DocxPastedBlock(new DocxPastedParagraph(block == "-" ? [] : [new DocxPastedRun(block, null)], "Normal")))];
+
+    private static void RunBody(string? mode, Func<string, DocxWindowedDocument> open)
+    {
+        var wrong = new List<string>();
+        int cases = 0;
+        foreach (string line in File.ReadLines(CasesFile("body-pastes.txt")).Where(line => line.Length > 0 && line[0] != '#'))
+        {
+            string[] parts = [.. line.Split(';').Select(part => part.Trim())];
+            (string name, string body, string expected) = (parts[0], parts[2], parts[4]);
+            (int Block, int Offset) Place(string text) => (int.Parse(text.Split('.')[0]), int.Parse(text.Split('.')[1]));
+            string[] ends = parts[3].Split('-');
+            ((int Block, int Offset) from, (int Block, int Offset) to, (int Block, int Offset) caret) = (Place(ends[0]), Place(ends[ends.Length - 1]), Place(parts[5]));
+            cases++;
+            foreach (bool pointIsStart in new[] { false, true })
+            {
+                using DocxWindowedDocument document = open(BodyXml(body));
+                string before = BodyWritten(document), where = "";
+                string[] xml = [.. Enumerable.Range(0, document.BlockCount).Select(document.BlockXmlForTest)];
+                DocxEditOutcome outcome;
+                try { outcome = document.ApplyParagraphEdit(from.Block, new DocxPasteBlocks(from.Offset, to.Block, to.Offset, Clipboard(parts[1])) { OfSelection = from != to, PointIsStart = pointIsStart }); }
+                catch (Exception e) { wrong.Add($"{name}: {e}"); break; }
+                string made = BodyWritten(document);
+                if (made != expected) where += $" {made}, not {expected}";
+                if ((outcome.CaretBlock, outcome.CaretOffset) != caret) where += $" caret {outcome.CaretBlock}.{outcome.CaretOffset}, not {caret.Block}.{caret.Offset}";
+                document.Undo(out DocxUndoneChange? undone);
+                if (!xml.SequenceEqual(Enumerable.Range(0, document.BlockCount).Select(document.BlockXmlForTest))) where += $" undone to {BodyWritten(document)}";
+                (int, int) at = (undone!.Caret.Block, undone.Caret.Offset);
+                if (at != (pointIsStart ? from : to) || from != to && undone.SelectedFrom is { } other && (other.Block, other.Offset) != (pointIsStart ? to : from)) where += $" undone at {at}, selected {undone.SelectedFrom}";
+                document.Redo(out DocxUndoneChange? redone);
+                if (BodyWritten(document) != made || (redone!.Caret.Block, redone.Caret.Offset) != (outcome.CaretBlock, outcome.CaretOffset)) where += $" redone {BodyWritten(document)} at {redone!.Caret}";
+                if (!document.LiveIndexMatchesFreshScan(out string problem) || !document.LiveTreeMatchesIndex(out problem)) where += " " + problem;
+                if (where.Length > 0) wrong.Add($"{name}:{where}");
+                if (from == to) break;
+            }
+        }
+        TestReport.Check(cases == 24 && wrong.Count == 0, $"mode {mode ?? "none"}: {cases} pastes with a table into the body, undone and redone{string.Concat(wrong.Select(one => "\n      " + one))}");
+    }
+
+    /// <summary>Random pastes with tables over random ranges of paragraphs and tables: what is held is a fresh read's after each, and all of it undone.</summary>
+    private static void RunBodyRandom(int seed, Func<string, DocxWindowedDocument> open)
+    {
+        var random = new Random(seed);
+        string[] copies = ["{a|b/c|d}", "s {a|b} e", "{a} - {5|6} e", "s {a,{x|y}|b}", "one two", "- {a}"];
+        using DocxWindowedDocument document = open(BodyXml(string.Join(" ", Enumerable.Range(0, 40).Select(i => i % 5 == 2 ? "{q|w,e/r|t}" : i % 7 == 0 ? "-" : "text" + i))));
+        string[] original = [.. Enumerable.Range(0, document.BlockCount).Select(document.BlockXmlForTest)];
+        int made = 0, refused = 0;
+        string wrong = "";
+        for (int step = 0; step < 150 && wrong.Length == 0; step++)
+        {
+            string what = "undo";
+            if (random.Next(4) == 0 && document.CanUndo) document.Undo();
+            else
+            {
+                int blocks = document.BlockXmlForTest(document.BlockCount - 1).StartsWith("<w:sectPr", StringComparison.Ordinal) ? document.BlockCount - 1 : document.BlockCount;
+                int block = random.Next(blocks), last = Math.Min(blocks - 1, block + random.Next(3));
+                int from = random.Next(document.ParagraphText(block).Length + 1), to = random.Next(document.ParagraphText(last).Length + 1);
+                if (last == block && to < from) (from, to) = (to, from);
+                var edit = new DocxPasteBlocks(from, last, to, Clipboard(copies[random.Next(copies.Length)])) { OfSelection = true, PointIsStart = random.Next(2) == 0 };
+                what = $"{block}.{from}-{last}.{to}";
+                try
+                {
+                    DocxEditOutcome outcome = document.ApplyParagraphEdit(block, edit);
+                    made++;
+                    if (outcome.CaretBlock < 0 || outcome.CaretBlock >= document.BlockCount || outcome.CaretOffset > document.ParagraphText(outcome.CaretBlock).Length) wrong = $"step {step}, {what}: a caret that is nowhere ({outcome.CaretBlock}.{outcome.CaretOffset})";
+                }
+                catch (DocxEditRefusedException) { refused++; }
+            }
+            if (!document.LiveIndexMatchesFreshScan(out string problem) || !document.LiveTreeMatchesIndex(out problem)) wrong = $"step {step}, {what}: {problem}";
+        }
+        while (document.CanUndo) document.Undo();
+        TestReport.Check(wrong.Length == 0 && made > 80 && original.SequenceEqual(Enumerable.Range(0, document.BlockCount).Select(document.BlockXmlForTest)), $"seed {seed}: random pastes with tables, all undone ({made} made, {refused} refused) {wrong}");
+    }
+
+    /// <summary>A table's own look, pasted: what WordprocessingML has is written as it came, in its order, and what it has not is left out.</summary>
+    private static void RunTableLooks(Func<string, DocxWindowedDocument> open)
+    {
+        static string Border(string side) => $"<w:{side} w:val=\"double\" w:sz=\"6\" w:space=\"0\" w:color=\"00FF00\"/>";
+        const string style = "<w:style w:type=\"table\" w:customStyle=\"1\" w:styleId=\"Mine\" xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:name w:val=\"My &amp; table\"/><w:basedOn w:val=\"Under\"/>"
+            + "<w:tblPr><w:tblStyleRowBandSize w:val=\"1\"/></w:tblPr><w:tblStylePr w:type=\"firstRow\"><w:rPr><w:b/></w:rPr><w:tcPr><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"0000FF\"/></w:tcPr></w:tblStylePr></w:style>";
+        string under = style.Replace("Mine", "Under").Replace("My &amp; table", "Under it").Replace("<w:basedOn w:val=\"Under\"/>", "").Replace("0000FF", "00FFFF");
+        const string head = "<w:trPr><w:cantSplit/><w:trHeight w:val=\"567\" w:hRule=\"exact\"/><w:tblHeader/></w:trPr>";
+        string look = $"<w:tcPr><w:tcW w:w=\"1000\" w:type=\"dxa\"/><w:tcBorders>{Border("top")}</w:tcBorders>{Shaded}<w:tcMar><w:left w:w=\"200\" w:type=\"dxa\"/></w:tcMar><w:vAlign w:val=\"center\"/></w:tcPr>";
+        DocxPastedCell Looking(string text) => Text(text) with { Properties = look };
+        DocxPastedTable copied = Of(new DocxPastedRow([Looking("1"), Text("2")]) { Properties = head }, new DocxPastedRow([Text("3"), Text("4")])) with
+        {
+            Properties = $"<w:tblPr><w:tblStyle w:val=\"My &amp; table\"/><w:jc w:val=\"center\"/><w:tblBorders>{Border("insideH")}</w:tblBorders><w:tblLook w:val=\"04A0\"/></w:tblPr>", Widths = [1000, 3000], Styles = [under, style],
+        };
+        using DocxWindowedDocument document = open(BodyXml("x abcd y"));
+        document.ApplyParagraphEdit(1, new DocxPasteBlocks(2, 1, 2, [new DocxPastedBlock(null, copied), new DocxPastedBlock(null, copied)]));
+        string xml = document.BlockXmlForTest(2);
+        TestReport.Check(xml.StartsWith("<w:tbl><w:tblPr><w:tblStyle w:val=\"Mine\"/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:jc w:val=\"center\"/><w:tblBorders>" + Border("insideH") + "</w:tblBorders><w:tblLook w:val=\"04A0\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"1000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr>" + head + "<w:tc>" + look, StringComparison.Ordinal)
+            && xml.Contains("<w:tcW w:w=\"3000\" w:type=\"dxa\"/>") && document.BlockXmlForTest(4) == xml, $"a pasted table has its own style, widths, borders, shading, margins, height and header row {(xml.Contains("Mine") ? "" : xml)}");
+        document.Undo();
+        document.Redo();
+        TestReport.Check(document.BlockXmlForTest(2) == xml, "undone and redone");
+
+        DocxPastedTable bad = Of(new DocxPastedRow([Text("1") with { Properties = "<w:tcPr><w:vAlign w:val=\"up\"/><w:gridSpan w:val=\"9\"/><w:cnfStyle w:val=\"1\"/><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"red\"/><w:hideMark/></w:tcPr>" }]) { Properties = "<w:trPr><w:gridBefore w:val=\"7\"/><w:ins w:id=\"1\"/>" })
+            with { Properties = "<w:tblPr><w:tblLook w:val=\"04A0\"/><w:x/><w:jc w:val=\"middle\"/><w:tblStyle w:val=\"Nobody's\"/></w:tblPr>", Widths = [1, 2, 3], Styles = ["<w:style/>", "no xml"] };
+        using DocxWindowedDocument other = open(BodyXml("x"));
+        other.ApplyParagraphEdit(0, new DocxPasteBlocks(0, 0, 0, [new DocxPastedBlock(null, bad)]));
+        string clean = other.BlockXmlForTest(0);
+        TestReport.Check(clean.StartsWith("<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLook w:val=\"04A0\"/></w:tblPr><w:tblGrid><w:gridCol ", StringComparison.Ordinal) && Regex.IsMatch(clean, "<w:tr><w:tc><w:tcPr><w:tcW w:w=\"\\d+\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:color=\"auto\"/><w:hideMark/></w:tcPr>"),
+            $"what is none of WordprocessingML's is left out ({clean})");
     }
 
     private static DocxPastedCell Text(params string[] lines) => new([.. lines.Select(line => new DocxPastedBlock(new DocxPastedParagraph([new DocxPastedRun(line, null)])))]);

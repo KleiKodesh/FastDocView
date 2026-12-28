@@ -41,6 +41,15 @@ public static class DocxCellSelectionTest
         RunSaved();
     }
 
+    /// <summary>A copied table with a style the document lacks, widths, a header row and a cell of its own look.</summary>
+    private static DocxPastedTable Look => new([new DocxPastedRow([Pasted("h1") with { Properties = "<w:tcPr><w:tcW w:w=\"1000\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"00FF00\"/></w:tcPr>" }, Pasted("h2")]) { Properties = "<w:trPr><w:tblHeader/></w:trPr>" },
+        new DocxPastedRow([Pasted("p"), Pasted("q")])])
+    {
+        Properties = "<w:tblPr><w:tblStyle w:val=\"Brought\"/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:jc w:val=\"center\"/><w:tblLook w:val=\"04A0\"/></w:tblPr>", Widths = [1000, 3000],
+        Styles = ["<w:style w:type=\"table\" w:customStyle=\"1\" w:styleId=\"Brought\"><w:name w:val=\"Brought\"/><w:tblPr><w:tblBorders><w:top w:val=\"double\" w:sz=\"6\" w:space=\"0\" w:color=\"FF0000\"/></w:tblBorders></w:tblPr></w:style>"],
+    };
+    private static DocxPastedCell Pasted(string text) => new([new DocxPastedBlock(new DocxPastedParagraph([new DocxPastedRun(text, null)]))]);
+
     /// <summary>A file with edits of every kind over cells, for Word (scripts/word-cell-selection-check.ps1, docx-package-save.yml).</summary>
     private static void RunSaved()
     {
@@ -54,11 +63,17 @@ public static class DocxCellSelectionTest
             document.ApplyParagraphEdit(2, new DocxPasteTable(At(document, "f", 2), 2, At(document, "f", 2), DocxPastedCellsTest.Small));
             document.ApplyParagraphEdit(2, new DocxParagraphReplaceRange(0, 2, At(document, "b", 2), [""]));
             document.ApplyParagraphEdit(2, new DocxPasteTable(At(document, "33", 2), 2, At(document, "33", 2), DocxPastedCellsTest.Rich));
+            // a table with a look of its own, in the middle of a paragraph and right at the end of the one before it
+            document.ApplyParagraphEdit(3, new DocxPasteBlocks(2, 3, 2, [new DocxPastedBlock(null, Look)]));
+            document.ApplyParagraphEdit(1, new DocxPasteBlocks(7, 1, 7, [new DocxPastedBlock(null, Look)]));
             document.SaveEdits();
         }
         using DocxWindowedDocument saved = DocxWindowedDocument.Open(path, InMemory);
         saved.ScanAhead(int.MaxValue);
-        TestReport.Check(Short(saved) == ">*a,a2||*c/d|typed|*f/one,two|one,two|*i" && Short(saved, 2) == "||c/~||*1/||3,{in,{deep},|/*item},33", $"saved and read back: {Short(saved)} and {Short(saved, 2)}");
+        TestReport.Check(Short(saved) == ">*a,a2||*c/d|typed|*f/one,two|one,two|*i" && Short(saved, 4) == "||c/~||*1/||3,{in,{deep},|/*item},33", $"saved and read back: {Short(saved)} and {Short(saved, 4)}");
+        string made = string.Join(" ", Enumerable.Range(1, saved.BlockCount - 2).Select(i => saved.BlockXmlForTest(i).Contains("<w:tbl>") ? "T" : saved.ParagraphText(i) is { Length: > 0 } text ? text : "-")), look = saved.BlockXmlForTest(6);
+        TestReport.Check(made == "between T - T af T ter" && look == saved.BlockXmlForTest(2) && look.Contains("<w:tblStyle w:val=\"Brought\"/>") && look.Contains("<w:gridCol w:w=\"3000\"/>") && look.Contains("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"00FF00\"/>"),
+            $"and the tables pasted into the text: {made}, {look}");
     }
 
     private static DocxWindowedDocument Open(string body, string? mode = null, string name = "cell-selection.docx")
@@ -235,6 +250,25 @@ public static class DocxCellSelectionTest
         using DocxWindowedDocument shorter = Open(Table(Row(Cell(P("a")), Cell(P("b"))), "<w:tr><w:trPr><w:gridBefore w:val=\"1\"/></w:trPr>" + Cell(P("d")) + "</w:tr>") + P("z"));
         string withRoom = shorter.SelectionHtml(0, 0, 0, At(shorter, "d") + 1);
         TestReport.Check(Regex.Matches(withRoom, "mso-cell-special:placeholder").Count == 1 && Regex.Matches(withRoom, "<td").Count == 4, $"the room before a shorter row is marked ({withRoom})");
+        RunCopiedLook();
+    }
+
+    /// <summary>A copied table's look, for other programs and exactly; and a whole table selected with the text around it.</summary>
+    private static void RunCopiedLook()
+    {
+        string bordered = "<w:tbl><w:tblPr><w:tblStyle w:val=\"TableX\"/><w:bidiVisual/><w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblInd w:w=\"100\" w:type=\"dxa\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"8\" w:space=\"0\" w:color=\"FF0000\"/><w:insideH w:val=\"dotted\" w:sz=\"4\" w:space=\"0\" w:color=\"0000FF\"/></w:tblBorders>"
+            + "<w:tblPrChange w:id=\"1\" w:author=\"a\"><w:tblPr/></w:tblPrChange></w:tblPr><w:tblGrid><w:gridCol w:w=\"1000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val=\"400\" w:hRule=\"exact\"/><w:tblHeader/></w:trPr>"
+            + Cell(P("one"), "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"00FF00\"/><w:tcMar><w:left w:w=\"200\" w:type=\"dxa\"/></w:tcMar><w:vAlign w:val=\"center\"/>") + Cell(P("two")) + "</w:tr>" + Row(Cell(P("three")), Cell(P("four"))) + "</w:tbl>";
+        using DocxWindowedDocument document = Open(P("before") + bordered + P("after"));
+        string html = document.SelectionHtml(0, 2, 2, 3);
+        string Attribute(string tag, string name) => System.Net.WebUtility.HtmlDecode(Regex.Match(html, $"<{tag}[^>]* {name}=\"([^\"]*)\"").Groups[1].Value);
+        TestReport.Check(html.IndexOf("fore", StringComparison.Ordinal) is var first and >= 0 && html.IndexOf("<table", StringComparison.Ordinal) > first && html.IndexOf("aft", StringComparison.Ordinal) > html.IndexOf("</table>", StringComparison.Ordinal), "a table selected with the text around it is copied as a table");
+        TestReport.Check(Attribute("table", "data-word-grid") == "1000 3000" && Attribute("table", "data-word-properties") is var own && own.Contains("<w:bidiVisual/><w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblInd") && !own.Contains("Change") && !own.Contains("tblStyle")
+                         && Attribute("tr", "data-word-properties") == "<w:trPr><w:trHeight w:val=\"400\" w:hRule=\"exact\"/><w:tblHeader/></w:trPr>" && Attribute("td", "data-word-properties").EndsWith("<w:vAlign w:val=\"center\"/></w:tcPr>", StringComparison.Ordinal), $"its properties as the file has them, a style there is none of left out ({html})");
+        string css = Attribute("td", "style");
+        TestReport.Check(Attribute("table", "style") == "border-collapse:collapse;margin-right:5pt;" && Attribute("tr", "style") == "height:20pt;mso-height-rule:exactly;" && html.Contains("<thead><tr") && html.Contains("</tr></thead><tr>")
+                         && css.Contains("width:50pt;border-top:1pt solid #FF0000;border-bottom:0.5pt dotted #0000FF;") && css.Contains("padding-right:10pt;") && css.Contains("vertical-align:middle;") && css.Contains("background:"), $"and as CSS ({css})");
+        TestReport.Check(!document.SelectionHtml(0, 2, 1, 5).Contains("<table"), "cells of it are copied as text there");
     }
 
     private static void RunJournal()
@@ -249,12 +283,14 @@ public static class DocxCellSelectionTest
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 0, At(document, "e"), ["x", "y"]) { OfSelection = true, PointIsStart = true });
             document.ApplyParagraphEdit(0, new DocxPasteTable(At(document, "i"), 0, At(document, "i"), DocxPastedCellsTest.Rich));
             document.ApplyParagraphEdit(0, new DocxPasteTable(0, 0, At(document, "h"), DocxPastedCellsTest.Rich) { OfSelection = true, PointIsStart = true });
-            made = Short(document);
+            document.ApplyParagraphEdit(1, new DocxPasteBlocks(2, 1, 3, [new DocxPastedBlock(null, DocxPastedCellsTest.Rich with { Properties = "<w:tblPr><w:jc w:val=\"center\"/></w:tblPr>", Widths = [500, 700, 900], Styles = ["<none/>"] })]) { OfSelection = true });
+            made = Short(document) + document.BlockXmlForTest(2);
             document.FlushJournalToDisk();
         }
         using DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, InMemory);
         recovered.ScanAhead(int.MaxValue);
-        bool isRead = recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && Short(recovered) == made;
+        bool isRead = recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && Short(recovered) + recovered.BlockXmlForTest(2) == made && made.Contains("<w:gridCol w:w=\"700\"/>");
+        recovered.Undo();
         recovered.Undo();
         recovered.Undo();
         recovered.Undo(out DocxUndoneChange? undone);
@@ -283,12 +319,13 @@ public static class DocxCellSelectionTest
             else
             {
                 int length = byRows.ParagraphText(0).Length, from = random.Next(length + 1), to = Math.Min(length, from + random.Next(60));
-                DocxParagraphEdit edit = random.Next(6) switch
+                DocxParagraphEdit edit = random.Next(7) switch
                 {
                     0 => new DocxParagraphReplaceRange(from, 0, to, [""]),
                     1 => new DocxParagraphReplaceRange(from, 0, to, ["one", "two"]) { PointIsStart = true },
                     2 => new DocxParagraphFormatRange(from, 0, to, new DocxRunFormat(Bold: random.Next(2) == 0)),
                     4 => new DocxPasteTable(from, 0, random.Next(2) == 0 ? from : to, random.Next(3) == 0 ? DocxPastedCellsTest.Rich : DocxPastedCellsTest.Small),
+                    6 => new DocxPasteBlocks(from, 0, to, [new DocxPastedBlock(new DocxPastedParagraph([new DocxPastedRun("s", null)])), new DocxPastedBlock(null, DocxPastedCellsTest.Small)]),
                     3 => new DocxParagraphSetFormat(0, new DocxParagraphFormat { Alignment = "center" }, from, to),
                     _ => new DocxParagraphReplaceText(from, to - from, "k"),
                 };

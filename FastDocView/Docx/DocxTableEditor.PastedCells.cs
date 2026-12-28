@@ -5,10 +5,10 @@ namespace FastDocView.Docx;
 /// <summary>Cells pasted where a table is (<see cref="DocxPasteTable"/>). Rules read in LibreOffice core 519be9d0 and run in 24.2.7.2 (NOTES.md, "Selecting table cells").</summary>
 internal static partial class DocxTableEditor
 {
-    /// <summary>What the document gives a paste: the look of the paragraphs put into a cell, and a table made in a cell (its width there, the paragraph it is like, what is in its cells).</summary>
+    /// <summary>What the document gives a paste: the look of the paragraphs put into a cell (of <c>table</c>; null: of one being made), and a table made in a cell (the cell's width, a paragraph beside it, what is in its cells).</summary>
     internal interface IPastedLook
     {
-        void Format(DocxTableText table, DocxTableText.Cell cell, List<string> made, DocxPastedParagraph[] paragraphs);
+        void Format(DocxTableText? table, DocxTableText.Cell? cell, List<string> made, DocxPastedParagraph[] paragraphs);
         string InnerTable(int cellWidth, string paragraphXml, DocxPastedTable source, Func<DocxPastedCell, int, string> contentOf);
     }
 
@@ -109,6 +109,14 @@ internal static partial class DocxTableEditor
         return new PastedCells(edited, caret);
     }
 
+    /// <summary>Whether a table stands right before the paragraph in its cell.</summary>
+    public static bool FollowsTable(DocxTableText table, DocxTableText.Paragraph paragraph) => table.Tables.Exists(one => ReferenceEquals(one.Parent, paragraph.Cell) && one.End <= paragraph.Start
+        && OnlyEmptyMarkup(table.Xml.Substring(one.End, paragraph.Start - one.End)));
+
+    /// <summary>The length of the text of a cell that holds these blocks (<see cref="DocxTableText.Text"/>).</summary>
+    public static int TextLengthOf(string prefix, IEnumerable<string> blocks) =>
+        DocxTableText.Read($"<{prefix}tbl><{prefix}tblPr/><{prefix}tblGrid/><{prefix}tr><{prefix}tc>{string.Concat(blocks)}</{prefix}tc></{prefix}tr></{prefix}tbl>").Text.Length;
+
     /// <summary>Each cell's content replaced by its pasted one's: the cell keeps its own properties, so its width, shading and merging (tblcpy.cxx lcl_CpyBox copies the nodes in the box).</summary>
     private static string Filled(DocxTableText table, List<(DocxTableText.Cell Cell, DocxPastedCell Source)> placed, IPastedLook look)
     {
@@ -126,7 +134,7 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>A cell's content as pasted: its paragraphs like <paramref name="paragraph"/> but for the look they bring, its tables; it ends with a paragraph (CT_Tc), as one stands between two tables.</summary>
-    private static string PastedContent(DocxTableText table, DocxTableText.Cell cell, string paragraph, IReadOnlyList<string> stays, DocxPastedCell source, int width, IPastedLook look)
+    public static string PastedContent(DocxTableText? table, DocxTableText.Cell? cell, string paragraph, IReadOnlyList<string> stays, DocxPastedCell source, int width, IPastedLook look)
     {
         var content = new StringBuilder();
         void Put(DocxPastedParagraph[] paragraphs)

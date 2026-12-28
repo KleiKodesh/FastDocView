@@ -19,7 +19,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The edits that take a place in a table as well as in a paragraph.</summary>
     private static bool TakesTables(DocxParagraphEdit edit) =>
         edit is DocxParagraphReplaceText or DocxParagraphEnter or DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted or DocxParagraphFormatRange
-            or DocxParagraphSetStyle or DocxParagraphCreateStyle or DocxParagraphUpdateStyle or DocxParagraphSetFormat or DocxInsertTable or DocxTableEdit or DocxSplitCell or DocxPasteTable or DocxParagraphRemoveField;
+            or DocxParagraphSetStyle or DocxParagraphCreateStyle or DocxParagraphUpdateStyle or DocxParagraphSetFormat or DocxInsertTable or DocxTableEdit or DocxSplitCell or DocxPasteTable or DocxPasteBlocks or DocxParagraphRemoveField;
 
     private void ThrowUnlessParagraphOrTable(int blockIndex)
     {
@@ -584,7 +584,7 @@ public sealed partial class DocxWindowedDocument
     /// <c>Caret</c>: the place after them, -1: no cells were selected.
     /// </summary>
     private (TableRowsRead Read, string Edited, int Caret) RangeInTableReplacedLocked(DocxLiveBody live, int blockIndex, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted, DocxRangeItems items = default,
-        int noteMarksBefore = 0, bool pointIsStart = false)
+        int noteMarksBefore = 0, bool pointIsStart = false, BlockPaste? blocks = null)
     {
         bool fromStart = offset == DocxParagraphReplaceRange.DocumentEdge, toEnd = endOffset == DocxParagraphReplaceRange.DocumentEdge;
         if (fromStart) offset = 0;
@@ -593,8 +593,19 @@ public sealed partial class DocxWindowedDocument
         DocxTableEditor.SelectedCells? cells = null;
         TableRowsRead read = (fromStart || toEnd ? RowsOfRangeLocked(live, blockIndex, offset, endOffset, keepsCodes: false) : RowsOfSelectionLocked(live, blockIndex, offset, endOffset, keepsCodes: false, out cells))
             ?? throw new DocxEditRefusedException("The table has no text to edit.");
+        if (cells is null && blocks is not null)
+        {
+            string pastedInto = ReplacedInTableLocked(read.Table, offset - read.TextStart, endOffset - read.TextStart, blocks, fromStart, toEnd, items, noteMarksBefore);
+            return (read, pastedInto, read.TextStart + blocks.CaretInTable);
+        }
         if (cells is null) return (read, ReplacedInTableLocked(read.Table, offset - read.TextStart, endOffset - read.TextStart, lines, pasted, fromStart, toEnd, items, noteMarksBefore), -1);
         DocxTableText.Cell target = pointIsStart ? cells.First : cells.Last;
+        if (blocks is not null)
+        {
+            DocxPastedBlocks parts = blocks.At(isAtStart: true);
+            (string filled, int end) = DocxTableEditor.ReplaceCells(read.Table, cells, target, parts.Lines, intoEach: true, (cell, made, at) => PutBlocksLocked(made, at, parts, blocks, read.Table, cell, followsTable: false), null);
+            return (read, filled, read.TextStart + end - (parts.Lines.Sum(line => line.Length) + parts.Lines.Length - 1) + blocks.CaretInTable);
+        }
         bool isPaste = pasted is not null || !IsDeleteOrEnter(lines);
         var added = new PastedAdditions();
         var directions = new CellDirections(this, read.Table);
@@ -605,6 +616,85 @@ public sealed partial class DocxWindowedDocument
             DirectLinesLocked(made, at, lines, ofStyle: directions.Of(FirstOf(read.Table, cell)));
         }, pasted is null ? WithNextStyleLocked : null);
         return (read, edited, read.TextStart + caret);
+    }
+
+    /// <summary>Pasted blocks on their way into the document (<see cref="DocxPasteBlocks"/>).</summary>
+    private sealed class BlockPaste(DocxPastedBlock[] blocks, PastedLook look)
+    {
+        public readonly DocxPastedBlock[] Blocks = blocks;
+        public readonly PastedLook Look = look;
+        /// <summary>After the paste, of a place in a table: the caret's in its text. (The callback that puts the blocks there counts from the start of the paragraph.)</summary>
+        public int CaretInTable;
+        /// <summary>After it, of a place in the body: how many blocks before the caret's, and its place there.</summary>
+        public (int Blocks, int Offset) Caret;
+        /// <summary>The caret's paragraph is the one that comes next in the document.</summary>
+        public bool IsCaretInNext;
+
+        public DocxPastedBlocks At(bool isAtStart, bool mayEndWithTable = false) => DocxPastedBlocks.At(Blocks, isAtStart, mayEndWithTable);
+    }
+
+    /// <summary>
+    /// The paragraphs a range became (<paramref name="made"/>) with the look of the pasted ones, and the tables put in their places among them. <paramref name="table"/>,
+    /// <paramref name="cell"/>: where they stand; null: in the body.
+    /// </summary>
+    private void PutBlocksLocked(List<string> made, int offset, DocxPastedBlocks parts, BlockPaste paste, DocxTableText? table, DocxTableText.Cell? cell, bool followsTable, int blockIndex = -1)
+    {
+        string beside = DocxTableEditor.WithoutContent(made[0]);
+        string[] lines = parts.Lines;
+        paste.Look.FormatRange(table, cell, made, offset, parts.Paragraphs, lines);
+        // (a style the paste added has its id on the paragraph now, for the journal)
+        for (int i = 0; i < parts.From.Length; i++) if (parts.From[i] >= 0) paste.Blocks[parts.From[i]] = new DocxPastedBlock(parts.Paragraphs[i]);
+        int rest = DocxParagraphEditor.Text(made[lines.Length - 1]).Length - lines[lines.Length - 1].Length - (lines.Length == 1 ? offset : 0);
+        string prefix = DocxParagraphPropertyXml.PrefixOf(made[0]);
+        if (prefix != "w:") throw new DocxEditRefusedException("The paragraph's markup does not use the w: prefix.");
+        int cellWidth = cell is null ? 0 : DocxTableEditor.InnerWidthOf(cell), put = 0;
+        foreach ((int after, DocxPastedTable source) in parts.Tables)
+        {
+            string xml = paste.Look.Table(cell is null ? null : cellWidth, blockIndex, beside, source, table, cell);
+            if (after < 0)
+            {
+                (xml, made[0]) = DocxTableEditor.WithPageBreakOf(made[0], xml);
+                if (followsTable) made.Insert(put++, DocxTableEditor.EmptyParagraphLike(made[0]));
+            }
+            made.Insert(after + 1 + put++, xml);
+        }
+        if (cell is not null) paste.CaretInTable = DocxTableEditor.TextLengthOf(prefix, made) - rest;
+        else if (parts.EndsWithTable) (paste.Caret, paste.IsCaretInNext) = ((made.Count, 0), true);
+        else paste.Caret = (made.Count - 1, DocxParagraphEditor.Text(made[made.Count - 1]).Length - rest);
+    }
+
+    /// <summary>Pasted blocks in place of a range in one cell of a table, or from it on to the table's end.</summary>
+    private string ReplacedInTableLocked(DocxTableText table, int offset, int endOffset, BlockPaste paste, bool runsIn, bool runsOut, DocxRangeItems items, int noteMarksBefore)
+    {
+        DocxTableText.Paragraph place = table.Paragraphs[table.ParagraphAt(offset)];
+        DocxPastedBlocks parts = paste.At(offset == place.TextStart);
+        string edited = DocxTableEditor.ReplaceRange(table.Xml, offset, endOffset, parts.Lines, (made, at) => PutBlocksLocked(made, at, parts, paste, table, place.Cell, DocxTableEditor.FollowsTable(table, place)),
+            runsIn, runsOut, null, items, noteMarksBefore: noteMarksBefore);
+        paste.CaretInTable += place.TextStart;
+        return edited;
+    }
+
+    /// <summary>What the clipboard holds, a table among it, pasted over a range of the body or of a table (<see cref="DocxPasteBlocks"/>).</summary>
+    private DocxEditOutcome PasteBlocksLocked(DocxLiveBody live, int blockIndex, DocxPasteBlocks edit)
+    {
+        var paste = new BlockPaste(CheckedPaste(edit.Blocks, isPlain: false), new PastedLook(this));
+        (int from, int to) = (edit.Offset == DocxParagraphReplaceRange.DocumentEdge ? 0 : edit.Offset, edit.EndOffset == DocxParagraphReplaceRange.DocumentEdge ? int.MaxValue : edit.EndOffset);
+        bool startsInTable = IsTableLocked(blockIndex) && (blockIndex == edit.EndBlock || from > 0);
+        DocxEditOutcome made = ReplaceRangeLocked(live, blockIndex, edit.Offset, edit.EndBlock, edit.EndOffset, [""], null, default, edit.NoteMarksBefore, edit.PointIsStart, paste);
+        int caretBlock = blockIndex, caret = paste.Caret.Offset;
+        if (startsInTable) caret = made.IsOfCells ? made.CaretOffset : paste.CaretInTable;
+        else
+        {
+            caretBlock += paste.Caret.Blocks;
+            // past bookmarks and the like that stand between blocks
+            if (paste.IsCaretInNext) while (caretBlock < _blocks.BlockCount - 1 && _blocks.BlockKindOf(caretBlock) == WordDocumentBlockKind.Other) caretBlock++;
+        }
+        DocxCaret start = new(blockIndex, from), stop = new(edit.EndBlock, to);
+        (DocxCaret point, DocxCaret mark) = edit.PointIsStart ? (start, stop) : (stop, start);
+        return new DocxEditOutcome(made.Changed)
+        {
+            CaretBlock = caretBlock, CaretOffset = caret, JournalAs = edit with { Blocks = paste.Blocks }, Carets = new DocxStepCarets(point, new(caretBlock, caret), start == stop ? null : mark),
+        };
     }
 
     /// <summary>Lines that are no text put in: a delete's one, or an Enter's two.</summary>
@@ -663,34 +753,56 @@ public sealed partial class DocxWindowedDocument
         return made with { Xml = DocxTableCellConditions.WithMarks(before, inner, made.Xml, _styles) };
     }
 
-    private static DocxPastedTable CheckedPaste(DocxPastedTable table, bool isPlain)
+    private static DocxPastedTable CheckedPaste(DocxPastedTable table, bool isPlain) => CheckedPaste([new DocxPastedBlock(null, table)], isPlain)[0].Table!;
+
+    /// <summary>A copy of pasted blocks, for what the paste writes on them. Throws for what is none.</summary>
+    private static DocxPastedBlock[] CheckedPaste(DocxPastedBlock[] blocks, bool isPlain)
     {
-        DocxPastedTable source = table.Checked(isPlain);
-        ThrowIfNotPasted(source.Paragraphs());
-        return source;
+        // (as a cell with them, which checks its content)
+        DocxPastedBlock[] own = new DocxPastedTable([new DocxPastedRow([new DocxPastedCell(blocks)])]).Checked(isPlain).Rows[0].Cells[0].Content;
+        if (own.Length == 0) throw new ArgumentException("A paste of nothing.");
+        ThrowIfNotPasted(own.SelectMany(block => block.Table is { } table ? table.Paragraphs() : [block.Paragraph!]));
+        return own;
     }
 
-    /// <summary>The look of pasted cells: their paragraphs' as an ordinary paste's, a table in a cell as a new one there.</summary>
+    /// <summary>The look of pasted cells: their paragraphs' as an ordinary paste's, a table's its own (<see cref="DocxPastedTable.Properties"/>), or as a new one there.</summary>
     private sealed class PastedLook(DocxWindowedDocument document) : DocxTableEditor.IPastedLook
     {
         private readonly PastedAdditions _added = new();
         private (DocxTableText Table, CellDirections Of)? _directions;
 
-        public void Format(DocxTableText table, DocxTableText.Cell cell, List<string> made, DocxPastedParagraph[] paragraphs)
+        public void Format(DocxTableText? table, DocxTableText.Cell? cell, List<string> made, DocxPastedParagraph[] paragraphs)
         {
             // every paragraph of a cell comes with its own mark: none is the last one, which takes the destination's
             DocxPastedParagraph[] own = [.. paragraphs, new DocxPastedParagraph([])];
-            document.FormatPastedParagraphsLocked(made, 0, own, _added);
+            FormatRange(table, cell, made, 0, own, [.. paragraphs.Select(paragraph => paragraph.Text)]);
             Array.Copy(own, paragraphs, paragraphs.Length);
-            if (_directions?.Table != table) _directions = (table, new CellDirections(document, table));
-            document.DirectLinesLocked(made, 0, [.. paragraphs.Select(paragraph => paragraph.Text)], ofStyle: _directions.Value.Of.Of(FirstOf(table, cell)));
         }
 
-        public string InnerTable(int cellWidth, string paragraphXml, DocxPastedTable source, Func<DocxPastedCell, int, string> contentOf)
+        /// <summary>The look of the paragraphs a range became, the first one's text from <paramref name="offset"/> on.</summary>
+        public void FormatRange(DocxTableText? table, DocxTableText.Cell? cell, List<string> made, int offset, DocxPastedParagraph[] paragraphs, string[] lines)
         {
-            int wide = cellWidth > 0 ? document.TableWidthTwips(cellWidth, isInCell: true) : 0;
-            return DocxTableEditor.NewTable("w:", source, wide, document.BuiltInStyleLocked("Table Grid", "table"), document.CellParagraphOf(paragraphXml, 0).IsRightToLeft, contentOf);
+            document.FormatPastedParagraphsLocked(made, offset, paragraphs, _added);
+            if (table is not null && _directions?.Table != table) _directions = (table, new CellDirections(document, table));
+            document.DirectLinesLocked(made, offset, lines, ofStyle: table is null ? null : _directions!.Value.Of.Of(FirstOf(table, cell!)));
         }
+
+        public string InnerTable(int cellWidth, string paragraphXml, DocxPastedTable source, Func<DocxPastedCell, int, string> contentOf) =>
+            NewTable(cellWidth > 0 ? document.TableWidthTwips(cellWidth, isInCell: true) : document.TableWidthTwips(document.TextWidthTwipsLocked(0)), paragraphXml, source, contentOf);
+
+        /// <summary>A pasted table that stands among the paragraphs of a place: in <paramref name="cell"/>, or in the body beside block <paramref name="blockIndex"/>.</summary>
+        /// <param name="beside">A paragraph of the place, without content.</param>
+        public string Table(int? cellWidth, int blockIndex, string beside, DocxPastedTable source, DocxTableText? table, DocxTableText.Cell? cell)
+        {
+            // paragraphs that bring a style have nothing of the place's; those that take its look are like the ones of a new table there
+            string paragraph = source.Paragraphs().Any(one => one.StyleName is not null) ? "<w:p><w:r></w:r></w:p>" : cell is not null ? beside : $"<w:p>{document.CellParagraphOf(beside, 0).Properties}<w:r></w:r></w:p>";
+            string ContentOf(DocxPastedCell pasted, int wide) => DocxTableEditor.PastedContent(table, cell, paragraph, [], pasted, wide, this);
+            return cellWidth is { } width ? InnerTable(width, beside, source, ContentOf) : NewTable(document.TableWidthTwips(document.TextWidthTwipsLocked(blockIndex)), beside, source, ContentOf);
+        }
+
+        private string NewTable(int wide, string paragraphXml, DocxPastedTable source, Func<DocxPastedCell, int, string> contentOf) =>
+            DocxTableEditor.NewTable("w:", source, wide, source.Properties is null ? document.BuiltInStyleLocked("Table Grid", "table") : null, document.CellParagraphOf(paragraphXml, 0).IsRightToLeft,
+                name => document.PastedTableStyleLocked(name, source.Styles), contentOf);
     }
 
     private DocxEditOutcome InsertTableLocked(DocxLiveBody live, int blockIndex, DocxInsertTable insert)
@@ -741,6 +853,14 @@ public sealed partial class DocxWindowedDocument
         int before = blockIndex - 1;
         while (before >= 0 && _blocks.BlockKindOf(before) == WordDocumentBlockKind.Other && DocxTableEditor.OnlyEmptyMarkup(CurrentBlockXmlLocked(before))) before--;
         return IsTableLocked(before);
+    }
+
+    /// <summary>Whether a paragraph comes right after the block.</summary>
+    private bool IsBeforeParagraphLocked(int blockIndex)
+    {
+        int next = blockIndex + 1;
+        while (next < _blocks.BlockCount && _blocks.BlockKindOf(next) == WordDocumentBlockKind.Other && DocxTableEditor.OnlyEmptyMarkup(CurrentBlockXmlLocked(next))) next++;
+        return next < _blocks.BlockCount && _blocks.BlockKindOf(next) == WordDocumentBlockKind.Paragraph;
     }
 
     /// <summary>

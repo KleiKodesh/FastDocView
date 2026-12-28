@@ -8614,7 +8614,7 @@ elsewhere; no block was told, and the index and the held rows did not know. A ne
   140-156, once when the index is made. An edit: nothing, but for the one that makes a list or a style.
 - Not covered: a prefix other than w for the main namespace, as the scan has it everywhere; an unsaved journal of an earlier build of such a document gives its lists other ids when it is replayed.
 
-## Selecting table cells (2026-12-28; the library part, and in the app selecting by mouse and keys, typing, deleting and formats; copying, pasting, find and headers in the page are to come; journal version 19)
+## Selecting table cells (2026-12-28; the library part, and in the app selecting by mouse and keys, typing, deleting, formats, copying and pasting; find and headers in the page are to come; journal version 19)
 
 A selection with its two ends in different cells of one table is a selection of CELLS: a rectangle, each cell whole; not the text between the two places, so a drag down one column
 also takes the other columns, and the first and last cell only in part (so it was before). The library part and the app part land together (`DocxTableEditor.Cells.cs`, `--cell-selection`). LibreOffice core 519be9d0; "run" = LibreOffice 24.2.7.2 by UNO.
@@ -8673,7 +8673,7 @@ Word differs: an end outside takes whole rows, and Delete then removes them.
 - Our own choices, not run: text for a cell that begins with a table goes into that table's first cell (UNO could not put a selection's end there); a page number over cells goes where Enter does.
 - A cell with one end of a field whose other end is outside it: refused, as for whole paragraphs in the body.
 - A selection that ends at the start of the next cell is of both cells, as in LibreOffice. A triple click ends there in the browser: the page has to end it in its own cell.
-- Whole tables inside a selection of the body are still copied as paragraphs. Find in a selection of cells goes by the text between the places, as before (LibreOffice's: not read).
+- A table wholly inside a selection of the body is copied as a table, one taken in part as paragraphs. Find in a selection of cells goes by the text between the places, as before (LibreOffice's: not read).
 
 **Copied cells pasted** (`DocxPasteTable`, `DocxTableEditor.PastedCells.cs`; the clipboard BEGINS with a table). Read whole: fecopy.cxx `SwFEShell::Paste`, tblcpy.cxx (`InsNewTable`, `TableStructure`, `lcl_CpyBox`).
 The keys: 57 cases in test-data/cell-selection/libreoffice-cell-keys.txt, asked by scripts/libreoffice-cell-keys.py. Pastes, run: the 40 cases of test-data/cell-selection/libreoffice-pasted-cells.txt, asked by scripts/libreoffice-paste-cells.py; `--cell-selection` makes the same pastes.
@@ -8689,14 +8689,35 @@ The keys: 57 cases in test-data/cell-selection/libreoffice-cell-keys.txt, asked 
 - Then the caret is at the start of its cell, or the same cells are selected. One undo step, back to the selection. A locked content control (w:lock) in a cell to be filled refuses all of it, and pasted text too.
 - Work: the rows from the first to the last one filled, and the copied cells; the last row too when rows are added; every row only when the table style's conditions are written on the cells and rows are added.
 - Word 16 (`Selection.Paste`, run): a table of its own at the caret and in every selected cell, also for the same number of cells. The user may choose; ours is LibreOffice's.
-- What follows the table on the clipboard is not pasted there, as in LibreOffice (`SwFEShell::Paste` takes the node the clipboard begins with; read). In the body all of it goes in, as paragraphs.
+- What follows the table on the clipboard is not pasted there, as in LibreOffice (`SwFEShell::Paste` takes the node the clipboard begins with; read). In the body all of it goes in (below).
 - The two lines that tell the user (cells left out; only the table was pasted) are ours: `InsNewTable` and `Paste` drop both without a word (read). One line for a paste, the cells first.
 - Our choice: a table from any program goes by these rules. LibreOffice runs an HTML table's text together in the cell (run); nearest: its spreadsheets, cell by cell (tdf#37223).
 - Differences: a copied cell that is merged into the one above holds nothing here, LibreOffice puts its hidden text in. An empty paragraph stands between a table put into a cell and one before it: Word reads two with
-  nothing between as one. A table put into a cell has a new table's look (Table Grid), without the copied shading and widths. Pasted paragraphs keep the alignment of the paragraph replaced: ours are not copied with it.
+  nothing between as one. Pasted paragraphs keep the alignment of the paragraph replaced: ours are not copied with it.
 - In a header or footer the same, without lists and styles. Not told there: the caret after it and what was left out (for the page part). One pasted line over cells of a header goes as typed text, into the last cell:
   the edit does not say which of the two it is (page part).
-- Open: a copied table pasted into the BODY as a table, with widths, borders, shading. What copied runs and paragraphs lose (font, language, colours, styles, alignment), kind by kind.
+- Open: what copied runs and paragraphs lose (font, language, colours, styles, alignment), kind by kind.
+
+**A table pasted into the text** (`DocxPasteBlocks`: the clipboard's paragraphs and tables in order, wherever a table is among them; "cells over cells" above stays its own edit). LibreOffice does:
+DocumentContentOperationsManager.cxx `CopyImplImpl` (the branch where the copy begins with no text node: at the end of a paragraph's text the table goes behind it, in its middle the paragraph is split, else the table goes before it).
+24 cases in test-data/cell-selection/body-pastes.txt beside LibreOffice (run) and Word 16 (scripts/word-paste-table-probe.ps1, run). One undo step; the caret after what was pasted.
+
+| Where | Ours | LibreOffice | Word |
+|---|---|---|---|
+| start, middle, an empty paragraph, over text | before it; between its two halves | same | same |
+| a paragraph's end | after it, nothing between it and the next paragraph; the caret at that one's start | same; its caret keeps the old index in the next paragraph | an empty paragraph stays after the table |
+| right after a table | an empty paragraph between the two | nothing between | one table of both |
+| `w:pageBreakBefore` on the paragraph | goes to the table's first paragraph, the page starts with the table | same (a page break of the table) | stays on the paragraph |
+| paragraphs around the table | the first joins the text before, the last the text after | same | same |
+
+- Why the empty paragraph: two w:tbl one after another are one table for Word (run); the file must read as what the user sees.
+- The look: our own copy carries each w:tblPr, w:trPr, w:tcPr, the widths and the table style's definition in `data-word-` attributes beside plain CSS for other programs (`DocxCopiedTableLook`); the paste takes only what
+  `DocxPastedProperties` lists (names, value forms, schema order), the clipboard being anyone's to write. The style goes by its name: the document's own of that name wins, else it is added. From other programs the page reads the look from the
+  HTML (`fastDocViewPasteTables.ts`): Word itself makes the table from that same HTML, by style name, widths, heights, borders, header row (run). Merge Formatting: a new table's look (Table Grid).
+- Lost: theme colours of other programs' HTML come as plain colours; a style's bold header of a program that names no style we have; Word has not been asked to paste OUR copy.
+- In a header, a footer or a note the table still comes as paragraphs, its cells parted by tabs (headers: with the page part).
+- Work: the clipboard's size and the blocks it stands between.
+
 - Change tracking: the library writes no tracked changes for any edit, so none for a paste; a row that holds tracked text is refused, as by every table command.
 
 **Page** (the app's `vue-frontend/src/features/fast-doc-view`): `fastDocViewTableGrid.ts` (cells by their place in the grid; which cells are between two, the twin of `CellsBetween`, checked against the same 1,116 pairs),
@@ -8715,8 +8736,8 @@ The library writes on the table its column widths (`data-grid`, twips, `DocxTabl
 - Reading view: the browser's own selection, not touched, no function of ours gives a cell. Its copy is the text between the two places in the table's order, as a table: from A2 to A4 also B2 and B3, the
   end cells in part (continuous: the browser's copy; Pages: `selectedDrawing`, `cutAround`; read, not run).
 
-- Pasting (`fastDocViewPasteHtml.ts pasteTableOf`): the HTML's first table by HTML's own grid (colspan, rowspan as cells merged into the one above); room marked `mso-cell-special:placeholder` is no cell. Sent only where a
-  table is (`pasteCells`); its lines and paragraphs go with it for every other place. The user's text alone (Ctrl+Shift+V, the paste options) has no table: into every selected cell. Work: the clipboard's size, once.
+- Pasting (`fastDocViewPasteHtml.ts pasteTableOf`): the HTML's first table by HTML's own grid (colspan, rowspan as cells merged into the one above); room marked `mso-cell-special:placeholder` is no cell. Where the caret is in no
+  table, `htmlToPasteBlocks` (all of it in order) is what goes (`pasteTables`); the lines and paragraphs are for a note. The user's text alone (Ctrl+Shift+V, the paste options) has no table: into every selected cell. Work: the clipboard's size, once.
 - Another paste option: undo, then the other paste over the places the first one was put over, selected text and cells included (VS Code postEditWidget.ts does the edit anew over its own ranges).
 - A table of one cell: Ctrl+A twice selects it as a cell, as LibreOffice; a third time goes on outward.
 - Known: a format given to one cell selected as a cell draws it anew, and the selection is then that cell's text.
