@@ -95,7 +95,7 @@ export const PAGED_FLOW_CSS = `
 /* a note, a header or a footer has no page to break: nothing there (DomainMapper.cxx lcl_text IsInFootOrEndnote, lcl_utext IsInHeaderFooter) */
 .paged-note .page-break.page-break, .paged-note .column-break.column-break, .paged-story .page-break.page-break, .paged-story .column-break.column-break { display: none; }
 .paged-block [data-page-break-before], .paged-new-page, .paged-break-before { break-before: column; }
-.paged-block [data-page-break-before]::before { display: none; }
+.paged-block.word-document [data-page-break-before]:not(table)::before { display: none; }   /* the flow view's dashed line (WordDocumentHtmlStylesheet.cs, whose rule was the stronger one) */
 /* breaks inside a table cell do not break the page (LibreOffice SwFlowFrame::IsPageBreak: not in tables, flowfrm.cxx:1306-1307;
    Word ignores them there, ww8par.cxx:3442-3444) */
 .paged-block td .page-break, .paged-block th .page-break, .paged-block td .column-break, .paged-block th .column-break { display: none; }
@@ -934,14 +934,6 @@ function endsWithBreak(root: Element | null): boolean {
  * before's (a paragraph of breaks alone has its line there).
  */
 function markBreaksWithoutText(root: Element, beginsPage: boolean): void {
-  // a justified paragraph's lines before its last line break stand in a box of their own (DocxBlockHtmlRenderer justified-lines):
-  // empty where the paragraph begins with that line break, and of no height, so a break after it had nothing above it
-  if (root.querySelector('.page-break, .column-break')) for (const lines of root.querySelectorAll('.justified-lines')) {
-    if ((lines.textContent ?? '') !== '' || lines.querySelector('img, svg, canvas, object, table, br, .page-break, .column-break')) continue
-    const line = markLine(root)
-    line.classList.add('paged-mark-before')
-    lines.append(line)
-  }
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
   const marks: { at: Element; isAfter: boolean }[] = []
   /** The break the part begins after; null: the paragraph's first part. */
@@ -958,8 +950,7 @@ function markBreaksWithoutText(root: Element, beginsPage: boolean): void {
     const element = node as Element
     const isBreak = element.matches(BREAKING) && !element.closest('td, th, .text-box')
     if (!isBreak) {
-      // (a justified paragraph's line break is no <br>: what comes after it stands in a box of its own, DocxBlockHtmlRenderer)
-      if (!element.matches('img, svg, canvas, object, table, br, .after-justified-lines')) continue
+      if (!element.matches('img, svg, canvas, object, table, br')) continue
       hasContent = true
       if (opening && !hasText && !isMarked) { marks.push({ at: opening, isAfter: true }); isMarked = true }
       continue

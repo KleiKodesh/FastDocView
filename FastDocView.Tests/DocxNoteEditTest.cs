@@ -581,7 +581,7 @@ public static class DocxNoteEditTest
 
         string spaced = $"<w:p {W}><w:r><w:t xml:space=\"preserve\">ab </w:t></w:r><w:r><w:footnoteReference w:customMarkFollows=\"1\" w:id=\"5\"/><w:t>xy</w:t></w:r><w:r><w:t xml:space=\"preserve\"> cd</w:t></w:r></w:p>";
         int[] spacedPlaces = DocxParagraphFind.MarkPlaces(spaced);
-        int Whole(string query) => new DocxPlainFind(query, matchCase: false, wholeWord: true).StartsIn("ab xy cd", spacedPlaces, 0, int.MaxValue)?.Count ?? 0;
+        int Whole(string query) => new DocxPlainFind(query, matchCase: false, wholeWord: true).StartsIn("ab xy cd".AsSpan(), spacedPlaces, 0, int.MaxValue)?.Count ?? 0;
         TestReport.Check(Whole("xy") == 1 && Whole("x") == 0 && Whole("ab") == 1, "whole word: a custom mark that is a word is found whole, never in part");
 
         // the renderer's custom-mark span counts the run as the editor does (a tab too, text before the reference)

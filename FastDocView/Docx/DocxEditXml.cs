@@ -42,10 +42,15 @@ internal enum DocxEditXmlTagKind : byte { Open, Close, Empty }
 /// </summary>
 internal static class DocxEditXmlTags
 {
-    public static List<DocxEditXmlTag> Read(string xml)
+    public static List<DocxEditXmlTag> Read(string xml) => Read(xml, onlyProperties: false);
+
+    /// <summary>A paragraph's tags up to the end of its properties; all of them when it does not begin with any.</summary>
+    public static List<DocxEditXmlTag> ReadProperties(string paragraphXml) => Read(paragraphXml, onlyProperties: true);
+
+    private static List<DocxEditXmlTag> Read(string xml, bool onlyProperties)
     {
-        var tags = new List<DocxEditXmlTag>(Math.Min(16 + xml.Length / 24, 4096));
-        int i = 0;
+        var tags = new List<DocxEditXmlTag>(onlyProperties ? 32 : Math.Min(16 + xml.Length / 24, 4096));
+        int i = 0, depth = 0;
         while ((i = xml.IndexOf('<', i)) >= 0)
         {
             if (string.CompareOrdinal(xml, i, "<!--", 0, 4) == 0) { i = SkipPast(xml, i, "-->"); continue; }
@@ -61,6 +66,9 @@ internal static class DocxEditXmlTags
                                      : xml[end - 2] == '/' ? DocxEditXmlTagKind.Empty : DocxEditXmlTagKind.Open;
             tags.Add(new DocxEditXmlTag(i, end, DocxEditXmlName.At(xml, nameStart, nameEnd - nameStart), kind));
             i = end;
+            if (!onlyProperties) continue;
+            depth += kind == DocxEditXmlTagKind.Open ? 1 : kind == DocxEditXmlTagKind.Close ? -1 : 0;
+            if (tags.Count > 1 && depth == 1 && tags[1].LocalName == "pPr") break;
         }
         return tags;
     }

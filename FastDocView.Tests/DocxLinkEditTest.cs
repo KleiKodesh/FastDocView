@@ -187,7 +187,7 @@ internal static class DocxLinkEditTest
         const char number = DocxNoteFields.FieldCharacter;
         string field = Char("begin") + Code(" PAGEREF x \\h ") + Char("separate") + T("7") + Char("end");
         string line = P(T("see ") + Link(T("Title ") + field) + T(" now"));
-        TestReport.Check(DocxParagraphEditor.Text(line) == $"see Title {number} now" && DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(line), out string? read) == (read is not null) && (read is null || read == $"see Title {number} now"), "its text, the number one character");
+        TestReport.Check(DocxParagraphEditor.Text(line) == $"see Title {number} now" && DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(line), out string? read, out _) == (read is not null) && (read is null || read == $"see Title {number} now"), "its text, the number one character");
         Same(DocxParagraphEditor.ReplaceText(line, 6, 0, "x"), P(T("see ") + Link(T("Tixtle ") + field) + T(" now")), "typed in its title");
         Same(DocxParagraphEditor.ReplaceText(line, 11, 0, "x"), P(T("see ") + Link(T("Title ") + field) + "<w:r><w:t>x</w:t></w:r>" + T(" now")), "typed after its number: outside the link");
         Same(DocxParagraphEditor.ReplaceText(line, 10, 1, ""), P(T("see ") + Link(T("Title ")) + T(" now")), "the number deleted alone");
@@ -324,16 +324,16 @@ internal static class DocxLinkEditTest
     private static void RunReadsAndFind()
     {
         string link = P(T("ab") + Link(T("LI", LinkLook) + "<w:proofErr w:type=\"spellStart\"/>" + T("N&amp;K", LinkLook)) + T("cd")).Replace($"<w:p {W}>", "<w:p>");
-        TestReport.Check(DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(link), out string? fast) && fast == "abLIN&Kcd" && fast == DocxParagraphEditor.Text(link), "the find's reader gives the same text: " + fast);
+        TestReport.Check(DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(link), out string? fast, out _) && fast == "abLIN&Kcd" && fast == DocxParagraphEditor.Text(link), "the find's reader gives the same text: " + fast);
         string nested = P(Link(T("a") + Link("<w:r/>" + T("b")) + "<w:hyperlink/>" + T("c") + "<w:ins w:id=\"1\">" + T("no") + "</w:ins>") + "<w:smartTag>" + T("no") + "</w:smartTag>" + T("d")).Replace($"<w:p {W}>", "<w:p>");
-        TestReport.Check(DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(nested), out string? deep) && deep == "abcd" && deep == DocxParagraphEditor.Text(nested), "and of a link in a link: " + deep);
-        TestReport.Check(!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(P(Simple(T("a")))), out _), "a simple HYPERLINK field is left to the full reader");
+        TestReport.Check(DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(nested), out string? deep, out _) && deep == "abcd" && deep == DocxParagraphEditor.Text(nested), "and of a link in a link: " + deep);
+        TestReport.Check(!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(P(Simple(T("a")))), out _, out _), "a simple HYPERLINK field is left to the full reader");
         foreach (string code in new[] { " PAGE ", "PAGEREF x \\* HYPERLINKED", "" })
-            TestReport.Check(DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(P(T("a") + $"<w:fldSimple w:instr=\"{code}\">" + T("7") + "</w:fldSimple>" + T("z"))), out _) == false && DocxParagraphEditor.Text(P(T("a") + $"<w:fldSimple w:instr=\"{code}\">" + T("7") + "</w:fldSimple>" + T("z"))) == (code.Length == 0 ? "az" : $"a{DocxNoteFields.FieldCharacter}z"), $"another simple field is one character (without a code, nothing), by the full reader: '{code}'");
+            TestReport.Check(DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(P(T("a") + $"<w:fldSimple w:instr=\"{code}\">" + T("7") + "</w:fldSimple>" + T("z"))), out _, out _) == false && DocxParagraphEditor.Text(P(T("a") + $"<w:fldSimple w:instr=\"{code}\">" + T("7") + "</w:fldSimple>" + T("z"))) == (code.Length == 0 ? "az" : $"a{DocxNoteFields.FieldCharacter}z"), $"another simple field is one character (without a code, nothing), by the full reader: '{code}'");
         foreach (string code in new[] { "hyperlink x", " \t Hyperlink &quot;x&quot;" })
-            TestReport.Check(!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(P($"<w:fldSimple w:dirty=\"1\" w:instr = '{code}'>" + T("a") + "</w:fldSimple>")), out _), $"a link's code however written: '{code}'");
+            TestReport.Check(!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(P($"<w:fldSimple w:dirty=\"1\" w:instr = '{code}'>" + T("a") + "</w:fldSimple>")), out _, out _), $"a link's code however written: '{code}'");
         string coded = P(Link(Char("begin") + Code("PAGE") + Char("end")) + T("a"));
-        TestReport.Check(!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(coded), out _) && DocxParagraphEditor.Text(coded) == $"{DocxNoteFields.FieldCharacter}a", "a link holding a field's code alone: one character");
+        TestReport.Check(!DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(coded), out _, out _) && DocxParagraphEditor.Text(coded) == $"{DocxNoteFields.FieldCharacter}a", "a link holding a field's code alone: one character");
         RunBesideCodedLinks();
         RunFieldInLink();
 
@@ -392,7 +392,7 @@ internal static class DocxLinkEditTest
         foreach ((string content, string expected) in cases)
         {
             string xml = P(content).Replace($"<w:p {W}>", "<w:p>");
-            bool isRead = DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(xml), out string? fast);
+            bool isRead = DocxParagraphText.TryRead(System.Text.Encoding.UTF8.GetBytes(xml), out string? fast, out _);
             string text = DocxParagraphEditor.Text(xml);
             TestReport.Check(text == expected && HoldsAll(xml, TextBesideLinks(xml)!) && (!isRead || fast == expected) && (isRead || content.Contains("delText") || content.Contains("fldSimple") || Count(content, "<w:hyperlink") > 1),
                              $"beside a link holding a tracked deletion the text is found: '{text}'{(isRead ? "" : " (the full reader)")}");

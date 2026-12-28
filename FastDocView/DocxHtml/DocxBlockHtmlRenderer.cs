@@ -467,9 +467,13 @@ public sealed class DocxBlockHtmlRenderer
             _isInDropCap = false;
             WordDropCapHtml.Close(html);
         }
+        int contentStart = html.Length;
         foreach (XElement joined in neighbours.MergedBefore ?? [])          // paragraphs whose deleted marks joined them to this one
             yield return new(RenderInlineChildren(joined, html, formatting.RunFormatting));
+        WordRunFormatting? outerBreakRun = _lastBreakRun;
         yield return new(RenderInlineChildren(paragraph, html, formatting.RunFormatting));
+        if (WordLastLineHtml.EndsWithBreak(html, contentStart, out int lineAt)) AppendLastLine(html, lineAt, formatting.RunFormatting, pPr?.Element(W + "rPr"));
+        _lastBreakRun = outerBreakRun;
         if (_justifiedBreak is not null) html.Append("</span>");      // after-justified-lines (or justified-lines when the break was not reached)
         _justifiedBreak = outerJustifiedBreak;
         _isInsideRun = wasInsideRun;
@@ -510,6 +514,30 @@ public sealed class DocxBlockHtmlRenderer
     }
 
     private readonly Dictionary<string, XElement?> _levelParagraphProperties = new(StringComparer.Ordinal);   // one per numbering level
+
+    private WordRunFormatting? _lastBreakRun;                    // the last manual break's run; null: in a link (text typed after it is outside)
+
+    /// <summary>Whether text in the two formattings stands in lines of one height, on the baseline.</summary>
+    private static bool HasSameLine(WordRunFormatting one, WordRunFormatting other)
+        => one.EffectiveFontSizeHalfPoints == other.EffectiveFontSizeHalfPoints && string.Equals(one.EffectiveFontName, other.EffectiveFontName, StringComparison.OrdinalIgnoreCase)
+           && !one.IsSuperscript && !one.IsSubscript && !other.IsSuperscript && !other.IsSubscript && one.PositionHalfPoints == other.PositionHalfPoints;
+
+    /// <summary>
+    /// The empty line after the break that ends the paragraph (<see cref="WordLastLineHtml"/>), as high as the paragraph mark's formatting makes it. Text typed there
+    /// takes the break's run (DocxRunEditor: the run before the place), so the line stands in that run where the two make lines of one height; else after it, and
+    /// the app lets the file say what the text typed there looks like.
+    /// </summary>
+    private void AppendLastLine(StringBuilder html, int lineAt, WordRunFormatting paragraphBase, XElement? markProperties)
+    {
+        WordRunFormatting mark = markProperties is null ? paragraphBase : _styles.ResolveRun(paragraphBase, markProperties);
+        if (_lastBreakRun is { } run && HasSameLine(run, mark)) { html.Insert(WordLastLineHtml.InRunAt(html, lineAt), WordLastLineHtml.Filler); return; }
+        WordLastLineHtml.RemoveEmptyRuns(html, lineAt);
+        string css = WordLastLineHtml.MarkCss(mark, paragraphBase);
+        if (_runLines.ExactLineCss is { } exact) css = exact + css;
+        else if (_runLines.Multiple > 0)
+            css = "line-height:" + (_runLines.Multiple * WordParagraphFormatting.SingleLineHeightEmOf(mark.EffectiveFontName)).ToString(WordParagraphFormatting.LineHeightEmFormat, CultureInfo.InvariantCulture) + ";" + css;
+        html.Append(WordLastLineHtml.Apart(css));
+    }
 
     private XElement? LevelParagraphProperties(string xml)
     {
@@ -619,6 +647,8 @@ public sealed class DocxBlockHtmlRenderer
         // A link is opened inside each run of the link (not around them), so it never crosses a run's span.
         string? linkTag = _activeLinkOpenTag ?? ActiveFieldLink();
         if (linkTag is not null) { html.Append(linkTag); _openInline.Add((linkTag, "</a>")); }
+        if (run.Element(W + "br") is not null || run.Element(W + "cr") is not null)
+            _lastBreakRun = linkTag is null ? formatting : null;
         yield return new(RenderRunChildren(run, html, formatting));
         if (linkTag is not null) { html.Append("</a>"); _openInline.RemoveAt(_openInline.Count - 1); }
         if (hasSpan) { html.Append("</span>"); _openInline.RemoveAt(_openInline.Count - 1); }
@@ -888,11 +918,13 @@ public sealed class DocxBlockHtmlRenderer
         double basePoints = Points(baseRun, 10);
         bool isUniform = true;
         var trailing = new List<XElement>();
-        bool hasText = false;
+        bool hasText = false, endsWithBreak = false;
         // the paragraph and those its deleted marks joined to it, as RenderInlineChildren reaches their runs
         foreach (XElement run in paragraphs.SelectMany(paragraph => paragraph.Descendants(W + "r").Where(run => IsRenderedRun(run, paragraph))))
         {
             string text = string.Concat(run.Elements(W + "t").Select(t => t.Value));
+            if (run.Elements().LastOrDefault(e => e.Name.LocalName is not ("rPr" or "lastRenderedPageBreak") && (e.Name != W + "t" || e.Value.Length > 0)) is { } last)
+                endsWithBreak = last.Name.LocalName is "br" or "cr";
             if (text.Length == 0) continue;
             WordRunFormatting runFormatting = _styles.ResolveRun(baseRun, run.Element(W + "rPr"));
             if (runFormatting.IsHidden) continue;
@@ -903,6 +935,9 @@ public sealed class DocxBlockHtmlRenderer
             isUniform &= Math.Abs(Points(runFormatting, basePoints) - basePoints) < 0.01
                          && string.Equals(runFormatting.EffectiveFontName, baseRun.EffectiveFontName, StringComparison.OrdinalIgnoreCase);
         }
+        // the empty line after a break that ends the paragraph is its mark's (AppendLastLine): a run of its own
+        if (endsWithBreak && paragraphs[paragraphs.Count - 1].Element(W + "pPr")?.Element(W + "rPr") is { } markProperties
+            && !HasSameLine(_styles.ResolveRun(baseRun, markProperties), baseRun)) (isUniform, hasText) = (false, true);
         if (!hasText) return default;
         HashSet<XElement>? spaces = trailing.Count > 0 ? new HashSet<XElement>(trailing) : null;
         // exact spacing in a paragraph of other faces: each run carries the exact value and the paragraph no strut (WordParagraphLineBoxes)
@@ -1064,7 +1099,9 @@ public sealed class DocxBlockHtmlRenderer
                     html.Append("</span>");
                     break;
                 case "br" or "cr" when child == _justifiedBreak:
-                    // the last manual break: close the justified block here (the break itself ends its last line)
+                    // the last manual break ends the justified block's last line: a <br> as any other, one character to who reads the page (the notebook's
+                    // editor), and the line's height where nothing stands before it. A forced break's line is stretched by text-align-last too.
+                    html.Append("<br>");
                     for (int i = _openInline.Count - 1; i >= 0; i--) html.Append(_openInline[i].close);
                     // the rest is an ordinary last line; its own block keeps it from taking the paragraph's first-line indent again
                     html.Append("</span><span class=\"after-justified-lines\" style=\"display:block;text-indent:0\">");

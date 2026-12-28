@@ -22,6 +22,7 @@ const FILES = [
   ['libreoffice/sw/qa/extras/ooxmlexport/data/tdf133065.odt', 'a justified paragraph cut before the line whose object does not fit'],
   ['libreoffice/sw/qa/core/doc/data/at-char-image-copy.odt', 'a picture far below its line, which Chromium moves on though it fits'],
   ['libreoffice/sw/qa/extras/layout/data/tdf135035.odt', 'a text box as wide as its text: it was a letter wide and higher than the page'],
+  ['paged-spacing/contextual-spacing-v1.docx', 'paragraphs with a page break before: their first line begins at their top'],
   ['paged-float/kept-heading-tall-float.docx', 'a kept heading that fills the page with the next paragraph\'s tall picture'],
   ['paged-float/kept-chain-float.docx', 'kept paragraphs above the line whose picture does not fit'],
   ['paged-float/tall-float-under-space.docx', 'a picture nearly as high as the page under its paragraph\'s space before: lifted'],
@@ -63,7 +64,16 @@ const look = ([from, to]) => [...document.querySelectorAll('.paged-page')].filte
     }
   }
   const references = [...element.querySelectorAll('.note-reference[data-note-kind="footnote"]')].filter(one => isShown(one.getBoundingClientRect()) && one.closest('.paged-block')?.dataset.block >= from && one.closest('.paged-block')?.dataset.block <= to).map(one => one.textContent)
-  return { key: `${page.dataset.block}:${page.dataset.offset}`, seen, outside, cut, references, marks: [...page.querySelectorAll('.paged-note .note-mark')].map(one => one.textContent) }
+  // a paragraph with a page break before: how far its first line's middle stands below where a line at its top has it (px)
+  let above = 0
+  for (const paragraph of element.querySelectorAll('.paged-block [data-page-break-before]:not(table, td *, th *)')) {
+    const text = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT, node => /\S/.test(node.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP).nextNode()
+    if (!text || paragraph.querySelector('img, .word-shape, .text-box')) continue
+    range.setStart(text, text.data.search(/\S/)); range.setEnd(text, text.data.search(/\S/) + 1)
+    const box = range.getBoundingClientRect(), style = getComputedStyle(paragraph)
+    if (isShown(box)) above = Math.max(above, (box.top + box.bottom) / 2 - paragraph.getBoundingClientRect().top - parseFloat(style.paddingTop) - parseFloat(style.borderTopWidth) - Math.max(box.height, parseFloat(style.lineHeight) || 0) / 2)
+  }
+  return { key: `${page.dataset.block}:${page.dataset.offset}`, above, seen, outside, cut, references, marks: [...page.querySelectorAll('.paged-note .note-mark')].map(one => one.textContent) }
 })
 
 const server = spawn(path.join(tree, 'FastDocView.DevServer/bin/Release/net10.0/FastDocView.DevServer' + (process.platform === 'win32' ? '.exe' : '')), [], { cwd: path.join(tree, 'FastDocView.DevServer'), stdio: 'ignore', env: { ...process.env, ASPNETCORE_URLS: devUrl } })
@@ -89,6 +99,7 @@ try {
           for (const letter of drawn.seen) pagesOf.set(letter, (pagesOf.get(letter) ?? new Set()).add(drawn.key))
           for (const letter of drawn.outside) all.add(letter)
           if (drawn.cut > 0) faults.add(`page ${drawn.key}: ${drawn.cut.toFixed(1)} px of its first line cut`)
+          if (drawn.above > 3) faults.add(`page ${drawn.key}: ${drawn.above.toFixed(1)} px over the first line of a paragraph with a page break before`)
           // (a note no line of which has room goes to the next page whole, as in Word: its carry)
           const next = starts[starts.findIndex(one => `${one.block}:${one.offset}` === drawn.key) + 1], moved = (next?.carry ?? []).filter(one => one.shown === 0).length
           const without = drawn.references.filter(mark => !drawn.marks.includes(mark))

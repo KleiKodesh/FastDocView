@@ -498,6 +498,7 @@ Not yet: big (sidecar) documents; runs inside content controls and tracked inser
 |---|---|---|
 | Plain text, match case, whole word, expressions (groups, `$1`, `\u \l \U \L`), preserve case: one pass, one undo step, journaled | `DocxPlainFind`, `DocxExpressionFind`, `DocxReplaceText` | VS Code textModelSearch.ts, replacePattern.ts |
 | In paragraphs, links' texts, tables and block-level content controls; a locked control's matches are counted and left | `DocxTableText`, `ReplaceInTable` | - |
+| A match over paragraphs' ends (`\n` in an expression), in and beside content controls, with bookmarks and comments kept; none at a cell's end or right before a table; one over a section's end or a part of a control is left and counted; one that takes a page or column break is no match | `DocxJoinedText`, `ReplaceInParagraphs`, `ReplaceInTable` | NOTES.md "What a match over paragraphs' ends meets"; harness `--replace-line-ends` |
 | A match over a note's mark or a one-character field: it goes with the match, undo brings it back | `DocxTextFind.Matches` | LibreOffice findtxt.cxx `lcl_CleanStr`, ndtxt.cxx `SwTextNode::ReplaceText` |
 
 Harness `--find-replace`.

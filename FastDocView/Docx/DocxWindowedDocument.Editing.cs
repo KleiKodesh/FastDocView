@@ -596,6 +596,7 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     public void ApplyEdit(int blockIndex, DocxRunEdit edit)
     {
+        EndHeldFinds();
         lock (_readLock)
         {
             ThrowIfSavedOver();
@@ -626,6 +627,7 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     public DocxEditOutcome ApplyParagraphEdit(int blockIndex, DocxParagraphEdit edit)
     {
+        EndHeldFinds();
         lock (_readLock)
         {
             ThrowIfSavedOver();
@@ -2603,7 +2605,7 @@ public sealed partial class DocxWindowedDocument
         _stageWatch.Restart();
     }
 
-    private void SpliceRunLocked(DocxLiveBody live, int first, int last, DocxPieceRunBuilder builder, DocxTextOnlyChanges? texts = null, int[]? changedBlocks = null)
+    private void SpliceRunLocked(DocxLiveBody live, int first, int last, DocxPieceRunBuilder builder, DocxTextOnlyChanges? texts = null, int[]? changedBlocks = null, bool keepsSections = false)
     {
         long start = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
         CheckTreeBounds(live, first, last, start, end, "range splice");
@@ -2614,7 +2616,7 @@ public sealed partial class DocxWindowedDocument
         string? openFields = null;
         CarriedSection[]? oldSections = null;
         bool local = texts is null && IsLocalLocked(live, first, last, end - start, inserted.Length, out oldLists, out openFields, out oldSections);
-        Telling? telling = TellBeforeLocked(live, first, last, start, end, inserted, null, texts);
+        Telling? telling = TellBeforeLocked(live, first, last, start, end, inserted, null, texts, keepsSections);
         long versionBefore = live.Tree.Version;
         Stage("spliceStart");
         live.ReplaceRun(start, end, inserted, first);
@@ -3355,6 +3357,7 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     public int? Undo(out DocxUndoneChange? change)
     {
+        EndHeldFinds();
         lock (_readLock)
         {
             ThrowIfSavedOver();
@@ -3387,6 +3390,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary><see cref="Redo()"/>, and what it changed (null: there was nothing to redo).</summary>
     public int? Redo(out DocxUndoneChange? change)
     {
+        EndHeldFinds();
         lock (_readLock)
         {
             ThrowIfSavedOver();
