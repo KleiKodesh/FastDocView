@@ -145,7 +145,7 @@ internal sealed partial class DocxLiveBody
     /// <summary>Everything of a history but its steps.</summary>
     internal readonly record struct CarriedState(long NextId, long SavedId, Dictionary<(WordDocumentNoteKind, int), string> Notes, Dictionary<string, string?> Styles,
                                                  Dictionary<string, string?> StylesAtStart, Dictionary<string, string?> StylesInFile, int[] MaxNoteIdSeen,
-                                                 Dictionary<DocxPartKey, HeldPart> Parts);
+                                                 Dictionary<DocxPartKey, HeldPart> Parts, DocxNamedIds NamedIds, bool AreNamedIdsWhole);
 
     /// <summary>The next step of <paramref name="steps"/>, its pieces this tree's (a carried step's get their block counts here); null when none.</summary>
     private Splice? Next(Stack<Splice> steps)
@@ -378,7 +378,7 @@ internal sealed partial class DocxLiveBody
 
     private void CompleteCarried(DocxCarriedHistory carried, long savedId, Dictionary<string, string?> stylesInFile, Dictionary<DocxPartKey, HeldPart> parts) =>
         carried.State = new CarriedState(_nextId, savedId, new(_notes), new(_styles, StringComparer.Ordinal), new(_stylesAtStart, StringComparer.Ordinal),
-                                         stylesInFile, (int[])_maxNoteIdSeen.Clone(), parts);
+                                         stylesInFile, (int[])_maxNoteIdSeen.Clone(), parts, NamedIds.Copy(), AreNamedIdsWhole);
 
     /// <summary>
     /// Takes over a history (this body: the saved one, no change made yet): its steps read this body and the buffers it brought. All its
@@ -401,6 +401,8 @@ internal sealed partial class DocxLiveBody
         foreach (KeyValuePair<string, string?> style in state.StylesAtStart) _stylesAtStart[style.Key] = style.Value;
         foreach (KeyValuePair<string, string?> style in state.StylesInFile) _stylesInFile[style.Key] = style.Value;
         for (int kind = 0; kind < _maxNoteIdSeen.Length; kind++) _maxNoteIdSeen[kind] = Math.Max(_maxNoteIdSeen[kind], state.MaxNoteIdSeen[kind]);
+        NamedIds.Add(state.NamedIds);
+        AreNamedIdsWhole = state.AreNamedIdsWhole;
         MarkJournalStart();
     }
 }

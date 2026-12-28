@@ -1077,9 +1077,7 @@ public sealed partial class DocxWindowedDocument
         if (thisPaste.TryGetValue(kind, out int numId)) return numId;
         if (kind == "bullet" && _pastedBulletNumId > 0) return thisPaste[kind] = _pastedBulletNumId;
         DocxNumberingDefinitions numbering = _parts.Numbering;
-        (int maxNum, int maxAbstract) = numbering.MaxIds;
-        numId = maxNum + 1;
-        int abstractId = maxAbstract + 1;
+        (numId, int abstractId) = FreeListIdsLocked();
         (XElement abstractNum, XElement num) = PastedListDefinition(kind == "bullet", numId, abstractId);
         numbering.Add(abstractNum, num);
         _addedLists.Add((abstractNum, num));
@@ -1679,7 +1677,7 @@ public sealed partial class DocxWindowedDocument
         if (style.Name != w + "style" || (string?)style.Attribute(w + "type") != "paragraph" || string.IsNullOrEmpty(id)
             || !string.Equals((string?)style.Element(w + "name")?.Attribute(w + "val"), name, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException($"The definition is not a w:style of type paragraph named \"{name}\" with an id.", nameof(definition));
-        if (freeId)
+        if (freeId || _styles.StyleTypeOf(id!) is null && NamedIdsLocked().Styles.Contains(id!))
         {
             id = FreeStyleIdLocked(id!);
             style.SetAttributeValue(w + "styleId", id);
@@ -2218,6 +2216,7 @@ public sealed partial class DocxWindowedDocument
         {
             _openedIndex = _index;
             _live = NewLiveBodyLocked(body, _index!);
+            _live.NamedIds.Add(_index!.NamedWithoutDefinition);
             TableRowsOfNewBodyLocked();
             TakeCarriedLocked(_live);
             CaptureDefaultDirectionLocked();    // the first edit: a copy that never attached a journal rescues right too
@@ -2249,6 +2248,7 @@ public sealed partial class DocxWindowedDocument
                 _documentHead = head;
             }
             _live = new DocxLiveBody(DocxOriginalBodyBuffer.OverView(view, view.Length, table, index.BlockStarts), BlockStartsOfInserted, view.Inner);
+            _live.NamedIds.Add(index.NamedWithoutDefinition);
             TableRowsOfNewBodyLocked();
             _live.Tree.ChangeLock = _readLock;
             _live.StyleSetter = SetCascadeStyle;
@@ -2555,7 +2555,7 @@ public sealed partial class DocxWindowedDocument
                 records.SectionAt(blockIndex) is { } section ? [section with { Record = 0 }] : null,
                 Counts: alone.CountBlocks.Zip(alone.Counts, (block, count) => (block, count))));
             shifted = shifted.WithRecords(records);
-            UseLiveIndexLocked(shifted, DocxBlockXmlReader.OverLiveBody(live, shifted, _parts), (blockIndex, 1, 1));
+            UseLiveIndexLocked(shifted, DocxBlockXmlReader.OverLiveBody(live, shifted, _parts, _blockReader), (blockIndex, 1, 1));
             return;
         }
         (WordDocumentHeading[] headings, WordDocumentPageAnchor[] pageAnchors) =
@@ -2563,7 +2563,7 @@ public sealed partial class DocxWindowedDocument
         int[] totals = (int[])old.TextLengthGroupTotals.Clone();
         DocxRandomAccessIndex index = old.Rebased(old.SourceFileLength, old.SourceLastWriteTicksUtc, old.DocumentEntry, old.Checkpoints, Shift,
                                                   totals, headings, pageAnchors, old.FootnotesPart, old.EndnotesPart);
-        DocxBlockXmlReader reader = DocxBlockXmlReader.OverLiveBody(live, index, _parts);
+        DocxBlockXmlReader reader = DocxBlockXmlReader.OverLiveBody(live, index, _parts, _blockReader);
         // Rebased keeps this very array: the block's new text length, by the table the reader uses.
         int newTextLength = reader.Table.BlockTextLengthOf(blockIndex);
         totals[blockIndex / DocxRandomAccessIndex.TextLengthGroupSize] += newTextLength - oldTextLength;
@@ -2815,7 +2815,7 @@ public sealed partial class DocxWindowedDocument
     private bool IndexAfterTextsLocked(DocxLiveBody live, DocxTextOnlyChanges texts, bool isUndone, int first, int last)
     {
         if (_index!.WithTextsChanged(texts, isUndone) is not { } index) return false;
-        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, last - first + 1, last - first + 1));
+        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts, _blockReader), (first, last - first + 1, last - first + 1));
         return true;
     }
 
@@ -2872,7 +2872,7 @@ public sealed partial class DocxWindowedDocument
         }
         if (isUndone && run.Blank.Length > 0) index = index!.WithBlankPutBack(run.Blank, taken!, FactsOf);
         if (isUndone) index = index!.WithTextsChanged(run.Texts, isUndone: true)!;
-        UseLiveIndexLocked(index!, DocxBlockXmlReader.OverLiveBody(live, index!, _parts), (first, last - first + 1, last - first + 1 + (isUndone ? -run.BlockDelta : run.BlockDelta)), sectionMoved);
+        UseLiveIndexLocked(index!, DocxBlockXmlReader.OverLiveBody(live, index!, _parts, _blockReader), (first, last - first + 1, last - first + 1 + (isUndone ? -run.BlockDelta : run.BlockDelta)), sectionMoved);
         live.KeepTaken(undone: isUndone, isUndone ? null : taken);
         RunsByGroupsForTest++;
         return true;
@@ -3235,7 +3235,7 @@ public sealed partial class DocxWindowedDocument
         if (index is null) return null;
         if (FailAfterIndexSpliceForTest) { FailAfterIndexSpliceForTest = false; throw new DocxEditRefusedException("Test: the index update fails after the records changed.", DocxEditRefusal.ChangedOutside); }
         // passed only once the index is made: a refused or failed splice changes nothing
-        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, removed, added), sectionMoved);
+        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts, _blockReader), (first, removed, added), sectionMoved);
         live.KeepTaken(undone, taken);
         if (sectionMoved && oldSections is { } old && SectionPropertiesOf(inserted) is { } newSectPr)
         {
@@ -3355,7 +3355,7 @@ public sealed partial class DocxWindowedDocument
         if (local && taken is not null && openFields is null && oldSections is null && _index!.WithBlocksPutBack(first, blocks, known.Start + now.Length, then.Length - now.Length, taken) is { } index)
         {
             BlocksPutBackForTest++;
-            UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, blocks, taken.Blocks));
+            UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts, _blockReader), (first, blocks, taken.Blocks));
             return result;
         }
         // the bytes put back, read from the tree now holding them (piece references, read in chunks)
@@ -3422,7 +3422,7 @@ public sealed partial class DocxWindowedDocument
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
         DocxRandomAccessIndex index = DocxRandomAccessIndexBuilder.ReindexBody(new DocxPieceTreeStream(live.Tree), _parts, _openedIndex!, (_index ?? _openedIndex!).HeaderFooterParts, HeaderFooterPartOfLocked);
         WholeRescanTicksForTest += System.Diagnostics.Stopwatch.GetTimestamp() - began;
-        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts));
+        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts, _blockReader));
     }
 
     private int _sectionsInRecords = -1;
@@ -4012,6 +4012,7 @@ public sealed partial class DocxWindowedDocument
                 if (LiveLocked() is not { } live) return null;
                 var copy = new FileInfo(copyPath);
                 (long Length, long LastWriteTicksUtc) stamp = (copy.Length, copy.LastWriteTimeUtc.Ticks);
+                if (live.Parts.Count > 0) NamedIdsLocked();
                 DocxCarriedHistory carried = live.Carry(OpenHistoryFile, isCopy: true);
                 live.CompleteCopied(carried);
                 return new DocxEditHistory(null, carried, stamp);
@@ -4040,6 +4041,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>A small document's save: the body held is the new document.xml; its history waits for the saved file's copy.</summary>
     private (long Length, long LastWriteTicksUtc) SaveLiveLocked(DocxLiveBody live, DocxRandomAccessIndex opened, (long Length, long Ticks)? expected)
     {
+        if (live.Parts.Count > 0) NamedIdsLocked();      // while the file has the headers as they were: the history may bring them back
         // the body streamed through the pieces in order (VS Code createSnapshot -> read chunks): original pieces read from
         // the held body or the file's inflation view, added pieces from their buffers; never flattened
         using Stream part = BodyStreamForSaveLocked(live);

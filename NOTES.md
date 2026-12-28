@@ -7936,6 +7936,26 @@ inserts up to 64 KB each), as VS Code's. Times and pauses are the same within wh
 opened, 0.68 after a Replace All, before and now).
 Test: `--piece-tree` (`RunFreedBuffers`: freed only once dropped; a step of the journal taken back; an undo that fails), `--undo-across-save`.
 
+**A key makes no buffer anew (2026-12-28).** Every edit makes a new block reader and table over the changed body (`DocxBlockXmlReader.OverLiveBody`), and each made its own buffers: the ring of 512 KB, two of 64 KB. With what it
+read again, about 750 KB a letter, most of it on the large object heap, whose every few keys were a full collection. It also read the span around the paragraph again, from the file where the text is the file's (64 to 192 KB
+inflated). VS Code's buffers stay with the model and an edit changes the pieces (pieceTreeBase.ts `insert`, `appendToNode`). Ours now: the new table takes the old one's buffers (`TakeBuffersOf`), and what the ring holds stays, moved
+by the change (`WordIndexByteRing.Follow`, `DocxPieceTree.ChangeSince`): only the new bytes are read. Several changes at once, or another tree: the buffers alone go over. Held: what one table held before, but that the buffer of the last
+read may be 512 KB, not 64. The work of a key: the span it stands in, scanned again (up to 192 KB in the test) from memory; the document's length has no part in it.
+
+| | before | now |
+| --- | --- | --- |
+| bytes of the body read by a letter, 1,000 / 50,000 paragraphs | 65,536 / 196,608 | 0 / 0 |
+| made by a key, KB, 1,000 / 5,000 / 50,000 / 200,000 paragraphs | 650 / - / 780 / - | 52 / 98 / 97 / 98 |
+| full collections in 10,000 keys, the book as opened / after a Replace All | 690 / 57 | 0 / 0 |
+| a letter, middle of all, ms (this Linux machine) | 0.83 / 0.68 | 0.45 / 0.39 |
+
+The longest letter there: 3 to 6 ms before as opened, and now one of about 60: one collection of the young objects in 10,000 keys, because .NET lets 251 MB gather first on this machine (by the size of the processor's cache). With 6 MB
+(`DOTNET_GCgen0size`) the longest is 2.3 to 2.7 ms. On Windows, with the app's settings: not measured.
+
+The first letter after a Replace All, 60 to 70 ms in `--typing-time`: 38 of the book's 303 list spans, whose items `\n+` took out, are read again once (`ReadListRunsBefore`). In the app the window drawn after the command asks for them
+first (`RenderBlocks`, 105 ms with them); the letter after it takes 2.2 ms.
+Test: `--typing-cost` (what is kept against the body itself over 300 edits, undos, redos and windows; the ring against plain bytes; the counts above).
+
 A look for a tag in an edit's blocks (`DocxPieceRun.IndexOf`) took a window of 64 KB each time, however few the blocks; now one of their size, from the pool. The book, `\n+`: undo 52 MB allocated before, 21 now, redo 55 and 25.
 
 What a find of all and a Replace All allocate, the same book, MB before / now: `\n+` to `x\n` 793-804 / 638-654, `(.)\n(.)` to `$1x\n$2` 926-938 / 775-789, a plain word 282-289 / 192-199. A batch's bytes are read into the buffer of
@@ -8471,3 +8491,24 @@ Next piece: the table drawn whole after a key. The rows are read alone, the page
 
 Check: `--cell-lists`: 17 bodies in compatibility modes none, 12, 14 and 15; the references above, drawn and searched; 17 commands with undo and redo; 4 x 400 random edits, what is told against a fresh drawing and a fresh scan; 3 x 300 in one table of 150 rows with
 start overrides, whose held rows are compared with a fresh read after each; `ListNumbers`; the rows read and the bytes scanned; the first use of a start override emptied, deleted, moved and taken from its list; a style's list deleted beside a held and a known table; a delete into a table only checked. `--list-function`: 9,000 random changes of a table's rows against its rows composed one by one.
+
+### Lists and styles named but not there (2026-12-28, `DocxNamedIds`, `--named-ids`)
+
+A paragraph can name a w:numId or a w:pStyle the document has no definition of. A new list took the highest defined id + 1, a new built-in style Word's own id, so such a paragraph became an item of a list, or took the look of a style, made
+elsewhere; no block was told, and the index and the held rows did not know. A new id is now above every one named too.
+
+| | Word (scripts/word-dangling-ids-probe.ps1) | LibreOffice | Ours |
+|---|---|---|---|
+| a list that is not there | shown "1.", a list of its own; saved with a w:num made for it; "Number" on the next paragraph joins it | no list, the id not kept (DomainMapper.cxx, `LN_CT_NumPr_numId`) | no number, as LibreOffice; the id kept in the file. **Differs from Word** |
+| a style that is not there | Normal, the w:pStyle dropped on save | not checked | the default look, the id kept |
+| a new List Bullet style, that id named before | the paragraph is not touched | not checked | not touched: the new one is `ListBulletn2` (Word finds a style by its w:name) |
+| ids of any height | 32768 and 2147483647 open; saved as 1 | not checked | one above the highest; when that is 2147483647, the lowest free one |
+
+- Where they are looked for, and when. The body with its cells, controls, text boxes and tracked changes of properties, and the footnotes and endnotes: by the pass that makes the index, which keeps those without a definition (index format 38).
+  Headers, footers and comments: read from the file, each once from start to end, at the first list or style an edit makes, and at the save of a document with an edited header (its undo can bring back what the file has no more). A document
+  that gets no new list or style never reads them for this. Styles' own w:numPr, w:basedOn, w:link and w:next: the styles are held; gone over each time an id is made.
+- They only grow, and go with the undo history over a save (`DocxLiveBody.NamedIds`, `DocxCarriedHistory`): a deleted paragraph can come back. An edit brings none of its own: the ids it writes are defined.
+- While the first index is still being read, what the document names is not known: a list or a style is refused then (`DocxEditRefusal.Indexing`), as every edit of paragraphs.
+- Cost of the pass (local, 54 MB each, old and new taking turns, best of 5 in 3 runs): 200,000 paragraphs with a style and a list 196-203 ms against 186-192, within the noise of the medians; 200,000 notes with the same 175-184 ms against
+  140-156, once when the index is made. An edit: nothing, but for the one that makes a list or a style.
+- Not covered: a prefix other than w for the main namespace, as the scan has it everywhere; an unsaved journal of an earlier build of such a document gives its lists other ids when it is replayed.
