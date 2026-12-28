@@ -8250,7 +8250,7 @@ Not done: the .doc and RTF paths (`WordParagraphLineBoxes.NoteSpace`) still go b
 
 ## What a drawing tells the app's page beside its look (2026-12-27)
 
-The app's page draws a format (bold, underline, superscript...) itself, at the key, and compares it with the service's drawing when that comes. Three things of a
+The app's page draws a format (bold, underline, superscript...) itself, at the key, and compares it with the service's drawing when that comes. Four things of a
 .docx paragraph did not stand in its HTML, so those formats waited for the service and showed a frame later:
 
 | Attribute | On | Says | Written only where |
@@ -8258,6 +8258,9 @@ The app's page draws a format (bold, underline, superscript...) itself, at the k
 | `data-own-size` | a raised or lowered run's span, a list's label | the size (points) it has without the raise; its CSS says `smaller` (`WordRunFormatting.HiddenSize`) | it is not the paragraph's |
 | `data-cleared` | a right-to-left paragraph, for its runs; a run's span, where it has another | how it looks without its direct formatting (what `DocxRunFormat.Clear` leaves: a character style's look, the size of w:rtl text), the line under it first; no value: as it looks now, `none`: as the paragraph (`DocxBlockHtmlRenderer.ClearedLookAttribute`) | that is not the paragraph's look |
 | `data-level-css` | a list's label | how many of its declarations, the last ones before `min-width`, are its level's and not the paragraph mark's (`DocxBlockHtmlRenderer.LabelAttributes`) | the level sets bold, italic, a line, a raise or a size |
+| `data-line` | a paragraph | its automatic line spacing, w:line (240ths): how many times its face's line the written line height is | it is not one line (240) |
+
+`data-enter-space="none"` is written for every paragraph with contextual spacing, one without a space of its own too: a space put there may not show (on the same file 13,331 blocks have it, `data-line` 110; together 0.1 %).
 
 Only for .docx: the app edits nothing else. On samples/dor-hamelaktim-shabbat.docx (123,007 blocks) the HTML grows by 1.1 % (73.0 to 73.8 million characters: 42,404 labels, 230 runs).
 Checks: RaisedStylesTest, DocxFidelityTest (list labels); in the app, `format-drawing` (e2e-hosted) compares the page's drawings with the service's.
@@ -8275,8 +8278,14 @@ together; these scenarios of the app do (`node e2e-hosted/run-linux-rig.mjs <nam
 | `DocxParagraphEditor.JoinContents` (whose look a joined paragraph has), `RunAt` (the run typed text goes into) | notebookDomText.ts `joinedDrawing` | `join-at-key` |
 | `DocxParagraphEditor.LookAt` (text put over other text has the look of the first character it takes the place of) | notebookDomText.ts `inLookAt` | `join-at-key` |
 | `DocxParagraphFormatter.WithFormat` (size, grow and shrink, colour, highlight), `DocxRunFormat.KeptByClear`, `WordHtmlColor.Css`, `WordHtmlText.HighlightCss` | fastDocViewFormatDrawing.ts `drawRunFormat`; fastDocViewThemeColor.ts | `format-drawing` |
+| `WordParagraphFormatting.ToCss`, `TabStopsAttribute`, `SetAutoLineHeight`, `BorderGroupKey` and the joined borders (alignment, indents, spaces, line spacing, shading, borders), `DocxParagraphFormat.Decided` (a space button), `AfterEnterAttributes` | fastDocViewParagraphDrawing.ts `drawParagraphFormat` | `format-drawing` |
 | `DocxLinks.WithoutEmptiedRuns` (a run a deletion empties goes), `AppendTypedLook` (the run a letter goes into in a paragraph without text) | fastDocViewFormatDrawing.ts `drawWithoutLook`, `drawOwnLines`; notebookDomText.ts `dropEmptyRuns`, `takeOwnLineOfTyped` | `empty-runs` |
 | `WordLastLineHtml`, `DocxBlockHtmlRenderer.AppendLastLine` | notebookDomText.ts `withLastLine`, `moveIntoBreaksRun` | `justified-break` |
+
+Paragraph formats the page leaves to the service, as the drawing does not tell what they need: a direction (which letters of a right-to-left paragraph are marked w:rtl), a list (its
+number, its level's indents), a style, spaces of a paragraph with contextual or automatic spacing or in a box of borders, a line spacing over an exact or a least one, borders where there
+are some or beside such, or on several paragraphs with a list's item among them, a shading taken off (the style's).
+
 ## Contextual spacing: each paragraph drops its own space (2026-12-27)
 
 The fault: a paragraph took back, with a negative margin, its OWN space after in place of the one that stood above it, and kept the space it should have dropped. Where the two

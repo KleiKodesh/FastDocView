@@ -433,6 +433,9 @@ public sealed class DocxBlockHtmlRenderer
             attributes = attributes is null ? pagination : attributes + " " + pagination;
         if (_textBoxDepth == 0 && AfterEnterAttributes(formatting, styleId, pPr, levelProperties, dropCapParagraph is not null) is { } afterEnter)
             attributes = attributes is null ? afterEnter : attributes + " " + afterEnter;
+        // the multiple in the line height, for the app's page, which draws another line spacing at the key
+        if (_textBoxDepth == 0 && formatting.HasAutoLineHeight && formatting.LineSpacingTwipsOrAuto is > 0 and not 240)
+            attributes = (attributes is null ? "" : attributes + " ") + "data-line=\"" + formatting.LineSpacingTwipsOrAuto.ToString(CultureInfo.InvariantCulture) + "\"";
         int tagStart = html.Length;
         double outerLineEm = _paragraphLineEm;                     // a paragraph inside this one (a text box) keeps its own
         _paragraphLineEm = 0;
@@ -532,7 +535,7 @@ public sealed class DocxBlockHtmlRenderer
             if (Of(true) is var after && after != Of(false)) Add("data-enter-pagination=\"" + (DocxStyleCascade.PaginationAttributes(after)?.Replace("data-", "") ?? "") + "\"");
         }
         // both halves have this one's style and setting (WordParagraphFormatting.ResolveContextualSpacing)
-        if (formatting.IsContextualSpacing && (formatting.SpaceBeforeTwips != 0 || formatting.SpaceAfterTwips != 0)) Add("data-enter-space=\"none\"");
+        if (formatting.IsContextualSpacing) Add("data-enter-space=\"none\"");
         return attributes;
     }
 
