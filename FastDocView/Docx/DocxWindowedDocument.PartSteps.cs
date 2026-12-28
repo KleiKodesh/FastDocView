@@ -521,6 +521,7 @@ public sealed partial class DocxWindowedDocument
                 {
                     if (change.ChangesPartsOnly || change.ChangesStylesOnly) { UndoOrRedoLocked(live, change, undo, Apply); continue; }
                     if (!UndoOrRedoInTableLocked(live, undo ? live.NextUndo : live.NextRedo, undo, Apply, out _)) UndoOrRedoToldLocked(live, Next(), undo, Apply, tellsCaret: false);
+                    // (set or cleared by both of the calls above: never the one of the change before)
                     if (_undoRedoChange is { } made) DocxBlocksChange.Add(told, made);
                 }
                 FollowStoriesLocked(_storiesToFollow);

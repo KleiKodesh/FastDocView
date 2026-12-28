@@ -27,6 +27,7 @@ public static class DocxPartStepsTest
         foreach (bool big in new[] { false, true })
         {
             RunStep(big);
+            RunToldInOrder(big);
             RunElementsAndSettings(big);
             RunPartsMadeAndTakenOut(big);
             RunOutsideUndo(big);
@@ -152,6 +153,35 @@ public static class DocxPartStepsTest
         TestReport.Check(Whole(document) == scanned && document.SettingForTest("evenAndOddHeaders") == EvenAndOdd, "and redone");
         document.Undo();
         TestReport.Check(!document.ApplyStepForTest(0, [], (parts, _) => parts.SetSetting("trackRevisions", null)) && document.CanRedo, "a step that changes nothing is no step, redo stays");
+    }
+
+    /// <summary>
+    /// Two places, the first with another number of blocks: what an undo and a redo tell, taken in its order as a view takes it (each by the numbering the ones before
+    /// it left), leaves the blocks of the document as it is now.
+    /// </summary>
+    private static void RunToldInOrder(bool big)
+    {
+        using DocxWindowedDocument document = new Sample("told-order", big).Open();
+        string[] Blocks() => Enumerable.Range(0, document.BlockCount).Select(document.BlockXmlForTest).ToArray();
+        string[] first = Blocks();
+        document.ApplyStepForTest(5, [(100, 100, P("other")), (5, 5, P("a") + P("b") + P("c"))]);
+        string[] second = Blocks();
+        void Check(string what, DocxUndoneChange told, string[] before, string[] now, string expected)
+        {
+            var view = new List<string?>(before);
+            foreach (DocxBlocksChange change in told.Blocks)
+            {
+                view.RemoveRange(change.First, change.OldLast - change.First + 1);
+                view.InsertRange(change.First, new string?[change.NewLast - change.First + 1]);        // drawn anew from the document as it is at the end
+            }
+            bool isRight = view.Count == now.Length && view.Select((block, i) => block is null || block == now[i]).All(same => same);
+            string said = string.Join(", ", told.Blocks.Select(change => $"{change.First}-{change.OldLast}>{change.NewLast}"));
+            TestReport.Check(isRight && said == expected, $"big {big}: {what}: {said}; the kept blocks are the document's");
+        }
+        document.Undo(out DocxUndoneChange? undone);
+        Check("undone, the first place first, so the second counts without its two more blocks", undone!, second, first, "5-7>5, 100-100>100");
+        document.Redo(out DocxUndoneChange? redone);
+        Check("redone, the last place first, so both count as before the step", redone!, first, second, "100-100>100, 5-5>7");
     }
 
     /// <summary>

@@ -1,7 +1,8 @@
 namespace FastDocView.Docx;
 
 /// <summary>What an undo or a redo changed. A step of several changes tells each, in the order they were made.</summary>
-/// <param name="Blocks">The block ranges, each by the numbering the ones before it left (empty: no body block).</param>
+/// <param name="Blocks">The block ranges, to be taken in this order (empty: no body block): each one's First and OldLast count in the document as the ones before it in
+/// this list left it, its NewLast and places after it as it is once this one is made too. So the last one's NewLast counts in the document as it stands now.</param>
 /// <param name="Parts">The names of the parts of the package changed beside the body and the notes (a header's text); empty: none.</param>
 public sealed record DocxUndoneChange(DocxBlocksChange[] Blocks, string[] Parts)
 {
@@ -120,12 +121,12 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
 
     public bool Equals(DocxBlocksChange other) =>
         First == other.First && OldLast == other.OldLast && NewLast == other.NewLast && NotesFrom == other.NotesFrom && RenumbersFrom == other.RenumbersFrom
-        && Counted == other.Counted && IsWhole == other.IsWhole && IsReadElsewhere == other.IsReadElsewhere && (Renumbered ?? []).SequenceEqual(other.Renumbered ?? []) && (ChangedBlocks ?? []).SequenceEqual(other.ChangedBlocks ?? []);
+        && Counted == other.Counted && IsWhole == other.IsWhole && HasOtherHeaders == other.HasOtherHeaders && IsReadElsewhere == other.IsReadElsewhere && (Renumbered ?? []).SequenceEqual(other.Renumbered ?? []) && (ChangedBlocks ?? []).SequenceEqual(other.ChangedBlocks ?? []);
 
     public override int GetHashCode() => First * 31 * 31 + OldLast * 31 + NewLast;
 
     public override string ToString() =>
-        $"{First}-{OldLast}>{NewLast}{(IsWhole ? " whole" : "")}{(IsReadElsewhere ? " read" : "")}{(ChangedBlocks is { } blocks ? $"[{string.Join(",", blocks)}]" : "")}"
+        $"{First}-{OldLast}>{NewLast}{(IsWhole ? " whole" : "")}{(HasOtherHeaders ? " headers" : "")}{(IsReadElsewhere ? " read" : "")}{(ChangedBlocks is { } blocks ? $"[{string.Join(",", blocks)}]" : "")}"
         + $"{string.Concat((Renumbered ?? []).Select(one => $" list {one.List?.ToString() ?? "any"} levels {one.Levels:x} {one.First}..{one.End}"))}"
         + $"{(NotesFrom is { } notes ? $" notes+{notes}" : "")}{(Counted is { } counted ? $" counted {counted.First}..{counted.End}" : "")}{(RenumbersFrom is { } from ? $" all+{from}" : "")}";
 

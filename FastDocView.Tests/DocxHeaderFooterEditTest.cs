@@ -29,6 +29,7 @@ public static class DocxHeaderFooterEditTest
             RunStyle(big);
             RunRefused(big);
             RunSwitches(big);
+            RunSectionEndEdited(big);
             RunCopied(big);
             RunLinked(big);
             RunFields(big);
@@ -223,6 +224,47 @@ public static class DocxHeaderFooterEditTest
         Check("odd and even off", true, ["main=a even=c", "main=b"], 1, Off(OddEven), "a/a/c | b/b/c", "a/a/a | b/b/b");
         // a continuous section without references shares the page style
         Check("header off at a continuous section: its page's", false, ["main=a", "continuous", ""], 1, Off(Header), "a/a/a | a/a/a | a/a/a", "-/-/- | -/-/- | a/a/a");
+    }
+
+    /// <summary>
+    /// The paragraph that ends a section typed in, then a header switched there or in the section it follows, then typed in again: undone and redone one by one, twice,
+    /// the index at each state as a fresh scan has it. The section's record then lies among the edited ones, where the switch gives it its other header.
+    /// </summary>
+    private static void RunSectionEndEdited(bool big)
+    {
+        foreach ((string what, int at) in new[] { ("switched in that section", 1), ("switched in the section before, which it follows", 0) })
+            foreach (DocxSwitchHeaderFooter command in new[] { new DocxSwitchHeaderFooter(DocxHeaderFooterSwitch.Header, false), new DocxSwitchHeaderFooter(DocxHeaderFooterSwitch.DifferentFirstPage, true), new DocxSwitchHeaderFooter(DocxHeaderFooterSwitch.Footer, true, IsWholeDocument: true) })
+            {
+                var sample = new Sample("section-end", big);
+                WriteSections(sample.Path, big, false, "", "main=a", "", "");
+                using DocxWindowedDocument document = sample.Open();
+                int length = (big ? 3000 : 40) + 1, end = 2 * length - 1;
+                var states = new List<string>();
+                string problem = "";
+                bool isRight = document.BlockXmlForTest(end).Contains("sectPr");
+                int rescans = DocxWindowedDocument.WholeRescansForTest;
+                string State() => Shown(document) + string.Concat(document.SectionLayoutsForTest().Select(section => section.HasTitlePage ? " title" : " -")) + document.ParagraphText(end) + document.ParagraphText(end + 1);
+                void At(int state, string step)
+                {
+                    if (states.Count == state) states.Add(State());
+                    if (State() == states[state] && document.LiveIndexMatchesFreshScan(out string wrong)) return;
+                    isRight = false;
+                    problem += $" {step} {state}: {State()}";
+                }
+                states.Add(State());
+                document.ApplyParagraphEdit(end, new DocxParagraphReplaceText(0, 0, "typed"));
+                At(1, "made");
+                document.ApplyParagraphEdit(at * length + 3, command);
+                At(2, "made");
+                document.ApplyParagraphEdit(end, new DocxParagraphReplaceText(5, 0, " after"));
+                At(3, "made");
+                for (int round = 0; round < 2; round++)
+                {
+                    for (int state = 2; state >= 0; state--) { document.Undo(); At(state, "undone"); }
+                    for (int state = 1; state <= 3; state++) { document.Redo(); At(state, "redone"); }
+                }
+                TestReport.Check(isRight && states.Distinct().Count() == 4 && !document.CanRedo && DocxWindowedDocument.WholeRescansForTest == rescans, $"big {big}: a section's last paragraph typed in, {command.What} {what}, typed in again: undone and redone twice, the index as a fresh scan has it{problem}");
+            }
     }
 
     /// <summary>A first page's header copied from the default: its link and bookmark, ids of its own, edited apart from it; the default left as it was.</summary>

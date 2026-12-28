@@ -21,6 +21,15 @@ internal sealed class DocxByteWriter
         Length += bytes.Length;
     }
 
+    /// <summary>Puts bytes in at a place written before; what follows it moves.</summary>
+    public void Insert(int at, ReadOnlySpan<byte> bytes)
+    {
+        Reserve(bytes.Length);
+        _bytes.AsSpan(at, Length - at).CopyTo(_bytes.AsSpan(at + bytes.Length));
+        bytes.CopyTo(_bytes.AsSpan(at));
+        Length += bytes.Length;
+    }
+
     /// <summary>Text as a w:t holds it (<see cref="DocxEditXmlText.Escape"/>), in UTF-8.</summary>
     public void WriteEscaped(string text)
     {
