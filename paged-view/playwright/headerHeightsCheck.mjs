@@ -126,7 +126,7 @@ if (only.test('a table')) await Promise.all([1, 1.25].map(async scale => {
     const { DEFAULT_SECTION, PagedView } = await import(source), { createDemoViewport } = await import('/demoViewport.ts'), host = document.getElementById('pages'), told = []
     const pagesOf = async (rows, how, hasTwoHeights) => {
       host.replaceChildren()
-      const line = (_, i) => `<p>line ${i}</p>`, blocks = [...Array.from({ length: 20 }, line), `<table style="width:100%;border-collapse:collapse">${Array.from({ length: 300 }, rows).join('')}</table>`, ...Array.from({ length: 60 }, line)]
+      const line = (_, i) => `<p>line ${i}</p>`, blocks = [...Array.from({ length: 20 }, line), `<table style="width:100%;border-collapse:collapse"${how === 'long' ? ` data-filler="${'x'.repeat(200_000)}"` : ''}>${Array.from({ length: 300 }, rows).join('')}</table>`, ...Array.from({ length: 60 }, line)]
       let view = null, stood = 0, leftOut = 0, givenUp = false
       view = new PagedView(host, {
         sections: [{ ...DEFAULT_SECTION, hasEvenAndOddHeaders: hasTwoHeights, headers: { headerDefault: 1, headerFirst: 0, headerEven: hasTwoHeights ? 9 : 1, footerDefault: 0, footerFirst: 0, footerEven: 0 } }],
@@ -178,18 +178,24 @@ if (only.test('a table')) await Promise.all([1, 1.25].map(async scale => {
         told.push(`${isRight ? 'PASS' : 'FAIL'} a table, ${name}: ${standing.pages.length} pages, ${standing.repeats} with the header rows again, ${standing.stood} with the table left standing, ${standing.leftOut} with rows left out${standing.givenUp ? ' (given up)' : ''}, as ${how}${wrong < 0 ? '' : ` - not page ${wrong + 1}: ${standing.pages[wrong]}, ${pages[wrong]}`}`)
       }
     }
+    // the same table with so many characters that it is a long one (pagedTableRows.ts isLongTable): laid out page by page, never whole in the columns, and its pages are the same
+    for (const [table, rows] of Object.entries(TABLES)) for (const hasTwoHeights of [true, false]) {
+      const { pages } = await pagesOf(rows, 'standing', hasTwoHeights), long = await pagesOf(rows, 'long', hasTwoHeights), wrong = pages.findIndex((start, i) => long.pages[i] !== start)
+      const isRight = wrong < 0 && pages.length === long.pages.length && long.leftOut > 1 && !long.givenUp
+      told.push(`${isRight ? 'PASS' : 'FAIL'} a table, long, ${table}, ${hasTwoHeights ? 'two heights' : 'one height'}: ${pages.length} pages, ${long.leftOut} passes with rows left out${long.givenUp ? ', given up' : ''}${wrong < 0 ? '' : `; page ${wrong + 1} is ${long.pages[wrong]}, whole ${pages[wrong]}`}`)
+    }
     return told
   }, source)
   failures += told.filter(line => line.startsWith('FAIL')).length
   console.log(told.map(line => `${line}, at ${scale}`).join('\n'))
 }))
 // what a page costs that begins in a table with header rows, over whole rows and over cut ones: the rows laid out for it are as many in a long table as in a short one, and none is laid out whole again
-if (only.test('rows laid out')) for (const [name, sizes, lines] of [['rows of a line', [200, 20_000], 1], ['rows the pages cut', [200, 2000], 8]]) {
+if (only.test('rows laid out')) for (const [name, sizes, lines, heads] of [['rows of a line', [200, 20_000], 1, 1], ['rows the pages cut', [200, 2000], 8, 1], ['a long table without them, rows of a line', [6000, 20_000], 1, 0], ['a long table without them, rows the pages cut', [2000, 6000], 8, 0]]) {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } }), told = []
   await page.goto(base)
-  for (const size of sizes) told.push(await page.evaluate(async ([source, size, lines]) => {
+  for (const size of sizes) told.push(await page.evaluate(async ([source, size, lines, heads]) => {
     const { DEFAULT_SECTION, PagedView } = await import(source), { createDemoViewport } = await import('/demoViewport.ts'), host = document.getElementById('pages')
-    const rows = Array.from({ length: size }, (_, i) => `<tr${i === 0 ? ' data-header-row' : ''}><td>row ${i}</td><td>${Array(i === 0 ? 1 : lines).fill('some words').join('<br>')}</td></tr>`).join('')
+    const rows = Array.from({ length: size }, (_, i) => `<tr${i < heads ? ' data-header-row' : ''}><td>row ${i}</td><td>${Array(i < heads ? 1 : lines).fill('some words').join('<br>')}</td></tr>`).join('')
     const blocks = [...Array(20).fill('<p>a line</p>'), `<table style="width:100%;border-collapse:collapse">${rows}</table>`]
     let view = null
     const laidOut = [], whole = [0, 0]
@@ -202,7 +208,7 @@ if (only.test('rows laid out')) for (const [name, sizes, lines] of [['rows of a 
     measurer.measure = function (...given) {
       const pass = measure.apply(this, given), count = [...this.box.querySelectorAll('tr')].filter(isLaidOut).length
       if (count >= size) whole[0]++
-      else if (given[2].repeatsHeader && pass.starts.length > 1) laidOut.push(count)
+      else if ((heads ? given[2].repeatsHeader : given[2].block === 20 && given[2].y0 > 0) && pass.starts.length > 1) laidOut.push(count)
       return pass
     }
     await view.ready
@@ -210,10 +216,10 @@ if (only.test('rows laid out')) for (const [name, sizes, lines] of [['rows of a 
     while (!view.state().isComplete) await new Promise(resolve => setTimeout(resolve, 20))
     view.dispose()
     return { size, most: Math.max(...laidOut), passes: laidOut.length, whole }
-  }, [source, size, lines]))
-  const isRight = told[0].most === told[1].most && told.every(({ whole }) => whole[0] <= 1 && whole[1] <= 2) && told[1].passes > told[0].passes
+  }, [source, size, lines, heads]))
+  const isRight = told[0].most === told[1].most && told.every(({ whole }) => whole[0] <= heads && whole[1] <= 2) && told[1].passes > told[0].passes
   if (!isRight) failures++
-  console.log(`${isRight ? 'PASS' : 'FAIL'} rows laid out for a page of a table with header rows, ${name}: ${told.map(({ size, most, passes, whole }) => `${size} rows: at most ${most} in ${passes} passes, whole ${whole[0]} times and ${whole[1]} in the probe`).join('; ')}`)
+  console.log(`${isRight ? 'PASS' : 'FAIL'} rows laid out for a page of a table${heads ? ' with header rows' : ''}, ${name}: ${told.map(({ size, most, passes, whole }) => `${size} rows: at most ${most} in ${passes} passes, whole ${whole[0]} times and ${whole[1]} in the probe`).join('; ')}`)
   await page.close()
 }
 console.log(failures === 0 ? 'every check passed' : `${failures} failed`)

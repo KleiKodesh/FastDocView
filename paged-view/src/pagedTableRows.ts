@@ -8,6 +8,14 @@ type RectOf = (element: Element) => DOMRect
 
 /** The widths of a table's columns and its own, px, and what they go by beside its text (PagedMeasurer.columnsKey). */
 export interface TableColumns { key: string; widths: readonly number[]; width: number }
+/**
+ * A table of so many characters is never whole in the columns of the measuring box: Chromium keeps every row of a table for each column the table reaches, and 20,000 rows of eight lines ended
+ * the page's process. It is laid out whole once, in the probe's one column, and each of its pages has the rows near it (PagedTableRows), as LibreOffice's table has a frame for each page with
+ * the rows of that page in it (tabfrm.cxx SwTabFrame::Split).
+ */
+const LONG_TABLE = 200_000
+export const isLongTable = (html: string | undefined): boolean => html !== undefined && html.length >= LONG_TABLE && /^\s*<table\b/i.test(html)
+
 const FOOTNOTES = '.note-reference[data-note-kind="footnote"]'
 
 /** The width of every column of the grid, from the sides of the cells of `rows`; a side no cell shows lies evenly between those beside it. Null: they tell none. */
@@ -231,7 +239,7 @@ export class PagedTableRows {
     let above = first === 0 ? 0 : this.tops[first]! - this.tops[0]!
     if (isRow) { holder.style.marginTop = ''; this.leftOutAbove = y0 - (this.tops[this.headers]! - this.tops[0]!) }
     else {
-      holder.style.marginTop = `${above - y0}px`
+      holder.style.marginTop = first === 0 && y0 === 0 ? '' : `${above - y0}px`
       // (of its first piece: the pieces in the next columns begin at their top)
       const topOf = (element: Element) => element.getClientRects()[0]!.top / this.perPixel
       const off = first > 0 ? this.tops[known]! - above - (topOf(this.rows[known]!) - topOf(holder)) : 0

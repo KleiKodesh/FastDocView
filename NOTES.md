@@ -8563,8 +8563,23 @@ which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::Set
   begins them at, on every page (a .docx of the same rows and column widths); before, on 6 of 17 and 2 of 26 pages. With two heights (even pages with a header of nine lines) the same: 19 and 29 page starts, all LibreOffice's; before, 4 and 2 of them.
   305 documents of `test-data` (paged-*, word-tables, LibreOffice's layout ones), 10 of them with header rows that repeat: every page start as before.
   Drawing: a page has the table's columns from the block cache, beside its height (`PagedBlockCache.columnsOf`), or lays the table out once more to learn them. As before it has the whole table in it, only the rows before it hidden.
-  Known, as before: rows without a letter (pictures alone, empty) do not repeat the header rows, LibreOffice repeats them. The first pass that meets a table lays it out whole in columns, for which Chromium keeps the table's rows once a column:
-  20,000 rows of eight lines (3,900 pages) end the page process out of memory, with or without header rows.
+  Known, as before: rows without a letter (pictures alone, empty) do not repeat the header rows, LibreOffice repeats them.
+- A long table (`isLongTable`: 200,000 characters) is never whole in the columns of the measuring box. Chromium keeps a table's rows once for every column it reaches; 20,000 rows of eight lines ended the page's process at 10 GB.
+  It is laid out whole once, in the probe's one column, also when it begins in the middle of a pass; the box gets the rows near each page (`PagedTableRows`), with or without header rows, with footnotes too. LibreOffice: a table frame for each page with
+  the rows of that page (`SwTabFrame::Split`, 1171). Work: the whole table once, then each page what it holds (at most 131 one-line rows of 6,000 and of 20,000; 19 rows of eight lines of 2,000 and of 6,000).
+
+  | to the end of the document, one height (Linux, local, one run each, two at a time), before -> now | ms | longest frame |
+  | --- | --- | --- |
+  | 2,000 rows of eight lines, 378 pages | 2,574 -> 1,485 | 1,771 -> 263 |
+  | 1,000 rows the pages cut, 203 pages | 1,495 -> 777 | 1,135 -> 122 |
+  | 6,000 rows of a line, 145 pages | 2,849 -> 1,158 | 2,155 -> 389 |
+  | 560 rows, a footnote in every 40th, 75 pages | 7,325 -> 773 | 623 -> 105 |
+  | 1,000 rows, a footnote in every 40th, 129 pages | no end in 100 s -> 1,952 | 159 |
+  | 20,000 rows of eight lines, 3,734 pages, the table on no page drawn | out of memory at 10 GB -> 12,080, at most 1.5 GB | 1,549 |
+
+  Page starts the same as before in all that the old one finished (11 tables), in the tables of `headerHeightsCheck` made long and not, and in 191 documents of `test-data`.
+  Still so: a DRAWN page has the whole table in it, in columns, so 20,000 rows of eight lines still run out of memory once a page of the table is shown. A table that cannot have rows left out (space between its cells, a height of its own, shapes or floating objects
+  in it, pictures still to come) is laid out whole in the columns.
 - `PagedLayout.isSectionFirst` goes by the offset alone: a page that begins below rows without text has a place as its offset (`placeOffset`, > 0), and its y0 may be 0 (one row higher than a page). Tried: empty rows, picture rows, one tall row of each.
 - A whole document of 9,000 paragraphs, 621 pages, two heights: 1,686 ms; with equal heights (567 pages) 1,407, the base with two heights 1,624.
 - A page break put in before a section deep in the document, whose first page comes to an even side (`headerEditCheck`): 6 passes, 1 block read, 124 drawn, at 1,000 and at 50,000 paragraphs; the pages after it by the layout as it goes on, those of a document opened that way.
