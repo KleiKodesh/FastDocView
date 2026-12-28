@@ -22,6 +22,7 @@ public static class DocxTextDirectionTest
         AsWord(folder);
         Typed(folder);
         TypedOn(folder);
+        Behind(folder);
         Placed(folder);
         InNote(folder);
         Beside(folder);
@@ -436,6 +437,62 @@ public static class DocxTextDirectionTest
         }
     }
 
+    /// <summary>
+    /// A space that waits at the paragraph's end is decided by whatever comes to stand behind it, not by a typed letter alone: a paste, a note's mark, the next paragraph joined, a line's end deleted, in the
+    /// body and in a cell; one undo takes it back, and the journal's replay does the same.
+    /// </summary>
+    private static void Behind(string folder)
+    {
+        const int At = 7;      // של abc|
+        string line = P(true, "R:של ", "L:@").Replace("<w:r>" + Latin + "<w:t xml:space=\"preserve\">@</w:t></w:r>", ""), picture = "<w:r><w:drawing><wp:inline xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"/></w:drawing></w:r>";
+        string Cell(string paragraphs) => $"<w:tbl><w:tr><w:tc>{paragraphs}</w:tc></w:tr></w:tbl><w:p/>";
+        var pasted = new DocxPastedParagraph([new DocxPastedRun("ועוד", new DocxRunFormat { Bold = true })]);
+        const string Decided = "R:של |L:abc|R: ", Waits = "R:של |L:abc ";
+        foreach ((string what, string body, DocxParagraphEdit edit, string expected) in new (string, string, DocxParagraphEdit, string)[]
+        {
+            ("a line pasted", line, new DocxParagraphReplaceRange(At, 0, At, ["ועוד"]), Decided + "ועוד"),
+            ("a Latin one", line, new DocxParagraphReplaceRange(At, 0, At, ["def"]), Waits + "def"),
+            ("two lines", line, new DocxParagraphReplaceRange(At, 0, At, ["ועוד", "abc"]), Decided + "ועוד"),
+            ("a paste with its look", line, new DocxParagraphReplaceRangeFormatted(At, 0, At, [pasted]), Decided + "ועוד"),
+            ("an Enter: nothing behind it", line, new DocxParagraphReplaceRange(At, 0, At, ["", ""]), Waits),
+            ("a note's mark", line, new DocxParagraphInsertNote(At), Decided),
+            ("the next paragraph joined", line + P(true, "R:ועוד"), new DocxParagraphJoinNext(), Decided + "ועוד"),
+            ("the same as a range", line + P(true, "R:ועוד"), new DocxParagraphReplaceRange(At, 1, 0, [""]), Decided + "ועוד"),
+            ("an empty one joined", line + "<w:p/>", new DocxParagraphJoinNext(), Waits),
+            ("a line's end deleted", P(true, "R:של @ועוד").Replace("@", "</w:t><w:br/><w:t>"), new DocxParagraphReplaceText(At, 1, ""), Decided + "ועוד"),
+            ("a line pasted in a cell", Cell(line), new DocxParagraphReplaceRange(At, 0, At, ["ועוד"]), Decided + "ועוד"),
+            ("a paragraph joined in a cell", Cell(line + P(true, "R:ועוד")), new DocxParagraphReplaceRange(At, 0, At + 1, [""]), Decided + "ועוד"),
+            ("bold there", line, new DocxParagraphFormatRange(At, 0, At, new DocxRunFormat { Bold = true }), Waits),
+            ("a picture that stands there, a key", line.Replace("</w:p>", picture + "</w:p>"), new DocxParagraphReplaceText(At, 0, "") , Decided),
+        })
+        {
+            string path = Path.Combine(folder, "direction.docx"), journals = Path.Combine(folder, "direction-behind"), made;
+            if (Directory.Exists(journals)) Directory.Delete(journals, recursive: true);
+            using (Open(folder, body)) { }
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory))
+            {
+                document.ScanAhead(int.MaxValue);
+                document.AttachJournal(journals);
+                for (int i = 0; i < 4; i++) document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(3 + i, 0, "abc ".Substring(i, 1)) { PlacesBefore = what.StartsWith("a picture") ? 0 : null });
+                string before = document.BlockXmlForTest(0);
+                bool changed = document.ApplyParagraphEdit(0, edit).Changed;
+                made = document.BlockXmlForTest(0);
+                string first = Regex.Match(made, "<w:p>.*?</w:p>").Value;
+                Is(Directions(first), expected, "a space typed after Latin, then " + what);
+                if (changed && made != before)
+                {
+                    document.Undo();
+                    TestReport.Check(document.BlockXmlForTest(0) == before, what + ": one undo");
+                    document.Redo();
+                }
+            }
+            using DocxWindowedDocument replayed = DocxWindowedDocument.Open(path, InMemory);
+            replayed.ScanAhead(int.MaxValue);
+            replayed.AttachJournal(journals);
+            TestReport.Check(replayed.BlockXmlForTest(0) == made, what + ": the journal's replay");
+        }
+    }
+
     /// <summary>However text comes there, in a cell and with the direction of the paragraph's style; what stood there stays.</summary>
     private static void Placed(string folder)
     {
@@ -491,13 +548,18 @@ public static class DocxTextDirectionTest
         void Type(int at, int end, string text) => document.ApplyParagraphEdit(0, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(at, 0, end, [text]))]));
         string typed = "";
         foreach (string word in new[] { "שלום ", "לכל ", "abc" }) { Type(1 + typed.Length, 1 + typed.Length, word); typed += word; }
+        void Step(int paragraph, DocxParagraphEdit edit) => document.ApplyParagraphEdit(0, new DocxParagraphEditNote(0, [new DocxNoteStep(paragraph, edit)]));
+        int length = 1 + typed.Length;
+        foreach (string word in new[] { " ", "של", " " }) { Type(length, length, word); length += word.Length; }
+        Step(0, new DocxParagraphReplaceRange(length, 0, length, ["def", "של "]));
+        Step(1, new DocxInsertField(3, "PAGE", "1"));
         string path = Path.Combine(folder, "direction-note.docx");
         File.Delete(path);
         document.SaveEditsAsCopy(path);
         using ZipArchive saved = ZipFile.OpenRead(path);
         using var reader = new StreamReader(saved.GetEntry("word/footnotes.xml")!.Open());
         string note = reader.ReadToEnd();
-        TestReport.Check(Directions(note).EndsWith("L: |R:שלום לכל|L: abc", StringComparison.Ordinal), "typed in a note (left to right), a word at a time: " + Directions(note));
+        TestReport.Check(Directions(note).Contains("L: |R:שלום לכל|L: abc |R:של|L: def", StringComparison.Ordinal), "typed in a note (left to right), a word at a time, then two lines pasted: " + Directions(note));
     }
 
     /// <summary>What stands beside the runs: it stays where it is, and what is not known is left.</summary>

@@ -1652,7 +1652,8 @@ public sealed partial class DocxWindowedDocument
         DocxDirectionCutter? cutter = null;
         for (int i = 0; i < made.Count && i < lines.Count; i++)
         {
-            if (lines[i].Length == 0 && (i > 0 || typedBefore == 0)) continue;
+            // (what was typed before an Enter ends its paragraph: nothing comes behind it)
+            if (lines[i].Length == 0 && (i > 0 || typedBefore == 0 || lines.Count > 1)) continue;
             if (i > 0 && (cutter ??= new DocxDirectionCutter(paragraph => ParagraphDirectionLocked(paragraph, ofStyle))).CutLine(made[i], lines[i]) is { } cut) { made[i] = cut; continue; }
             made[i] = DocxTextDirection.Directed(made[i], [i == 0 ? (offset - typedBefore, typedBefore + lines[i].Length) : (0, lines[i].Length)], ParagraphDirectionLocked(made[i], ofStyle), isWhole: lines.Count > 1, i == 0 ? typedBefore : 0);
         }
@@ -1662,8 +1663,8 @@ public sealed partial class DocxWindowedDocument
     private string DirectedLocked(string made, int offset, string text, int typedBefore, StyleDirection? ofStyle = null) =>
         text.Length + typedBefore == 0 ? made : DocxTextDirection.Directed(made, [(offset - typedBefore, typedBefore + text.Length)], ParagraphDirectionLocked(made, ofStyle), isWhole: false, typedBefore);
 
-    /// <summary>Text typed on in one place, up to where the last key left the caret: a paragraph of the body (or a table's text), or of a note (its ordinal). <c>Step</c>: the undo step it left.</summary>
-    internal readonly record struct TypedOn(int Block, int Note, int Paragraph, int From, int To, long Step);
+    /// <summary>Text typed on in one place, up to where the last key left the caret: a paragraph of the body (or a table's text), of a note (its ordinal), or of a header or footer (its part). <c>Step</c>: the undo step it left.</summary>
+    internal readonly record struct TypedOn(int Block, int Note, string? Part, int Paragraph, int From, int To, long Step);
     private TypedOn? _typedOn;
 
     /// <summary>The last undo step: this document's own, or the one a history taken over across a save ends with.</summary>
@@ -1677,32 +1678,48 @@ public sealed partial class DocxWindowedDocument
     {
         TypedOn? on = _typedOn is { } last && LastStepLocked() == last.Step ? last : null;
         _typedOn = null;
-        int Typed(int note, int paragraph, int offset, int length, string text)
+        bool IsIn(string? part, int note, int paragraph) => on is { } at && (at.Part, at.Note, at.Paragraph) == (part, note, paragraph) && (part is not null || at.Block == block);
+        int Typed(string? part, int note, int paragraph, int offset, int length, string text)
         {
-            bool goesOn = on is { } at && (at.Block, at.Note, at.Paragraph, at.To) == (block, note, paragraph, offset + length) && offset >= at.From && (length == 0 || text.Length == 0);
+            // (what is deleted behind the caret changes what stands there)
+            bool goesOn = IsIn(part, note, paragraph) && offset >= on!.Value.From && (on.Value.To == offset + length && (length == 0 || text.Length == 0) || on.Value.To == offset && text.Length == 0);
             int from = goesOn ? on!.Value.From : offset;
-            on = new(block, note, paragraph, from, offset + text.Length, 0);
+            on = new(block, note, part, paragraph, from, offset + text.Length, 0);
             // (a digit turns the space before it too, and a Backspace leaves a space last again: all typed since the caret was put there is decided anew)
             return goesOn ? offset - from : 0;
         }
-        switch (edit)
+        // what any other edit puts at the caret, or joins there, comes to stand behind what was typed: that is decided with it, and the typing is over
+        DocxParagraphEdit Behind(string? part, int note, int paragraph, DocxParagraphEdit other)
         {
-            case DocxParagraphReplaceText replace:
-                edit = replace with { TypedBefore = Typed(-1, 0, replace.Offset, replace.Length, replace.Text) };
-                break;
-            case DocxParagraphEditNote note:
-                var steps = new DocxNoteStep[note.Steps.Length];
-                for (int i = 0; i < steps.Length; i++)
+            int before = 0;
+            if (IsIn(part, note, paragraph))
+            {
+                int? at = other switch
                 {
-                    steps[i] = note.Steps[i];
-                    if (steps[i].Edit is DocxParagraphReplaceRange { Lines: { Length: 1 } lines } range && range.EndBlock == steps[i].Paragraph)
-                        steps[i] = steps[i] with { Edit = range with { TypedBefore = Typed(note.Ordinal, range.EndBlock, range.Offset, range.EndOffset - range.Offset, lines[0]) } };
-                    else on = null;
-                }
-                edit = note with { Steps = steps };
-                break;
-            default: return edit;
+                    DocxParagraphReplaceRange range => range.Offset,
+                    DocxParagraphReplaceRangeFormatted range => range.Offset,
+                    DocxParagraphInsertNote insert => insert.Offset,
+                    DocxInsertField insert => insert.Offset,
+                    DocxParagraphJoinNext => DocxParagraphEditor.Text(CurrentBlockXmlLocked(block), keepsCodes: true).Length,
+                    _ => null,
+                };
+                if (at == on!.Value.To) before = on.Value.To - on.Value.From;
+            }
+            on = null;
+            return other.TypedBefore == before ? other : other with { TypedBefore = before };
         }
+        DocxNoteStep[] Steps(string? part, int note, DocxNoteStep[] steps) => Array.ConvertAll(steps, step => step with
+        {
+            Edit = step.Edit is DocxParagraphReplaceRange { Lines: { Length: 1 } lines } range && range.EndBlock == step.Paragraph
+                ? range with { TypedBefore = Typed(part, note, range.EndBlock, range.Offset, range.EndOffset - range.Offset, lines[0]) } : Behind(part, note, step.Paragraph, step.Edit),
+        });
+        edit = edit switch
+        {
+            DocxParagraphReplaceText replace => replace with { TypedBefore = Typed(null, -1, 0, replace.Offset, replace.Length, replace.Text) },
+            DocxParagraphEditNote note => note with { Steps = Steps(null, note.Ordinal, note.Steps) },
+            DocxEditHeaderFooter header => header with { Steps = Steps(header.PartName, -1, header.Steps) },
+            _ => Behind(null, -1, 0, edit),
+        };
         _typedOn = on;
         return edit;
     }

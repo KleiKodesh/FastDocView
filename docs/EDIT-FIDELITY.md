@@ -25,6 +25,9 @@ twice from the same file, by the service and by real Word (COM), lets Word save 
   Word's own edit / ours): any change, better or worse, fails the run with the lines, until the file (or the mark) is corrected. To write it again from a run's
   artifact, unpacked (an "A or B" is kept by hand: Word is not the same in every run): `--edit-fidelity-compare test-data/word-edit-fidelity <out> [cases] --record`, after reading the new lines.
 - Lists are compared by the level each paragraph has, not by the definitions: over COM Word makes a one-level one, ours is the nine-level one its buttons make.
+- `"turnsDiffer"` in a case: a known difference of the document edited in turns alone, with its reason: a regular expression for each of its lines. Any other line fails the run, and so does one of them that is
+  gone. `table-in-rtl`: "Oseen " typed by us as the last text of a right-to-left cell: the space waits in the Latin run for what comes behind it; Word's `TypeText` of the whole text puts it with the paragraph, its
+  keys leave it in the Latin run too. Whatever comes behind it later decides it (a letter, a paste, a note's mark, a field, the next paragraph joined), while it is what was typed last.
 - `"accept"` in a case: a difference that is no fault, a regular expression over its line, with the reason below. `"without"`: the same for a part of a line, taken out of both files' lines; the rest of the line is compared.
 - Step 5's "the same after Word saved it" reads both files as Word saves them (`WordEditFidelity.AsSaved`, each seen in run 51739203831): style ids by the style's name and note ids by their place, as Word gives new ones at every
   save; direct formatting equal to what the styles give left out (Word drops it; LibreOffice keeps it on the text, so ours writes it); a tracked change that changes nothing left out; a formula's runs of one look joined;
