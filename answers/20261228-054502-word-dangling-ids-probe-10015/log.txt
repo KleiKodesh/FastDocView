@@ -1,0 +1,85 @@
+================ CASE the next num
+Word 16.0 build 16.0.17932, process 1420
+  opened:
+  [1.] type 4 style Normal: a
+  [] type 0 style Normal: q
+  saved as opened:
+CASE the next num try 1 FAILED: Exception calling "OpenRead" with "1" argument(s): "The process cannot access the file 'D:\a\_temp\word-open\work\20261228-054502-word-dangling-ids-probe-10015\probe-out\saved.docx' because it is being used by another process." line 29
+Word 16.0 build 16.0.17932, process 7960
+  opened:
+  [1.] type 4 style Normal: a
+  [] type 0 style Normal: q
+  saved as opened:
+CASE the next num try 2 FAILED: Exception calling "OpenRead" with "1" argument(s): "The process cannot access the file 'D:\a\_temp\word-open\work\20261228-054502-word-dangling-ids-probe-10015\probe-out\saved.docx' because it is being used by another process." line 29
+Word 16.0 build 16.0.17932, process 4432
+  opened:
+  [1.] type 4 style Normal: a
+  [] type 0 style Normal: q
+  saved as opened:
+CASE the next num try 3 FAILED: Exception calling "OpenRead" with "1" argument(s): "The process cannot access the file 'D:\a\_temp\word-open\work\20261228-054502-word-dangling-ids-probe-10015\probe-out\saved.docx' because it is being used by another process." line 29
+================ CASE a num further on
+Word 16.0 build 16.0.17932, process 7964
+  opened:
+  [1.] type 4 style Normal: a
+  [] type 0 style Normal: q
+  saved as opened:
+CASE a num further on try 1 FAILED: Exception calling "OpenRead" with "1" argument(s): "The process cannot access the file 'D:\a\_temp\word-open\work\20261228-054502-word-dangling-ids-probe-10015\probe-out\saved.docx' because it is being used by another process." line 29
+Word 16.0 build 16.0.17932, process 4864
+  opened:
+  [1.] type 4 style Normal: a
+  [] type 0 style Normal: q
+  saved as opened:
+CASE a num further on try 2 FAILED: Exception calling "OpenRead" with "1" argument(s): "The process cannot access the file 'D:\a\_temp\word-open\work\20261228-054502-word-dangling-ids-probe-10015\probe-out\saved.docx' because it is being used by another process." line 29
+Word 16.0 build 16.0.17932, process 9312
+  opened:
+  [1.] type 4 style Normal: a
+  [] type 0 style Normal: q
+  saved as opened:
+CASE a num further on try 3 FAILED: Exception calling "OpenRead" with "1" argument(s): "The process cannot access the file 'D:\a\_temp\word-open\work\20261228-054502-word-dangling-ids-probe-10015\probe-out\saved.docx' because it is being used by another process." line 29
+================ CASE an item of the list there is, then the next num
+Word 16.0 build 16.0.17932, process 5168
+  opened:
+  [1.] type 4 style Normal: x
+  [1.] type 4 style Normal: a
+  [] type 0 style Normal: q
+  saved as opened:
+CASE an item of the list there is, then the next num try 1 FAILED: Exception calling "OpenRead" with "1" argument(s): "The process cannot access the file 'D:\a\_temp\word-open\work\20261228-054502-word-dangling-ids-probe-10015\probe-out\saved.docx' because it is being used by another process." line 29
+Word 16.0 build 16.0.17932, process 6764
+  opened:
+  [1.] type 4 style Normal: x
+  [1.] type 4 style Normal: a
+  [] type 0 style Normal: q
+  saved as opened:
+CASE an item of the list there is, then the next num try 2 FAILED: Exception calling "OpenRead" with "1" argument(s): "The process cannot access the file 'D:\a\_temp\word-open\work\20261228-054502-word-dangling-ids-probe-10015\probe-out\saved.docx' because it is being used by another process." line 29
+Word 16.0 build 16.0.17932, process 10112
+  opened:
+  [1.] type 4 style Normal: x
+  [1.] type 4 style Normal: a
+  [] type 0 style Normal: q
+  saved as opened:
+CASE an item of the list there is, then the next num try 3 FAILED: Exception calling "OpenRead" with "1" argument(s): "The process cannot access the file 'D:\a\_temp\word-open\work\20261228-054502-word-dangling-ids-probe-10015\probe-out\saved.docx' because it is being used by another process." line 29
+================ CASE a style
+Word 16.0 build 16.0.17932, process 6756
+  opened:
+  [] type 0 style Normal: a
+  [] type 0 style Normal: q
+  saved as opened:
+CASE a style try 1 FAILED: Exception calling "OpenRead" with "1" argument(s): "The process cannot access the file 'D:\a\_temp\word-open\work\20261228-054502-word-dangling-ids-probe-10015\probe-out\saved.docx' because it is being used by another process." line 29
+Word 16.0 build 16.0.17932, process 8688
+  opened:
+  [] type 0 style Normal: a
+  [] type 0 style Normal: q
+  saved as opened:
+CASE a style try 2 FAILED: Exception calling "OpenRead" with "1" argument(s): "The process cannot access the file 'D:\a\_temp\word-open\work\20261228-054502-word-dangling-ids-probe-10015\probe-out\saved.docx' because it is being used by another process." line 29
+Word 16.0 build 16.0.17932, process 8276
+  opened:
+  [] type 0 style Normal: a
+  [] type 0 style Normal: q
+  saved as opened:
+CASE a style try 3 FAILED: Exception calling "OpenRead" with "1" argument(s): "The process cannot access the file 'D:\a\_temp\word-open\work\20261228-054502-word-dangling-ids-probe-10015\probe-out\saved.docx' because it is being used by another process." line 29
+CASES made 0 of 4
+Exception: D:\a\_temp\word-open\work\20261228-054502-word-dangling-ids-probe-10015\scripts\word-probe-cases.ps1:118
+Line |
+ 118 |  … ed.Count) { throw "Not made: $($script:casesAsked.Count - $script:cas …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Not made: 4 (the next num, a num further on, an item of the list there is, then the next num, a style)
