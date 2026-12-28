@@ -1,0 +1,27 @@
+{
+  "id": "20261228-215140-word-object-places-probe-17324",
+  "script": "scripts/word-object-places-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 9.7,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52365378858",
+  "at": "2026-12-28T21:51:52Z",
+  "args": [],
+  "commit": "7fe01a47c79586a1d019819d4604f5dce623ea7d",
+  "scriptSeconds": 9.3,
+  "files": [
+    "probe-out/moved-rows-100.pdf",
+    "probe-out/moved-rows-400.pdf",
+    "probe-out/moved-inside-2-mode15.pdf",
+    "probe-out/moved-kept-mode15.pdf",
+    "probe-out/moved-table-0-mode15.pdf",
+    "probe-out/moved-table-100-mode15.pdf",
+    "probe-out/moved-table-400-mode15.pdf",
+    "probe-out/moved-inside-5-mode15.pdf",
+    "probe-out/moved-section-full.pdf",
+    "probe-out/moved-inside-6-mode15.pdf",
+    "probe-out/moved-inside-7-mode15.pdf",
+    "probe-out/moved-notes-40-mode15.pdf"
+  ],
+  "leftOut": []
+}
