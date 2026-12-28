@@ -7877,7 +7877,8 @@ copy, so x is counted in grid columns and widths, not pixels; `landWhenDrawn` pu
 in the row do not tell it (below a merged cell), and on the table its column widths; a key then reads the rows it goes over.
 - Drawing: a class on each selected cell in every copy of the table (background, and the text's own `::selection` clear while cells are selected). A change touches only the cells that come or go (`SwTableCursor::ActualizeSelection`).
   A table taken whole from outside gets the class on all its cells, so the user sees that it will go BEFORE deleting.
-- The browser's selection stays the two places: copy, IME and screen readers have something to stand on. To be tried in Chrome first, not known: whether a drag goes on well after P was put back during it.
+- The browser's selection stays the two places: copy, IME and screen readers have something to stand on. P is put back at `selectionchange`: a drag then goes on well, and P
+  follows the mouse again once it is back in the table (tried in Chromium, continuous drawing only; put back at the mouse's move it does not hold: the browser selects after it).
 - Reading view: the browser's own selection, not touched, no function of ours gives a cell. Its copy is the text between the two places in the table's order, as a table: from A2 to A4 also B2 and B3, the
   end cells in part (continuous: the browser's copy; Pages: `selectedDrawing`, `cutAround`; read, not run).
 
@@ -7885,7 +7886,7 @@ in the row do not tell it (below a merged cell), and on the table its column wid
 paragraphs between the places when both places are in different cells of one table. A range from the body into a table, and Replace All, stay by text. The old way over cells is deleted.
 
 **Undo.** One step. Stored: the bytes of the rows from the first to the last selected, as for every edit in a table now, and `DocxStepCarets` (both places): undo gives back text and selection, redo the caret in P's cell. No list of cells is
-stored: the places give it. The journal has the new field, and an old record would now give another text: its version goes up by one.
+stored: the places give it. The journal has the new field, and an old record would now give another text: its version goes up (19; 18 is taken).
 
 **Cost**
 
