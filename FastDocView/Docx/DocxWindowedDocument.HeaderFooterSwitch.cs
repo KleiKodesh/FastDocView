@@ -90,7 +90,8 @@ public sealed partial class DocxWindowedDocument
         if (after.HasEvenAndOdd != before.HasEvenAndOdd) step.SetSetting(EvenAndOddSetting, after.HasEvenAndOdd ? $"<w:{EvenAndOddSetting} xmlns:w=\"{DocxNoteEditor.WordNamespace}\"/>" : null);
 
         if (!StepLocked(live, blockIndex, splices, step)) return new DocxEditOutcome(false);
-        return new DocxEditOutcome(true) { ChangedBlocks = splices.OrderBy(splice => splice.First).SelectMany(splice => new[] { splice.First, splice.Last }).ToArray() };
+        return new DocxEditOutcome(true) { ChangedBlocks = splices.OrderBy(splice => splice.First).SelectMany(splice => new[] { splice.First, splice.Last }).ToArray(),
+            Parts = [.. step.Requests.Select(request => request.Key.PartName).Concat(step.Settings.Select(_ => SettingsPartName)).Distinct(StringComparer.Ordinal)] };
     }
 
     /// <summary>Whether the part a reference names holds nothing to see: one paragraph at most, without text or anything else in it.</summary>

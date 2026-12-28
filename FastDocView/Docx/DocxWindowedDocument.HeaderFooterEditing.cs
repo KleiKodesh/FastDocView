@@ -82,6 +82,26 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
+    /// <summary>
+    /// What the parts a step changed (<see cref="DocxEditOutcome.Parts"/>, <see cref="DocxUndoneChange.Parts"/>) are to the headers and footers: the ids (<see cref="WordDocumentSection.Headers"/>)
+    /// of those whose text, pictures or links changed, null: any may have (a part is none of theirs); <c>OthersShown</c>: which ones the sections show may be others (the settings).
+    /// </summary>
+    public (int[]? Stories, bool OthersShown) HeaderFootersOf(string[] parts)
+    {
+        lock (_readLock)
+        {
+            if (parts.Length == 0) return ([], false);
+            string[] known = _index?.HeaderFooterParts ?? [];
+            var stories = new SortedSet<int>();
+            bool othersShown = false, isKnown = true;
+            foreach (string part in parts)
+                if (part == SettingsPartName) othersShown = true;
+                else if (Array.FindIndex(known, one => one == part || DocxPackagePartNames.RelationshipsPartName(one) == part) is var at and >= 0) stories.Add(at + 1);
+                else isKnown = false;
+            return (isKnown ? stories.ToArray() : null, othersShown || !isKnown);
+        }
+    }
+
     /// <summary>The resolved look of paragraph <paramref name="paragraph"/> of that part (<see cref="ParagraphLooks(int, int)"/> of a body paragraph).</summary>
     public DocxParagraphLooks HeaderFooterParagraphLooks(string partName, int paragraph)
     {

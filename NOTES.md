@@ -5497,7 +5497,7 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
 - A page that starts inside a table row cut by the page before (or inside a merged cell running on), after the table's
   header rows, repeats them on top, as LibreOffice over a follow flow row (SwTabFrame::Split, tabfrm.cxx:1470). The start
   is repeatsHeader with y0 > 0; buildFlow (repeatHeaderOverCut) puts a copy of the table with only its header rows
-  (.paged-repeated-header, ids / names removed) above div.paged-cut-rest (flow-root, overflow-y clip) holding the block
+  (.paged-repeated-header, ids / names removed, its columns held at the table's: `alignColumns`) above div.paged-cut-rest (flow-root, overflow-y clip) holding the block
   shifted up by y0, so the part shown on the page before is clipped under the header.
 - The copy is not the block's text: textNodes, the measurer's rows / leaves and footnote references, and the view's
   footnote numbering skip it; probeTop measures the plain block.
@@ -8565,12 +8565,73 @@ from run 51456381298.
   blocks, the same in 1,000 paragraphs and in 50,000. `RunManySections`, 2,000 sections: a footer on in ONE of them made 71 ms, undone 13 ms (every section's w:sectPr read once,
   one changed); in all of them, 2,000 new parts, made 1.6 s, undone 1.0 s (19.4 s and 5.1 s before the stories and relationships were read once a step).
 - The journal keeps the command (paragraph kind 81).
-- Not yet: the page itself.
+- The page itself: next section.
 - `--header-edit` writes files and what each page must show (TestOutput/headers-word); scripts/word-headers-check.ps1 opens them in real Word and in LibreOffice:
   run 52205771908 (2026-12-28, Word 16.0.17932), 15 of 15 cases (no repair, no schema error, every page's header and footer as expected; three sections with A and B on their even pages; ranges
   over cells and a control with a new list, then without the cells: its expected text changed with "Lists in table cells and content controls", to be run again).
 Check: `--header-edit` (also in `--editing`): 20 switches, small and big: before, after, the index against a fresh scan, undone, redone, after a crash, saved; a copy with a link, a
 picture, a VML text box, a bookmark and a content control; linked and not; fields; page breaks in a header.
+
+**The caret of its undo.** `DocxUndoneChange.KeepsCaret`: a step beside the body's text (which headers are shown, a header's own text) leaves the body's
+caret where it is. LibreOffice: SwUndoPageDesc.cxx `UndoImpl` / `RedoImpl` give the undo's cursor no place (they only leave the header,
+`ExitHeaderFooterEdit`), and edundo.cxx `SwEditShell::Undo` keeps the cursor there was. Before this the caret went to the paragraph that holds the
+section's properties, its last one. `Caret` then names a block of the section the step was made from: a header's text undone goes to that header
+(unins.cxx `SwUndoInsert::UndoImpl`), which the host opens there. Several steps undone at once: the place of the last one that has one.
+
+**And its caret in the header.** `DocxUndoneChange.InStory`: the place in the header's own text (its paragraph, an offset), kept by the step as the body's is (`DocxStepCarets`,
+`InStory`), so a journal's replay gives the same. LibreOffice: the header's nodes are the document's, so its undo's cursor goes there: what was typed taken out, where it began
+(unins.cxx `SwUndoInsert::UndoImpl`); what was deleted back, its end (undobj.cxx `SwUndRng::SetPaM`); a look, its range selected both ways (unattr.cxx `SwUndoAttr`). Differs: deleted
+text that comes back is not selected, as the edit does not say that it was selected (`OfSelection`, which the body's edits have). Test: `--header-edit`, RunUndoneCaret.
+
+**For the host:** `HeaderFooterId(partName)` tells which story a changed part is; each page element has `data-header-kind` (`default`, `first`, `odd`, `even`),
+which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::SetOffset` names it so).
+
+## Headers and footers on the page (2026-12-28)
+
+`paged-view`: each page has the room its own header and footer leave it, and an edited header is drawn where it is shown. LibreOffice at 9360d142:
+
+| | LibreOffice | Ours |
+|---|---|---|
+| which header a page has | its page style's right, left or first format (pagechg.cxx SwFrame::CheckPageDescs, WannaRightPage; hffrm.cxx SwPageFrame::PrepareHeader / PrepareFooter) | the section's default, even or first story, by the page's number (`PagedHeaderFooters.stories`) |
+| the text's room | what the page's own header leaves (hffrm.cxx SwHeadFootFrame::FormatSize, GrowFrame / ShrinkFrame) | the same (`bodyGeometry`); before: the smaller of the odd and even pages' on both |
+| a page comes to the other side | gets the other format and is formatted again, then those after it (CheckPageDescs, case 5) | the run is cut there (`cutBefore`) and laid out on until a page starts where a kept one does and has the right room (`joinFollowing`, `isKeptStart`) |
+| a header of another height | the body gets the difference, the visible pages first (layact.cxx SwLayAction::InternalAction) | the pages shown at once (`relaidIfOther`), the rest by the layout as it goes on |
+| the same height | no body changes | nothing is laid out |
+
+- A page's number is the strip's (`PagedStrip`), counted nowhere else; a pass counts on from it by the same rule (`numberAfter`). A page on the wrong side is found by the slices of 16 pages, each read once a side (`firstWrongBody`).
+- While a page waits for its layout it shows the header it was laid out for (`isEvenPage`), so none stands over the text.
+- Where odd and even pages have different room, each page is a layout of its own: as many as fit in a pass's 25 ms. A long table of plain text stays in the measuring box from page to page and is only pulled up (`isPulledOnly`), also with
+  header rows (below); one with objects or breaks is laid out anew for each page.
+- `PagedView.headersChanged(stories, refresh)`: `stories` = those whose text changed; null = any may have. With `refresh` (a command, an undo) the sections are read again, and of the stories only those told and those a section shows for the first time. The service tells them: `DocxEditOutcome.Parts` / `DocxUndoneChange.Parts` through `HeaderFootersOf` (null when a changed part is none of the headers', such as the styles).
+- Cost (`headerEditCheck`), 1,000 and 50,000 paragraphs alike: a word typed in a header 0 passes, 0 blocks read, 0 drawn; nine lines more 3 passes for the pages shown.
+- A jump to the end, this tree against 94449644 taking turns (`jumpSpeed.mjs`, Linux, local, median of 3). One height or no headers: the same. Two heights: 6,000 paragraphs 402 ms against 440. A table of 2,000 rows 831 against 659 (longest frame 203 against 657);
+  a picture in every row 1,227 against 901 (199 against 901); a page break in every 100th row 811 against 507. The base laid a table out once, with the wrong room on every second page (62 pages; 57 now, as LibreOffice).
+  LibreOffice 24.2.7 on the same machine, .docx of the same rows, two heights: 0.4 s to read, then 1.2 s to lay out to the last page (1.7 s with a header row; no pictures measured); all pages again after another paper height 0.2 s.
+- A long table begun again on every page (`PagedTableRows`): only the rows near the page are laid out, the columns held at the widths all rows gave them, so a page costs what it holds. As LibreOffice's table goes on in a part of its own on each page (tabfrm.cxx `SwTabFrame::Split`). Before: every page laid all 2,000 rows out,
+  2.2 s, and with pictures 17.7 s (a picture took the table out of `isPulledOnly`, for no reason: it is part of its row). The rows laid out are compared with the whole table's; one that differs and the table is laid out whole from there on. Not so (as before): a table with spaces between its cells, shapes or floating objects.
+- A table whose header rows repeat goes page by page, at one height too (`PagedLayout.isOneByOne`; PAGED_LAYOUT_VERSION 52), and stands in the box like any other:
+
+  | | LibreOffice (tabfrm.cxx) | ours |
+  | --- | --- | --- |
+  | the part on the next page | a follow frame of the same SwTable, only the rows from the cut on moved into it (`SwTabFrame::Split`, 1171) | the header rows and the rows near the page in the box, the others out of it (`PagedTableRows.show`) |
+  | the columns | the one SwTable's on every page | the widths all rows give, held on every page (`alignColumns`), in the measurer and as drawn. Before: those of the rows left on the page, so a column could be 17 px on one page and 177 on the next |
+  | the header rows | made for the follow (`SetRepeatedHeadline`, 1484) | shown in the table itself; over a cut row one copy above it (`repeatedHeader`), kept from page to page |
+  | a cut row | a follow flow line (`lcl_InsertNewFollowFlowLine`, 284 and 1522; back by `RemoveFollowFlowLine`, 1003) | the row pulled up under the copy (`standOver`) |
+  | a row that does not fit under the header rows | they are left out on that page (`RowFitsUnderHeadline`, 6864; `bOmitHeadline`, 1281) | not done, as before |
+
+  Rows laid out for a page (`headerHeightsCheck`): one-line rows at most 131 of 200 and 131 of 20,000; rows of eight lines, which pages cut, 19 of 200 and 19 of 2,000. Before, all of them for every page, and once more in the probe.
+  To the end of the document (Linux, local, before -> now): 1,000 one-line rows 1,077 -> 181 ms; 1,000 rows the pages cut 110,300 -> 840 (two heights 36,400 -> 850); 20,000 one-line rows no end in 280 s -> 6.2 s.
+  Page starts, 23 tables: 19 the same as before. The four others are tables whose columns go by their text (`table-layout` auto), one of them with one wide cell far down, each with one height and with two. With one height they now begin at the rows LibreOffice 24.2.7
+  begins them at, on every page (a .docx of the same rows and column widths); before, on 6 of 17 and 2 of 26 pages. With two heights: not compared with LibreOffice.
+  305 documents of `test-data` (paged-*, word-tables, LibreOffice's layout ones), 10 of them with header rows that repeat: every page start as before.
+  Drawing: a page has the table's columns from the block cache, beside its height (`PagedBlockCache.columnsOf`), or lays the table out once more to learn them. As before it has the whole table in it, only the rows before it hidden.
+  Known, as before: rows without a letter (pictures alone, empty) do not repeat the header rows, LibreOffice repeats them. The first pass that meets a table lays it out whole in columns, for which Chromium keeps the table's rows once a column:
+  20,000 rows of eight lines (3,900 pages) end the page process out of memory, with or without header rows.
+- `PagedLayout.isSectionFirst` goes by the offset alone: a page that begins below rows without text has a place as its offset (`placeOffset`, > 0), and its y0 may be 0 (one row higher than a page). Tried: empty rows, picture rows, one tall row of each.
+- A whole document of 9,000 paragraphs, 621 pages, two heights: 1,686 ms; with equal heights (567 pages) 1,407, the base with two heights 1,624.
+- A page break put in before a section deep in the document, whose first page comes to an even side (`headerEditCheck`): 6 passes, 1 block read, 124 drawn, at 1,000 and at 50,000 paragraphs; the pages after it by the layout as it goes on, those of a document opened that way.
+- LibreOffice's pages: 12 of 12 documents the same (`headerPagesCheck`, LibreOffice 24.2.7; 1 of 12 before).
+Checks: `headerHeightsCheck`, `headerEditCheck`, `headerPagesCheck`, `hiddenDrawingCheck`.
 
 ## A run that draws nothing has no element (2026-12-28)
 
