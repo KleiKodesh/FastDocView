@@ -165,6 +165,7 @@ internal static class DocxExpressionFindTest
                 if (isFresh) { document.Dispose(); document = Open(); }
                 long allocated = 0, held = 0;
                 int scans = 0;
+                TimeSpan paused = default;
                 Tell("-");
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 found = document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue).Places.Length / 2;
@@ -188,9 +189,10 @@ internal static class DocxExpressionFindTest
                 {
                     if (!tellsMemory) return;
                     long made = GC.GetTotalAllocatedBytes(true) - allocated;
+                    double pauses = (GC.GetTotalPauseDuration() - paused).TotalMilliseconds;
                     long now = GC.GetTotalMemory(true);
-                    if (what is not null) Console.WriteLine($"      {what}: {made / 1048576.0:0.0} MB allocated, {(now - held) / 1048576.0:+0.0;-0.0} MB held (now {now / 1048576.0:0.0}), {DocxWindowedDocument.WholeRescansForTest - scans} scans of the body");
-                    (allocated, held, scans) = (GC.GetTotalAllocatedBytes(true), now, DocxWindowedDocument.WholeRescansForTest);
+                    if (what is not null) Console.WriteLine($"      {what}: {made / 1048576.0:0.0} MB allocated, {pauses:0} ms of pauses, {(now - held) / 1048576.0:+0.0;-0.0} MB held (now {now / 1048576.0:0.0}), {DocxWindowedDocument.WholeRescansForTest - scans} scans of the body");
+                    (allocated, held, scans, paused) = (GC.GetTotalAllocatedBytes(true), now, DocxWindowedDocument.WholeRescansForTest, GC.GetTotalPauseDuration());
                 }
             }
             Console.WriteLine($"   /{cases[i]}/ -> {cases[i + 1]}: {found} found, {replaced} replaced; find/Replace All/undo/redo ms: {string.Join(" ", times)}");

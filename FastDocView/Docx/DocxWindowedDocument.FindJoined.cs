@@ -94,9 +94,10 @@ public sealed partial class DocxWindowedDocument
             {
                 int first = Math.Max(range.Block, _keptFirst - size);
                 var more = new List<DocxFindBlock>();
+                byte[] bytes = [];
                 while (first + more.Count < _keptFirst)
                 {
-                    int from = first + more.Count, count = document.ReadFindBatch(from, _keptFirst, fromIndex: false, out byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds);
+                    int from = first + more.Count, count = document.ReadFindBatch(from, _keptFirst, fromIndex: false, ref bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds);
                     if (count == 0) break;
                     more.AddRange(TextsOf(from, count, bytes, blocks, kinds));
                 }
@@ -145,9 +146,9 @@ public sealed partial class DocxWindowedDocument
             slot.Blocks = null;
             // a Replace All holds the document until it is made; a find step reads under the lock of each read (as FindPlain)
             slot.Length = 0;
-            slot.Count = run is not null ? document.ReadRawBatch(_next, range.End, slot) : document.ReadFindBatch(_next, range.End, fromIndex: false, out slot.Bytes, out slot.Blocks, out slot.Kinds);
+            slot.Count = run is not null ? document.ReadRawBatch(_next, range.End, slot) : document.ReadFindBatch(_next, range.End, fromIndex: false, ref slot.Bytes, out slot.Blocks, out slot.Kinds);
             if (slot.Count == 0) { _free.Push(slot); return false; }
-            if (slot.Length < 0) document.ReadFindBatch(slot.First, slot.Last, fromIndex: true, out slot.Bytes, out slot.Blocks, out slot.Kinds);
+            if (slot.Length < 0) document.ReadFindBatch(slot.First, slot.Last, fromIndex: true, ref slot.Bytes, out slot.Blocks, out slot.Kinds);
             _next += slot.Count;
             if (run is not null && slot.TextBytes.Length < slot.Count) slot.TextBytes = new int[slot.Count];
             slot.Reading = DocxSearchThreads.Run(() =>
@@ -164,7 +165,7 @@ public sealed partial class DocxWindowedDocument
             WaitFor(slot.Reading!, stop);
             if (slot.Blocks is null)
             {
-                document.ReadFindBatch(slot.First, slot.Last, fromIndex: true, out slot.Bytes, out slot.Blocks, out slot.Kinds);
+                document.ReadFindBatch(slot.First, slot.Last, fromIndex: true, ref slot.Bytes, out slot.Blocks, out slot.Kinds);
                 WaitFor(slot.Reading = DocxSearchThreads.Run(() => slot.Read = TextsOf(slot.First, slot.Count, slot.Bytes, slot.Blocks, slot.Kinds, run is null ? null : slot.TextBytes)), stop);
             }
             return slot.Read;

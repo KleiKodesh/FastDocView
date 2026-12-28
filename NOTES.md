@@ -7446,6 +7446,14 @@ holds 84-112 MB there, as before it: the new paragraphs' bytes. They stay when i
 
 A look for a tag in an edit's blocks (`DocxPieceRun.IndexOf`) took a window of 64 KB each time, however few the blocks; now one of their size, from the pool. The book, `\n+`: undo 52 MB allocated before, 21 now, redo 55 and 25.
 
+What a find of all and a Replace All allocate, the same book, MB before / now: `\n+` to `x\n` 793-804 / 638-654, `(.)\n(.)` to `$1x\n$2` 926-938 / 775-789, a plain word 282-289 / 192-199. A batch's bytes are read into the buffer of
+the batch before it when that one is done with (`ReadFindBatch`; Replace All did so already), the joined text is put together in an array of the pool (`DocxJoinedText`), and a paragraph's tag list is made as long as the paragraph
+has `<` (`DocxEditXmlTags.Read`; it doubled its way up). The collector's pauses in `\n+`: about 53 ms before, 18 now, in half the rounds; in `(.)\n(.)` about 148 in both, and the times are the same within what the rounds differ.
+What is left is mostly the new paragraphs' own bytes, which the step keeps, a string for each paragraph searched, and .NET's match objects. VS Code makes one string of the whole range to search and one more of the new text
+(textModel.ts `getValueInRange`, findModel.ts `_largeReplaceAll`).
+
+A batch is searched again when a match of the one before ended in it: `(.)\n(.)` 140 of 157 batches, `\n+` 12 to 26. That costs little: the search ends at the first match both found, which was the very first each time.
+
 A picture that is a paragraph's last is a character, so new text for the paragraph's end stands behind it (`DocxParagraphText.MayHoldPicture`): where the end stayed, it was put before it, and the journal, replayed, put it behind.
 A match over a section's end is left also where a content control stands before it and a bookmark after it (was: neither made nor counted).
 

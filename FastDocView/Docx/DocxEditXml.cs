@@ -49,7 +49,7 @@ internal static class DocxEditXmlTags
 
     private static List<DocxEditXmlTag> Read(string xml, bool onlyProperties)
     {
-        var tags = new List<DocxEditXmlTag>(onlyProperties ? 32 : Math.Min(16 + xml.Length / 24, 4096));
+        var tags = new List<DocxEditXmlTag>(onlyProperties ? 32 : Math.Min(CountOf(xml, '<'), 4096));      // (as many as there are, or a few more: a comment's)
         int i = 0, depth = 0;
         while ((i = xml.IndexOf('<', i)) >= 0)
         {
@@ -71,6 +71,17 @@ internal static class DocxEditXmlTags
             if (tags.Count > 1 && depth == 1 && tags[1].LocalName == "pPr") break;
         }
         return tags;
+    }
+
+    private static int CountOf(string text, char c)
+    {
+#if NETFRAMEWORK
+        int count = 0;
+        for (int i = text.IndexOf(c); i >= 0; i = text.IndexOf(c, i + 1)) count++;
+        return count;
+#else
+        return text.AsSpan().Count(c);
+#endif
     }
 
     /// <summary>The index of the tag that closes the element opened at <paramref name="openIndex"/> (itself when it is empty).</summary>
