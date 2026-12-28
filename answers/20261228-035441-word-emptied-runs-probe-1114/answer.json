@@ -1,0 +1,17 @@
+{
+  "id": "20261228-035441-word-emptied-runs-probe-1114",
+  "script": "scripts/word-emptied-runs-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 13.4,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52205771908",
+  "at": "2026-12-28T03:54:52Z",
+  "args": [
+    "-Only",
+    "beside the text|letter by letter|selected, Delete|cut|gone away|replaced with nothing|link|Enter beside"
+  ],
+  "commit": "95a7016fb32442f96d8abb49699b227e881f5b93",
+  "scriptSeconds": 13.0,
+  "files": [],
+  "leftOut": []
+}
