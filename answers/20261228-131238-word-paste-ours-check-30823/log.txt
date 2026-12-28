@@ -1,0 +1,9 @@
+left: tables 1, text x/ab/head|top right||tall|one/two|z|||low|||cd/y/
+  OTHER table : in the file style Table Grid, right to left False, alignment 1; pasted style Table Normal, right to left False, alignment 1
+  60 facts
+hebrew: tables 1, text x/ab/head|ראש הטבלה||tall|one/two|z|||שורה|||cd/y/
+  OTHER table : in the file style Table Grid, right to left False, alignment 0; pasted style Table Normal, right to left True, alignment 0
+  OTHER 1,2 letters 1 : in the file Aptos 12 bold 0 italic 0 colour -16777216; pasted Times New Roman 12 bold 0 italic 0 colour -16777216
+  OTHER 3,2 letters 1 : in the file Aptos 12 bold 0 italic 0 colour -16777216; pasted Arial 12 bold 0 italic 0 colour -16777216
+  60 facts
+4 other than in the file
