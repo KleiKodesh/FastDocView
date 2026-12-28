@@ -724,6 +724,18 @@ public static class DocxSwapCrashTest
         return Process.Start(start)!;
     }
 
+    /// <summary>This program run once more with these arguments; its exit code (not 0: killed).</summary>
+    internal static int RunSelf(params string[] arguments)
+    {
+        string self = Environment.ProcessPath!;
+        var start = new ProcessStartInfo(self) { UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(self).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) start.ArgumentList.Add(typeof(DocxSwapCrashTest).Assembly.Location);
+        foreach (string argument in arguments) start.ArgumentList.Add(argument);
+        using Process child = Process.Start(start)!;
+        child.WaitForExit();
+        return child.ExitCode;
+    }
+
     private static void Refuse() => throw new IOException("Test: the disk refuses.");
 
     private static void Edit(string path, string? journals, string typed, bool isRefused = false)

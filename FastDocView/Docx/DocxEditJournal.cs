@@ -55,6 +55,21 @@ public sealed record DocxEditJournalBodyChangePart(byte[] Bytes) : DocxEditJourn
 /// history alone, not in the saved file a replay starts from. No change of its own: nothing to undo.
 /// </summary>
 public sealed record DocxEditJournalNotesHeld(DocxEditJournalNote[] Notes) : DocxEditJournalRecord;
+/// <summary>A step of several changes: the next <paramref name="Changes"/> changes (each a <see cref="DocxEditJournalBodyChange"/> with its parts,
+/// or a <see cref="DocxEditJournalPartsChange"/>) are one undo step, replayed whole or not at all.</summary>
+internal sealed record DocxEditJournalStep(int Changes, DocxEditJournalStepKind Kind) : DocxEditJournalRecord;
+
+/// <summary>What a <see cref="DocxEditJournalStep"/> was: a step made (it clears redo), or the undo / redo of one from before the journal.</summary>
+internal enum DocxEditJournalStepKind : byte { Made, Undone, Redone }
+
+/// <summary>Parts and elements outside the body as an undo or redo set them.</summary>
+internal sealed record DocxEditJournalPartsChange(DocxLiveBody.PartChange[] Changes, int CaretBlock) : DocxEditJournalRecord;
+
+/// <summary>A setting set with no undo step (null: taken out).</summary>
+internal sealed record DocxEditJournalSettingOutsideUndo(string Name, string? Xml) : DocxEditJournalRecord;
+
+/// <summary>Parts and elements the history before this journal holds and the file does not tell; the journal's first record.</summary>
+internal sealed record DocxEditJournalPartsHeld(IReadOnlyList<(DocxPartKey Key, DocxLiveBody.HeldPart Part)> Parts) : DocxEditJournalRecord;
 
 /// <summary>A style as a change set it: its w:style XML (null: deleted).</summary>
 public sealed record DocxEditJournalStyle(string Id, string? Xml);
@@ -91,14 +106,15 @@ public sealed partial class DocxEditJournal : IDisposable
     /// 9: an edit of a selection says so (<see cref="ParagraphOfSelection"/>). 10: both. 11: a place inside a character of two units is refused.
     /// 12: changes at places are made in content controls too, and those in a locked one are left out.
     /// 13: text put in stands in runs of its own directions as Word writes them (<see cref="DocxTextDirection"/>).
+    /// 15: steps over several places and the parts beside the body (<see cref="DocxEditJournalStep"/>).
     /// Another version's journal is kept beside (an application up to version 5 deletes one that is not its own).
     /// </summary>
-    private const ushort FormatVersion = 13;
+    private const ushort FormatVersion = 15;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
-    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10, KindNotesHeld = 15;      // 11-14: steps over several parts (their branch)
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, /* 8: a replace of before 2026-12-15 */ ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphFormatRangeToDocumentEnd = 47, ParagraphEnter = 48, ParagraphBehindNoteMarks = 53, ParagraphRemoveField = 54, ParagraphReplaceRangeOfItems = 70;
+    private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10, KindStep = 11, KindPartsChange = 12, KindSettingOutsideUndo = 13, KindPartsHeld = 14, KindNotesHeld = 15;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, /* 8: a replace of before 2026-12-15 */ ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphFormatRangeToDocumentEnd = 47, ParagraphEnter = 48, ParagraphBehindNoteMarks = 53, ParagraphRemoveField = 54, ParagraphReplaceRangeOfItems = 70, ParagraphInsertField = 49, ParagraphEditHeaderFooter = 80, ParagraphSwitchHeaderFooter = 81;
     /// <summary>Before the edit's own type: <see cref="DocxParagraphEdit.OfSelection"/>.</summary>
     private const byte ParagraphOfSelection = 55;
     /// <summary>Before the edit's own type too: <see cref="DocxParagraphEdit.TypedBefore"/>.</summary>
@@ -170,6 +186,26 @@ public sealed partial class DocxEditJournal : IDisposable
         writer.Write(value is not null);
         if (value is not null) writer.Write(value);
     }
+
+    private static void WritePartKey(BinaryWriter writer, DocxPartKey key)
+    {
+        writer.Write(key.PartName); WriteOptionalString(writer, key.Element); WriteOptionalString(writer, key.Attribute); WriteOptionalString(writer, key.Value);
+    }
+
+    private static DocxPartKey ReadPartKey(BinaryReader reader) => new(reader.ReadString(), ReadOptionalString(reader), ReadOptionalString(reader), ReadOptionalString(reader));
+
+    private static void WriteRegistration(BinaryWriter writer, DocxPartRegistration? registration)
+    {
+        writer.Write(registration is not null);
+        if (registration is null) return;
+        writer.Write(registration.RelationshipId); writer.Write(registration.RelationshipType); writer.Write(registration.Target);
+        writer.Write(registration.ContentType); writer.Write(registration.OwnsRelationship);
+    }
+
+    private static DocxPartRegistration? ReadRegistration(BinaryReader reader) =>
+        reader.ReadBoolean() ? new(reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadBoolean()) : null;
+
+    private static string? ReadOptionalString(BinaryReader reader) => reader.ReadBoolean() ? reader.ReadString() : null;
 
     /// <param name="withLists">The record holds each paragraph's list kind and level (written only when a pasted paragraph is a list item, so older readers keep reading pastes without lists).</param>
     private static DocxParagraphReplaceRangeFormatted ReadReplaceRangeFormatted(BinaryReader reader, bool withLists)
@@ -255,6 +291,8 @@ public sealed partial class DocxEditJournal : IDisposable
 
     /// <summary>Test hook: the next write fails (an <see cref="IOException"/>) after this many more bytes; -1 = never.</summary>
     internal static long FailWriteAfterBytesForTest = -1;
+    /// <summary>Test hook: called where that write stopped (a program killed there).</summary>
+    internal static Action? HalfWrittenForTest;
 
     /// <summary>
     /// A flush failed, or a write did and the file could not be cut back to its last whole record: every later append is refused until it is opened again
@@ -615,6 +653,8 @@ public sealed partial class DocxEditJournal : IDisposable
             {
                 FailWriteAfterBytesForTest = -1;
                 file.Write(record, 0, (int)allowed);
+                file.Flush();
+                HalfWrittenForTest?.Invoke();
                 throw new IOException("Test: the journal write failed halfway.");
             }
             FailWriteAfterBytesForTest -= record.Length;
@@ -733,7 +773,7 @@ public sealed partial class DocxEditJournal : IDisposable
             if (ours)
             {
                 // record by record; a change in parts counts only once its last part is read (all or nothing)
-                int partsDue = 0, read = 0;
+                int partsDue = 0, changesDue = 0, read = 0;
                 while (TryReadRecord(file, salt, (uint)read, out DocxEditJournalRecord? record))
                 {
                     read++;
@@ -742,8 +782,16 @@ public sealed partial class DocxEditJournal : IDisposable
                         if (record is not DocxEditJournalBodyChangePart) break;          // a part was due: the change is torn
                         if (--partsDue > 0) continue;
                     }
-                    else if (record is DocxEditJournalBodyChange { Parts: > 0 } head) { partsDue = head.Parts; continue; }
                     else if (record is DocxEditJournalBodyChangePart) break;
+                    else if (record is DocxEditJournalStep step)
+                    {
+                        if (changesDue > 0) break;
+                        changesDue = step.Changes;
+                        continue;
+                    }
+                    else if (changesDue > 0 && record is not (DocxEditJournalBodyChange or DocxEditJournalPartsChange)) break;      // the step is torn
+                    else if (record is DocxEditJournalBodyChange { Parts: > 0 } head) { partsDue = head.Parts; continue; }
+                    if (changesDue > 0 && --changesDue > 0) continue;       // a step counts only once its last change is read
                     count = read;
                     end = file.Position;
                 }
@@ -852,6 +900,28 @@ public sealed partial class DocxEditJournal : IDisposable
                 case DocxEditJournalUndo: writer.Write(KindUndo); break;
                 case DocxEditJournalRedo: writer.Write(KindRedo); break;
                 case DocxEditJournalOverlaysTaken: writer.Write(KindOverlaysTaken); break;
+                case DocxEditJournalStep step: writer.Write(KindStep); writer.Write(step.Changes); writer.Write((byte)step.Kind); break;
+                case DocxEditJournalSettingOutsideUndo setting:
+                    writer.Write(KindSettingOutsideUndo); writer.Write(setting.Name); WriteOptionalString(writer, setting.Xml);
+                    break;
+                case DocxEditJournalPartsChange parts:
+                    writer.Write(KindPartsChange); writer.Write(parts.CaretBlock); writer.Write(parts.Changes.Length);
+                    foreach (DocxLiveBody.PartChange change in parts.Changes)
+                    {
+                        WritePartKey(writer, change.Key);
+                        writer.Write(change.Start); WriteOptionalString(writer, change.Removed); WriteOptionalString(writer, change.Inserted);
+                        WriteRegistration(writer, change.Registration);
+                    }
+                    break;
+                case DocxEditJournalPartsHeld held:
+                    writer.Write(KindPartsHeld); writer.Write(held.Parts.Count);
+                    foreach ((DocxPartKey key, DocxLiveBody.HeldPart part) in held.Parts)
+                    {
+                        WritePartKey(writer, key);
+                        WriteOptionalString(writer, part.Now); WriteOptionalString(writer, part.InFile); WriteRegistration(writer, part.Registration);
+                        WriteOptionalString(writer, part.After); writer.Write(part.IsFirst); writer.Write(part.IsSetOutside); WriteOptionalString(writer, part.TextForElements);
+                    }
+                    break;
                 case DocxEditJournalBodyChangePart part:
                     writer.Write(KindBodyChangePart);
                     writer.Write(part.Bytes.Length); writer.Write(part.Bytes);
@@ -1008,12 +1078,23 @@ public sealed partial class DocxEditJournal : IDisposable
                             foreach (string line in noteText.Lines) writer.Write(line);
                             break;
                         case DocxParagraphEditNote editNote:
-                            writer.Write(ParagraphEditNote); writer.Write(editNote.Ordinal); writer.Write(editNote.Steps.Length);
-                            foreach (DocxNoteStep step in editNote.Steps)
-                            {
-                                byte[] inner = Encode(new DocxEditJournalParagraph(step.Paragraph, step.Edit));
-                                writer.Write(inner.Length); writer.Write(inner);
-                            }
+                            writer.Write(ParagraphEditNote); writer.Write(editNote.Ordinal);
+                            WriteStorySteps(writer, editNote.Steps);
+                            break;
+                        case DocxEditHeaderFooter headerFooter:
+                            writer.Write(ParagraphEditHeaderFooter); writer.Write(headerFooter.PartName); writer.Write(headerFooter.ContinuesUndoStep);
+                            WriteStorySteps(writer, headerFooter.Steps);
+                            break;
+                        case DocxSwitchHeaderFooter headerSwitch:
+                            writer.Write(ParagraphSwitchHeaderFooter); writer.Write((byte)headerSwitch.What); writer.Write(headerSwitch.IsOn); writer.Write(headerSwitch.IsWholeDocument);
+                            break;
+                        case DocxLinkHeaderFooter link:
+                            writer.Write(ParagraphSwitchHeaderFooter); writer.Write((byte)(LinkedKinds + (link.IsFooter ? 3 : 0) + (int)link.Kind)); writer.Write(link.IsLinked); writer.Write(false);
+                            break;
+                        case DocxInsertField field:
+                            writer.Write(ParagraphInsertField); writer.Write(field.Offset); writer.Write(field.Code); writer.Write(field.Result is not null);
+                            if (field.Result is not null) writer.Write(field.Result);
+                            writer.Write(field.EndBlock); writer.Write(field.EndOffset);
                             break;
                         case DocxParagraphDeleteNote deleteNote: writer.Write(ParagraphDeleteNote); writer.Write(deleteNote.Ordinal); break;
                         case DocxParagraphReplaceText { Format: not null } formattedText:
@@ -1071,6 +1152,30 @@ public sealed partial class DocxEditJournal : IDisposable
             case KindUndo: return new DocxEditJournalUndo();
             case KindRedo: return new DocxEditJournalRedo();
             case KindOverlaysTaken: return new DocxEditJournalOverlaysTaken();
+            case KindStep:
+                return reader.ReadInt32() is > 0 and var changes && reader.ReadByte() is <= (byte)DocxEditJournalStepKind.Redone and var stepKind ? new DocxEditJournalStep(changes, (DocxEditJournalStepKind)stepKind) : throw new InvalidDataException("Bad step.");
+            case KindSettingOutsideUndo: return new DocxEditJournalSettingOutsideUndo(reader.ReadString(), ReadOptionalString(reader));
+            case KindPartsChange:
+            {
+                int partsCaret = reader.ReadInt32(), count = reader.ReadInt32();
+                if (count < 1 || count > length) throw new InvalidDataException("Bad parts change.");
+                var set = new DocxLiveBody.PartChange[count];
+                for (int i = 0; i < count; i++)
+                {
+                    set[i] = new DocxLiveBody.PartChange(ReadPartKey(reader), reader.ReadInt32(), ReadOptionalString(reader), ReadOptionalString(reader), ReadRegistration(reader));
+                }
+                return new DocxEditJournalPartsChange(set, partsCaret);
+            }
+            case KindPartsHeld:
+            {
+                int heldCount = reader.ReadInt32();
+                if (heldCount < 1 || heldCount > length) throw new InvalidDataException("Bad held parts.");
+                var heldParts = new List<(DocxPartKey, DocxLiveBody.HeldPart)>();
+                for (int i = 0; i < heldCount; i++)
+                    heldParts.Add((ReadPartKey(reader), new DocxLiveBody.HeldPart(ReadOptionalString(reader), ReadOptionalString(reader), ReadRegistration(reader),
+                                                                                    ReadOptionalString(reader), reader.ReadBoolean(), reader.ReadBoolean(), ReadOptionalString(reader))));
+                return new DocxEditJournalPartsHeld(heldParts);
+            }
             case KindBodyChangePart:
             {
                 int partLength = reader.ReadInt32();
@@ -1169,7 +1274,10 @@ public sealed partial class DocxEditJournal : IDisposable
                     ParagraphSetFormatInRange => ReadSetFormatInRange(reader),
                     ParagraphSort => new DocxParagraphSort(reader.ReadInt32(), reader.ReadBoolean()),
                     ParagraphSetNoteText => ReadSetNoteText(reader),
-                    ParagraphEditNote => ReadEditNote(reader),
+                    ParagraphEditNote => new DocxParagraphEditNote(reader.ReadInt32(), ReadStorySteps(reader)),
+                    ParagraphEditHeaderFooter => ReadEditHeaderFooter(reader),
+                    ParagraphSwitchHeaderFooter => ReadSwitchHeaderFooter(reader),
+                    ParagraphInsertField => new DocxInsertField(reader.ReadInt32(), reader.ReadString(), reader.ReadBoolean() ? reader.ReadString() : null, reader.ReadInt32(), reader.ReadInt32()),
                     ParagraphDeleteNote => new DocxParagraphDeleteNote(reader.ReadInt32()),
                     ParagraphFormatRangeToDocumentEnd => ReadFormatToDocumentEnd(reader),
                     ParagraphFormatRangeResetting => new DocxParagraphFormatRange(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadRunFormat(reader), ResetParagraphs: true),
@@ -1211,9 +1319,43 @@ public sealed partial class DocxEditJournal : IDisposable
         return new DocxSetNoteProperties((WordDocumentNoteKind)kind, position, format, start, (WordDocumentNoteRestart)restart);
     }
 
-    private static DocxParagraphEditNote ReadEditNote(BinaryReader reader)
+    /// <summary>In a header and footer command's record: from here on the six kinds a link to the section before is for.</summary>
+    private const byte LinkedKinds = 16;
+
+    private static DocxParagraphEdit ReadSwitchHeaderFooter(BinaryReader reader)
     {
-        int ordinal = reader.ReadInt32(), count = reader.ReadInt32();
+        byte what = reader.ReadByte();
+        if (what is >= LinkedKinds and < LinkedKinds + 6)
+        {
+            var link = new DocxLinkHeaderFooter((DocxHeaderFooterKind)((what - LinkedKinds) % 3), what - LinkedKinds >= 3, reader.ReadBoolean());
+            reader.ReadBoolean();
+            return link;
+        }
+        if (what > (byte)DocxHeaderFooterSwitch.DifferentOddAndEven) throw new InvalidDataException($"Unknown header and footer command {what}.");
+        return new DocxSwitchHeaderFooter((DocxHeaderFooterSwitch)what, reader.ReadBoolean(), reader.ReadBoolean());
+    }
+
+    private static DocxEditHeaderFooter ReadEditHeaderFooter(BinaryReader reader)
+    {
+        string partName = reader.ReadString();
+        bool continues = reader.ReadBoolean();
+        return new DocxEditHeaderFooter(partName, ReadStorySteps(reader), continues);
+    }
+
+    private static void WriteStorySteps(BinaryWriter writer, DocxNoteStep[] steps)
+    {
+        writer.Write(steps.Length);
+        foreach (DocxNoteStep step in steps)
+        {
+            byte[] inner = Encode(new DocxEditJournalParagraph(step.Paragraph, step.Edit));
+            writer.Write(inner.Length); writer.Write(inner);
+        }
+    }
+
+    /// <summary>The steps of an edit of a note, a header or a footer.</summary>
+    private static DocxNoteStep[] ReadStorySteps(BinaryReader reader)
+    {
+        int count = reader.ReadInt32();
         if (count < 0 || count > MaxRecordLength) throw new InvalidDataException("Bad note edit record.");
         var steps = new List<DocxNoteStep>();
         for (int i = 0; i < count; i++)
@@ -1221,11 +1363,11 @@ public sealed partial class DocxEditJournal : IDisposable
             int length = reader.ReadInt32();
             if (length < 0 || length > MaxRecordLength) throw new InvalidDataException("Bad note edit record.");
             byte[] inner = reader.ReadBytes(length);
-            if (inner.Length != length || Decode(inner, 0, length) is not DocxEditJournalParagraph { Edit: DocxParagraphEdit edit, BlockIndex: int paragraph } || edit is DocxParagraphEditNote)
+            if (inner.Length != length || Decode(inner, 0, length) is not DocxEditJournalParagraph { Edit: DocxParagraphEdit edit, BlockIndex: int paragraph } || edit is DocxParagraphEditNote or DocxEditHeaderFooter)
                 throw new InvalidDataException("Bad note edit record.");
             steps.Add(new DocxNoteStep(paragraph, edit));
         }
-        return new DocxParagraphEditNote(ordinal, steps.ToArray());
+        return steps.ToArray();
     }
 
     private static DocxParagraphSetNoteText ReadSetNoteText(BinaryReader reader)

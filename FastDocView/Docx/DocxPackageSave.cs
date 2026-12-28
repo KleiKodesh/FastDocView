@@ -29,7 +29,7 @@ public static class DocxPackageSave
     /// <param name="madeAgain">The new version of a save cut short before (<see cref="PutBackUnfinished"/>), when it is the caller's: this one has its edits too.</param>
     public static (long Length, long LastWriteTicksUtc) Save(string documentPath, IReadOnlyDictionary<string, Stream> replacedParts,
                                                               long expectedLength, long expectedLastWriteTicksUtc,
-                                                              IReadOnlyDictionary<string, Stream>? addedParts = null, Action<(long Length, long LastWriteTicksUtc)>? written = null,
+                                                              IReadOnlyDictionary<string, Stream>? addedParts = null, IReadOnlyCollection<string>? removedParts = null, Action<(long Length, long LastWriteTicksUtc)>? written = null,
                                                               (long Length, long LastWriteTicksUtc)? madeAgain = null)
     {
         string fullPath = Path.GetFullPath(documentPath);
@@ -42,7 +42,7 @@ public static class DocxPackageSave
             {
                 ThrowIfChanged(fullPath, source.Length, expectedLength, expectedLastWriteTicksUtc);
                 using var target = new FileStream(tempPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-                DocxPackageWriter.Write(source, target, replacedParts, addedParts);
+                DocxPackageWriter.Write(source, target, replacedParts, addedParts, removedParts);
                 target.Flush(flushToDisk: true);
             }
             var made = new FileInfo(tempPath);
@@ -72,7 +72,7 @@ public static class DocxPackageSave
     /// itself is only read; its stamp is checked as in <see cref="Save"/>.
     /// </summary>
     public static void SaveCopy(string documentPath, string copyPath, IReadOnlyDictionary<string, Stream> replacedParts,
-                                long expectedLength, long expectedLastWriteTicksUtc, IReadOnlyDictionary<string, Stream>? addedParts = null)
+                                long expectedLength, long expectedLastWriteTicksUtc, IReadOnlyDictionary<string, Stream>? addedParts = null, IReadOnlyCollection<string>? removedParts = null)
     {
         string fullPath = Path.GetFullPath(documentPath);
         string targetPath = Path.GetFullPath(copyPath);
@@ -85,7 +85,7 @@ public static class DocxPackageSave
             {
                 ThrowIfChanged(fullPath, source.Length, expectedLength, expectedLastWriteTicksUtc);
                 using var target = new FileStream(tempPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-                DocxPackageWriter.Write(source, target, replacedParts, addedParts);
+                DocxPackageWriter.Write(source, target, replacedParts, addedParts, removedParts);
                 target.Flush(flushToDisk: true);
             }
             ThrowIfChanged(fullPath, new FileInfo(fullPath).Length, expectedLength, expectedLastWriteTicksUtc);
