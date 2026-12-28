@@ -1,0 +1,19 @@
+{
+  "id": "20261228-124929-fid-2664",
+  "script": "scripts/fid.ps1",
+  "exit": 1,
+  "problem": "the script ended with exit code 1",
+  "seconds": 1.2,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52290146042",
+  "at": "2026-12-28T12:49:35Z",
+  "args": [
+    "-Step",
+    "edits",
+    "-Only",
+    "^(cells-|cell-bold-across|select-end-empty-cell-)"
+  ],
+  "commit": "62d3b4ea2f6a6901996eb8cfad7dc6d20b7f0187",
+  "scriptSeconds": 0.6,
+  "files": [],
+  "leftOut": []
+}
