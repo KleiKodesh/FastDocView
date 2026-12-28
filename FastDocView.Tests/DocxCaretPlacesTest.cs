@@ -306,9 +306,9 @@ public static class DocxCaretPlacesTest
     private static void Beside()
     {
         string Of(string held) => string.Concat(PlacesOf(Placed(held)).Select(place => string.Concat(new[] { true, false }.Select(backward => In(held, place, backward, _ => true) switch
-            { DocxThingBeside.Deleted => "d", DocxThingBeside.Kept => "k", _ => "-" })) + " "));
-        static DocxThingBeside In(string held, (int Offset, int Places) place, bool backward, Func<int, bool> isDrawn) => DocxRangeContent.Beside(Xml(held), place.Offset, ref place.Places, backward, isDrawn);
-        TestReport.Check(Of("aPNb") == "-- -d dd d- -- " && Of("aCIb") == "-- -k kk k- -- " && Of("fOb") == "-- -d d- -- ", $"beside each place, before and behind: {Of("aPNb")}| {Of("aCIb")}| {Of("fOb")}");
+            { DocxThingBeside.Deleted => "d", DocxThingBeside.Kept => "k", DocxThingBeside.Control => "c", _ => "-" })) + " "));
+        static DocxThingBeside In(string held, (int Offset, int Places) place, bool backward, Func<string, bool> isDrawn) => DocxRangeContent.Beside(Xml(held), place.Offset, ref place.Places, backward, isDrawn);
+        TestReport.Check(Of("aPNb") == "-- -d dd d- -- " && Of("aCIb") == "-- -c ck k- -- " && Of("fOb") == "-- -d d- -- ", $"beside each place, before and behind: {Of("aPNb")}| {Of("aCIb")}| {Of("fOb")}");
         string path = Path.Combine(TestReport.OutputDirectory, "caret-places", "beside.docx");
         // two that draw nothing: an empty control, and one of hidden text; what is drawn stands behind them
         const string Unseen = "<w:sdt><w:sdtContent/></w:sdt><w:smartTag w:element=\"q\"><w:r><w:rPr><w:vanish/></w:rPr><w:t>q</w:t></w:r></w:smartTag>";
@@ -319,10 +319,41 @@ public static class DocxCaretPlacesTest
         int[] counts = [document.ThingsAt(0, 0), document.ThingsAt(0, 1), document.ThingsAt(0, 2), document.ThingsAt(1, 1), document.ThingsAt(1, 2), document.ThingsAt(1, 3), document.ThingsAt(2, 1)];
         string Asked(int block, int offset, int places, bool backward) => $"{document.ThingBeside(block, offset, ref places, backward)} {places}";
         string[] beside = [Asked(0, 1, 2, true), Asked(1, 1, 0, false), Asked(1, 2, 2, true), Asked(1, 2, 0, true)];
-        TestReport.Check(counts.SequenceEqual([0, 2, 0, 1, 2, 0, 2]) && beside.SequenceEqual(["Deleted 2", "Deleted 0", "Kept 2", "Nothing 0"]),
+        TestReport.Check(counts.SequenceEqual([0, 2, 0, 1, 2, 0, 2]) && beside.SequenceEqual(["Deleted 2", "Deleted 0", "Control 2", "Nothing 0"]),
             $"asked of a document, a cell too: {string.Join(" ", counts)}; {string.Join(", ", beside)}");
         string[] over = [Asked(2, 1, 0, false), Asked(2, 1, 2, true), Asked(2, 1, 1, false), Asked(3, 1, 0, false), Asked(3, 1, 2, true), Asked(3, 1, 3, true), Asked(4, 1, 3, true), Asked(4, 1, 1, false), Asked(4, 1, 0, false), Asked(5, 1, 0, false), Asked(5, 1, 1, true)];
-        TestReport.Check(over.SequenceEqual(["Nothing 2", "Nothing 0", "Nothing 2", "Deleted 2", "Nothing 0", "Deleted 3", "Kept 1", "Nothing 3", "Kept 0", "Nothing 1", "Nothing 0"]), $"what draws nothing is gone over: {string.Join(", ", over)}");
+        TestReport.Check(over.SequenceEqual(["Nothing 2", "Nothing 0", "Nothing 2", "Deleted 2", "Nothing 0", "Deleted 3", "Control 1", "Nothing 3", "Control 0", "Nothing 1", "Nothing 0"]), $"what draws nothing is gone over: {string.Join(", ", over)}");
+        SeenWithoutLetters();
+    }
+
+    /// <summary>What is seen without a letter in it is there for a key: a box with an empty paragraph, a line, a control that holds a break alone. Each asked of is drawn by itself, whatever else the paragraph holds.</summary>
+    private static void SeenWithoutLetters()
+    {
+        const string Drawing = "xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"";
+        static string Shape(string preset, string box) => $"<w:r><w:drawing><wp:inline {Drawing}><wp:extent cx=\"914400\" cy=\"457200\"/><wp:docPr id=\"7\" name=\"q\"/><a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:wsp><wps:cNvSpPr/>"
+            + $"<wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"914400\" cy=\"457200\"/></a:xfrm><a:prstGeom prst=\"{preset}\"><a:avLst/></a:prstGeom><a:ln w=\"9525\"><a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill></a:ln></wps:spPr>{box}<wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>";
+        const string Control = "<w:sdt><w:sdtContent><w:r><w:br w:type=\"BREAK\"/></w:r></w:sdtContent></w:sdt>", EmptyBox = "<wps:txbx><w:txbxContent><w:p/></w:txbxContent></wps:txbx>";
+        string[] things = [Shape("rect", EmptyBox), Shape("line", ""), Control.Replace("BREAK", "page"), Control.Replace("BREAK", "column"),
+            "<w:r><w:pict><v:shape xmlns:v=\"urn:schemas-microsoft-com:vml\" style=\"width:72pt;height:36pt\"><v:textbox><w:txbxContent><w:p/></w:txbxContent></v:textbox></v:shape></w:pict></w:r>",
+            "<w:sdt><w:sdtContent><w:bookmarkStart w:id=\"5\" w:name=\"q\"/><w:bookmarkEnd w:id=\"5\"/></w:sdtContent></w:sdt>", "<w:sdt><w:sdtContent><w:r><w:rPr><w:u w:val=\"single\"/></w:rPr></w:r></w:sdtContent></w:sdt>",
+            "<w:ins w:id=\"9\" w:author=\"q\"><w:r><w:rPr><w:vanish/></w:rPr><w:br w:type=\"page\"/></w:r></w:ins>"];
+        string[] expected = ["Deleted", "Deleted", "Control", "Control", "Deleted", "Nothing", "Nothing", "Nothing"];
+        string With(string thing) => Xml("aSb").Replace(R(InRun['S']), thing);
+        const int Many = 2000;
+        string path = Path.Combine(TestReport.OutputDirectory, "caret-places", "seen.docx");
+        using DocxWindowedDocument document = Open(path, [.. things.Select(With), $"<w:tbl><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid>{string.Concat(things.Select(thing => $"<w:tr><w:tc>{With(thing)}</w:tc></w:tr>"))}</w:tbl>",
+            $"<w:p>{string.Concat(Enumerable.Repeat(BesideRuns['N'], Many))}<w:r><w:t>b</w:t></w:r></w:p>"], Xml("a"), Xml("a"));
+        string Asked(int block, int offset, int places, bool backward) => document.ThingBeside(block, offset, ref places, backward).ToString();
+        // (a cell's "ab", then its mark)
+        foreach ((string where, int block, int offset) in things.Select((_, i) => ("", i, 1)).Concat(things.Select((_, i) => (" in a cell", things.Length, 3 * i + 1))))
+        {
+            int thing = where.Length == 0 ? block : offset / 3;
+            string found = $"{Asked(block, offset, 0, false)} {Asked(block, offset, 1, true)}";
+            TestReport.Check(found == $"{expected[thing]} {expected[thing]}", $"beside thing {thing}{where}, behind and before: {found}");
+        }
+        int before = document.ThingsDrawnForTest;
+        string last = Asked(things.Length + 1, 0, Many, true), middle = Asked(things.Length + 1, 0, Many / 2, false);
+        TestReport.Check(last == "Deleted" && middle == "Deleted" && document.ThingsDrawnForTest - before == 2, $"beside {Many} notes: {last}, {middle}, {document.ThingsDrawnForTest - before} drawn for two keys");
     }
 
     private static DocxWindowedDocument Open(string path, string[] blocks, string note, string header)
@@ -358,7 +389,7 @@ public static class DocxCaretPlacesTest
         string[] blocks = [.. texts.Select(Xml), $"<w:tbl><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr>{Cell("aPNb")}{Cell("SCa")}</w:tr></w:tbl>", Xml("aPb"), .. big ? Enumerable.Repeat(Xml("ab"), 4000) : []];
         var random = new Random(20261228);
         string[] first, last;
-        int steps = 0, wrong = 0;
+        int steps = 0, wrong = 0, told = 0;
         using (DocxWindowedDocument document = Open(path, blocks, note, header))
         {
             string All(int block) => document.BlockXmlForTest(block);
@@ -375,12 +406,12 @@ public static class DocxCaretPlacesTest
                 int from = random.Next(places.Count), to = random.Next(3) > 0 ? from : random.Next(from, places.Count);
                 if (held.Substring(from, to - from).Any(atom => atom is 'I' or 'V' or '\n')) to = from;
                 string[] lines = to > from && random.Next(2) == 0 ? [""] : Texts[random.Next(Texts.Length)];
-                var told = (PlacesBefore: places[from].Places, EndPlacesBefore: places[to].Places);
+                var sides = (PlacesBefore: places[from].Places, EndPlacesBefore: places[to].Places);
                 (int start, int end) = (places[from].Offset, places[to].Offset);
                 DocxParagraphEdit edit = lines.Length == 1
-                    ? new DocxParagraphReplaceText(start, end - start, lines[0]) { PlacesBefore = told.PlacesBefore, EndPlacesBefore = told.EndPlacesBefore }
-                    : from == to && lines is ["", ""] && random.Next(2) == 0 ? new DocxParagraphEnter(start, new DocxRunFormat(Italic: true)) { PlacesBefore = told.PlacesBefore }
-                    : new DocxParagraphReplaceRange(start, block, end, lines) { PlacesBefore = told.PlacesBefore, EndPlacesBefore = told.EndPlacesBefore };
+                    ? new DocxParagraphReplaceText(start, end - start, lines[0]) { PlacesBefore = sides.PlacesBefore, EndPlacesBefore = sides.EndPlacesBefore }
+                    : from == to && lines is ["", ""] && random.Next(2) == 0 ? new DocxParagraphEnter(start, new DocxRunFormat(Italic: true)) { PlacesBefore = sides.PlacesBefore }
+                    : new DocxParagraphReplaceRange(start, block, end, lines) { PlacesBefore = sides.PlacesBefore, EndPlacesBefore = sides.EndPlacesBefore };
                 string expected = held.Substring(0, from) + string.Join("\n", lines) + held.Substring(to), before = Whole();
                 document.ApplyParagraphEdit(block, edit);
                 DocxCaret caret = default;
@@ -390,11 +421,14 @@ public static class DocxCaretPlacesTest
                 if (random.Next(2) == 0)
                 {
                     document.Undo(out DocxUndoneChange? undone);
-                    isBack = Whole() == before && undone!.Caret == new DocxCaret(block, end, told.EndPlacesBefore);
+                    isBack = Whole() == before && undone!.Caret == new DocxCaret(block, end, sides.EndPlacesBefore);
+                    isBack &= Tells(undone!.Text, block, expected, held, lines.Length == 1);
                     document.Redo(out DocxUndoneChange? redone);
                     // past all that was put in
                     (int line, string tail) = (block + (isTable ? 0 : lines.Length - 1), held.Substring(to));
                     caret = redone!.Caret;
+                    isBack &= Tells(redone.Text, block, held, expected, lines.Length == 1);
+                    if (lines.Length == 1) told += 2;
                     string now = Placed(Letters(All(line)));
                     isBack &= caret.Block == line && PlacesOf(now).IndexOf((caret.Offset, caret.PlacesBefore ?? -1)) == now.Length - tail.Length;
                 }
@@ -417,7 +451,7 @@ public static class DocxCaretPlacesTest
             while (document.CanUndo) document.Undo();
             bool isFirst = Blocks().SequenceEqual(first);
             while (document.CanRedo) document.Redo();
-            TestReport.Check(wrong == 0 && isFirst && Blocks().SequenceEqual(last), $"{steps} edits at told places in a document of {blocks.Length} blocks; all undone: as it was {isFirst}; redone: as made");
+            TestReport.Check(wrong == 0 && isFirst && Blocks().SequenceEqual(last), $"{steps} edits at told places in a document of {blocks.Length} blocks; all undone: as it was {isFirst}; redone: as made; {told} undos and redos told the text and the things they changed");
             document.FlushJournalToDisk();
         }
         using DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, InMemory);
@@ -430,6 +464,19 @@ public static class DocxCaretPlacesTest
         using ZipArchive saved = ZipFile.OpenRead(path);
         string Part(string name) { using var reader = new StreamReader(saved.GetEntry(name)!.Open()); return Placed(Letters(reader.ReadToEnd().Replace(" />", "/>"))); }
         TestReport.Check(Part("word/footnotes.xml") == "axSb" && Part("word/header1.xml") == "aSx\nyPb", $"in the saved note and header: {Part("word/footnotes.xml")}, {Part("word/header1.xml").Replace("\n", "/")}");
+    }
+
+    /// <summary>Whether an undo's or a redo's told change makes <paramref name="after"/> of <paramref name="before"/>, the things in it too; <paramref name="isOne"/>: it was made in one paragraph or cell, else it is not told.</summary>
+    private static bool Tells(DocxStepText step, int block, string before, string after, bool isOne)
+    {
+        if (!isOne) return !step.IsKnown;
+        if (!step.IsKnown) return false;
+        if (step.Change is not { } change) return before == after;
+        List<(int, int)> places = PlacesOf(before);
+        int from = places.IndexOf((change.Offset, change.PlacesBefore)), to = places.IndexOf((change.Offset + change.Length, change.EndPlacesBefore)), left = before.Length - to;
+        if (change.Block != block || from < 0 || to < from || after.Length < from + left || !after.StartsWith(before.Substring(0, from), StringComparison.Ordinal) || !after.EndsWith(before.Substring(to), StringComparison.Ordinal)) return false;
+        string put = after.Substring(from, after.Length - left - from);
+        return put.Reverse().TakeWhile(IsThing).Count() == change.Things && put.Count(atom => !IsThing(atom)) == change.Put.Length && (put.Length > 0 || to > from);
     }
 
     /// <summary>Backspace takes a variation selector with its letter, Delete the letter alone (delete.cxx SwWrtShell::DelLeft, DelRight).</summary>

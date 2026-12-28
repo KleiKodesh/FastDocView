@@ -55,8 +55,13 @@ public enum DocxThingBeside : byte
     Nothing,
     /// <summary>A picture, a symbol, a note's mark, a formula: one press takes it.</summary>
     Deleted,
-    /// <summary>A content control, a tracked insertion, a link left whole: it holds text the offsets do not count, and a key takes nothing.</summary>
+    /// <summary>A tracked insertion, a link left whole: it holds text the offsets do not count, and a key is refused.</summary>
     Kept,
+    /// <summary>
+    /// A content control: the key takes nothing. LibreOffice: its two ends are characters of the text that do not go alone (DocumentContentOperationsManager.cxx sw::CalcBreaks), so the press
+    /// (delete.cxx SwWrtShell::DelLeft / DelRight) only leaves the cursor on the end's other side, inside it, where it looks the same. Its text is not edited here, so there is no such place.
+    /// </summary>
+    Control,
 }
 
 /// <summary>
@@ -82,7 +87,7 @@ internal static class DocxRangeContent
         /// has none, nor has what stands for a field of a note.
         /// </summary>
         public bool HasPlace => !IsAnchored && !IsStand;
-        /// <summary>Whether it holds text the offsets do not count: no press beside it takes it (<see cref="DocxThingBeside.Kept"/>).</summary>
+        /// <summary>Whether it holds text the offsets do not count: no press beside it takes it (<see cref="DocxThingBeside.Kept"/>, <see cref="DocxThingBeside.Control"/>).</summary>
         public bool IsKept => this is not ({ Kind: ItemKind.Object or ItemKind.NoteReference } or { Kind: ItemKind.Container, Name: "oMath" or "oMathPara", IsBalanced: true });
         /// <summary>How many of those with a place are before what comes right after it.</summary>
         public int After => HasPlace ? Index + 1 : Index;
@@ -181,18 +186,28 @@ internal static class DocxRangeContent
     /// What a key that deletes finds right before (<paramref name="backward"/>) or behind the caret, of what has no length. What draws nothing there (an empty control, one of hidden text) is gone over, as nobody
     /// sees it beside the caret: <paramref name="places"/> is then the count at the side of what the key acts on.
     /// </summary>
-    /// <param name="isDrawn">Whether anything is drawn of one, by its number among all with a place in the paragraph.</param>
-    internal static DocxThingBeside Beside(string paragraphXml, int offset, ref int places, bool backward, Func<int, bool> isDrawn)
+    /// <param name="isDrawn">Whether anything is drawn of the one thing in a paragraph, given as it is drawn (<see cref="ForDrawing"/>): the paragraph's properties and that thing.</param>
+    internal static DocxThingBeside Beside(string paragraphXml, int offset, ref int places, bool backward, Func<string, bool> isDrawn)
     {
-        DocxNoteFields.TakenFrom(ref paragraphXml);
+        DocxNoteFields? fields = DocxNoteFields.TakenFrom(ref paragraphXml);
+        string xml = paragraphXml;
         List<Item> all = Items(paragraphXml).FindAll(item => item.HasPlace);
         int first = all.FindIndex(item => item.Position == offset), count = all.Count(item => item.Position == offset);
         for (places = Math.Max(0, Math.Min(places, count)); ; places += backward ? -1 : 1)
         {
             int at = places - (backward ? 1 : 0);
             if (at < 0 || at >= count) return DocxThingBeside.Nothing;
-            if (isDrawn(first + at)) return all[first + at].IsKept ? DocxThingBeside.Kept : DocxThingBeside.Deleted;
+            if (isDrawn(AloneForDrawing(xml, all[first + at], fields))) return all[first + at]is { Name: "sdt" } ? DocxThingBeside.Control : all[first + at].IsKept ? DocxThingBeside.Kept : DocxThingBeside.Deleted;
         }
+    }
+
+    /// <summary>The paragraph with nothing in it but its properties and one item (an object in a run of its run's look), as it is drawn.</summary>
+    private static string AloneForDrawing(string xml, Item item, DocxNoteFields? fields)
+    {
+        string thing = xml.Substring(item.Start, item.End - item.Start);
+        if (item.RunStart >= 0) thing = DocxParagraphEditor.RunHolding(xml.Substring(item.RunStart, item.RunEnd - item.RunStart), thing);
+        string alone = ForDrawing(DocxParagraphEditor.WithContent(xml, _ => thing));
+        return fields?.Restored([alone])[0] ?? alone;
     }
 
     /// <summary>

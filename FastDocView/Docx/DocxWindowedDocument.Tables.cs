@@ -489,13 +489,15 @@ public sealed partial class DocxWindowedDocument
         IndexAfterRowsLocked(live, blockIndex, step.BlockStart, rows, change);
         if (step.Styles is not null) StylesChangedLocked(reindex: false);
         _undoRedoChange = ToldOfRowsLocked(blockIndex, change);
-        TellCaretLocked(step, undo, () => EndOfChange(blockIndex, TextOfRows(rows, isToEnd, before), TextOfRows(rows, isToEnd, after), textStart));
+        DocxTableText rowsBefore = RowsAsTable(rows, isToEnd, before), rowsAfter = RowsAsTable(rows, isToEnd, after);
+        TellCaretLocked(step, undo, () => EndOfChange(blockIndex, rowsBefore.Text, rowsAfter.Text, textStart));
+        _undoRedoText = DocxStepText.Of(blockIndex, rowsBefore, rowsAfter, _undoRedoCaret, textStart);
         return true;
     }
 
-    /// <summary>The text of rows read, as the table's text has it; <paramref name="isToEnd"/>: its last row is among them.</summary>
-    private static string TextOfRows(DocxTableRowIndex rows, bool isToEnd, byte[] bytes) =>
-        DocxTableText.Read(AsTable(rows, isToEnd ? rows.RowCount - 1 : -1, Encoding.UTF8.GetString(bytes)), keepsCodes: true).Text;
+    /// <summary>Rows read, as the table has them; <paramref name="isToEnd"/>: its last row is among them.</summary>
+    private static DocxTableText RowsAsTable(DocxTableRowIndex rows, bool isToEnd, byte[] bytes) =>
+        DocxTableText.Read(AsTable(rows, isToEnd ? rows.RowCount - 1 : -1, Encoding.UTF8.GetString(bytes)), keepsCodes: true);
 
     /// <summary>For tests: whether a table's rows are held and are what a fresh read of it gives, and the bytes held for each.</summary>
     internal bool TableRowsMatchFreshRead(int blockIndex, out double bytesPerRow)

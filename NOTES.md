@@ -7559,11 +7559,22 @@ too: `PlacesAtEnd`) no page start moves, and characters move by about 0.1 px at 
 |---|---|---|
 | text at the place | each thing is a character, the index says the side: ndtxt.cxx `SwTextNode::InsertText` | the count says it |
 | Backspace, Delete beside a thing | one press takes it: delete.cxx `SwWrtShell::DelLeft` (OpenMark, Left(1), Delete), `DelRight` | the same: `ThingBeside` answers, a range over that one place takes it. **Word differs**: at a picture, a note's mark, a ruby or a control its first Backspace selects |
-| a control or an insertion beside | the control's own characters: the key deletes nothing, the caret steps inside (asked of 24.2, locked or not); Word: the first press deletes nothing and selects it | `DocxThingBeside.Kept`: the key takes nothing. The caret stays: the text in it is not edited by us |
-| one that draws nothing (an empty control, hidden text) | an empty control: Delete steps in, then out, then takes the letter | stepped over at once, it stays: what the user sees beside the caret goes (`Beside`, asked by drawing the paragraph alone, and only where something stands beside the caret: a table style's hidden text is not known to it) |
+| a control beside | the control's own two characters: a range with one of them alone is a break of the deletion (DocumentContentOperationsManager.cxx `sw::CalcBreaks`), so nothing goes; `DelLeft` / `DelRight` end in CloseMark(false), which leaves the caret on the other side, inside (run in 24.2, locked or not). Word: the first press deletes nothing and selects it | `DocxThingBeside.Control`: nothing goes and nothing is told. **Differs**: the caret stays, as the text in a control in a line is not edited here and has no place |
+| an insertion beside | - | `DocxThingBeside.Kept`: refused, as before |
+| one that draws nothing (an empty control, hidden text) | an empty control: Delete steps in, then out, then takes the letter | stepped over at once, it stays: what the user sees beside the caret goes (`Beside`). Asked by drawing that one thing (`AloneForDrawing`), never the paragraph: the same with 2,000 notes in it. A table style's hidden text is not known to it |
 | a field mark that ends at the caret | goes whole (`DelLeft`, getFieldmarkAt, GetMarkEnd == caret) | the same: `DocxParagraphRemoveField`, asked first |
 | a variation selector before the caret | goes with its letter (`DelLeft`, isVariationSelector); `DelRight` has no such rule | the same since now: `CharacterLengthBeside` |
 | a paragraph's start beside a table or a cell's edge | nothing (`DelLeft`, pSNdOld != pSNdNew) | the same: `CharacterLengthBeside` gives 0 at a cell's mark, `DocxParagraphJoinNext` refuses a table |
+
+What draws something (`DocxBlockHtmlRenderer.DrawsSomething`): everything but what is hidden and what only holds the rest (an empty `fdv-place`, a span with no class but a holding one, `HoldsOnly`). So a box with an empty
+paragraph, a line, a break in a control are seen, and one press takes them (LibreOffice: a character each). The app's `drawnIn` (notebookDomText.ts) is the same rule on the page.
+
+**An undo or a redo tells its change** (`DocxUndoneChange.Text`, `DocxStepText`): which letters, how many things before both ends, how many it puts there. A page can not read that from the letters: a picture or a note's mark brought
+back changes none. VS Code: an undo is told as content changes (textModel.ts `_applyUndo` -> `_applyUndoRedoEdits`); LibreOffice: undobj.cxx `SwUndRng::SetPaM` keeps node and content index of both ends, a thing being a character of it.
+Among like letters the change ends where the step leaves the caret. Known where one paragraph changed, in the body or a cell; a step that only formats says "none". **Not told** (`IsKnown` false): several paragraphs, paragraphs put in or taken
+out, an Enter in a cell; there the page finds the place by the letters once the row is drawn.
+
+Known: a STYLEREF that shows a heading's text is drawn again with its own block only, not while the heading is typed in.
 
 Check: `--caret-places`: every kind alone, in pairs and in threes, sharing a run, in a link, beside a field: 81,690 edits at every place against a plain walk; then random edits in a document (paragraphs, cells, a
 note, a header), the index against a fresh scan, all undone, redone, replayed from the journal and saved.

@@ -58,7 +58,7 @@ public sealed record DocxParagraphEditNote(int Ordinal, DocxNoteStep[] Steps, (W
 /// <summary>One edit of <see cref="DocxParagraphEditNote"/>, from the note's paragraph <paramref name="Paragraph"/> on.</summary>
 public sealed record DocxNoteStep(int Paragraph, DocxParagraphEdit Edit)
 {
-    /// <summary>A replaced range is one press beside a thing without length: refused when that is <see cref="DocxThingBeside.Kept"/>. Not journaled: it was made.</summary>
+    /// <summary>A replaced range is one press beside a thing without length: refused when that is <see cref="DocxThingBeside.Kept"/>, nothing beside a <see cref="DocxThingBeside.Control"/>. Not journaled: it was made.</summary>
     public bool IsOfOneThing { get; init; }
 }
 
