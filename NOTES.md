@@ -7910,6 +7910,14 @@ The body is still scanned whole when: there are more groups than 64 and than the
 section's end whose w:sectPr changed); blank paragraphs went and it is undone after a save, their records gone with the old tree; it is redone after a save and one of the index's anchors stands among them now. In the sample book
 `\n+` to `x\n` and `(.)\n(.)` to `$1x\n$2` need no scan in any of the three; `\n` to a space, which makes one paragraph of nearly all, needs one in each.
 
+A paragraph whose new text stands behind a bookmark's end, a picture or a note's mark (in a run of its own, as Word does) is no group: `TextOnlyChangesFound.IsTextChange` compares what the two versions scan to, not their markup alone. Before
+that, some 550 paragraphs of the sample book (counted in the file) were groups, more than its 349 spans, and all three were scans again (888558ff: undo 264-271 ms, redo 239-242). Check: `--replaced-run`, 600 such paragraphs, no scan.
+
+All blocks' text lengths, which the host asks for after every edit (`EstimatedTextLengths`; the pages view and the outline of the app each ask), are averages of 64 blocks, and an edit that adds or takes a block shifts those 64
+against the file's own. An exact sum at each then read the lengths of the file's group there: 1,435-1,778 groups of the sample book, 254-335 ms under the document's lock. Now a place inside such a group is its share of the total the
+index holds (`DocxBlockRecordTree.EstimatedTextBefore`, exact where a piece of the records starts): nothing read, 2-12 ms (cloud machine, `\n+` to `x\n`, undone, redone). The work is still a sum for each 64 blocks and a number for each block sent; the blocks on
+screen have their exact lengths over it. Who needs the exact text before a block goes on asking `TextBefore`. VS Code reads no lengths after an edit: its nodes hold their sums, told by how much a piece grew (pieceTreeBase.ts `deleteNodeTail`, `deleteNodeHead`: `updateTreeMetadata`), as the pieces here. Check: `--replaced-run`, 0 groups read.
+
 The sample book, just opened, ms, cloud machine, 4 processors, nothing drawn, before / now (rounds 4-6 of two runs in turns):
 
 | | Replace All | undo | redo |

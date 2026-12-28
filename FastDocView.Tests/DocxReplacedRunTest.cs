@@ -25,6 +25,8 @@ internal static class DocxReplacedRunTest
             RunPictureAtEnd(folder);
             RunRandom(folder, documents, seed);
             RunWork(folder);
+            RunManyWithTextBehind(folder);
+            RunLengthsAskedAfterEdits(folder);
         }
         finally { DocxWindowedDocument.VerifiesTreeBoundsForTest = verified; }
     }
@@ -255,6 +257,86 @@ internal static class DocxReplacedRunTest
             TestReport.Check(work.All(w => w.Changes == 20 && w.Scans == 0) && work[0].Pieces == work[1].Pieces && work[1].Bytes <= work[0].Bytes + DocxRandomAccessIndex.AnchorSpanBytes,
                              $"{mode}, 20 changes that take a paragraph out, undone and redone, in 1,000 and 50,000 paragraphs: {string.Join(" and ", work)} (changes, bytes scanned, pieces of the records, scans of the body)");
         }
+    }
+
+    /// <summary>
+    /// New text behind what stands last in a paragraph (a bookmark's end, a picture, a note's mark), in far more paragraphs than the groups a change follows one by one: each is still one paragraph with
+    /// other text, so the index follows it and the body is not scanned (it was, in a book with 300 such bookmarks: undo 265 ms, not 67).
+    /// </summary>
+    private static void RunManyWithTextBehind(string folder)
+    {
+        const int Paragraphs = 600;
+        foreach (WordIndexMode mode in new[] { WordIndexMode.InMemory, WordIndexMode.Sidecar })
+        {
+            string path = Path.Combine(folder, "behind.docx");
+            Package(path, string.Concat(Enumerable.Range(1, Paragraphs).Select(i => (i % 3) switch
+            {
+                0 => $"<w:p><w:bookmarkStart w:id=\"{i}\" w:name=\"m{i}\"/><w:r><w:t>text</w:t></w:r><w:bookmarkEnd w:id=\"{i}\"/></w:p><w:p/>",
+                1 => "<w:p><w:r><w:t>text</w:t></w:r><w:r><w:pict/></w:r></w:p><w:p/>",
+                _ => $"<w:p><w:r><w:t>text</w:t></w:r><w:r><w:footnoteReference w:id=\"{i / 3 + 1}\"/></w:r></w:p><w:p/><w:p/>",
+            })) + "<w:p><w:r><w:t>end</w:t></w:r></w:p>", Paragraphs / 3);
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = mode, CacheDirectory = Path.Combine(folder, "cache") });
+            document.ScanAhead(int.MaxValue);
+            string before = Text(document), wrong = "";
+            int scans = DocxWindowedDocument.WholeRescansForTest;
+            int replaced = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxExpressionFind(@"\n+", true, false), new DocxReplaceText(@"x\n", true, false))).Replaced;
+            string made = Text(document);
+            Look("replaced", made != before && document.BlockCount == Paragraphs + 2);      // (the last paragraph and the section's end)
+            document.Undo();
+            Look("undone", Text(document) == before);
+            document.Redo();
+            Look("redone", Text(document) == made);
+            scans = DocxWindowedDocument.WholeRescansForTest - scans;
+            TestReport.Check(replaced == Paragraphs && scans == 0 && wrong.Length == 0, $"{mode}, new text behind a bookmark's end, a picture or a note's mark in {replaced} paragraphs, undone and redone: {scans} scans of the body{wrong}");
+
+            void Look(string what, bool isRight)
+            {
+                if (!isRight) wrong += $" {what}: another text;";
+                if (!document.LiveIndexMatchesFreshScan(out string problem)) wrong += $" {what}: {problem};";
+            }
+        }
+    }
+
+    /// <summary>
+    /// The host asks for all blocks' text lengths after every edit (its scroll bar): the file's own lengths are not read for them, however the edits shifted the blocks, and each 64 blocks'
+    /// share stays near what they hold, and all together it is the document's text.
+    /// </summary>
+    private static void RunLengthsAskedAfterEdits(string folder)
+    {
+        foreach (int paragraphs in new[] { 1000, 20000 })
+        {
+            string path = Path.Combine(folder, $"lengths-{paragraphs}.docx");
+            var random = new Random(paragraphs);
+            Package(path, string.Concat(Enumerable.Range(0, paragraphs).Select(i => i % 5 == 4 ? "<w:p/>" : $"<w:p><w:r><w:t>{new string('a', random.Next(1, 200))}</w:t></w:r></w:p>")), 0);
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(folder, "cache") });
+            document.ScanAhead(int.MaxValue);
+            string wrong = "";
+            long read = 0;
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceRange(0, 1, 0, ["x", "y"]));
+            Look("a paragraph more");
+            document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxExpressionFind(@"\n+", true, false), new DocxReplaceText(@"x\n", true, false)));
+            Look("replaced");
+            document.Undo();
+            Look("undone");
+            document.Redo();
+            Look("redone");
+            TestReport.Check(read == 0 && wrong.Length == 0, $"{paragraphs} paragraphs, all text lengths asked after four edits: {read} groups of lengths read from the file{wrong}");
+
+            void Look(string what)
+            {
+                long before = Docx.DocxRecordPrefix.OverSpans.GroupReadsForTest;
+                int[] told = document.EstimatedTextLengths();
+                read += Docx.DocxRecordPrefix.OverSpans.GroupReadsForTest - before;
+                // (64 blocks here have about 5,100 characters)
+                int[] exact = Enumerable.Range(0, document.BlockCount).Select(block => TextOf(document.BlockXml(block))).ToArray();
+                for (int first = 0; first < told.Length; first += 64)
+                    if (Math.Abs(told.Skip(first).Take(64).Sum(one => (long)one) - exact.Skip(first).Take(64).Sum(one => (long)one)) is var off and > 1500)
+                    { wrong += $" {what}: the 64 blocks from {first} off by {off};"; break; }
+                long all = told.Sum(one => (long)one), are = exact.Sum(one => (long)one);
+                if (Math.Abs(all - are) > told.Length + 2 * 64 * 202) wrong += $" {what}: {all} characters in all, there are {are};";
+            }
+        }
+        static int TextOf(string xml) => System.Text.RegularExpressions.Regex.Replace(xml, "<[^>]*>", "").Length;
     }
 
     private static void Write(string path, Random random, int paragraphs, bool plainFields)

@@ -391,6 +391,21 @@ internal sealed class DocxBlockRecordTree : DocxRedBlackTree<DocxBlockRecordTree
         return before.Text + starts[node.Piece.Start + remainder] - starts[node.Piece.Start];
     }
 
+    /// <summary>
+    /// <see cref="TextBefore"/> without a read of the file, for what needs no more than an estimate: exact at the start of each piece (what the edits made), inside one as
+    /// <see cref="DocxRecordPrefix.Estimated"/> has it, never outside the piece's own text.
+    /// </summary>
+    public long EstimatedTextBefore(int block)
+    {
+        if (block <= 0) return 0;
+        if (block >= BlockCount) return Total.Text;
+        var (node, remainder, before) = NodeAtBlock(block);
+        if (remainder == 0) return before.Text;
+        DocxRecordPrefix starts = _buffers[node.Piece.Buffer].TextBefore;
+        long inPiece = starts.Estimated(node.Piece.Start + remainder) - starts.Estimated(node.Piece.Start);
+        return before.Text + Math.Max(0, Math.Min(inPiece, node.Piece.Sums.Text));
+    }
+
     /// <summary>Where block <paramref name="block"/> starts in the body (<see cref="BlockCount"/>: where the last block ends).</summary>
     public long OffsetOf(int block)
     {
