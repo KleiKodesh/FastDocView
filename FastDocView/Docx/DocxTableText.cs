@@ -107,10 +107,19 @@ internal sealed class DocxTableText
     public DocxFindEdges Edges => DocxFindEdges.Marks | (Paragraphs.Count == 0 || !_isControl ? 0
         : (IsOwn(Paragraphs[0]) && Tables.TrueForAll(table => table.Start > Paragraphs[0].Start) ? DocxFindEdges.Start : 0)
           | (Paragraphs[Paragraphs.Count - 1] is var last && IsOwn(last) && Tables.TrueForAll(table => table.Start < last.Start) ? DocxFindEdges.End : 0));
-    /// <summary>In the content control that is the block, not in a cell.</summary>
-    private bool IsOwn(Paragraph paragraph) => ReferenceEquals(paragraph.Cell.Row.Table, Root);
+    /// <summary>In the content control, header or footer that is the block, not in a cell.</summary>
+    public bool IsOwn(Paragraph paragraph) => ReferenceEquals(paragraph.Cell.Row.Table, Root);
     private bool _isControl;
+    /// <summary>The root is a header or footer: its blocks stand beside one another as the body's do.</summary>
+    public bool IsStory { get; private set; }
+    /// <summary>Of a header or footer: its content controls of whole blocks not in a cell, those in others too, in document order.</summary>
+    public readonly List<Control> Controls = [];
+    /// <summary>Of a header or footer: the elements outside its cells that are no paragraph, table, content control or empty markup.</summary>
+    public readonly List<(int Start, int End)> Unknown = [];
     public string XmlOf(Paragraph paragraph) => Xml.Substring(paragraph.Start, paragraph.End - paragraph.Start);
+
+    /// <summary>The length of one paragraph's text, the others' not read.</summary>
+    public int LengthOf(Paragraph paragraph) => _text is null ? DocxParagraphEditor.Text(XmlOf(paragraph), _keepsCodes).Length : paragraph.TextLength;
 
     private string MakeText()
     {
@@ -184,21 +193,23 @@ internal sealed class DocxTableText
         return false;
     }
 
-    /// <summary>The table block, or block-level content control, read. <see cref="DocxEditRefusedException"/>: another block, or text the editor does not model as the page draws it (a drop cap, a tracked paragraph mark). <paramref name="keepsCodes"/>: as <see cref="DocxParagraphEditor.Text"/>'s.</summary>
+    /// <summary>The table block, block-level content control, or header / footer part (<see cref="IsStory"/>), read. <see cref="DocxEditRefusedException"/>: another block, or text the editor does not model as the page draws it (a drop cap, a tracked paragraph mark). <paramref name="keepsCodes"/>: as <see cref="DocxParagraphEditor.Text"/>'s.</summary>
     /// <param name="takesAnyParagraph">Also a paragraph drawn with the next one: the block is made of the body's own paragraphs, whose texts are read alone.</param>
     public static DocxTableText Read(string xml, bool keepsCodes = false, bool takesAnyParagraph = false)
     {
         CharactersReadForTest += xml.Length;
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
-        if (tags.Count == 0 || tags[0].LocalName is not ("tbl" or "sdt") || tags[0].Kind == DocxEditXmlTagKind.Close) throw new DocxEditRefusedException("The block is not a table.");
+        if (tags.Count == 0 || tags[0].LocalName is not ("tbl" or "sdt" or "hdr" or "ftr") || tags[0].Kind == DocxEditXmlTagKind.Close) throw new DocxEditRefusedException("The block is not a table.");
         string prefix = tags[0].Prefix;
         var root = new Table { Start = tags[0].Start };
         var model = new DocxTableText(xml, prefix, root, keepsCodes);
         var stack = new Stack<Frame>();
         bool isControl = tags[0].LocalName == "sdt";
-        stack.Push(isControl ? new Frame(Element.ContentControl, tags[0].Name) { Cell = new Cell(new Row(root)), Control = new Control(null, tags[0].Start, 0) } : new Frame(Element.Table, tags[0].Name) { Table = root });
+        model.IsStory = tags[0].LocalName is "hdr" or "ftr";
+        stack.Push(model.IsStory ? new Frame(Element.Blocks, tags[0].Name) { Cell = new Cell(new Row(root)) }
+            : isControl ? new Frame(Element.ContentControl, tags[0].Name) { Cell = new Cell(new Row(root)), Control = new Control(null, tags[0].Start, 0) } : new Frame(Element.Table, tags[0].Name) { Table = root });
         model._isControl = isControl;
-        if (isControl) root.End = xml.Length;
+        if (isControl || model.IsStory) root.End = xml.Length;
         if (tags[0].Kind == DocxEditXmlTagKind.Empty) { root.End = tags[0].End; return model; }
         for (int i = 1; i < tags.Count && stack.Count > 0; i++)
         {
@@ -282,8 +293,13 @@ internal sealed class DocxTableText
                         if (holder.IsDrawn) model.Tables.Add(nested);
                         child = new Frame(Element.Table, tag.Name) { Table = nested };
                     }
-                    else if (name == "sdt") { top.PreviousIsParagraph = false; top.HasContent = true; child = new Frame(Element.ContentControl, tag.Name) { Cell = holder, Control = new Control(top.Control, tag.Start, model.Paragraphs.Count) }; }
-                    else if (!IsEmptyMarkup(name)) { top.PreviousIsParagraph = false; Other(holder, top.Control); }
+                    else if (name == "sdt") { top.PreviousIsParagraph = false; top.HasContent = true; child = new Frame(Element.ContentControl, tag.Name) { Cell = holder, Control = new Control(top.Control, tag.Start, model.Paragraphs.Count) }; if (model.IsStory && ReferenceEquals(holder.Row.Table, root)) model.Controls.Add(child.Control); }
+                    else if (!IsEmptyMarkup(name))
+                    {
+                        top.PreviousIsParagraph = false;
+                        Other(holder, top.Control);
+                        if (model.IsStory && ReferenceEquals(holder.Row.Table, root)) model.Unknown.Add((tag.Start, tags[isEmpty ? i : DocxEditXmlTags.CloseOf(tags, i)].End));
+                    }
                     break;
                 case Element.ContentControl:
                     if (name == "sdtContent") child = new Frame(Element.Blocks, tag.Name) { Cell = top.Cell, Control = top.Control };

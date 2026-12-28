@@ -63,40 +63,131 @@ internal static partial class DocxTableEditor
         DocxTableText table = DocxTableText.Read(tableXml);
         int first = table.ParagraphAt(offset), last = table.ParagraphAt(endOffset);
         if (endOffset < offset) throw new DocxPlaceOutsideParagraphException(nameof(endOffset), $"The range ends at {endOffset}, before it starts at {offset}.");
+        return ReplaceRange(table, first, offset - table.Paragraphs[first].TextStart, last, endOffset - table.Paragraphs[last].TextStart, lines, formatNew, runsIn, runsOut, afterEnd, items, noteMarksBefore);
+    }
+
+    /// <summary>
+    /// The same from <paramref name="offset"/> of paragraph <paramref name="first"/> to <paramref name="endOffset"/> of paragraph <paramref name="last"/> of a table, or of a header or footer
+    /// (<see cref="DocxTableText.IsStory"/>). There what the range covers whole goes, as in the body (<see cref="WholeIn"/>), and paragraphs with nothing else left between them are
+    /// joined; a table or a content control it covers in part stays with the rest of its text, not joined to what is beside it.
+    /// </summary>
+    public static string ReplaceRange(DocxTableText table, int first, int offset, int last, int endOffset, IReadOnlyList<string> lines, Action<List<string>, int>? formatNew = null, bool runsIn = false,
+        bool runsOut = false, Func<string, string>? afterEnd = null, DocxRangeItems items = default, int noteMarksBefore = 0)
+    {
+        List<(int Start, int End, string Marks)> whole = table.IsStory ? WholeIn(table, first, offset, last, endOffset) : [];
+        bool IsWhole(int paragraph) => whole.Exists(block => block.Start <= table.Paragraphs[paragraph].Start && table.Paragraphs[paragraph].End <= block.End);
+        List<int> left = [.. Enumerable.Range(first, last - first + 1).Where(paragraph => !IsWhole(paragraph))];
         var replacements = new List<(int start, int end, string xml)>();
-        for (int from = first; from <= last;)
+        for (int from = 0; from < left.Count;)
         {
             int to = from;
-            while (to < last && table.Paragraphs[to + 1].IsJoinedToPrevious && ReferenceEquals(table.Paragraphs[to + 1].Cell, table.Paragraphs[from].Cell)) to++;
-            DocxTableText.Paragraph start = table.Paragraphs[from], end = table.Paragraphs[to];
-            int startOffset = from == first ? offset - start.TextStart : 0;
-            int stopOffset = to == last ? endOffset - end.TextStart : end.TextLength;
-            bool takesText = from == first;
+            while (to + 1 < left.Count && IsJoined(table, left[to], left[to + 1])) to++;
+            DocxTableText.Paragraph start = table.Paragraphs[left[from]], end = table.Paragraphs[left[to]];
+            int startOffset = left[from] == first ? offset : 0;
+            int stopOffset = left[to] == last ? endOffset : table.LengthOf(end);
+            bool takesText = from == 0;
             // a cell the range runs into or out of loses the note references at that edge too, as a paragraph does in the body
-            bool isFirst = from == first, isLast = to == last;
-            var group = new List<string>();
+            bool isFirst = left[from] == first, isLast = left[to] == last;
+            var between = new List<string>();
             var gaps = new StringBuilder();      // bookmark ends and the like between the paragraphs: kept after them, as a join in the body does
-            for (int i = from; i <= to; i++)
+            int at = start.End;
+            void PassTo(int next)
             {
-                group.Add(table.XmlOf(table.Paragraphs[i]));
-                if (i < to) gaps.Append(tableXml, table.Paragraphs[i].End, table.Paragraphs[i + 1].Start - table.Paragraphs[i].End);
+                foreach ((int blockStart, int blockEnd, string marks) in whole)
+                {
+                    if (blockStart < at || blockEnd > next) continue;
+                    gaps.Append(table.Xml, at, blockStart - at);
+                    if (marks.Length > 0) between.Add(marks);
+                    at = blockEnd;
+                }
+                gaps.Append(table.Xml, at, next - at);
             }
-            string between = string.IsNullOrWhiteSpace(gaps.ToString()) ? "" : gaps.ToString();
-            List<string> made = DocxParagraphEditor.ReplaceRange(group, ref between, startOffset, stopOffset, takesText ? lines : [""], runsIn: runsIn || !isFirst, runsOut: runsOut || !isLast, afterEnd,
-                new DocxRangeItems(isFirst ? items.Start : null, isLast ? items.End : null), isFirst ? noteMarksBefore : 0);
+            for (int i = from + 1; i <= to; i++)
+            {
+                DocxTableText.Paragraph paragraph = table.Paragraphs[left[i]];
+                PassTo(paragraph.Start);
+                if (i < to) between.Add(DocxTakenOutParagraphs.WhatStays(table.XmlOf(paragraph)));
+                at = paragraph.End;
+            }
+            string gapsLeft = string.IsNullOrWhiteSpace(gaps.ToString()) ? "" : gaps.ToString();
+            List<string> made = DocxParagraphEditor.ReplaceRange(from == to ? [table.XmlOf(start)] : [table.XmlOf(start), table.XmlOf(end)], between, ref gapsLeft, startOffset, stopOffset,
+                takesText ? lines : [""], runsIn: runsIn || !isFirst, runsOut: runsOut || !isLast, afterEnd, new DocxRangeItems(isFirst ? items.Start : null, isLast ? items.End : null), isFirst ? noteMarksBefore : 0);
             if (takesText) formatNew?.Invoke(made, startOffset);
-            replacements.Add((start.Start, end.End, string.Concat(made) + between));
+            replacements.Add((start.Start, end.End, string.Concat(made) + gapsLeft));
             from = to + 1;
         }
-        return Splice(tableXml, replacements);
+        // whole blocks beside the paragraphs that stay, not between two joined: their marks stay where they stood
+        foreach ((int start, int end, string marks) in whole)
+        {
+            if (replacements.Exists(done => done.start <= start && end <= done.end)) continue;
+            string stays = marks;
+            if (left.Count == 0)      // tables only: an empty paragraph stays, to write in and to keep tables apart
+            {
+                string none = "";
+                List<string> made = DocxParagraphEditor.ReplaceRange([$"<{table.Prefix}p><{table.Prefix}r></{table.Prefix}r></{table.Prefix}p>"], [], ref none, 0, 0, lines, false, false, afterEnd);
+                formatNew?.Invoke(made, 0);
+                stays = string.Concat(made) + marks;
+                left.Add(first);
+            }
+            replacements.Add((start, end, stays));
+        }
+        replacements.Sort((a, b) => a.start.CompareTo(b.start));
+        return Splice(table.Xml, replacements);
+    }
+
+    /// <summary>Whether two paragraphs of a range become one when what is between them goes: neighbours in a cell, or in a header (not in its cells) with no content control's edge between.</summary>
+    private static bool IsJoined(DocxTableText table, int one, int other)
+    {
+        DocxTableText.Paragraph before = table.Paragraphs[one], after = table.Paragraphs[other];
+        if (!ReferenceEquals(before.Cell, after.Cell)) return false;
+        return table.IsStory && table.IsOwn(after) ? ReferenceEquals(before.Control, after.Control) : other == one + 1 && after.IsJoinedToPrevious;
+    }
+
+    /// <summary>
+    /// The tables and content controls outside a header's cells that a range takes whole, in order, with the marks in them (they may have their other end outside). A control or a table strictly
+    /// between the range's ends goes (Word and LibreOffice, scripts/word-header-ranges-probe.ps1), and a table the range begins or ends in when all its text is taken and
+    /// the range goes on outside it, as a table of the body does. Refused: content of another kind, which is no text here.
+    /// </summary>
+    private static List<(int Start, int End, string Marks)> WholeIn(DocxTableText table, int first, int offset, int last, int endOffset)
+    {
+        DocxTableText.Paragraph from = table.Paragraphs[first], to = table.Paragraphs[last];
+        bool IsBetween(int start, int end) => start >= from.End && end <= to.Start;
+        var found = new List<(int Start, int End, bool IsControl)>();
+        foreach (DocxTableText.Control control in table.Controls)
+            if (IsBetween(control.Start, control.End)) found.Add((control.Start, control.End, true));
+        foreach (DocxTableText.Table one in table.Tables)
+        {
+            if (!ReferenceEquals(one.Parent?.Row.Table, table.Root)) continue;
+            bool holdsFirst = one.Start < from.Start && from.End <= one.End, holdsLast = one.Start < to.Start && to.End <= one.End;
+            // (one alone in a content control would leave it without a paragraph)
+            bool isTakenFromEnd = !(holdsFirst && holdsLast) && !table.Controls.Exists(control => control.Start < one.Start && one.End <= control.End)
+                && (holdsFirst ? first == one.FirstParagraph && offset == 0 : one.Start >= from.End) && (holdsLast ? last == one.LastParagraph && endOffset == table.LengthOf(to) : one.End <= to.Start);
+            if (IsBetween(one.Start, one.End) || isTakenFromEnd) found.Add((one.Start, one.End, false));
+        }
+        found.Sort((a, b) => a.Start.CompareTo(b.Start));
+        var whole = new List<(int Start, int End, string Marks)>();
+        foreach ((int start, int end, bool isControl) in found)
+        {
+            if (whole.Count > 0 && end <= whole[whole.Count - 1].End) continue;      // in the one before
+            string xml = table.Xml.Substring(start, end - start);
+            List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
+            if (!DocxLinks.HoldsWholeFields(xml, tags, 0, DocxEditXmlTags.CloseOf(tags, 0)))
+                throw new DocxEditRefusedException("A table or content control holding one end of a field is not deleted: the field's other end would stay.", DocxEditRefusal.Field);
+            whole.Add((start, end, DocxRangeContent.MarksIn(xml, withComments: isControl)));
+        }
+        foreach ((int start, int end) in table.Unknown)
+            if (IsBetween(start, end) && !whole.Exists(block => block.Start < start && end <= block.End)
+                && DocxEditXmlTags.Read(table.Xml.Substring(start, end - start)).Any(tag => tag.LocalName is "p" or "t" or "tbl" or "drawing" or "pict" or "object"))
+                throw new DocxEditRefusedException("Content that is not a paragraph lies in the range: it is not replaced.");
+        return whole;
     }
 
     /// <summary>
     /// Every paragraph the range touches through <paramref name="edit"/> (its XML, the covered part of its text, whether all of it);
     /// the same string when nothing changed. A field's code and a tracked deletion count no text and stop nothing here (it is
     /// <paramref name="edit"/> that refuses them); a paragraph the range goes on past is edited to int.MaxValue (its mark too), as
-    /// each is over the whole table, and the last one when the range takes all of it and comes from another cell (whole cells are then selected) - an empty one only on to the
-    /// table's end (int.MaxValue): a range that merely comes to its start, as a triple click in the cell before gives, leaves it.
+    /// each is over the whole table, and the last one when the range goes on past the table (int.MaxValue; Word: scripts/word-header-ranges-probe.ps1, from the last cell out, bold) or takes
+    /// all of it and comes from another cell (whole cells are then selected) - not an empty one the range merely comes to the start of, as a triple click in the cell before gives.
     /// </summary>
     public static string EditParagraphs(DocxTableText table, int offset, int endOffset, Func<string, int, int, bool, string> edit)
     {
@@ -121,7 +212,7 @@ internal static partial class DocxTableEditor
             DocxTableText.Paragraph paragraph = table.Paragraphs[i];
             int from = i == first ? offset - paragraph.TextStart : 0, to = i == last ? endOffset - paragraph.TextStart : paragraph.TextLength;
             bool isWhole = from == 0 && to == paragraph.TextLength;
-            if (i < last || isWhole && (to > 0 || toEnd) && paragraph.Cell != table.Paragraphs[first].Cell) to = int.MaxValue;
+            if (i < last || toEnd || isWhole && to > 0 && paragraph.Cell != table.Paragraphs[first].Cell) to = int.MaxValue;
             string held = table.XmlOf(paragraph), edited = edit(held, from, to, isWhole);
             if (!string.Equals(held, edited, StringComparison.Ordinal)) replacements.Add((paragraph.Start, paragraph.End, edited));
         }
