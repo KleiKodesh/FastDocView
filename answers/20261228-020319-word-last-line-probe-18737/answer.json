@@ -1,0 +1,16 @@
+{
+  "id": "20261228-020319-word-last-line-probe-18737",
+  "script": "scripts/word-last-line-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 9.0,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52205771908",
+  "at": "2026-12-28T02:04:31Z",
+  "args": [],
+  "commit": "95a7016fb32442f96d8abb49699b227e881f5b93",
+  "scriptSeconds": 8.5,
+  "files": [
+    "scripts/last-line.docx"
+  ],
+  "leftOut": []
+}
