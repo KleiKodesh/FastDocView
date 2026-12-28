@@ -1,0 +1,11 @@
+{
+ "script": "scripts/word-emptied-runs-probe.ps1",
+ "args": [
+  "-Only",
+  "two paragraphs|beside"
+ ],
+ "limit": 5.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
