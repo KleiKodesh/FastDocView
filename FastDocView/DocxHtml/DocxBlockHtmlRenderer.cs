@@ -326,8 +326,11 @@ public sealed class DocxBlockHtmlRenderer
         // which would also stretch the paragraph's real last line — so the lines up to the last manual break go in a block of
         // their own with text-align-last:justify, and the rest stays an ordinary last line.
         XElement? outerJustifiedBreak = _justifiedBreak;
+        // (a break with nothing after it stays an ordinary one in the first block: an empty block after it has no line, and a caret there
+        // is the next paragraph's to the browser)
         _justifiedBreak = _textBoxDepth == 0 && formatting.Alignment == WordParagraphAlignment.Justify
                           && !_styles.Compatibility.DoesNotExpandShiftReturn ? LastManualBreak(paragraph) : null;
+        if (_justifiedBreak is not null && !HasContentAfter(_justifiedBreak, paragraph)) _justifiedBreak = JustifiedBreakReached;
 
         // keep-with-next, keep-lines, widow control, page break before: data for the paged view (docs/paged-view/PAGINATION-CONTRACT.md
         // §3); a text box paragraph is not in the page flow
@@ -534,6 +537,18 @@ public sealed class DocxBlockHtmlRenderer
             if (owner == paragraph) last = element;
         }
         return last;
+    }
+
+    /// <summary>Whether a run of the paragraph holds anything after <paramref name="mark"/> (text that is empty is nothing).</summary>
+    private static bool HasContentAfter(XElement mark, XElement paragraph)
+    {
+        bool isAfter = false;
+        foreach (XElement element in paragraph.Descendants())
+        {
+            if (element == mark) isAfter = true;
+            else if (isAfter && element.Parent?.Name == W + "r" && element.Name != W + "rPr" && (element.Name != W + "t" || element.Value.Length > 0)) return true;
+        }
+        return false;
     }
 
     private readonly List<(string open, string close)> _openInline = new();   // inline tags around the current position (closed and reopened at the last justified break)
@@ -959,7 +974,9 @@ public sealed class DocxBlockHtmlRenderer
                     html.Append("</span>");
                     break;
                 case "br" or "cr" when child == _justifiedBreak:
-                    // the last manual break: close the justified block here (the break itself ends its last line)
+                    // the last manual break ends the justified block's last line: a <br> as any other, one character to who reads the page (the notebook's
+                    // editor), and the line's height where nothing stands before it. A forced break's line is stretched by text-align-last too.
+                    html.Append("<br>");
                     for (int i = _openInline.Count - 1; i >= 0; i--) html.Append(_openInline[i].close);
                     // the rest is an ordinary last line; its own block keeps it from taking the paragraph's first-line indent again
                     html.Append("</span><span class=\"after-justified-lines\" style=\"display:block;text-indent:0\">");
