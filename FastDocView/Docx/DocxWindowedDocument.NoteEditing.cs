@@ -34,6 +34,9 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphReplaceRange range:
                 if (range.Lines.Length == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(step));      // as its journal record is read
                 DocxNoteFields.RefuseNotEdited(noteXml, step.Paragraph, range.EndBlock);
+                if (GoesOverBlocks(noteXml, step.Paragraph, range.EndBlock))
+                    return HeaderRangeReplaced(noteXml, step.Paragraph, range.Offset, range.EndBlock, range.EndOffset, range.Lines, new DocxRangeItems(range.StartItems, range.EndItems),
+                        (made, offset) => DirectLinesLocked(made, offset, range.Lines, range.TypedBefore));
                 return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, range.EndBlock, paragraphs =>
                 {
                     IReadOnlyList<string> edited = DocxNoteFields.WithRange(paragraphs, range.Offset, range.EndOffset, range.Lines, new DocxRangeItems(range.StartItems, range.EndItems));
@@ -48,6 +51,17 @@ public sealed partial class DocxWindowedDocument
                 bool replaces = field.EndBlock >= 0;
                 int last = replaces ? field.EndBlock : step.Paragraph;
                 DocxNoteFields.RefuseNotEdited(noteXml, step.Paragraph, last);
+                if (GoesOverBlocks(noteXml, step.Paragraph, last))
+                {
+                    char stand = '\uE000';
+                    while (noteXml.IndexOf(stand) >= 0) stand++;
+                    try
+                    {
+                        return HeaderRangeReplaced(noteXml, step.Paragraph, field.Offset, last, field.EndOffset, [stand.ToString()], default,
+                            (made, _) => { for (int i = 0; i < made.Count; i++) made[i] = DocxNoteFields.WithFieldAt(made[i], stand, field.Code, field.Result); });
+                    }
+                    catch (ArgumentException exception) when (exception is not ArgumentOutOfRangeException) { throw new DocxEditRefusedException(exception.Message); }
+                }
                 try { return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, last, paragraphs => DocxNoteFields.WithField(paragraphs, field.Offset, replaces ? field.EndOffset : field.Offset, field.Code, field.Result)); }
                 catch (ArgumentException exception) when (exception is not ArgumentOutOfRangeException) { throw new DocxEditRefusedException(exception.Message); }
             }
@@ -58,10 +72,13 @@ public sealed partial class DocxWindowedDocument
                 int nested = 0;
                 DocxParagraphFormatter.RunLooks looks = LooksLocked(format.Format);
                 var fields = new DocxNoteFields();
-                string formatted = DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, format.EndBlock, paragraphs => fields.Restored(paragraphs.Select((held, i) => fields.Edited(held, paragraph =>
+                // the last one's mark: a table's from another of its cells (whole cells are then selected), and one all of whose text is taken from outside its table, as in the body
+                (bool isFromAnotherCell, bool isFromOutside) = CameFrom(noteXml, step.Paragraph, format.EndBlock);
+                string formatted = DocxNoteEditor.EditEach(noteXml, step.Paragraph, format.EndBlock, paragraphs => fields.Restored(paragraphs.Select((held, i) => fields.Edited(held, paragraph =>
                 {
                     int from = i == 0 ? format.Offset : 0, to = i == paragraphs.Count - 1 && !format.ToDocumentEnd ? format.EndOffset : int.MaxValue;
-                    if (paragraphs.Count == 1 && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format)) to = int.MaxValue;
+                    if (isFromAnotherCell && i == paragraphs.Count - 1 && to > 0 && to < int.MaxValue && to == DocxNoteFields.TextOfStands(paragraph).Length) to = int.MaxValue;
+                    if ((paragraphs.Count == 1 || isFromOutside && i == paragraphs.Count - 1) && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format)) to = int.MaxValue;
                     string ranged = fields.Formatted(paragraph, from, to, looks, out int nestedHere);
                     nested += nestedHere;
                     return format.ResetParagraphs && !(i > 0 && to == 0) && DocxParagraphFormatter.IsResetBy(paragraph, from, to) ? DocxParagraphFormatter.ResetParagraph(ranged) : ranged;
@@ -72,19 +89,63 @@ public sealed partial class DocxWindowedDocument
             case DocxParagraphSetFormat paragraphFormat:
             {
                 paragraphFormat.Format.Validate();
-                if (paragraphFormat.Format.List is not null || paragraphFormat.Format.DeleteTextStart > 0) throw new DocxEditRefusedException("A list is not made in a note yet.");
-                var context = new ParagraphFormatContext(this, 0);
+                int start = step.Paragraph, end = paragraphFormat.EndBlock, markerLength = paragraphFormat.Format.DeleteTextStart;
+                bool isListed = paragraphFormat.Format.List is not null;
+                if ((isListed || markerLength > 0) && !DocxNoteEditor.IsHeaderFooter(noteXml)) throw new DocxEditRefusedException("A list is not made in a note yet.");
+                if (markerLength > 0)      // the marker typed that the list takes the place of
+                {
+                    DocxNoteFields.RefuseNotEdited(noteXml, start, start);
+                    noteXml = DocxNoteEditor.EditParagraphs(noteXml, start, start, paragraphs => DocxNoteFields.WithRange(paragraphs, 0, markerLength, [""]));
+                }
                 List<(int start, int end)> spans = DocxNoteEditor.ParagraphSpans(noteXml);
+                if (start < 0 || end < start || end >= spans.Count) throw new DocxEditRefusedException($"The note has no paragraphs {start} to {end}.");
                 string? Paragraph(int i) => i >= 0 && i < spans.Count ? noteXml.Substring(spans[i].start, spans[i].end - spans[i].start) : null;
-                return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, paragraphFormat.EndBlock,
+                // as in the body: the page draws a label for a story's own paragraphs, none in a cell or a content control, so those are left as they are
+                List<(int Cell, int Table, bool IsOwn)>? places = isListed ? DocxNoteEditor.PlacesOf(noteXml, spans, start, end) : null;
+                if (places is not null && !places.Exists(place => place.IsOwn)) throw new DocxEditRefusedException("A list is not made in table cells and content controls yet.");
+                string? above = start > 0 && DocxNoteEditor.AreTogether(noteXml, spans, start - 1, start) ? Paragraph(start - 1) : null;
+                var context = new ParagraphFormatContext(this, paragraphFormat.Format.List is { } list && list != "none" ? FormatListNumIdLocked(list, above) : 0);
+                return DocxNoteEditor.EditEach(noteXml, start, end,
                     paragraphs => paragraphs.Select((paragraph, i) =>
                     {
+                        if (places is not null && !places[i].IsOwn) return paragraph;
                         context.Around = () => (Paragraph(step.Paragraph + i - 1), Paragraph(step.Paragraph + i + 1));
                         return DocxParagraphPropertyXml.Apply(paragraph, paragraphFormat.Format, context);
                     }).ToList());
             }
             default: throw new DocxEditRefusedException($"A note does not take {step.Edit.GetType().Name}.");
         }
+    }
+
+    /// <summary>Whether the range between two paragraphs of a header or footer has a table, an edge of a cell or content control or a mark in it: the paragraphs are not simply joined.</summary>
+    private static bool GoesOverBlocks(string storyXml, int first, int last) =>
+        last > first && DocxNoteEditor.IsHeaderFooter(storyXml) && !DocxNoteEditor.AreTogether(storyXml, DocxNoteEditor.ParagraphSpans(storyXml), first, last);
+
+    /// <summary>A range of a header over blocks, replaced as one of the body over tables is (<see cref="DocxTableEditor.ReplaceRange(DocxTableText, int, int, int, int, IReadOnlyList{string}, Action{List{string}, int}?, bool, bool, Func{string, string}?, DocxRangeItems, int)"/>).</summary>
+    private static string HeaderRangeReplaced(string storyXml, int first, int offset, int last, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items, Action<List<string>, int> formatNew)
+    {
+        List<(int start, int end)> spans = DocxNoteEditor.ParagraphSpans(storyXml);
+        if (first < 0 || last >= spans.Count) throw new DocxEditRefusedException($"The header has no paragraphs {first} to {last}.");
+        DocxTableText story = DocxTableText.Read(storyXml, takesAnyParagraph: true);
+        int IndexOf(int paragraph) => story.Paragraphs.FindIndex(one => one.Start == spans[paragraph].start) is >= 0 and var index ? index
+            : throw new DocxEditRefusedException("A paragraph of a cell that is not drawn is not edited.");
+        void Check(int paragraph, int at)
+        {
+            int length = DocxParagraphEditor.Text(storyXml.Substring(spans[paragraph].start, spans[paragraph].end - spans[paragraph].start)).Length;
+            if (at < 0 || at > length) throw new DocxPlaceOutsideParagraphException(nameof(offset), $"Offset {at} is outside paragraph {paragraph}'s {length} characters.");
+        }
+        Check(first, offset);
+        Check(last, endOffset);
+        return DocxTableEditor.ReplaceRange(story, IndexOf(first), offset, IndexOf(last), endOffset, lines, formatNew, items: items);
+    }
+
+    /// <summary>Whether the last paragraph of a range is in another cell of its table than the first one of that table in the range, and whether the range comes from outside that table.</summary>
+    private static (bool AnotherCell, bool Outside) CameFrom(string storyXml, int first, int last)
+    {
+        if (!GoesOverBlocks(storyXml, first, last)) return (false, false);
+        List<(int Cell, int Table, bool IsOwn)> places = DocxNoteEditor.PlacesOf(storyXml, DocxNoteEditor.ParagraphSpans(storyXml), first, last);
+        if (places.Count == 0 || places[places.Count - 1] is not { Table: >= 0 } end) return (false, false);
+        return (places.Find(place => place.Table == end.Table).Cell != end.Cell, places[0].Table != end.Table);
     }
 
     /// <summary>

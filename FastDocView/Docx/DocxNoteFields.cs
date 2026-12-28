@@ -314,22 +314,25 @@ internal sealed class DocxNoteFields
     {
         char stand = '\uE000';
         while (paragraphs.Any(paragraph => paragraph.IndexOf(stand) >= 0)) stand++;
-        return WithRange(paragraphs, offset, endOffset, [stand.ToString()], default, paragraph =>
+        return WithRange(paragraphs, offset, endOffset, [stand.ToString()], default, paragraph => WithFieldAt(paragraph, stand, code, result));
+    }
+
+    /// <summary>The paragraph with the field's runs in place of the character <paramref name="stand"/>, where it holds it.</summary>
+    public static string WithFieldAt(string paragraph, char stand, string code, string result)
+    {
+        foreach ((int start, int end, string text) in paragraph.IndexOf(stand) < 0 ? [] : DocxRunEditor.Runs(paragraph))
         {
-            foreach ((int start, int end, string text) in paragraph.IndexOf(stand) < 0 ? [] : DocxRunEditor.Runs(paragraph))
-            {
-                int at = text.IndexOf(stand);
-                if (at < 0) continue;
-                string before = "", run = paragraph.Substring(start, end - start), after = "";
-                if (at > 0) (before, run) = DocxRunEditor.SplitRun(run, at);
-                if (at + 1 < text.Length) (run, after) = DocxRunEditor.SplitRun(run, 1);
-                List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(run);
-                int properties = tags.FindIndex(tag => tag.LocalName == "rPr" && tag.Kind == DocxEditXmlTagKind.Open);
-                string look = properties < 0 ? "" : run.Substring(tags[properties].Start, tags[DocxEditXmlTags.CloseOf(tags, properties)].End - tags[properties].Start);
-                return paragraph.Substring(0, start) + before + DocxFieldWriter.Complex(tags[0].Prefix, code, result, look) + after + paragraph.Substring(end);
-            }
-            return paragraph;
-        });
+            int at = text.IndexOf(stand);
+            if (at < 0) continue;
+            string before = "", run = paragraph.Substring(start, end - start), after = "";
+            if (at > 0) (before, run) = DocxRunEditor.SplitRun(run, at);
+            if (at + 1 < text.Length) (run, after) = DocxRunEditor.SplitRun(run, 1);
+            List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(run);
+            int properties = tags.FindIndex(tag => tag.LocalName == "rPr" && tag.Kind == DocxEditXmlTagKind.Open);
+            string look = properties < 0 ? "" : run.Substring(tags[properties].Start, tags[DocxEditXmlTags.CloseOf(tags, properties)].End - tags[properties].Start);
+            return paragraph.Substring(0, start) + before + DocxFieldWriter.Complex(tags[0].Prefix, code, result, look) + after + paragraph.Substring(end);
+        }
+        return paragraph;
     }
 
     // ---- A paragraph of the body ----
