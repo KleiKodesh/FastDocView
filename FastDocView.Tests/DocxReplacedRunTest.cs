@@ -26,6 +26,7 @@ internal static class DocxReplacedRunTest
             RunRandom(folder, documents, seed);
             RunWork(folder);
             RunManyWithTextBehind(folder);
+            RunLengthsAskedAfterEdits(folder);
         }
         finally { DocxWindowedDocument.VerifiesTreeBoundsForTest = verified; }
     }
@@ -294,6 +295,48 @@ internal static class DocxReplacedRunTest
                 if (!document.LiveIndexMatchesFreshScan(out string problem)) wrong += $" {what}: {problem};";
             }
         }
+    }
+
+    /// <summary>
+    /// The host asks for all blocks' text lengths after every edit (its scroll bar): the file's own lengths are not read for them, however the edits shifted the blocks, and each 64 blocks'
+    /// share stays near what they hold, and all together it is the document's text.
+    /// </summary>
+    private static void RunLengthsAskedAfterEdits(string folder)
+    {
+        foreach (int paragraphs in new[] { 1000, 20000 })
+        {
+            string path = Path.Combine(folder, $"lengths-{paragraphs}.docx");
+            var random = new Random(paragraphs);
+            Package(path, string.Concat(Enumerable.Range(0, paragraphs).Select(i => i % 5 == 4 ? "<w:p/>" : $"<w:p><w:r><w:t>{new string('a', random.Next(1, 200))}</w:t></w:r></w:p>")), 0);
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(folder, "cache") });
+            document.ScanAhead(int.MaxValue);
+            string wrong = "";
+            long read = 0;
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceRange(0, 1, 0, ["x", "y"]));
+            Look("a paragraph more");
+            document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxExpressionFind(@"\n+", true, false), new DocxReplaceText(@"x\n", true, false)));
+            Look("replaced");
+            document.Undo();
+            Look("undone");
+            document.Redo();
+            Look("redone");
+            TestReport.Check(read == 0 && wrong.Length == 0, $"{paragraphs} paragraphs, all text lengths asked after four edits: {read} groups of lengths read from the file{wrong}");
+
+            void Look(string what)
+            {
+                long before = Docx.DocxRecordPrefix.OverSpans.GroupReadsForTest;
+                int[] told = document.EstimatedTextLengths();
+                read += Docx.DocxRecordPrefix.OverSpans.GroupReadsForTest - before;
+                // (64 blocks here have about 5,100 characters)
+                int[] exact = Enumerable.Range(0, document.BlockCount).Select(block => TextOf(document.BlockXml(block))).ToArray();
+                for (int first = 0; first < told.Length; first += 64)
+                    if (Math.Abs(told.Skip(first).Take(64).Sum(one => (long)one) - exact.Skip(first).Take(64).Sum(one => (long)one)) is var off and > 1500)
+                    { wrong += $" {what}: the 64 blocks from {first} off by {off};"; break; }
+                long all = told.Sum(one => (long)one), are = exact.Sum(one => (long)one);
+                if (Math.Abs(all - are) > told.Length + 2 * 64 * 202) wrong += $" {what}: {all} characters in all, there are {are};";
+            }
+        }
+        static int TextOf(string xml) => System.Text.RegularExpressions.Regex.Replace(xml, "<[^>]*>", "").Length;
     }
 
     private static void Write(string path, Random random, int paragraphs, bool plainFields)

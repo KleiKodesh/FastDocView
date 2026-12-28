@@ -737,10 +737,11 @@ public sealed class DocxRandomAccessIndex
         int members = Math.Min(TextLengthGroupSize, BlockCount - group * TextLengthGroupSize);
         if (_textLengthGroupTotals is null && FreshRecords is { } records)
         {
-            // two O(log n) sums per group, the last group kept (callers walk blocks in order)
+            // two O(log n) sums per group, the last group kept (callers walk blocks in order). Edits shift the groups against the file's: exact sums would read
+            // each group's lengths there again, 1,800 of them in a long book, for an average that the host asks for after every edit
             if (_estimatedGroup != group)
             {
-                _estimatedGroupTotal = (int)(records.TextBefore(group * TextLengthGroupSize + members) - records.TextBefore(group * TextLengthGroupSize));
+                _estimatedGroupTotal = (int)(records.EstimatedTextBefore(group * TextLengthGroupSize + members) - records.EstimatedTextBefore(group * TextLengthGroupSize));
                 _estimatedGroup = group;
             }
             return _estimatedGroupTotal / members;

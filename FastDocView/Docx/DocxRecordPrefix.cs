@@ -9,6 +9,8 @@ namespace FastDocView.Docx;
 internal abstract class DocxRecordPrefix
 {
     public abstract long this[int record] { get; }
+    /// <summary>The same without a read of the file: inside a group of blocks whose lengths are not held here, the record's share of the group's total.</summary>
+    public virtual long Estimated(int record) => this[record];
     public abstract int Count { get; }
     public virtual int Capacity { set { } }
     public virtual void Add(long value) => throw new InvalidOperationException("An original buffer is never written.");
@@ -67,6 +69,7 @@ internal abstract class DocxRecordPrefix
         }
 
         public override long this[int record] => _under[record] + GrownBefore(record);
+        public override long Estimated(int record) => _under.Estimated(record) + GrownBefore(record);
         public override int Count => _under.Count;
         public override int Capacity { set => _under.Capacity = value; }
         public override void Add(long value) => _under.Add(value - _grown[_grown.Length - 1]);
@@ -95,8 +98,8 @@ internal abstract class DocxRecordPrefix
         private readonly object _lock = new();
         internal const int CachedGroups = 32;
 
-        /// <summary>For tests: groups read from the block table (cache misses).</summary>
-        internal long GroupReadsForTest;
+        /// <summary>For tests: groups read from the block table (cache misses), of all documents.</summary>
+        internal static long GroupReadsForTest;
 
         private OverSpans(int count, Func<int, long> valueOfBlock, bool isStarts, long origin, long end, long[]? groupBefore, int groupSize)
         {
@@ -137,6 +140,13 @@ internal abstract class DocxRecordPrefix
                 long[] local = GroupValues(group, first);
                 return _isStarts ? local[record - first] - _origin : _groupBefore![group] + local[record - first];
             }
+        }
+
+        public override long Estimated(int record)
+        {
+            if (_groupBefore is null || record == _count) return this[record];
+            int group = record / _groupSize, first = group * _groupSize;
+            return _groupBefore[group] + (_groupBefore[group + 1] - _groupBefore[group]) * (record - first) / Math.Min(_groupSize, _count - first);
         }
 
         /// <summary>A group's values (starts, or the text before each block from the group's first), read once and kept (LRU).</summary>
