@@ -628,6 +628,7 @@ public sealed class DocxStyleCascade
             else formatting.DropCapLines = 0;                  // a framePr without a drop cap replaces an inherited one
             formatting.Frame = formatting.DropCapLines > 0 ? null : FrameOf(frame, formatting.Frame);
         }
+        if (pPr.Element(W + "textDirection") is { } textDirection) formatting.FrameTextDirection = (string?)textDirection.Attribute(W + "val");
         // w:suppressAutoHyphens (§17.3.1.34): LibreOffice DomainMapper.cxx LN_CT_PPrBase_suppressAutoHyphens → ParaIsHyphenation = !val.
         if (pPr.Element(W + "suppressAutoHyphens") is { } suppressHyphens) formatting.IsAutoHyphenationSuppressed = IsOn(suppressHyphens.Attribute(W + "val"));
         if (pPr.Element(W + "contextualSpacing") is { } contextual) formatting.IsContextualSpacing = IsOn(contextual.Attribute(W + "val"));

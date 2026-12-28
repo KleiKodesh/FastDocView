@@ -7867,32 +7867,42 @@ Ways to ask again: `scripts/make-page-count-slices.py <docx> <folder> first:coun
 --file <folder>/slices` (every line, for short documents) and `scripts/word-page-starts-probe.ps1` (page starts, long ones). Not checked: LibreOffice on the whole document (no result after 20 minutes),
 the other documents, the app itself on this one, what each cause makes of the 158 pages with the document's own fonts.
 
-## Framed paragraphs in headers and footers (2026-12-28; .docx)
+## Framed paragraphs in headers and footers (2026-12-28; .docx, .doc, .rtf)
 
 A paragraph with `w:framePr` and no drop cap (a page number, mostly) took a line of its own, and every page's body began that much lower: 86-87 pages of the 4,515 above. Now it stands at its place.
-`WordParagraphFrame` holds what the frame says, `StoryLayout` turns it into the `WordPictureLayout` every object has, and `DocxBlockHtmlRenderer.FindStoryFrames` opens and closes a text box
-(`WordPictureHtml.OpenTextBox`) around its paragraphs. Nothing new in the Pages view: a header's floats and `placeStoryObjects` were there.
+`WordParagraphFrame` holds what the frame says (.docx `DocxStyleCascade.FrameOf`; .doc `DocBinaryPropertyModifiers.ApplyParagraphSprms`; .rtf `RtfBlockHtmlRenderer.FrameOf`, from the parser's
+state) and `OfStory` tells for all three which paragraphs stand in one frame and what opens it. Nothing new in the Pages view: a header's floats and `placeStoryObjects` were there.
 
-| | Word 16 (116 documents, scripts/make-frame-cases.py, word-frame-probe.ps1) | LibreOffice | ours |
+| | Word 16 (scripts/make-frame-cases.py; word-frame-probe.ps1, word-frame-formats-probe.ps1) | LibreOffice, read | ours |
 |---|---|---|---|
+| Text beside it in a header | goes round it in compatibility mode 15 only; in modes 14, 12, 11, none, .doc and .rtf it keeps its whole width and runs under the frame | the same: txtfly.cxx `SwTextFly::InitAnchoredObjList`, `bWordCompatibility` (there: the paragraph it is anchored to alone) | as Word |
 | Height of the header | its paragraphs; a frame counts for nothing | the same: hffrm.cxx `SwHeadFootFrame::FormatSize` | the same, but for a frame that hangs lower than the text (below) |
-| Text beside it in a header | goes round it, in every paragraph | 24.2.7 as run: text drawn over it. Master, read: the paragraph it is anchored to alone, compatibility mode 15 (txtfly.cxx `SwTextFly::InitAnchoredObjList`) | as Word at the left and right |
+| A frame that is the story's last block | keeps its place, no empty line after it | - | as Word |
 | No width said | as wide as its text; the column with two paragraphs or more | the same: fly.cxx `lcl_CalcAutoWidth` | the same |
 | Paragraphs one after another | one frame when all their properties are the same | the same: DomainMapper_Impl.cxx `finishParagraph` | the same |
-| A place and an alignment on one axis | the place | the later one: DomainMapper.cxx `LN_CT_FramePr_x`, `_xAlign` | the place |
-| No origin across the page's height | the margin | the text, when no place or 0 is said: DomainMapper_Impl.cxx `MakeFrameProperties` | the margin |
+| A place and an alignment on one axis | the place | OTHERWISE: the later one (DomainMapper.cxx `LN_CT_FramePr_x`, `_xAlign`) | the place: it is what the file says, so Word's |
+| No origin across the page's height | mode 15: the margin; older files: the text when no place is given, else the margin | OTHERWISE: the text, when no place or 0 is said (DomainMapper_Impl.cxx `MakeFrameProperties`); .doc as Word (ww8par6.cxx `WW8FlyPara::Read`) | data again, so Word's |
 | At the right of the page | beside the text, in the margin | .doc: the same (ww8par6.cxx `WW8SwFlyPara`); .docx: at the paper's edge | as Word |
-| `inline`; a frame in a table cell | an ordinary paragraph (inline; the cell not asked) | the same: DomainMapper.cxx, DomainMapper_Impl.cxx `CheckUnregisteredFrameConversion` | the same |
+| `inside`, `outside` | change sides on every even page, mirrored margins or not | not checked | as Word where text does not go round the frame; else below |
+| Lines at its sides | hang out of it, its text at its place; text beside it 1.5 pt from the line | inside its width | as Word |
+| Text running down or up (`w:textDirection`, sprmPFrameTextFlow, \frmtxtbrl ...) | in a frame only | .docx: DomainMapper.cxx `LN_CT_PPrBase_textDirection`; .doc: not read (ww8par6.cxx, `PFrameTextFlow` without a function) | as Word in all three |
+| `inline`; a frame in a table cell | an ordinary paragraph (a frame in a table's first cell: Word moves the whole table there) | an ordinary paragraph: DomainMapper_Impl.cxx `CheckUnregisteredFrameConversion` | an ordinary paragraph |
 | A style's frame | counts; the paragraph's own values go over it | read so; 24.2.7 as run: at the left on a line of its own | as Word |
 
-Not as Word, told one by one in paged-view/playwright/frames-differ.json (10 of the 70 header and footer cases; the 60 others stand within 0.8 pt in place, the body too):
-- A frame centred or inside the line, or placed on the page: CSS has text at one side of an object only, so it stands out of the text's flow and takes no room. Text long enough to reach it runs under it.
-  Of 39 test files with a frame in a header or footer (dor-hamelaktim-shabbat.docx apart) none has such text on its first 8 pages.
+Not as Word, told one by one in paged-view/playwright/frames-differ.json (42 of 208 .docx cases, 6 of 82 .doc and of .rtf; the others stand within 0.8 pt, the body too):
+- Mode 15, a frame centred or inside the line, or placed on the page over the text: CSS has text at one side of an object only, so it takes no room and long text runs under it.
 - A frame that hangs below the header's text: Word lets the body begin beside it, here the body begins under it. The same place when the frame is as wide as the column.
-- A paragraph's lines at its sides stand inside its width, as in LibreOffice; Word's hang out by their distance.
-- `inside` / `outside` are left / right as on an odd page (what Word does on even ones was not asked).
-Measured on two slices of the document above (0:360 and 44500:612 lines, one font): the same lines on the same pages as with the frame taken out, the body at 45.6 pt (Word 45.75).
+- Mode 15, `inside` / `outside` with text beside: a float keeps the side of odd pages (the Pages view would have to change it per page).
+- Turned text without a height: Word makes the frame about 25 pt high, breaks its words and cuts them off; here it is as long as its text. Upward text needs Chromium 132 (`sideways-lr`, as in table cells).
 
-Cost: a story is drawn whole and once; finding its frames looks at each of its paragraphs once more.
-Checks: `--frames` (the boxes); paged-view/playwright/framesCheck.mjs (the places against Word's, and a page number that grows; `Pages view checks`, floats job).
-Open: frames in the body (they stay ordinary paragraphs; beside them the next block must not be a formatting context of its own), .doc and RTF, tracked changes in a frame, vertical text.
+Text over text in real files (a search for its words and sprms found 234 test files with a frame's properties; 206 open; first 5 pages, in the demo page): 47 draw a frame in a header or footer, and
+text reaches it in two. testOuterShdw.docx: the frame holds a blank only, as in Word's print. forcepoint50-rows-1.doc: turned text in the right margin; on odd pages it stands at a right tab stop,
+which the demo page does not lay out, so its lines are twice as many and reach the table (in Word they stand at the frame's lower end); on even pages it is as in Word.
+Golden page starts (made without the page's tab layout) differ from the app where tabs matter.
+
+Cost: a story is drawn whole and once; finding its frames looks at each of its paragraphs once more. The .rtf index holds 12 bytes more for each different state (FormatVersion 37).
+Checks: `--frames` (the boxes, modes none, 12, 14, 15); paged-view/playwright/framesCheck.mjs (the places against Word's, and a page number that grows; `Pages view checks`, floats job): all .docx
+cases, and 15 of the files Word saved as .doc and .rtf (test-data/word-frames).
+Open: frames in the body (they stay ordinary paragraphs; beside them the next block must not be a formatting context of its own), tracked changes in a frame, tab stops in turned text (the app's
+tab layout was not checked with it).
+

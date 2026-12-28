@@ -279,15 +279,11 @@ public static class WordPictureHtml
     /// </summary>
     /// <param name="className">The box's class ("text-box"; drawn shapes add "word-shape": a positioned box their SVG fills).</param>
     /// <param name="isFrame">A <see cref="WordParagraphFrame"/>: without a width it is as wide as its text, the column at most.</param>
-    public static void OpenTextBox(StringBuilder html, WordPictureLayout layout, WordTextBoxStyle style, string className = "text-box", bool isFrame = false)
+    public static void OpenTextBox(StringBuilder html, WordPictureLayout layout, WordTextBoxStyle style, string className = "text-box")
     {
         var css = new StringBuilder("box-sizing:border-box;overflow-wrap:break-word;");
         if (layout.Wrap == WordPictureWrap.Inline) css.Append("display:inline-block;vertical-align:bottom;");
         if (layout.WidthPt > 0) css.Append("width:").Append(Points(layout.WidthPt)).Append("pt;");
-        // (not fit-content: out of the flow that is the room left beside its place, a letter wide at the margin; its own max-width goes before a page's rule for such objects)
-        else if (isFrame) css.Append("width:max-content;max-width:").Append(Points(layout.ColumnWidthPt)).Append("pt!important;");
-        // the lines above a frame that stands lower keep their width
-        if (isFrame && layout is { Wrap: WordPictureWrap.Square, VerticalOffsetPt: > 0 }) css.Append("shape-outside:inset(").Append(Points(layout.VerticalOffsetPt)).Append("pt 0 0);");
         if (layout.HeightPt > 0) css.Append(style.GrowsWithText ? "min-height:" : "height:").Append(Points(layout.HeightPt)).Append("pt;");
         if (!style.GrowsWithText && layout.HeightPt > 0) css.Append("overflow:hidden;");
         AppendPlacement(css, layout);

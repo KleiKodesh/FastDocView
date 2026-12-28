@@ -68,7 +68,37 @@ public static class DocBinaryPropertyModifiers
                     formatting.DropCapLines = dropCapType is 1 or 2 ? Math.Max(1, grpprl[operandAt] >> 3) : 0;
                     formatting.IsDropCapInMargin = dropCapType == 2;
                     break;
-                case 0x842F: formatting.DropCapDistanceTwips = Math.Max((short)0, BitConverter.ToInt16(grpprl, operandAt)); break;
+                case 0x842F:
+                    formatting.DropCapDistanceTwips = Math.Max((short)0, BitConverter.ToInt16(grpprl, operandAt));
+                    formatting.Frame = (formatting.Frame ?? new()) with { SpaceX = formatting.DropCapDistanceTwips };
+                    break;
+                // a frame (ww8par6.cxx WW8FlyPara::Read, WW8SwFlyPara): sprmPWr, sprmPPc, sprmPWHeightAbs, sprmPDxaAbs, sprmPDyaAbs, sprmPDxaWidth, sprmPDyaFromText
+                case 0x2423:
+                    formatting.Frame = (formatting.Frame ?? new()) with { Wrap = grpprl[operandAt] switch { 1 => "notBeside", 2 => "around", 3 => "none", 4 => "tight", 5 => "through", _ => "auto" } };
+                    break;
+                case 0x443A:                                                                    // sprmPFrameTextFlow
+                    formatting.FrameTextDirection = BitConverter.ToUInt16(grpprl, operandAt) switch { 1 => "tbRl", 3 => "btLr", 5 => "tbRlV", 7 => "tbLrV", _ => null };
+                    break;
+                case 0x261B:
+                    int across = grpprl[operandAt] >> 6, down = grpprl[operandAt] >> 4 & 3;
+                    formatting.Frame = (formatting.Frame ?? new()) with { OriginX = across switch { 0 => "text", 1 => "margin", _ => "page" }, OriginY = down switch { 0 => "margin", 1 => "page", _ => "text" } };
+                    break;
+                case 0x442B:
+                    int height = BitConverter.ToUInt16(grpprl, operandAt);                       // the high bit: at least
+                    formatting.Frame = (formatting.Frame ?? new()) with { Height = height & 0x7FFF, IsHeightExact = height is > 0 and < 0x8000 };
+                    break;
+                case 0x8418:
+                    short x = BitConverter.ToInt16(grpprl, operandAt);
+                    string? alignX = x switch { 0 => "left", -4 => "center", -8 => "right", -12 => "inside", -16 => "outside", _ => null };
+                    formatting.Frame = (formatting.Frame ?? new()) with { X = alignX is null ? x : null, AlignX = alignX };
+                    break;
+                case 0x8419:
+                    short y = BitConverter.ToInt16(grpprl, operandAt);                           // 0: in line with the text
+                    string? alignY = y switch { -4 => "top", -8 => "center", -12 => "bottom", -16 => "inside", -20 => "outside", _ => null };
+                    formatting.Frame = (formatting.Frame ?? new()) with { Y = alignY is null && y != 0 ? y : null, AlignY = alignY };
+                    break;
+                case 0x841A: formatting.Frame = (formatting.Frame ?? new()) with { Width = BitConverter.ToInt16(grpprl, operandAt) is > 10 and var width ? width : 0 }; break;
+                case 0x842E: formatting.Frame = (formatting.Frame ?? new()) with { SpaceY = Math.Max((short)0, BitConverter.ToInt16(grpprl, operandAt)) }; break;
                 case 0x246D: formatting.IsContextualSpacing = grpprl[operandAt] != 0; break;                     // sprmPFContextualSpacing (sprmids.hxx)
                 case 0xC64D: formatting.ShadingHex = ShadingBackground(grpprl, operandAt + 4, operandLength); break;      // SHDOperand: cvFore then cvBack
                 case 0x442D: formatting.ShadingHex = Shading80Background(BitConverter.ToUInt16(grpprl, operandAt)); break;

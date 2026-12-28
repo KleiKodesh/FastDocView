@@ -73,11 +73,13 @@ RELS = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/rel
 STYLES = f'<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial" w:eastAsia="Arial"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:customStyle="1" w:styleId="Framed"><w:name w:val="Framed"/><w:pPr><w:framePr w:wrap="around" w:vAnchor="text" w:hAnchor="margin" w:xAlign="right" w:y="1"/></w:pPr></w:style></w:styles>'
 SETTINGS = f'<w:settings {W}><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>'
 HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-def write(path, content, where, rtl=False):
+def write(path, content, where, rtl=False, mode=15, settings='', pages=1, top=1000):
     part = {'header': 'hdr', 'footer': 'ftr'}.get(where)
     ref = f'<w:{where}Reference w:type="default" r:id="rId9"/>' if part else ''
-    sect = f'<w:sectPr>{ref}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="{2000 if rtl else 1440}" w:bottom="1000" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>{"<w:bidi/>" if rtl else ""}</w:sectPr>'
-    parts = {'word/styles.xml': STYLES, 'word/settings.xml': SETTINGS, 'word/document.xml': f'<w:document {W}><w:body>{p("BODY starts here") + p("BODY second") if part else content}{sect}</w:body></w:document>'}
+    sect = f'<w:sectPr>{ref}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="{top}" w:right="{2000 if rtl else 1440}" w:bottom="{top}" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>{"<w:bidi/>" if rtl else ""}</w:sectPr>'
+    setting = SETTINGS.replace('<w:compat>', settings + '<w:compat>')
+    setting = setting.replace('w:val="15"', f'w:val="{mode}"') if mode else re.sub('<w:compat>.*</w:compat>', '', setting)
+    parts = {'word/styles.xml': STYLES, 'word/settings.xml': setting, 'word/document.xml': f'<w:document {W}><w:body>{(p("BODY starts here") + p("BODY second")) * pages if part else content}{sect}</w:body></w:document>'}
     rels = ''.join(f'<Relationship Id="rId{i}" Type="{R}/{k}" Target="{k}.xml"/>' for i, k in enumerate(('styles', 'settings'), 1))
     extra = ''
     if part:
@@ -97,3 +99,47 @@ for name, content in body.items(): write(os.path.join(sys.argv[1], f'b-{name}.do
 for name in ('around', 'around-right', 'around-center', 'around-inside', 'x-text', 'x-outside', 'page-high', 'page-right', 'same-three', 'not-beside'):     # a right-to-left section, its margins of two sizes
     write(os.path.join(sys.argv[1], f'r-{name}.docx'), story[name], 'header', rtl=True)
     write(os.path.join(sys.argv[1], f'rb-{name}.docx'), rtl_paragraphs(story[name]), 'header', rtl=True)
+BORDERS = {f'{sz}-{space}': BOX.replace('w:sz="8" w:space="4"', f'w:sz="{sz}" w:space="{space}"') for sz, space in ((4, 0), (4, 1), (8, 0), (8, 1), (8, 10), (24, 4), (48, 4))}
+more = {f'box-{k}': f('FRAME1', AROUND, v) + p('text line') + p() for k, v in BORDERS.items()}
+more.update({
+ 'box-right': f('FRAME1', AROUND + ' xAlign="right"', BOX) + p('text line', '<w:jc w:val="right"/>') + p(),
+ 'box-center': f('FRAME1', AROUND + ' xAlign="center"', BOX) + p('text line') + p(),
+ 'box-x': f('FRAME1', 'wrap="around" vAnchor="text" hAnchor="text" x="6000" y="1"', BOX) + p('text line') + p(),
+ 'box-page': f('FRAME1', 'wrap="around" vAnchor="page" hAnchor="page" x="3000" y="400"', BOX) + p('text line') + p(),
+ 'last-page': p('text line') + f('FRAME1', 'wrap="around" vAnchor="page" hAnchor="page" x="3000" y="4000"'),
+ 'last-bottom': p('text line') + f('FRAME1', 'wrap="around" vAnchor="margin" hAnchor="margin" xAlign="center" yAlign="bottom"'),
+ 'last-margin': p('text line') + f('FRAME1', 'wrap="around" hAnchor="margin" xAlign="right" y="3000"'),
+ 'last-right': p('text line') + f('FRAME1', AROUND + ' xAlign="right"'),
+ 'last-lower': p('text line') + f('FRAME1', 'wrap="around" vAnchor="text" hAnchor="margin" y="600"'),
+ 'last-x': p('text line') + f('FRAME1', 'wrap="around" vAnchor="text" hAnchor="margin" x="3000" y="1"'),
+ 'only-page': f('FRAME1', 'wrap="around" vAnchor="page" hAnchor="page" x="3000" y="4000"'),
+ 'only-right': f('FRAME1', AROUND + ' xAlign="right"'),
+ 'x-outside-more': f('FRAME1', 'wrap="around" vAnchor="text" hAnchor="margin" x="-300" y="1"') + p(LONG),
+ 'in-cell': '<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="6000" w:type="dxa"/></w:tcPr>' + f('FRAME1', AROUND + ' xAlign="right"') + p('text cell') + '</w:tc></w:tr></w:tbl>' + p('after'),
+ 'in-cell-page': '<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="6000" w:type="dxa"/></w:tcPr>' + f('FRAME1', 'wrap="around" vAnchor="page" hAnchor="page" x="3000" y="4000"') + p('text cell') + '</w:tc></w:tr></w:tbl>' + p('after'),
+ 'before-table': f('FRAME1', AROUND) + '<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>' + p('text cell') + '</w:tc></w:tr></w:tbl>' + p(),
+})
+for name, content in more.items(): write(os.path.join(sys.argv[1], f'h-{name}.docx'), content, 'header')
+for mode in (0, 11, 12, 14):     # Word's older modes: a header's text does not go round a frame
+    for name in ('around', 'around-right', 'around-center', 'around-long', 'around-x', 'same-three', 'lower', 'not-beside', 'wrap-none', 'page-in-text', 'anchor-missing', 'only', 'boxed') if mode != 12 else ('around', 'same-three'):
+        write(os.path.join(sys.argv[1], f'm{mode}-{name}.docx'), story[name], 'header', mode=mode)
+for name in ('around-inside', 'around-outside'):      # on odd and even pages (e-: plain, em-: mirrored margins, ee-: headers of their own for even pages)
+    page_inside = f('FRAME1', 'wrap="around" vAnchor="text" hAnchor="page" y="1" xAlign="' + name[7:] + '"') + p('text line') + p()
+    for kind, settings in (('e', ''), ('em', '<w:mirrorMargins/>')):
+        write(os.path.join(sys.argv[1], f'{kind}-{name}.docx'), story[name], 'header', settings=settings, pages=80)
+        write(os.path.join(sys.argv[1], f'{kind}-{name}-page.docx'), page_inside, 'header', settings=settings, pages=80)
+more.update({'box-space': f('FRAME1', AROUND + ' hSpace="400"', BOX) + p('text line') + p(), 'box-little-space': f('FRAME1', AROUND + ' hSpace="60"', BOX) + p('text line') + p(), 'empty': p()})
+write(os.path.join(sys.argv[1], 'h-box-space.docx'), more['box-space'], 'header')
+write(os.path.join(sys.argv[1], 'h-box-little-space.docx'), more['box-little-space'], 'header')
+for mode in (14, 15):     # the header or footer reaches past the page's own margin (t-, u-): how high a story with a frame at its end is
+    for name in ('only', 'only-left', 'only-right', 'only-page', 'last-right', 'last-page', 'around', 'empty', 'around-only-empty'):
+        for where in ('header', 'footer'):
+            write(os.path.join(sys.argv[1], f'{"t" if where == "header" else "u"}{mode}-{name}.docx'), {**story, **more}[name], where, mode=mode, top=400)
+for name in ('around', 'around-right', 'same-three', 'not-beside'): write(os.path.join(sys.argv[1], f'fm14-{name}.docx'), story[name], 'footer', mode=14)
+for name in ('around-inside', 'around-outside'): write(os.path.join(sys.argv[1], f'e14-{name}.docx'), story[name], 'header', mode=14, pages=80)
+for name, direction, attributes in (('down', 'tbRl', ''), ('up', 'btLr', ''), ('down-turned', 'tbRlV', ''), ('down-left', 'tbLrV', ''), ('across', 'lrTbV', ''),      # the text of a frame runs down or up (w:textDirection)
+                                    ('down-wide', 'tbRl', ' w="1000"'), ('up-wide', 'btLr', ' w="1000"'), ('down-high', 'tbRl', ' w="1000" h="2000" hRule="exact"'), ('up-high', 'btLr', ' w="1000" h="2000" hRule="exact"'), ('down-least', 'tbRl', ' h="600"')):
+    frames = ''.join(f(word, 'wrap="around" vAnchor="page" hAnchor="page" x="3000" y="4000"' + attributes, f'<w:textDirection w:val="{direction}"/>') for word in ('FRAME1', 'FRAME2'))
+    write(os.path.join(sys.argv[1], f'v-{name}.docx'), frames + p('text line') + p(), 'header')
+write(os.path.join(sys.argv[1], 'v-in-text.docx'), f('FRAME1', AROUND + ' xAlign="right"', '<w:textDirection w:val="tbRl"/>') + p('text line') + p(), 'header')
+write(os.path.join(sys.argv[1], 'v-no-frame.docx'), p('FRAME1', '<w:textDirection w:val="tbRl"/>') + p('text line') + p(), 'header')
