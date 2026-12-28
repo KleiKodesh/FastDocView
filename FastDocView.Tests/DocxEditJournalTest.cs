@@ -522,7 +522,10 @@ public static class DocxEditJournalTest
             document.KeepOriginal();
             using (new FileStream(Directory.GetFiles(journals, "*.original.docx")[0], FileMode.Open, FileAccess.Read, FileShare.Read))
                 document.SaveEdits();
-            TestReport.Check(Kept() == 1 && !File.Exists(journalPath), $"{kind}: a save succeeds while another program holds the original");
+            // Windows does not delete a file held so (it is left for the next delete); Linux does, held or not
+            bool isLeft = OperatingSystem.IsWindows();
+            TestReport.Check(Kept() == (isLeft ? 1 : 0) && !File.Exists(journalPath),
+                $"{kind}: a save succeeds while another program holds the original ({(isLeft ? "left there" : "deleted all the same: not Windows, so the case itself is not checked here")})");
         }
         using (DocxWindowedDocument document = Open(path, policy))
         {
