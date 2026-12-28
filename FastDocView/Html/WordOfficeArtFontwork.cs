@@ -3,14 +3,15 @@ using System.Text;
 
 namespace FastDocView.Html;
 
-/// <summary>One line of text-effect (WordArt / Fontwork) text set on a path: SVG path data in the shape's points, the font size, and the text.</summary>
+/// <summary>One line of text-effect (WordArt / Fontwork) text set on a path: SVG path data in the shape's points (the text area's own path, the same for all its lines), the font size, and the text.</summary>
 public sealed record WordShapeTextOnPath(string PathData, double PathLength, double FontSizePt, string Text)
 {
     /// <summary>Single-line mode: the line height before LibreOffice's fit factor (the page multiplies it by min(outline length / text width)).</summary>
     public double LineHeightPt { get; init; }
-    /// <summary>Paired mode: the upper and lower outlines (SVG path data) the glyphs are bent between, and this line's band (index of count).</summary>
+    /// <summary>Paired mode: the upper and lower outlines (SVG path data) the glyphs are bent between.</summary>
     public string? UpperData { get; init; }
     public string? LowerData { get; init; }
+    /// <summary>The line's place among the lines of its text area.</summary>
     public int LineIndex { get; init; }
     public int LineCount { get; init; } = 1;
 }
@@ -28,7 +29,8 @@ public sealed record WordShapeTextOnPath(string PathData, double PathLength, dou
 ///   for a pair the mean of both lengths) - SVG textLength with lengthAdjust="spacingAndGlyphs";
 /// - single-line mode: each glyph turned with the outline at its place, its centre on the outline (FitTextOutlinesToShapeOutlines
 ///   :756-1015: rotate about the glyph centre, move the paragraph's centre onto the curve) - textPath with a central baseline;
-///   several lines in one area go on outlines moved along the normals by the line's distance from the area's centre (:806-900);
+///   several lines in one area go on outlines moved along the normals by the line's distance from the area's centre (:806-900,
+///   the page's fontwork.ts; without it they are moved from the one outline);
 /// - pairs: every glyph point is placed between the two outlines at the same fraction of their lengths (:1020-1080). SVG cannot
 ///   bend a glyph's own shape without its outline, which an HTML writer does not have: the text runs along the curve halfway
 ///   between the pair (the same fraction-by-length rule), its size the mean gap between them - glyphs follow the path but keep
@@ -36,7 +38,8 @@ public sealed record WordShapeTextOnPath(string PathData, double PathLength, dou
 /// </summary>
 public static class WordOfficeArtFontwork
 {
-    public static List<WordShapeTextOnPath> Layout(List<WordShapePath> geometry, string text, double height)
+    /// <param name="followsPath">Each outline carries lines of its own, also in a shape of paired ones (Word: fitshape="f").</param>
+    public static List<WordShapeTextOnPath> Layout(List<WordShapePath> geometry, string text, double height, bool followsPath = false)
     {
         var outlines = new List<List<(double X, double Y)>>();
         foreach (WordShapePath path in geometry)
@@ -45,7 +48,7 @@ public static class WordOfficeArtFontwork
                 if (Flatten(subpath) is { Count: > 1 } points) outlines.Add(points);
         var result = new List<WordShapeTextOnPath>();
         if (outlines.Count == 0 || text.Length == 0) return result;
-        bool singleLine = (outlines.Count & 1) == 1;
+        bool singleLine = followsPath || (outlines.Count & 1) == 1;
         int areas = singleLine ? outlines.Count : outlines.Count / 2;
         string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Replace('\v', '\n').Split('\n');
         int maxPerArea = (lines.Length - 1) / areas + 1;
@@ -68,10 +71,7 @@ public static class WordOfficeArtFontwork
             }
             for (int i = 0; i < count; i++)
             {
-                // the line's distance from the area's centre, along the outline's normals (centred lines: 0 for one line)
-                double offset = (i - (count - 1) / 2.0) * fontSize;
-                List<(double X, double Y)> line = offset == 0 ? curve : Offset(curve, offset);
-                result.Add(new WordShapeTextOnPath(PathData(line), Length(line), fontSize, lines[next + i])
+                result.Add(new WordShapeTextOnPath(PathData(curve), Length(curve), fontSize, lines[next + i])
                 {
                     LineHeightPt = lineHeight, UpperData = upperData, LowerData = lowerData, LineIndex = i, LineCount = count,
                 });
@@ -150,21 +150,6 @@ public static class WordOfficeArtFontwork
         return sum / 17;
     }
 
-    /// <summary>The outline moved along its normals (the neighbouring points' direction turned by 90 degrees, :826-847).</summary>
-    private static List<(double X, double Y)> Offset(List<(double X, double Y)> points, double distance)
-    {
-        var moved = new List<(double X, double Y)>(points.Count);
-        for (int i = 0; i < points.Count; i++)
-        {
-            (double ax, double ay) = points[i == 0 ? i : i - 1];
-            (double bx, double by) = points[i == points.Count - 1 ? i : i + 1];
-            double dx = bx - ax, dy = by - ay, length = Math.Sqrt(dx * dx + dy * dy);
-            (double nx, double ny) = length > 0 ? (-dy / length, dx / length) : (0, 0);
-            moved.Add((points[i].X + nx * distance, points[i].Y + ny * distance));
-        }
-        return moved;
-    }
-
     private static string PathData(List<(double X, double Y)> points)
     {
         var d = new StringBuilder();
@@ -175,15 +160,43 @@ public static class WordOfficeArtFontwork
 
     internal static string N(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// The fit OfficeArt properties tell (gtextFStretch, gtextFShrinkFit; null = not in the file). Word writes no gtextFStretch where it is its shape type's own: a
+    /// preset text effect (types 136 - 175) is stretched, any other shape is not (word-stamp-formats-probe.ps1: inline text effects are saved as type 100).
+    /// </summary>
+    public static WordTextEffectFit Fit(int shapeType, bool? isStretched, bool? isTrimmed)
+        => !(isStretched ?? shapeType is >= 136 and <= 175) ? WordTextEffectFit.OnPath : isTrimmed == true ? WordTextEffectFit.Ink : WordTextEffectFit.Font;
+
     /// <summary>Turns <paramref name="shape"/> (its geometry evaluated) into its text effect: the text on the outlines, filled with the
     /// shape's fill (a gradient / pattern paint too), the outline itself not drawn (EnhancedCustomShapeEngine.cxx:236-262).</summary>
-    public static void Apply(WordShape shape, string text, string? font, int align = 1)
+    /// <param name="fit">How the text fills the shape (<see cref="WordTextEffectFit"/>).</param>
+    /// <param name="hasShapeLine">The shape's line goes round the letters: LibreOffice gives the path object made of them the shape's
+    /// attributes (EnhancedCustomShapeFontWork.cxx CreateSdrObjectFromParagraphOutlines), Word draws it so too.</param>
+    public static void Apply(WordShape shape, string text, string? font, int align = 1, WordTextEffectFit fit = WordTextEffectFit.Ink, bool hasShapeLine = true)
     {
         shape.TextOnPathAlign = align;
-        shape.TextOnPaths = Layout(shape.Paths ?? [], text, shape.Height);
+        shape.IsTextOnPathByFont = fit != WordTextEffectFit.Ink;
+        shape.TextOnPaths = Layout(shape.Paths ?? [], text, shape.Height, fit == WordTextEffectFit.OnPath);
         shape.TextOnPathFont = font;
         shape.TextOnPathColor = shape.FillPaint ?? shape.FillColor ?? "#000000";
+        if (hasShapeLine && shape.LineColor is { } line) { shape.TextOnPathStroke = line; shape.TextOnPathStrokeWidth = shape.LineWidthPt; }
         shape.Geometry = WordShapeGeometry.Path;
         shape.Paths = [];
     }
+}
+
+/// <summary>What of a text effect's text fills its shape. The file says it: VML v:textpath trim and fitshape, OfficeArt gtextFShrinkFit and
+/// gtextFStretch (what Word writes for the two in .doc and .rtf: scripts/word-stamp-formats-probe.ps1, 2026-12-28).</summary>
+public enum WordTextEffectFit
+{
+    /// <summary>The letters themselves, from their highest point to their lowest (trim="t"; LibreOffice's Fontwork everywhere).</summary>
+    Ink,
+    /// <summary>
+    /// The font's em (Word without trim): from one em less the descent above the first baseline to the descent below the last, the lines a font line
+    /// height apart, as wide as the text runs on. Measured in Word's prints (2026-12-28: Arial Black, Arial; one to three lines, a curved shape). LibreOffice instead
+    /// makes the shape as high as the text's own proportions ask (oox vmlformatting.cxx TextpathModel::pushToPropMap); the size in the file is kept here, as in Word.
+    /// </summary>
+    Font,
+    /// <summary>Not stretched to the shape: each outline carries its share of the lines, in the font's proportions, their em centred on it (Word, fitshape="f").</summary>
+    OnPath,
 }

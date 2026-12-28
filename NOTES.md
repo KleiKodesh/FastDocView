@@ -2266,8 +2266,7 @@ EnhancedCustomShapeGeometry.cxx (default filling / stroking tables :6155-6213); 
   (binary segment encoding msdffimp.cxx:2267-2390, binary angle-ellipse rule).
 - **WordArt**: .doc gtextUNICODE / gtextFont / gtextSize (complex strings) and RTF gtext* are the shape's text, centred in
   its font and size, searched once; with the text-effect bit (.doc gtext booleans 0x4000, RTF fGtext) the outline is not drawn
-  and the text takes the fill colour (LibreOffice renders Fontwork instead of the outline). Fontwork's path warping (arches,
-  waves) is not drawn: the text sits straight in the box.
+  and the text takes the fill colour (LibreOffice renders Fontwork instead of the outline). Its layout: "Text effects on their outlines" below.
 - Checks: RtfShapesFidelityTest blocks 8-9; DocBinaryShapesFidelityTest (the RTF fixture and a Fontwork .fodt saved as .doc
   by LibreOffice).
 - **Tables inside text boxes** (both formats): .doc text-box story paragraphs in a table are grouped up to their row-end mark
@@ -2299,29 +2298,32 @@ EnhancedCustomShapeGeometry.cxx (default filling / stroking tables :6155-6213); 
   to the outline length (SVG textLength, lengthAdjust spacingAndGlyphs). Single-line: SVG textPath turns every glyph along the
   outline with its centre on it (several lines: the outline moved along its normals). Pairs: the text runs halfway between the
   two outlines (fraction-by-length), sized to their mean gap.
-- Known differences from LibreOffice, both because an HTML writer has no glyph outlines or advance widths: in pair mode the
-  glyph shapes are not bent between the two curves (they follow the curve), and in single-line mode the line height is not
-  multiplied by LibreOffice's fit factor (path length / text width at that height).
 - The text-effect shape draws only its text, filled with its fill (gradients too); the outline is not drawn. Search unchanged
   (.doc gtextUNICODE and RTF gtext text are still fed once).
-- `.docx`: VML WordArt (v:textpath on the same MSO shape types) and DrawingML prstTxWarp are not read by the .docx reader yet; the
-  shared `WordOfficeArtGeometry.Preset` + `WordOfficeArtFontwork.Apply` take an MSO type, its adjust values and the string.
-- **2026-11-04, the page finishes Fontwork with the browser's font metrics** (KitveiHakodesh vue-frontend
-  `features/fast-doc-view/fastDocViewFontwork.ts`, directive on the block HTML): the single-outline fit factor is applied with
-  measured text widths (SVG getComputedTextLength), as LibreOffice's CalculateHorizontalScalingFactor / GetFontWorkOutline do,
-  then the line is placed per gtextAlign (msdffimp.cxx:4466-4478); paired outlines are bent as FitTextOutlinesToShapeOutlines
-  does - the mapping is linear in fy for each fx, so the text is drawn once into a canvas and copied column by column (one
-  device pixel wide) between the two curves; the bent image replaces the paint, the text stays (transparent) for selection.
-  The writer marks each line with data-fontwork-* attributes (`WordShapeHtml.AppendTextOnPaths`); without the page's script the
-  midline layout above remains. Live check: `vue-demo/playwright/fontworkCheck.mjs`.
-- **2026-11-04, bent text keeps its paint and stays sharp**: the page bends a white coverage mask and paints a rectangle with
-  the text's own fill through it (a gradient / pattern paint is kept, as Fontwork fills its outlines with the shape's fill);
-  it bends again when the page zoom or the device pixel ratio changes. Fixture: `fidelity-v1-fontwork-curved.fodt` (inflate
-  with a gradient, wave) saved as .doc by LibreOffice (DocBinaryShapesFidelityTest); live:
-  `vue-demo/playwright/fontworkCheck.mjs <rtf fixture> <curved .doc>` (curved bending, gradient paint, pixel ratio 1 -> 2, Ctrl + =).
+- **2026-12-28, the page finishes text effects with the browser's font metrics: paged-view/src/fontwork.ts** (`layoutFontwork`, used by the Pages view's and the app's other view; it was
+  the app's fastDocViewFontwork.ts, which bent a picture of the text and had no line round the letters). The writer marks each line with data-fontwork-* attributes
+  (`WordShapeHtml.AppendTextOnPaths`); without the script the midline layout above remains. As EnhancedCustomShapeFontWork.cxx: the lines of a text area are set together at one size, aligned
+  within the widest, and every point of their letters goes between the two outlines (`GetTextAreaOutline`, `FitTextOutlinesToShapeOutlines`); all letters are one path with the shape's fill and
+  line (`CreateSdrObjectFromParagraphOutlines`). A browser gives no glyph outlines, so the lines are drawn once in a canvas of at most 200,000 pixels and their edges followed (marching
+  squares, a part of a pixel exact). Sharp at every zoom, so nothing is done again on zoom or on another screen.
+- **What fills the shape** (`WordTextEffectFit`; all measured in Word's prints, scripts/word-stamp-probe.ps1 and word-stamp-formats-probe.ps1):
+
+| In the file | Word | LibreOffice | Here |
+|---|---|---|---|
+| `trim="t"`, gtextFShrinkFit 1; DrawingML and ODF always | the letters fill the shape; lines a font line height apart | the letters fill it; lines one em apart (`GetTextAreaOutline`, nSingleLineHeight) | as LibreOffice |
+| no trim | the font's em fills it: one em less the descent above the first baseline to the descent below the last, as wide as the text runs on | the shape is made as high as the text's proportions ask (vmlformatting.cxx `TextpathModel::pushToPropMap`) | as Word: the size in the file stays |
+| `fitshape="f"`, gtextFStretch 0 | not stretched: the lines are shared out over the outlines, their em centred on them, at the one size at which the widest fills its outline | not read: as above | as Word |
+| gtextFStretch left out | the shape type's own: on for types 136 - 175, off for others (Word saves an inline text effect as type 100) | not read | as Word |
+| a narrower line | centred | VML: at the left (24.2.7 as run) | centred |
+
+- Not drawn as Word: an arch in the text that Word saved as .doc or .rtf comes as a shape of its own whose angles are formulas, and the whole ellipse is drawn; LibreOffice 24.2.7 draws
+  it so too. An inline text effect in .rtf is a metafile there, shown as a missing picture (LibreOffice shows nothing). Bold and italic of `v:textpath` are not read, nor by LibreOffice.
+- Work: once for each shape put in a page or read in the continuous view, by its own letters (about 5 ms between two outlines, 0.2 ms on a path); nothing on scrolling or zooming.
+- Checks: `--fidelity` (DocxWordArtFidelityTest, DocBinaryShapesFidelityTest with `fidelity-v1-fontwork-curved.fodt`, RtfShapesFidelityTest); paged-view/playwright/fontworkCheck.mjs on
+  scripts/make-fontwork-cases.py (19 cases against Word's print; `Pages view checks`, floats job).
 - **2026-11-04, the fill spans the text's own bounds**: LibreOffice puts all glyph outlines of a text effect into one path
   object with the shape's fill (EnhancedCustomShapeFontWork.cxx:1096-1130 CreateSdrObjectFromParagraphOutlines), so its
-  gradient spans the text, not the shape's box. The page copies the paint over the union of the bent ink and the single-line
+  gradient spans the text, not the shape's box. The page copies the paint over the union of the letters and the single-line
   text boxes (linear gradients laid out again at their angle, rectangular shades mapped, patterns keep their tile); live check
   on the inflate fixture (its gradient runs from the ink's top to its bottom).
 

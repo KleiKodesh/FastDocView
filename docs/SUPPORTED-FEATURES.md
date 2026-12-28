@@ -345,7 +345,7 @@ not indexed yet shows nothing and the block is fetched again once the index is c
 | VML shapes | yes | n.a. | n.a. | n.a. | n.a. | yes (19c) |
 | Groups, drawing canvas | yes | yes (20) | yes (20) | yes | n.a. | n.a. |
 | Text boxes (linked chains shown in the first box) | yes | yes (21) | yes (21) | yes | n.a. | n.a. |
-| WordArt / Fontwork (text on outlines) | yes | yes | yes | yes | n.a. | n.a. |
+| WordArt / Fontwork (text on outlines, its line round the letters; trimmed, not trimmed and not stretched as Word) | yes | yes | yes | yes | n.a. | n.a. |
 | Connectors | partial (22) | partial (22) | partial (22) | yes | n.a. | n.a. |
 | 3-D extrusion | yes (23a) | yes (23b) | yes (23b) | yes (23) | n.a. | n.a. |
 
