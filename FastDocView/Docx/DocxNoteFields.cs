@@ -449,14 +449,13 @@ internal sealed class DocxNoteFields
 
     /// <summary>
     /// A block of the body as it is drawn: the fields that are one character of its text, in a paragraph or a cell's, between <see cref="DrawnStart"/> and <see cref="DrawnEnd"/>,
-    /// so that the page counts each as the edits do, whatever it shows. The string itself when there is none.
+    /// so that the page counts each as the edits do, whatever it shows; and what has a place of its own but no length marked (<see cref="DocxRangeContent.ForDrawing"/>). The string itself when there is none.
     /// </summary>
-    public static string ForDrawing(string blockXml, bool isTable) => WithParagraphs(blockXml, isTable, ParagraphForDrawing);
+    public static string ForDrawing(string blockXml, bool isTable) => MayHold(blockXml) || DocxRangeContent.MayHoldItems(blockXml) ? WithParagraphs(blockXml, isTable, ParagraphForDrawing) : blockXml;
 
     /// <summary>Each paragraph of the block an edit can be in as <paramref name="made"/> makes it (itself: nothing to make); the string itself when none is another.</summary>
     private static string WithParagraphs(string blockXml, bool isTable, Func<string, string> made)
     {
-        if (!MayHold(blockXml)) return blockXml;
         if (!isTable) return made(blockXml);
         DocxTableText table;
         try { table = DocxTableText.Read(blockXml); }
@@ -481,7 +480,7 @@ internal sealed class DocxNoteFields
     {
         IReadOnlyList<string?>? texts = null;
         int next = 0;
-        string made = WithParagraphs(blockXml, isTable, paragraphXml =>
+        string made = !MayHold(blockXml) ? blockXml : WithParagraphs(blockXml, isTable, paragraphXml =>
         {
             string stands = paragraphXml;
             if (TakenFrom(ref stands) is not { } fields || !fields._fields.Any(field => field.Shape == FieldShape.Character)) return paragraphXml;
@@ -505,12 +504,15 @@ internal sealed class DocxNoteFields
     private static string ParagraphForDrawing(string paragraphXml)
     {
         string stands = paragraphXml;
-        if (TakenFrom(ref stands) is not { } fields || !fields._fields.Any(IsDrawnApart)) return paragraphXml;
+        DocxNoteFields? fields = TakenFrom(ref stands);
+        string marked = DocxRangeContent.ForDrawing(stands);
+        if (fields?._fields.Any(IsDrawnApart) != true)
+            return ReferenceEquals(marked, stands) ? paragraphXml : fields is null ? marked : fields.Restored([marked])[0];
         string prefix = DocxEditXmlTags.Read(stands)[0].Prefix;
         foreach (Field field in fields._fields)
             if (field.Shape == FieldShape.Character) field.Open = $"<{prefix}{DrawnStart}/>{field.Open}<{prefix}{DrawnEnd}/>";
             else if (IsDrawnApart(field)) (field.Open, field.Close) = ($"<{prefix}{DrawnRangeStart}/>{field.Open}", $"{field.Close}<{prefix}{DrawnEnd}/>");
-        return fields.Restored([stands])[0];
+        return fields.Restored([marked])[0];
     }
 
     private static bool IsDrawnApart(Field field) => field.Shape == FieldShape.Character || field is { Shape: FieldShape.Range, IsLink: false };
@@ -1131,19 +1133,22 @@ internal sealed class DocxNoteFields
 
     /// <summary>
     /// The note's HTML from <paramref name="render"/>, each field that is one character in an element of its own (<see cref="DrawnClass"/>), so
-    /// that the page counts it as the edits do whatever it shows. One whose drawing is not whole elements gets none (the page does not type in that paragraph).
+    /// that the page counts it as the edits do whatever it shows; what has a place of its own but no length marked, as in <see cref="ForDrawing"/>. One whose drawing is not whole elements gets none (the page does not type in that paragraph).
     /// </summary>
     public static string WithDrawnFields(string noteXml, Func<string, string> render)
     {
         var fields = new DocxNoteFields();
         var marked = new StringBuilder();
         int copied = 0;
+        bool hasPlaces = false;
         foreach ((int start, int end) in DocxNoteEditor.ParagraphSpans(noteXml))
         {
-            marked.Append(noteXml, copied, start - copied).Append(fields.Without(noteXml.Substring(start, end - start)));
+            string stands = fields.Without(noteXml.Substring(start, end - start)), drawn = DocxRangeContent.ForDrawing(stands);
+            hasPlaces |= !ReferenceEquals(stands, drawn);
+            marked.Append(noteXml, copied, start - copied).Append(drawn);
             copied = end;
         }
-        if (!fields._fields.Any(field => field.Shape == FieldShape.Character)) return render(noteXml);
+        if (!hasPlaces && !fields._fields.Any(field => field.Shape == FieldShape.Character)) return render(noteXml);
         string prefix = DocxEditXmlTags.Read(noteXml).First(DocxNoteEditor.IsStoryRoot).Prefix;
         string named = Mark;
         while (noteXml.IndexOf(named, StringComparison.Ordinal) >= 0) named += "_";      // never a bookmark of the document
@@ -1164,15 +1169,22 @@ internal sealed class DocxNoteFields
         return html;
     }
 
-    internal static bool IsWholeElements(string html)
+    internal static bool IsWholeElements(string html) => IsWholeElements(html, out _);
+
+    /// <param name="isOne">It is one element, nothing beside it.</param>
+    internal static bool IsWholeElements(string html, out bool isOne)
     {
-        int depth = 0;
+        int depth = 0, elements = 0, lastEnd = 0;
+        isOne = false;
         foreach (Match tag in Regex.Matches(html, "<(?<shut>/)?(?<name>[A-Za-z][\\w-]*)[^<>]*?(?<empty>/)?>", RegexOptions.CultureInvariant))
         {
-            if (tag.Groups["empty"].Success || tag.Groups["name"].Value is "br" or "img" or "wbr" or "input" or "hr") continue;
-            depth += tag.Groups["shut"].Success ? -1 : 1;
-            if (depth < 0) return false;
+            bool isEmpty = tag.Groups["empty"].Success || tag.Groups["name"].Value is "br" or "img" or "wbr" or "input" or "hr";
+            if (!isEmpty && (depth += tag.Groups["shut"].Success ? -1 : 1) < 0) return false;
+            if (depth > 0) continue;
+            elements++;
+            lastEnd = tag.Index + tag.Length;
         }
+        isOne = depth == 0 && elements == 1 && lastEnd == html.Length && html[0] == '<';
         return depth == 0;
     }
 }

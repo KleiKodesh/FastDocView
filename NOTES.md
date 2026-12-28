@@ -7178,7 +7178,18 @@ run 51555239243, while the next shape, a third of it, had the fast one). A bookm
 A picture in the line, a note's mark, a symbol, a hyphen, a ruby, a formula, a content control or a tracked insertion has no letter in the text the offsets count, so several places share one offset.
 `DocxParagraphEdit.PlacesBefore` says which: how many of them there are before the caret, or before the start of the range replaced; `EndPlacesBefore` the same at the range's end. One count for typing, Enter, both
 pastes, deletions, a note, a field and a table put in; `DocxCaret.PlacesBefore` gives it back with an undo or a redo. Not told (null: Find and Replace) = text before all of them, a deletion leaves what is at its edges.
-Design, Word's answers and what is left (the drawn mark, the service, the page): docs/CARET-PLACES-DESIGN.md. The app does not tell it yet.
+Design, Word's answers and what is left (the service, the page): docs/CARET-PLACES-DESIGN.md. The app does not tell it yet.
+
+**In the HTML each of them is marked** (2026-12-28), so that an edited page counts what the edits count: `data-place` last in the tag of the one element drawn, else an element `<fdv-place>` around what is drawn, an empty one for what draws
+nothing. `DocxRangeContent.ForDrawing` marks them in the XML before it is parsed, from the same list `PlacesAt` reads (`Items`, `HasPlace`), so there is no second rule; body, cells, and notes and headers as they are edited. A block without
+any is told from its bytes (`MayBeMarkedForDrawing`) and drawn as it was. What the marks may not do:
+- change what is drawn: taken out by a pattern the HTML is the one drawn without them (2,109 sample files compared, 6,000 random paragraphs in `--caret-places`; the empty line after a last break looks through them, `WordLastLineHtml`);
+- cut a word: the app's censoring reads from tag to tag, so a view that is not edited takes them out first, and so does a copy. **An app that does not must not take this version.**
+- stand in a bare tag: a ruby's `<ruby>` is known by its literal (the app's search marks), so that gets the element around it.
+Something whose drawing is not whole elements (a justified paragraph's last break inside an insertion) gets none, as a field's drawing: the page is not to type in that paragraph.
+Sizes: +0.09% HTML over the sample files, up to +20% in a paragraph with one after every word; drawn in the same time (12.5-14.3 s both, 2,109 files).
+**The Pages view does not know them yet** (`paged-view`): an empty run before a page break is an empty `<span>` to it (`pagedFlow.ts` isEmptyInline), a break is lifted out of `span, a, sup` only (`INLINE_ELEMENTS`). It gets its HTML
+without marks till it counts them.
 
 - How: `DocxPlaceMarks.At` puts one character at the place (two where the paragraph is split, one on each side), the ordinary edit is made beside it, the character is taken out. The work is that paragraph's
   (in a table the row's); where nothing of the kind stands at the offset, no such step is made.

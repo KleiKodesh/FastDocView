@@ -93,7 +93,7 @@ internal static class DocxRangeContent
     internal readonly record struct Mark(int Ordinal, string Key, bool IsStart, Side Side, bool IsKeptInParagraph = false, bool IsOutOfOrder = false);
 
     /// <summary>False: the paragraph surely holds none of these (plain text and notes: a search, no tags read).</summary>
-    private static bool MayHoldItems(string xml) =>
+    internal static bool MayHoldItems(string xml) =>
         xml.IndexOf("noteReference", StringComparison.Ordinal) >= 0 || DocxLinks.MayHold(xml) || Named.IsMatch(xml);
     private static readonly Regex Named = new(@"<(?:[A-Za-z_][\w.-]*:)?(?:drawing|pict|object|AlternateContent|sym|noBreakHyphen|softHyphen|ptab|pgNum|ruby|sdt|smartTag|customXml|dir|bdo|oMath|oMathPara|ins|moveTo|(?:day|month|year)(?:Short|Long))[\s/>]",
         RegexOptions.CultureInvariant);
@@ -187,6 +187,51 @@ internal static class DocxRangeContent
 
     /// <summary>Those with a place of their own at <paramref name="offset"/> of the text (<see cref="Item.HasPlace"/>), in order: what <see cref="DocxParagraphEdit.PlacesBefore"/> counts. The paragraph's fields are out of it, or none is in it.</summary>
     internal static List<Item> PlacesAt(string xml, int offset) => Items(xml).FindAll(item => item.Position == offset && item.HasPlace);
+
+    /// <summary>On the element of each of those in the XML a paragraph is drawn from (never in a document): the renderer puts <see cref="DocxHtml.DocxBlockHtmlRenderer.PlaceAttribute"/> on what it draws of it.</summary>
+    internal const string DrawnAttribute = "fdvDrawnPlace";
+    /// <summary>For tests: drawn without them.</summary>
+    internal static bool IsUnmarkedForTest;
+
+    /// <summary>
+    /// The paragraph as it is drawn: every one with a place of its own marked, so that the page counts them as the edits do, whatever each shows. Itself when it holds none.
+    /// </summary>
+    /// <param name="xml">Its fields are out of it, or none is in it.</param>
+    internal static string ForDrawing(string xml)
+    {
+        if (IsUnmarkedForTest) return xml;
+        List<Item> items = Items(xml);
+        for (int i = items.Count - 1; i >= 0; i--)
+        {
+            if (!items[i].HasPlace) continue;
+            int at = items[i].Start + 1;
+            while (xml[at] is not ('>' or '/' or ' ' or '\t' or '\r' or '\n')) at++;
+            xml = xml.Insert(at, $" {DrawnAttribute}=\"1\"");
+        }
+        return xml;
+    }
+
+    /// <summary>False: the block surely holds none of these, nor a field: it is drawn as it is (<see cref="DocxNoteFields.ForDrawing"/>), told from its bytes, no tags read.</summary>
+    internal static bool MayBeMarkedForDrawing(ReadOnlySpan<byte> block)
+    {
+        for (int at = 0; block.Slice(at).IndexOf((byte)'<') is var open and >= 0;)
+        {
+            at += open + 1;
+            ReadOnlySpan<byte> name = block.Slice(at);
+            int length = 0, prefix = 0;
+            while (length < name.Length && name[length] is not ((byte)'>' or (byte)'/' or (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')) if (name[length++] == ':') prefix = length;
+            name = name.Slice(prefix, length - prefix);
+            if (name.Length < 3) { if (name.Length < 2 || name.SequenceEqual("br"u8)) continue; }
+            else if (name.SequenceEqual("rPr"u8) || name.SequenceEqual("pPr"u8) || name.SequenceEqual("tab"u8)) continue;
+            foreach (byte[] known in MarkedNames) if (name.SequenceEqual(known)) return true;
+        }
+        return false;
+    }
+    private static readonly byte[][] MarkedNames = Array.ConvertAll(
+    [
+        "drawing", "pict", "object", "AlternateContent", "sym", "noBreakHyphen", "softHyphen", "ptab", "pgNum", "ruby", "dayShort", "monthShort", "yearShort", "dayLong", "monthLong", "yearLong",
+        "sdt", "smartTag", "customXml", "dir", "bdo", "oMath", "oMathPara", "ins", "moveTo", "footnoteReference", "endnoteReference", "fldChar", "fldSimple", "hyperlink",
+    ], System.Text.Encoding.ASCII.GetBytes);
 
     /// <summary>The same count of a paragraph as it is, fields in it.</summary>
     internal static int PlaceCount(string paragraphXml, int offset)

@@ -110,11 +110,100 @@ public static class DocxCaretPlacesTest
         foreach (string held in paragraphs) Everywhere(held);
         TestReport.Check(_wrong == 0, $"{_checks} edits at every place of {paragraphs.Count} paragraphs land on the side told ({_wrong} do not)");
         Plain();
+        Drawn(paragraphs);
         Beside();
         Looks();
         InDocument(big: false);
         InDocument(big: true);
         Letter();
+    }
+
+    /// <summary>What the page reads of a drawn paragraph: a letter for each character, '|' for each mark, nothing of what is in one.</summary>
+    private static string ReadOffPage(string html)
+    {
+        var read = new StringBuilder();
+        var open = new Stack<bool>();      // of each element around: whether what is in it is passed over
+        foreach (Match part in Regex.Matches(html, "<(?<shut>/)?(?<name>[a-zA-Z][\\w-]*)(?<rest>[^>]*)>|(?<text>[^<]+)"))
+        {
+            bool isPassed = open.Count > 0 && open.Peek();
+            if (part.Groups["text"].Success) { if (!isPassed) read.Append(System.Net.WebUtility.HtmlDecode(part.Value)); continue; }
+            if (part.Groups["shut"].Success) { open.Pop(); continue; }
+            string rest = part.Groups["rest"].Value;
+            bool isMark = rest.EndsWith(" data-place", StringComparison.Ordinal) || part.Groups["name"].Value == "fdv-place", isField = rest.Contains("class=\"field-object\"");
+            if (!isPassed && isMark) read.Append('|');
+            if (!isPassed && isField) read.Append('f');
+            if (part.Groups["name"].Value is "br" or "img" or "wbr" or "input" or "hr" || rest.EndsWith("/", StringComparison.Ordinal)) continue;
+            open.Push(isPassed || isMark || isField || rest.Contains("word-picture"));
+        }
+        return read.ToString().Trim('\n', '\u200B');
+    }
+
+    /// <summary>The marks taken out as a view that is not edited does, the HTML is the one drawn without them: line breaks too, at the end, in what is marked and before it, and things that draw nothing.</summary>
+    private static void AsWithout(Random random)
+    {
+        string[] pieces =
+        [
+            R("<w:t>a</w:t>"), R("<w:t xml:space=\"preserve\"> </w:t>"), "<w:r><w:t>b</w:t></w:r>", R("<w:br/>"), "<w:r><w:br/></w:r>", R("<w:t>c</w:t><w:br/>"), R("<w:tab/>"), R(""), R("<w:pgNum/>"), "<w:r><w:pgNum/></w:r>", InRun['S'].Insert(0, "<w:r>") + "</w:r>",
+            "<w:sdt><w:sdtPr/><w:sdtContent/></w:sdt>", $"<w:ins w:id=\"6\" w:author=\"A\">{R("")}</w:ins>", $"<w:ins w:id=\"6\" w:author=\"A\">{R("<w:br/>")}</w:ins>", $"<w:ins w:id=\"6\" w:author=\"A\">{R("<w:t>d</w:t><w:br/>")}{R("")}</w:ins>",
+            $"<w:sdt><w:sdtPr/><w:sdtContent>{R("<w:t>e</w:t>")}{R("<w:br/>")}<w:ins w:id=\"6\" w:author=\"A\">{R("")}</w:ins></w:sdtContent></w:sdt>", BesideRuns['N'], BesideRuns['f'], BesideRuns['.'], R(InRun['P']), $"<w:hyperlink r:id=\"rId9\">{R("<w:t>g</w:t><w:br/>")}<w:smartTag w:element=\"q\"/></w:hyperlink>",
+        ];
+        string[] looks = ["", "<w:pPr><w:jc w:val=\"both\"/></w:pPr>", "<w:pPr><w:spacing w:line=\"400\" w:lineRule=\"exact\"/></w:pPr>", "<w:pPr><w:rPr><w:sz w:val=\"48\"/></w:rPr></w:pPr>"];
+        string[] blocks = [.. Enumerable.Range(0, 6000).Select(_ => $"<w:p>{looks[random.Next(looks.Length)]}{string.Concat(Enumerable.Range(0, random.Next(1, 7)).Select(_ => pieces[random.Next(pieces.Length)]))}</w:p>")];
+        string path = Path.Combine(TestReport.OutputDirectory, "caret-places", "as-without.docx"), note = Xml("aPSb"), header = Xml("aSb");
+        string[] Html()
+        {
+            using DocxWindowedDocument document = Open(path, blocks, note, header);
+            return [.. Enumerable.Range(0, blocks.Length).Select(block => document.RenderBlocks(block, 1)[0].Html)];
+        }
+        string[] marked = Html(), without;
+        DocxRangeContent.IsUnmarkedForTest = true;
+        try { without = Html(); }
+        finally { DocxRangeContent.IsUnmarkedForTest = false; }
+        var wrong = Enumerable.Range(0, blocks.Length).Where(block => Regex.Replace(marked[block], "</?fdv-place>| data-place(?=>)", "") != without[block]).ToList();
+        int changed = Enumerable.Range(0, blocks.Length).Count(block => marked[block] != without[block]);
+        TestReport.Check(wrong.Count == 0 && changed > 3000, $"{changed} of {blocks.Length} paragraphs hold marks; taken out, they are drawn as without ({wrong.Count} are not)"
+            + string.Concat(wrong.Take(3).Select(block => $"\n      {blocks[block]}\n      marked  {marked[block]}\n      without {without[block]}")));
+    }
+
+    /// <summary>The HTML of a paragraph marks what has a place of its own, and only that: read off it are the places the edits count, at each offset. In a cell, a note and a header the same.</summary>
+    private static void Drawn(List<string> paragraphs)
+    {
+        string path = Path.Combine(TestReport.OutputDirectory, "caret-places", "drawn.docx");
+        var random = new Random(28);
+        const string Atoms = "abcf(){}[]>.PSHYTGUNCMXDOIV";
+        List<string> held = [.. paragraphs.Where(one => one.Length > 0)];
+        while (held.Count < 1500)
+        {
+            string made = string.Concat(Enumerable.Range(0, random.Next(1, 9)).Select(_ => Atoms[random.Next(Atoms.Length)] is var atom && "(){}".IndexOf(atom) >= 0 ? 'a' : atom));
+            held.Add(random.Next(3) == 0 ? $"a({made})" : made);
+        }
+        string note = Xml("aPSb").Replace("</w:pPr>", "</w:pPr><w:r><w:footnoteRef/></w:r>"), header = Xml("aSPHb");
+        string[] cells = ["aPNb", "SCa", "IbG"];
+        string table = $"<w:tbl><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr>{string.Concat(cells.Select(atoms => $"<w:tc>{Xml(atoms)}</w:tc>"))}</w:tr></w:tbl>";
+        var wrong = new List<string>();
+        using DocxWindowedDocument document = Open(path, [.. held.Select(Xml), table], note, header);
+        document.ScanAhead(int.MaxValue);
+        static string Expected(string atoms) => string.Concat(atoms.Where(HasPlace).Select(atom => IsThing(atom) ? '|' : atom));
+        void Compare(string atoms, string html) { if (ReadOffPage(html) is var read && read != Expected(atoms)) wrong.Add($"{atoms}: {read}, not {Expected(atoms)}: {html}"); }
+        for (int block = 0; block < held.Count; block++)
+        {
+            string html = document.RenderBlocks(block, 1)[0].Html, xml = document.BlockXmlForTest(block);
+            Compare(held[block], html);
+            string read = ReadOffPage(html);
+            for (int at = 0, offset = 0, before = 0; at <= read.Length; at++)
+            {
+                if (at < read.Length && read[at] == '|') { before++; continue; }
+                if (before != DocxRangeContent.PlaceCount(xml, offset)) wrong.Add($"{held[block]} at {offset}: {before} marks, {DocxRangeContent.PlaceCount(xml, offset)} places");
+                (offset, before) = (offset + 1, 0);
+            }
+        }
+        AsWithout(random);
+        string[] drawnCells = Regex.Matches(document.RenderBlocks(held.Count, 1)[0].Html, "<td.*?</td>", RegexOptions.Singleline).Select(cell => cell.Value).ToArray();
+        for (int cell = 0; cell < cells.Length; cell++) Compare(cells[cell], drawnCells[cell]);
+        int noted = held.FindIndex(atoms => atoms.Contains('N'));
+        Compare("aPSb", Regex.Replace(document.NoteForEditing(noted, 0).Html, "<span class=\"note-mark\">.*?</span>", ""));
+        Compare("aSPHb", document.HeaderFooterForEditing(document.Sections[0].Headers.HeaderDefault).Html);
+        TestReport.Check(wrong.Count == 0, $"{held.Count} paragraphs drawn, cells, a note and a header: the marks read off the page are the places the edits count ({wrong.Count} are not)" + string.Concat(wrong.Take(6).Select(one => "\n      " + one)));
     }
 
     /// <summary>Each edit at each place, and each range from one place to another.</summary>

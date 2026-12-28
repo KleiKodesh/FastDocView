@@ -104,8 +104,8 @@ public sealed class DocxBlockXmlReader : IDisposable
         foreach ((int blockIndex, int start, int length) in blocks)
         {
             (byte[] Bytes, int Start, int Length) drawn = (bytes, start, length);
-            // a block with a field (few): those that are one character of its text as an edit counts it are marked for the renderer
-            if (bytes.AsSpan(start, length).IndexOf("fld"u8) >= 0 && table.BlockKindOf(blockIndex) is WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.Table)
+            // a block with a field, a picture, a control, an insertion...: marked for the renderer, so that the page counts them as an edit does
+            if (DocxRangeContent.MayBeMarkedForDrawing(bytes.AsSpan(start, length)) && table.BlockKindOf(blockIndex) is WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.Table)
             {
                 string xml = Encoding.UTF8.GetString(bytes, start, length), marked = xml;
                 try { marked = DocxNoteFields.ForDrawing(xml, table.BlockKindOf(blockIndex) == WordDocumentBlockKind.Table); }

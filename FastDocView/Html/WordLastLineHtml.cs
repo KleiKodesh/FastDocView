@@ -56,7 +56,7 @@ internal static class WordLastLineHtml
             }
             if (tag.StartsWith(AfterJustifiedLines, StringComparison.Ordinal))
                 lineAt = at;
-            else if (tag is not ("</span>" or "</a>" or "</sup>") && !tag.StartsWith("<span style=", StringComparison.Ordinal)
+            else if (tag is not ("</span>" or "</a>" or "</sup>" or PlaceOpen or PlaceClose) && !tag.StartsWith("<span style=", StringComparison.Ordinal)
                      && !tag.StartsWith("<span class=\"bookmark\"", StringComparison.Ordinal) && !tag.StartsWith("<a ", StringComparison.Ordinal)) return false;
             at = open;
         }
@@ -66,11 +66,17 @@ internal static class WordLastLineHtml
     /// <summary>The place in the break's run for a line that begins at <paramref name="lineAt"/>: in the run opened again there, if any.</summary>
     public static int InRunAt(StringBuilder html, int lineAt)
     {
-        while (Matches(html, lineAt, "<span style=")) { while (html[lineAt] != '>') lineAt++; lineAt++; }
-        return lineAt;
+        for (int at = lineAt; ;)
+            if (Matches(html, at, Place)) at += Place.Length;
+            else if (Matches(html, at, PlaceOpen)) at += PlaceOpen.Length;
+            else if (Matches(html, at, "<span style=")) { while (html[at] != '>') at++; lineAt = ++at; }
+            else return lineAt;
     }
 
-    private static readonly Regex EmptyRun = new("<span style=\"[^\"]*\"></span>", RegexOptions.Compiled);
+    // (what draws nothing but has a place in the text, DocxBlockHtmlRenderer.PlaceElement, keeps its mark: that has no line of its own)
+    private const string PlaceOpen = "<" + DocxHtml.DocxBlockHtmlRenderer.PlaceElement + ">", PlaceClose = "</" + DocxHtml.DocxBlockHtmlRenderer.PlaceElement + ">", Place = PlaceOpen + PlaceClose;
+    private static readonly Regex EmptyRun = new($"<span style=\"[^\"]*\">(?<places>(?:{Place})*)</span>", RegexOptions.Compiled);
+    private static readonly Regex EmptyPlace = new($"<span style=\"[^\"]*\" {DocxHtml.DocxBlockHtmlRenderer.PlaceAttribute}>(?:{Place})*</span>|{PlaceOpen}(?:{Place})+{PlaceClose}", RegexOptions.Compiled);
 
     /// <summary>Takes out the empty runs of the line that begins at <paramref name="lineAt"/>, the last of the html: they draw nothing, but make the line as high as theirs.</summary>
     public static void RemoveEmptyRuns(StringBuilder html, int lineAt)
@@ -78,7 +84,7 @@ internal static class WordLastLineHtml
         string line = html.ToString(lineAt, html.Length - lineAt);
         for (string kept = line; ; line = kept)
         {
-            kept = EmptyRun.Replace(line, "");
+            kept = EmptyPlace.Replace(EmptyRun.Replace(line, "${places}"), Place);
             if (kept.Length == line.Length) break;
         }
         html.Length = lineAt;

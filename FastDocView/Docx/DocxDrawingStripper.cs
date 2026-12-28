@@ -14,6 +14,7 @@ internal static class DocxDrawingStripper
 {
     private static readonly string[] CollapsedElementNames = ["w:drawing", "w:pict", "w:object"];
     private const string TextBoxContentName = "w:txbxContent";
+    private static ReadOnlySpan<byte> MarkedForDrawing => " fdvDrawnPlace="u8;
 
     /// <summary>The bytes of [start, start+length) with drawings collapsed; the input range untouched when there are none.</summary>
     public static ArraySegment<byte> Strip(byte[] bytes, int start, int length)
@@ -34,7 +35,8 @@ internal static class DocxDrawingStripper
             if (elementEnd < 0) { output.Write(bytes, start + elementStart, span.Length - elementStart); break; }
 
             // Keep the element (so the renderer still sees "a drawing here") with only its text boxes inside.
-            WriteAscii(output, "<" + name + ">");
+            bool isMarked = span.Slice(elementStart + 1 + name.Length).StartsWith(MarkedForDrawing);      // (put right after the name: DocxRangeContent.ForDrawing)
+            WriteAscii(output, "<" + name + (isMarked ? $" {DocxRangeContent.DrawnAttribute}=\"1\">" : ">"));
             if (name == "w:drawing") WritePictureLayout(output, span, elementStart, elementEnd);
             else WriteVmlPictureLayout(output, span, elementStart, elementEnd);
             CopyTextBoxes(output, bytes, start, span, elementStart, elementEnd);

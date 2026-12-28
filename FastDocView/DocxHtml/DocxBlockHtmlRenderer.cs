@@ -478,6 +478,7 @@ public sealed class DocxBlockHtmlRenderer
         foreach (XElement child in container.Elements())
         {
             string name = child.Name.LocalName;
+            int from = html.Length;
             switch (name)
             {
                 case "r": yield return new(RenderRun(child, html, paragraphBase)); break;
@@ -520,7 +521,26 @@ public sealed class DocxBlockHtmlRenderer
                 // Tracked changes show as Word's "final" view: w:del / w:moveFrom hidden, w:ins / w:moveTo shown.
                 // w:pPr, bookmarks, proofErr, commentRange, move ranges… render nothing.
             }
+            MarkPlace(child, html, from);
         }
+    }
+
+    /// <summary>
+    /// On what is drawn of a thing that has a place of its own in the text but no length there (a picture, a symbol, a control, an insertion: <see cref="Docx.DocxRangeContent.Item.HasPlace"/>), nothing drawn too: the page
+    /// counts these beside a caret. The attribute last in the tag of the one element drawn when that has others (a bare tag, a ruby's, is known by its literal), else what is drawn is in an element of this name, which has no look: a view that is not edited takes both out by a pattern
+    /// (<c>&lt;/?fdv-place&gt;</c>, <c> data-place&gt;</c>) and has the HTML as it is without them, its text not cut (the app's censoring reads from tag to tag).
+    /// </summary>
+    internal const string PlaceAttribute = "data-place", PlaceElement = "fdv-place";
+
+    private static void MarkPlace(XElement thing, StringBuilder html, int from)
+    {
+        if (thing.Attribute(Docx.DocxRangeContent.DrawnAttribute) is null) return;
+        string drawn = html.ToString(from, html.Length - from);
+        // (not whole: its letters, which are none of the paragraph's as an edit counts it, keep the page from typing there)
+        if (!Docx.DocxNoteFields.IsWholeElements(drawn, out bool isOne)) return;
+        int tagEnd = drawn.IndexOf('>');      // (the renderer writes no '>' in an attribute, nor "/>": WordHtmlText.Encode)
+        if (!isOne || drawn.IndexOf(' ', 0, tagEnd) < 0) { html.Insert(from, $"<{PlaceElement}>").Append($"</{PlaceElement}>"); return; }
+        html.Insert(from + tagEnd, " " + PlaceAttribute);
     }
 
     private bool _isInDropCap;              // rendering a drop-cap frame paragraph's runs inside the next paragraph
@@ -1000,6 +1020,7 @@ public sealed class DocxBlockHtmlRenderer
         foreach (XElement child in run.Elements())
         {
             string childName = child.Name.LocalName;
+            int from = html.Length;
             // inside a field's code (a nested field's result there is part of the code) or a result replaced by a placeholder /
             // computed text: nothing shows
             if (_fields.Depth > 0 && childName is not ("fldChar" or "instrText" or "rPr" or "AlternateContent")
@@ -1008,6 +1029,7 @@ public sealed class DocxBlockHtmlRenderer
             {
                 // a note reference in a field's code: a placeholder in the code (the keyword rule and an EQ's drawn mark need its place)
                 if (route == Fields.WordFieldTextRoute.Instruction && IsNoteReference(childName)) _instructionNoteReferences.Add(child);
+                MarkPlace(child, html, from);
                 continue;
             }
             switch (childName)
@@ -1146,6 +1168,7 @@ public sealed class DocxBlockHtmlRenderer
                 case "separator": case "continuationSeparator": html.Append('\u200B'); break;
                 case "rPr": case "lastRenderedPageBreak": break;
             }
+            MarkPlace(child, html, from);
         }
     }
 
