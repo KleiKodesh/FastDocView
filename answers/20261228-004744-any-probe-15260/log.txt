@@ -1,0 +1,5 @@
+Exception: D:\a\_temp\word-open\work\20261228-004744-any-probe-15260\scripts\any-probe.ps1:7
+Line |
+   7 |  if (-not $files) { throw 'no folder stamps' }
+     |                     ~~~~~~~~~~~~~~~~~~~~~~~~
+     | no folder stamps
