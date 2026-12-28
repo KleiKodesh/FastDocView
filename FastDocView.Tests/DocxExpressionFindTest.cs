@@ -401,6 +401,7 @@ internal static class DocxExpressionFindTest
         static string Table(params string[] cells) => $"<w:tbl><w:tblPr/><w:tblGrid>{string.Concat(cells.Select(_ => "<w:gridCol w:w=\"4000\"/>"))}</w:tblGrid><w:tr>{string.Concat(cells.Select(Cell))}</w:tr></w:tbl>";
         const string By = "w:author=\"A\" w:date=\"2026-01-01T00:00:00Z\"", Start = "<w:bookmarkStart w:id=\"9\" w:name=\"m\"/>", End = "<w:bookmarkEnd w:id=\"9\"/>", Note = "<w:r><w:footnoteReference w:id=\"1\"/></w:r>",
             CommentStart = "<w:commentRangeStart w:id=\"0\"/>", CommentEnd = "<w:commentRangeEnd w:id=\"0\"/>", Comment = "<w:r><w:commentReference w:id=\"0\"/></w:r>",
+            Line = "<w:r><w:br/></w:r>", Page = "<w:r><w:br w:type=\"page\"/></w:r>", Column = "<w:r><w:br w:clear=\"all\" w:type='column' /></w:r>",
             Field = "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText xml:space=\"preserve\"> QUOTE \"a\" </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>", FieldEnd = "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
         string Marked(string kind) => $"<w:rPr><w:{kind} w:id=\"51\" {By}/></w:rPr>";
         string one = P(R("one"), Indent(200)), two = P(R("two"), Indent(400)), three = P(R("three")), four = P(R("four"), Indent(800));
@@ -408,6 +409,18 @@ internal static class DocxExpressionFindTest
         {
             ("nothing", one + two + three, @"one\ntwo", "X", "{200}X|three", "1/1/0", "{400}X|three"),
             ("nothing", one + two + three, @"\n", " ", "{200}one two three", "2/2/0", null),
+            // Word keeps the last one's in all twelve (probe -PropertiesOnly, 2026-12-28); LibreOffice, and ours: RunAsLibreOfficeChecks
+            ("whose properties", one + two + three, @"one\n", "", "{400}two|three", "1/1/0", null),
+            ("whose properties", one + two + three, @"one\n", "X", "{400}Xtwo|three", "1/1/0", null),
+            ("whose properties", one + two + three, @"one\nt", "", "{400}wo|three", "1/1/0", null),
+            ("whose properties", one + two + three, @"one\nt", "X", "{400}Xwo|three", "1/1/0", null),
+            ("whose properties", one + two + three, @"one\ntwo", "", "{200}|three", "1/1/0", "{400}|three"),
+            ("whose properties", one + two + three, @"ne\n", "", "{200}otwo|three", "1/1/0", "{400}otwo|three"),
+            ("whose properties", one + two + three, @"ne\n", "X", "{200}oXtwo|three", "1/1/0", "{400}oXtwo|three"),
+            ("whose properties", one + two + three, @"ne\nt", "", "{200}owo|three", "1/1/0", "{400}owo|three"),
+            ("whose properties", one + two + three, @"ne\nt", "X", "{200}oXwo|three", "1/1/0", "{400}oXwo|three"),
+            ("whose properties", one + two + three, @"ne\ntwo", "", "{200}o|three", "1/1/0", "{400}o|three"),
+            ("whose properties", one + two + three, @"ne\ntwo", "X", "{200}oX|three", "1/1/0", "{400}oX|three"),
             ("a note at the first one's end", P(R("one") + Note) + two + three, @"one\ntwo", "X", "oneN|{400}two|three", "0/0/0", null),
             ("a note at the first one's end", P(R("one") + Note) + two + three, @"\n", " ", "oneN two three", "2/2/0", null),
             ("a note at the second one's start", one + P(Note + R("two")) + three, @"one\ntwo", "X", "{200}one|Ntwo|three", "0/0/0", null),
@@ -503,6 +516,19 @@ internal static class DocxExpressionFindTest
             ("a blank paragraph before a table", one + P("") + Table(P(R("in")), P(R("x"))) + three, @"\n", " ", "{200}one #in#x|three", "1/1/0", "one #{400}two#x|three "),
             ("a blank paragraph before a table", one + P("") + Table(P(R("in")), P(R("x"))) + three, @"\n+", " ", "{200}one #in#x|three", "1/1/0", null),
             ("a blank paragraph before a table", one + P("") + Table(P(R("in")), P(R("x"))) + three, @"\n{2}", " ", "{200}one|#in#x|three", "0/0/0", null),
+            // a match that takes a page or column break is none (Word: its ^p -> _ then ^l -> _ where both are asked)
+            ("breaks in the text", P(R("one") + Line + R("two") + Page + R("three") + Column + R("four")) + P(R("five")), @"\n", "_", "one_two(page)three(column)four_five", "2/2/0", "one/two(page)three(column)four_five"),
+            ("breaks in the text", P(R("one") + Line + R("two") + Page + R("three") + Column + R("four")) + P(R("five")), @"(\w)\n(\w)", "$2$1", "ontewo(page)three(column)foufrive", "2/2/0", null),
+            ("a page break at the start", P(Page + R("one")) + P(R("two")), @"\n", "_", "(page)one_two", "1/1/0", null),
+            ("a page break at the end", P(R("one") + Page) + P(R("two")), @"\n", "_", "one(page)_two", "1/1/0", null),
+            ("a page break at the end", P(R("one") + Page) + P(R("two")), @"\n\n", "_", "one(page)|two", "0/0/0", null),
+            ("a page break at the end", P(R("one") + Page) + P(R("two")), @"\s+t", "_", "one(page)|two", "0/0/0", null),
+            ("a page break alone", P(R("one")) + P(Page) + P(R("two")), @"\n", "_", "one_(page)_two", "2/2/0", "one_(page)_two"),
+            ("a page break beside a line break", P(R("one") + Line + Page + Line + R("two")), @"\n", "_", "one_(page)_two", "2/2/0", null),
+            ("a page break beside a line break", P(R("one") + Line + Page + Line + R("two")), @"\n+", "_", "one/(page)/two", "0/0/0", null),
+            ("a column break after a note, in a link", P(R("one") + Note + "<w:hyperlink w:anchor=\"q\">" + Column + R("two") + "</w:hyperlink>") + P(R("three")), @"\n", "_", "oneN_(column)two__three", "1/1/0", null),
+            ("breaks in a cell", Table(P(R("a") + Page + R("b") + Line + R("c") + Column) + P(R("d")), P(R("e"))) + P(""), @"\n", "_", "#a(page)b_c(column)_d#e|", "2/2/0", null),
+            ("breaks in a control", Control(P(R("a") + Page + R("b") + Line + R("c")) + P(Column + R("d"))) + P(R("e")), @"\n", "_", "[a(page)b_c_(column)d]_e", "3/3/0", null),
         };
         foreach ((string name, string body, string source, string with, string expected, string counts, string? inWord) in cases)
         {
@@ -526,6 +552,17 @@ internal static class DocxExpressionFindTest
             }
         }
 
+        // plain texts beside page breaks; one with a line end in it comes from the page as an expression (vsCodeFind.ts)
+        DocxFindReplaceTest.WritePackage(path, P(R("ab") + Page + R("ab") + Line + R("ab") + Page + R("a")));
+        foreach ((string query, string with, string expected, int replaced, bool isNoneLeft) in new[] { ("b\na", "-", "ab(page)a-b(page)a", 1, false), ("a", "long", "longb(page)longb/longb(page)long", 4, true), ("b", "ab", "aab(page)aab/aab(page)a", 3, false) })
+        {
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            document.ScanAhead(int.MaxValue);
+            DocxEditOutcome outcome = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 0, int.MaxValue, query.IndexOf('\n') < 0 ? new DocxPlainFind(query, true, false) : new DocxExpressionFind(query, true, false), new DocxReplaceText(with, false, false)));
+            string now = Brief(document.BlockXml(0));
+            TestReport.Check(now == expected && outcome.Replaced == replaced && outcome.HasNoMatchLeft == isNoneLeft, $"page breaks, the plain text '{query.Replace("\n", "\\n")}' to '{with.Replace("\n", "\\n")}': {now}, {outcome.Replaced} replaced, none left: {outcome.HasNoMatchLeft}");
+        }
+
         static string Brief(string xml)
         {
             var brief = new System.Text.StringBuilder();
@@ -546,6 +583,7 @@ internal static class DocxExpressionFindTest
                         if (element.HasElements) { brief.Append(kind).Append('('); All(); brief.Append(')'); } else brief.Append('{').Append(kind).Append('}');
                         break;
                     case "t" or "delText": brief.Append(element.Value); break;
+                    case "br": brief.Append(Value("type") is { } type && type != "textWrapping" ? $"({type})" : "/"); break;
                     case "bookmarkStart": brief.Append('<'); break;
                     case "bookmarkEnd": brief.Append('>'); break;
                     case "commentRangeStart": brief.Append("(c"); break;
@@ -798,7 +836,7 @@ internal static class DocxExpressionFindTest
         static string Read(string text) => System.Text.Json.JsonSerializer.Deserialize<string>(text)!;
         static DocxFindBlock BlockOf(System.Text.Json.JsonElement block)
         {
-            if (block.ValueKind == System.Text.Json.JsonValueKind.Object) return new(block.GetProperty("text").GetString(), null, (DocxFindEdges)block.GetProperty("edges").GetInt32());
+            if (block.ValueKind == System.Text.Json.JsonValueKind.Object) return new(block.GetProperty("text").GetString(), block.TryGetProperty("marks", out System.Text.Json.JsonElement marks) ? [.. marks.EnumerateArray().Select(mark => mark.GetInt32())] : null, (DocxFindEdges)block.GetProperty("edges").GetInt32());
             string? text = block.GetString();
             return new(text, null, text is null ? DocxFindEdges.None : text.IndexOfAny(['\r', '\x07']) >= 0 ? DocxFindEdges.Marks : DocxFindEdges.Paragraph);
         }
@@ -853,7 +891,9 @@ internal static class DocxExpressionFindTest
                 }
                 bool isRun = random.Next(8) == 0;
                 string run = random.Next(3) == 0 ? " " : "", text = Text();
-                for (int i = isRun ? random.Next(2, 60) : 1; i > 0; i--) list.Add(new(isRun ? run : text, null, DocxFindEdges.Paragraph));
+                // a line break of the text that is a page's or a column's
+                int[]? marks = !isRun && text == "a\nb" && random.Next(2) == 0 ? [1, DocxParagraphFind.BreakMark] : null;
+                for (int i = isRun ? random.Next(2, 60) : 1; i > 0; i--) list.Add(new(isRun ? run : text, marks, DocxFindEdges.Paragraph));
                 if (isRun) longRuns++;
             }
             DocxFindBlock[] blocks = [.. list];

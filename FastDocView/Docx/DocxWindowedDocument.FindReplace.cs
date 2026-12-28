@@ -454,12 +454,13 @@ public sealed partial class DocxWindowedDocument
             {
                 if ((here = given.At(block, out int lastBlock)).Length == 0) return;
                 if (lastBlock > block) { made![i] = new ReplacedBlock(here, before.Length, VerifiesTreeBounds ? HashOf(before) : 0, LastBlock: lastBlock); return; }
-                isRead = kinds[i] == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref chars, out int read, slot!.Pieces) && read >= 0;
+                isRead = kinds[i] == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref chars, out int read, out _, slot!.Pieces) && read >= 0;
                 Make(slot!);
                 return;
             }
+            // (its page and column breaks do not matter: what is looked for here stays inside a line, FindJoined does the rest)
             // a plain paragraph read into the thread's own characters, no string made (VS Code searches its buffer in place)
-            if (kinds[i] == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref chars, out int length, slot?.Pieces))
+            if (kinds[i] == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref chars, out int length, out _, slot?.Pieces))
             {
                 isRead = length >= 0;
                 blockText = chars.AsSpan(0, Math.Max(0, length));
@@ -679,7 +680,7 @@ public sealed partial class DocxWindowedDocument
         if (kind is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.Table or WordDocumentBlockKind.ContentControl)) return new(null, null, IsMarkupBlock(bytes.AsSpan(start, length)) ? DocxFindEdges.Markup : DocxFindEdges.None);
         try
         {
-            if (kind == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryRead(bytes.AsSpan(start, length), out string? plain)) return new(plain, null, DocxFindEdges.Paragraph);
+            if (kind == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryRead(bytes.AsSpan(start, length), out string? plain, out int[]? breaks)) return new(plain, breaks, DocxFindEdges.Paragraph);
             return FindTextOf(kind, Encoding.UTF8.GetString(bytes, start, length));
         }
         // text the editor does not model, or cannot read: not found, as it could not be replaced
@@ -709,9 +710,9 @@ public sealed partial class DocxWindowedDocument
             if (table.Paragraphs.Count == 0) return default;
             string text = table.Text;
             var marks = new List<int>();
-            if (xml.Contains("noteReference", StringComparison.Ordinal) || DocxNoteFields.MayHold(xml))
+            if (xml.Contains("noteReference", StringComparison.Ordinal) || DocxNoteFields.MayHold(xml) || DocxParagraphFind.MayHoldBreak(xml))
                 foreach (DocxTableText.Paragraph paragraph in table.Paragraphs)
-                    foreach (int place in DocxParagraphFind.MarkPlaces(table.XmlOf(paragraph))) marks.Add(place == DocxParagraphFind.FieldMark ? place : paragraph.TextStart + place);
+                    foreach (int place in DocxParagraphFind.MarkPlaces(table.XmlOf(paragraph))) marks.Add(place < 0 ? place : paragraph.TextStart + place);
             return new(text, marks.Count > 0 ? marks.ToArray() : null, table.Edges);
         }
         // text the editor does not model, or cannot read: not found, as it could not be replaced
@@ -839,11 +840,11 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// A change into another paragraph whose new text ends with just what it takes there: that stays as it is, with its look (LibreOffice leaves each character what stood at its place,
-    /// ndtxt.cxx SwTextNode::ReplaceText), and the paragraph is not written.
+    /// ndtxt.cxx SwTextNode::ReplaceText), and the paragraph is not written. No match takes a page or column break, so those stand behind it.
     /// </summary>
     internal static DocxTextChange WithoutSameEnd(DocxTextChange change, DocxFindBlock last)
     {
-        int line = change.EndBlock > change.Block && change.EndOffset > 0 && last.Marks is null ? change.Text.LastIndexOfAny(['\n', '\r']) + 1 : 0;
+        int line = change.EndBlock > change.Block && change.EndOffset > 0 && (last.Marks is null || last.Marks.Where((_, i) => i % 2 == 1).All(to => to == DocxParagraphFind.BreakMark)) ? change.Text.LastIndexOfAny(['\n', '\r']) + 1 : 0;
         return line > 0 && change.Text.Length - line == change.EndOffset && string.CompareOrdinal(change.Text, line, last.Text, 0, change.EndOffset) == 0 ? change with { EndOffset = 0, Text = change.Text.Substring(0, line) } : change;
     }
 
@@ -1796,7 +1797,7 @@ public sealed partial class DocxWindowedDocument
         if (here[here.Count - 1].Text.Length > 0 && (bytes.IndexOf("drawing"u8) >= 0 || bytes.IndexOf("pict"u8) >= 0 || bytes.IndexOf("object"u8) >= 0)) return null;
         PartReader reader = PartReader.Own;
         reader.Pieces.Clear();
-        if (!DocxParagraphText.TryReadChars(paragraph, 0, paragraph.Length, ref reader.Chars, out int length, reader.Pieces) || length <= 0) return null;
+        if (!DocxParagraphText.TryReadChars(paragraph, 0, paragraph.Length, ref reader.Chars, out int length, out _, reader.Pieces) || length <= 0) return null;
         var places = new List<DocxTextChange>(here.Count + 1);
         var made = new List<(int From, int Length)>(here.Count);
         int block = here[0].Block, moved = -start;

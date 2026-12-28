@@ -45,7 +45,7 @@ internal sealed class DocxSearchedText
 
     public int Length { get; }
     public ReadOnlySpan<char> Characters => _characters.AsSpan(0, Length);
-    /// <summary>The custom marks, in the searched text; null: none.</summary>
+    /// <summary>The custom marks and the page and column breaks, in the searched text; null: none.</summary>
     public int[]? Custom { get; }
 
     /// <summary>Null: the searched text is the block's own, character for character.</summary>
@@ -79,7 +79,7 @@ internal sealed class DocxSearchedText
         }
         Length = length;
         Custom = marks is null || 2 * (numbered + fields) == marks.Length ? null
-            : marks.Where((_, i) => marks[i | 1] > marks[i & ~1]).Select(place => FirstAt(place, takesMarks: false)).ToArray();
+            : marks.Where((_, i) => marks[i | 1] > marks[i & ~1] || marks[i | 1] == DocxParagraphFind.BreakMark).Select(place => place < 0 ? place : FirstAt(place, takesMarks: false)).ToArray();
     }
 
     /// <summary>The first searched character at or after a place, a mark at the place too or not.</summary>

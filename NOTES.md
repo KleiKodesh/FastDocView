@@ -7403,8 +7403,25 @@ from the paragraph's end and takes it for a match only when that leads to the ne
 | Paragraph of a picture, or of a formula, alone | before it and after it: it is a paragraph | the same |
 | Page break before (a property), section of another page | yes | the same; the section's end is found, and left when it would go |
 | Continuous section with columns | not at its last paragraph (a section node) | found, and left, as any section's end |
-| Page break or column break in the text | the paragraph is two there: an end for `$`; `\n` finds a line break only | **`\n` finds it as a line break, and a replace takes it out** (a break of any type is `\n` in the text). Open |
+| Page break or column break in the text | the paragraph is two there: an end for `$`; `\n` finds a line break only | passed over: no match takes it, `\n` finds line breaks and paragraphs' ends (below) |
 | Paragraphs a field goes over, `w:customXml` around paragraphs | at most of them | no text here (as all of the search): a text ends there |
+
+Page and column breaks (w:br with w:type page or column; textWrapping, or none, is a line break, and so is w:cr). Each is one line end in the text, as before, and a mark (`DocxParagraphFind.BreakMark`): a match that takes one is
+passed over, as one over a part of a custom note mark (`SpansMark`; the page: vsCodeFindPlaces.ts `spansMark`), in find, steps, count and Replace All. Only an expression, or a text, with a line end in it can meet one: `\s`, `\W`
+and `[^a]` alone stay in their line. (Was: `\n` found it as a line break and a replace took it out. On master, 3bd3d219, the page's search does so too: `\n` to `_` there deletes the page break.)
+
+| `one`, line break, `two`, page break, `three`, column break, `four`, end, `five` | makes |
+| --- | --- |
+| Word, `^p` to `_` | `one`/`two`(page)`three`(column)`four_five` |
+| Word, `^l` (or `^11`) to `_` | the line break alone; `^m` finds the page break, nothing asked finds the column break |
+| LibreOffice | the import ends the paragraph there and gives the next one a break before it (DomainMapper.cxx `lcl_text`, `lcl_utext`: `m_bIsSplitPara`, PROP_BREAK_TYPE); in a table (DomainMapper_Impl.cxx `deferBreak`) and a note (`lcl_text`) the break is dropped |
+| Ours, `\n` to `_` | `one_two`(page)`three`(column)`four_five` |
+
+A difference from LibreOffice: a longer match that could stop before the break is not cut there. In `a`(page)`b` the expression `\n?b` finds nothing, the match is the break with `b`; for LibreOffice (read, not run) `b` begins a paragraph and is
+found. `^` and `$` stand at a break on both sides, as at a paragraph's end there.
+
+The quick reader (`DocxParagraphText`) tells the break's kind from the tag it is at, which only a w:br with the word page or column in it costs: 50,000 paragraphs, 1,000 of them with a page break, Linux, before and now: `שלום` to `x`
+31 and 31 ms, `\n` to `x` 349-357 and 330-365 ms; without page breaks the same within the spread of one version's runs.
 
 `a`, blank, table (`one`, blank \| `three` \|\| blank \| `four`), blank, `end`: three ends. After `a`, after `one` in its cell, after the blank paragraph behind the table; LibreOffice finds the same three. Not the blank one's
 before the table, nor any cell's last.
@@ -7453,8 +7470,8 @@ Whose properties a match over `one`, `two` leaves (LibreOffice 24.2 run through 
 | at the first one's start, new text or none | the last one's | the last one's | the first one's |
 | later in the first one | the first one's | the first one's | the first one's |
 
-Word was asked for two of the six, and gives the last one's in each: from the start to the end (`one^ptwo` to X), from later in the first one to the last one's start (`e^p` to X, `^p` to a space). There ours is LibreOffice's, not
-Word's. The other four, the two where LibreOffice gives the last one's among them, are not asked yet: `word-replace-over-ends-probe.ps1 -PropertiesOnly`. `sw_GetJoinFlags` is asked before the new text goes in
+Word gives the last one's in all six, with new text and without (`word-replace-over-ends-probe.ps1 -PropertiesOnly`, 2026-12-28; the cases "whose properties"). In the first two of the first row that is LibreOffice's too; in the
+other four ours is LibreOffice's, not Word's. `sw_GetJoinFlags` is asked before the new text goes in
 (DocumentContentOperationsManager.cxx `ReplaceRangeImpl`), so the new text changes nothing. A page break before the paragraph stays the first one's in both (`sw_JoinText`: RES_BREAK, RES_PAGEDESC).
 A Replace All is one match after the other, from the first: ``, ``, `b` with the ends to `X` is `XXb` with the first one's properties (the first match ends at the end of an empty paragraph, the second no longer begins at
 the start), with the ends to nothing it is `b` with the last one's.
@@ -7472,7 +7489,8 @@ A match over two paragraphs' texts is VS Code's, not LibreOffice's (its search e
 A line end in the new text parts what is joined: a control ends before it (`ReplaceOverControls` `UpToLineEnd`), and the paragraph's own end, with its tracked mark, is the last one's.
 
 A random check (branch wip/replace-review, RevCheck.cs, not to be landed) makes documents of paragraphs, tables, controls, notes, fields, links, tracked changes, bookmarks and comments, replaces, and compares the text with a model
-that reads the XML by itself; the index with a fresh scan; undo, redo and the journal with the document; the file with the schema: 15,000 documents, 69,659 matches replaced, no difference. 2,370 of them (a line end put in
+that reads the XML by itself; the index with a fresh scan; undo, redo and the journal with the document; the file with the schema: 15,000 documents, 69,659 matches replaced, no difference; 4,000 more with page and column breaks
+among them (17,228 matches), no break lost and no difference in the text. 2,370 of them (a line end put in
 at a control's edge) are not in the model: of these only the rest was checked.
 
 ### Threads of a search (2026-12-27)

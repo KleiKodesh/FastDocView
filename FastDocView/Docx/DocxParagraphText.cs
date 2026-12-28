@@ -10,12 +10,15 @@ namespace FastDocView.Docx;
 internal static class DocxParagraphText
 {
     /// <summary>False: not read here. True with a null <paramref name="text"/>: a paragraph the editor does not model (field codes, tracked deletions).</summary>
-    public static bool TryRead(ReadOnlySpan<byte> xml, out string? text)
+    /// <param name="marks">Its page and column breaks, as <see cref="DocxParagraphFind.MarkPlaces"/> gives them; null: none (what else it gives is not read here).</param>
+    public static bool TryRead(ReadOnlySpan<byte> xml, out string? text, out int[]? marks)
     {
         text = null;
+        marks = null;
         if (xml.IndexOf("noteReference"u8) >= 0) return false;
         string? only = null;             // most paragraphs: one piece of text
         StringBuilder? several = null;
+        List<int>? breaks = null;
         for (var reader = new Reader(xml); ;)
         {
             string piece;
@@ -25,9 +28,13 @@ internal static class DocxParagraphText
                 case Part.NotModelled: return true;
                 case Part.End:
                     text = several?.ToString() ?? only ?? "";
+                    marks = breaks?.ToArray();
                     return true;
                 case Part.Tab: piece = "\t"; break;
-                case Part.Break: piece = "\n"; break;
+                case Part.Break:
+                    if (reader.IsPageBreak) (breaks ??= []).AddRange([several?.Length ?? only?.Length ?? 0, DocxParagraphFind.BreakMark]);
+                    piece = "\n";
+                    break;
                 default:
                     ReadOnlySpan<byte> raw = xml.Slice(reader.TextStart, reader.TextLength);
                     if (raw.IsEmpty) continue;
@@ -46,13 +53,16 @@ internal static class DocxParagraphText
     /// editor does not model. The paragraph is <paramref name="count"/> bytes of <paramref name="bytes"/> from <paramref name="start"/>.
     /// </summary>
     /// <param name="pieces">Receives where each piece of the text stands in the bytes, for <see cref="TryReplaceEach(ReadOnlySpan{byte}, char[], Pieces, ReadOnlySpan{DocxTextChange}, DocxDirectionCutter, DocxByteWriter, out int)"/>.</param>
-    public static bool TryReadChars(byte[] bytes, int start, int count, ref char[] chars, out int length, Pieces? pieces = null)
+    /// <param name="marks">As <see cref="TryRead"/>'s.</param>
+    public static bool TryReadChars(byte[] bytes, int start, int count, ref char[] chars, out int length, out int[]? marks, Pieces? pieces = null)
     {
         length = -1;
+        marks = null;
         pieces?.Clear();
         ReadOnlySpan<byte> xml = bytes.AsSpan(start, count);
         if (xml.IndexOf("noteReference"u8) >= 0) return false;
         int written = 0;
+        List<int>? breaks = null;
         for (var reader = new Reader(xml); ;)
         {
             switch (reader.Next())
@@ -61,12 +71,14 @@ internal static class DocxParagraphText
                 case Part.NotModelled: return true;
                 case Part.End:
                     length = written;
+                    marks = breaks?.ToArray();
                     return true;
                 case Part.Tab:
                     pieces?.Add(new Piece(-1, 0, 0, written, 1, reader.RunStart, reader.IsRightToLeft));
                     Put(ref chars, ref written, '\t');
                     break;
                 case Part.Break:
+                    if (reader.IsPageBreak) (breaks ??= []).AddRange([written, DocxParagraphFind.BreakMark]);
                     pieces?.Add(new Piece(-1, 0, 0, written, 1, reader.RunStart, reader.IsRightToLeft));
                     Put(ref chars, ref written, '\n');
                     break;
@@ -127,7 +139,7 @@ internal static class DocxParagraphText
         {
             var pieces = new Pieces();
             textDelta = 0;
-            return TryReadChars(xml, 0, xml.Length, ref chars, out int length, pieces) && length >= 0 && TryReplaceEach(xml, chars, pieces, changes, cutter, made, out textDelta);
+            return TryReadChars(xml, 0, xml.Length, ref chars, out int length, out _, pieces) && length >= 0 && TryReplaceEach(xml, chars, pieces, changes, cutter, made, out textDelta);
         }
         finally { System.Buffers.ArrayPool<char>.Shared.Return(chars); }
     }
@@ -274,6 +286,8 @@ internal static class DocxParagraphText
         public int TagStart { get; private set; } = 0;
         public int TextStart { get; private set; } = 0;
         public int TextLength { get; private set; } = 0;
+        /// <summary>The <see cref="Part.Break"/> just read is a page's or a column's (<see cref="DocxParagraphFind.BreakMark"/>).</summary>
+        public bool IsPageBreak { get; private set; } = false;
         /// <summary>Where the run it stands in starts, and whether that run's own w:rPr makes it right-to-left; null: it does not say.</summary>
         public int RunStart { get; private set; } = 0;
         public bool? IsRightToLeft { get; private set; } = null;
@@ -356,7 +370,12 @@ internal static class DocxParagraphText
                         (_hasLook, _isInLook) = (true, !isEmpty);
                     }
                     else if (name.SequenceEqual("tab"u8)) (TagStart, found) = (tagStart, Part.Tab);
-                    else if (name.SequenceEqual("br"u8) || name.SequenceEqual("cr"u8)) (TagStart, found) = (tagStart, Part.Break);
+                    else if (name.SequenceEqual("br"u8) || name.SequenceEqual("cr"u8))
+                    {
+                        // most have no attribute; the others by the full reader's one rule
+                        IsPageBreak = nameEnd >= 0 && (whole.IndexOf("page"u8) >= 0 || whole.IndexOf("column"u8) >= 0) && DocxRunEditor.IsPageBreak("<" + TextOf(whole) + ">");
+                        (TagStart, found) = (tagStart, Part.Break);
+                    }
                     else if (name.SequenceEqual("fldChar"u8) || name.SequenceEqual("instrText"u8)) return Part.Unknown;
                     else if (name.SequenceEqual("delText"u8) || name.SequenceEqual("delInstrText"u8)) return Part.NotModelled;
                 }

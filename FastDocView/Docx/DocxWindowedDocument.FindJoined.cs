@@ -85,9 +85,9 @@ public sealed partial class DocxWindowedDocument
                 {
                     bool isParagraph = kinds[i] == WordDocumentBlockKind.Paragraph;
                     // most paragraphs, as FindPlain reads them
-                    if (isParagraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref chars, out int length))
+                    if (isParagraph && DocxParagraphText.TryReadChars(bytes, blocks[i].start, blocks[i].length, ref chars, out int length, out int[]? marks))
                     {
-                        if (length >= 0) read[blocks[i].blockIndex - first] = new DocxFindBlock(new string(chars, 0, length), null, DocxFindEdges.Paragraph);
+                        if (length >= 0) read[blocks[i].blockIndex - first] = new DocxFindBlock(new string(chars, 0, length), marks, DocxFindEdges.Paragraph);
                         continue;
                     }
                     read[blocks[i].blockIndex - first] = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
@@ -223,7 +223,7 @@ public sealed partial class DocxWindowedDocument
                 bool takesOthers = last > block && last < slot.Last && LastChangedBlock(here[here.Length - 1]) == last;
                 for (int k = i + 1; takesOthers && k <= i + last - block; k++) takesOthers = k < slot.Kinds.Length && slot.Blocks[k].blockIndex == block + k - i && LeavesNothing(slot.Bytes.AsSpan(slot.Blocks[k].start, slot.Blocks[k].length));
                 if (last > block && !takesOthers) { slot.Made[i] = new ReplacedBlock(here, length, VerifiesTreeBounds ? HashOf(before) : 0, LastBlock: last); continue; }
-                bool isRead = slot.Kinds[i] == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryReadChars(slot.Bytes, start, length, ref slot.Chars, out int read, slot.Pieces) && read >= 0;
+                bool isRead = slot.Kinds[i] == WordDocumentBlockKind.Paragraph && DocxParagraphText.TryReadChars(slot.Bytes, start, length, ref slot.Chars, out int read, out _, slot.Pieces) && read >= 0;
                 ReplacedBlock replaced = Replaced(block, before, here, isRead, slot);
                 slot.Made[i] = !takesOthers ? replaced : replaced.Left is null ? replaced with { LastBlock = last, TakesOthers = true, BeforeLength = slot.Blocks[i + last - block].start + slot.Blocks[i + last - block].length - start } : replaced with { Left = null, LastBlock = last };
             }
