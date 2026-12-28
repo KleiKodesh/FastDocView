@@ -74,7 +74,7 @@ internal sealed class DocxDirectionCutter(Func<string, DocxParagraphDirection> d
         }
         (_made, _copied, _isDone, _paragraph) = (made, 0, true, DirectionOf(_uncut.Written()));
         made.Clear();
-        _cutting.Each(_text.AsMemory(0, length), _ends, pieces.Count, Places, _paragraph.IsRightToLeft, isWhole: true, typedBefore: 0,
+        _cutting.Each(_text.AsMemory(0, length), _ends, pieces.Count, Places, _paragraph.IsRightToLeft, isWhole: true, isLast: true, typedBefore: 0,
                       _isPieceRightToLeft ??= piece => _pieces[piece].IsRightToLeft ?? _paragraph.AreRunsRightToLeft, _cutPiece ??= CutPiece);
         if (_isDone) made.Write(_uncut.Written().Slice(_copied));
         return _isDone;
