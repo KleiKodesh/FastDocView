@@ -8451,6 +8451,11 @@ caret where it is. LibreOffice: SwUndoPageDesc.cxx `UndoImpl` / `RedoImpl` give 
 section's properties, its last one. `Caret` then names a block of the section the step was made from: a header's text undone goes to that header
 (unins.cxx `SwUndoInsert::UndoImpl`), which the host opens there. Several steps undone at once: the place of the last one that has one.
 
+**And its caret in the header.** `DocxUndoneChange.InStory`: the place in the header's own text (its paragraph, an offset), kept by the step as the body's is (`DocxStepCarets`,
+`InStory`), so a journal's replay gives the same. LibreOffice: the header's nodes are the document's, so its undo's cursor goes there: what was typed taken out, where it began
+(unins.cxx `SwUndoInsert::UndoImpl`); what was deleted back, its end (undobj.cxx `SwUndRng::SetPaM`); a look, its range selected both ways (unattr.cxx `SwUndoAttr`). Differs: deleted
+text that comes back is not selected, as the edit does not say that it was selected (`OfSelection`, which the body's edits have). Test: `--header-edit`, RunUndoneCaret.
+
 **For the host:** `HeaderFooterId(partName)` tells which story a changed part is; each page element has `data-header-kind` (`default`, `first`, `odd`, `even`),
 which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::SetOffset` names it so).
 

@@ -461,7 +461,7 @@ public sealed partial class DocxWindowedDocument
     private static DocxBlocksChange WholeChange(int countBefore, int count) => new(0, Math.Max(0, countBefore - 1), Math.Max(0, count - 1)) { IsWhole = true };
 
     /// <summary>What a step of several changes, or of parts, undone or redone last told; null: <see cref="_undoRedoChange"/> alone has it.</summary>
-    private (DocxBlocksChange[] Blocks, string[] Parts)? _undoneStep;
+    private (DocxBlocksChange[] Blocks, string[] Parts, (DocxCaret Caret, DocxCaret? From)? InStory)? _undoneStep;
 
     /// <summary>What the last undo / redo did, for the host; null: there was nothing to do.</summary>
     private DocxUndoneChange? UndoneLocked()
@@ -469,10 +469,10 @@ public sealed partial class DocxWindowedDocument
         if (_undoneStep is not { } step)
         {
             if (_undoRedoChange is not { } made) return null;
-            step = ([made], []);
+            step = ([made], [], null);
         }
         bool isBesideText = step.Blocks.Length == 0 ? step.Parts.Length > 0 : step.Blocks.All(change => change.HasOtherHeaders && !change.IsWhole && change.NewLast == change.OldLast);
-        return new DocxUndoneChange(step.Blocks, step.Parts) { Caret = _undoRedoCaret, SelectedFrom = isBesideText ? null : _undoRedoSelectedFrom, KeepsCaret = isBesideText };
+        return new DocxUndoneChange(step.Blocks, step.Parts) { Caret = _undoRedoCaret, SelectedFrom = isBesideText ? null : _undoRedoSelectedFrom, KeepsCaret = isBesideText, InStory = step.InStory };
     }
 
     /// <summary>The next step undone or redone, all its changes; a failure on the way leaves the document as it was.</summary>
@@ -541,7 +541,7 @@ public sealed partial class DocxWindowedDocument
         }
         finally { _storiesToFollow = null; }
         TellCaretLocked(caretOf, undo, () => !HasBlocks(caretOf) ? new DocxCaret(caretOf.CaretBlock, 0) : EndOfChange(caretOf.CaretBlock, textBefore, CaretTextLocked(caretOf.CaretBlock)));
-        _undoneStep = (told.ToArray(), step.SelectMany(change => change.Parts ?? []).Select(part => part.Key.PartName).Distinct(StringComparer.Ordinal).ToArray());
+        _undoneStep = (told.ToArray(), step.SelectMany(change => change.Parts ?? []).Select(part => part.Key.PartName).Distinct(StringComparer.Ordinal).ToArray(), CaretInStoryLocked(step, undo));
         return caretOf.CaretBlock;
     }
 

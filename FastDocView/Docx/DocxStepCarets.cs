@@ -13,9 +13,13 @@ public readonly record struct DocxCaret(int Block, int Offset);
 /// A format, a style or a list given on a selection selects its range again both ways: <paramref name="RedoneFrom"/> to
 /// <paramref name="Redone"/> (unattr.cxx <c>SwUndoAttr::UndoImpl</c> / <c>RedoImpl</c>, unfmco.cxx <c>SwUndoFormatColl</c>, unnum.cxx
 /// <c>SwUndoInsNum</c>, each <c>AddUndoRedoPaM</c>).
+/// <paramref name="InStory"/>: the places are a header's or footer's own (Block: its paragraph), not the body's.
 /// </summary>
-internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redone, DocxCaret? SelectedFrom = null, DocxCaret? RedoneFrom = null)
+internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redone, DocxCaret? SelectedFrom = null, DocxCaret? RedoneFrom = null, bool InStory = false)
 {
+    /// <summary>The place in the body; null: it names none there.</summary>
+    public DocxCaret? InBody(bool undo) => InStory ? null : undo ? Undone : Redone;
+
     /// <summary>
     /// What <paramref name="edit"/> of block <paramref name="block"/> gives; null: it names no place in the text (Replace All, a sort,
     /// styles by name, a note's own text), the caret then goes to the end of what changed.
@@ -23,10 +27,30 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
     /// <param name="made">What the edit did, for the place a table command leaves the caret at.</param>
     /// <param name="isTable">The text went into a table: lines in a cell stay in its block.</param>
     public static DocxStepCarets? Of(int block, DocxParagraphEdit edit, DocxEditOutcome made, bool isTable) =>
+        edit is DocxEditHeaderFooter story ? OfStory(story.Steps, made) :
         PlacesOf(block, edit, made, isTable) is not { } places ? null
         : !edit.OfSelection || SelectionStartOf(block, edit) is not { } from ? places
         // what took the selected text out leaves nothing selected when it is made again
         : places with { SelectedFrom = from, RedoneFrom = edit is DocxParagraphReplaceText or DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted ? null : from };
+
+    /// <summary>
+    /// A header's or footer's own places, its steps' one after another: undone, where the first one was; made again, where the last one leaves it. (LibreOffice: a header's
+    /// nodes are the document's own, the actions the body's.) One look given over a range selects it again.
+    /// </summary>
+    private static DocxStepCarets? OfStory(DocxNoteStep[] steps, DocxEditOutcome made)
+    {
+        DocxStepCarets? all = null;
+        foreach (DocxNoteStep step in steps)
+        {
+            DocxStepCarets? places = step.Edit is DocxInsertField field
+                ? new(field.EndBlock >= 0 ? new(field.EndBlock, field.EndOffset) : new(step.Paragraph, field.Offset), new(step.Paragraph, field.Offset + 1))
+                : PlacesOf(step.Paragraph, step.Edit, made, isTable: false);
+            if (places is not { } next) continue;
+            all = all is { } before ? before with { Redone = next.Redone } : next with { InStory = true };
+        }
+        return all is { } only && steps is [{ Edit: DocxParagraphFormatRange or DocxParagraphSetStyle or DocxParagraphSetFormat { Format.DeleteTextStart: 0 } } look] && SelectionStartOf(look.Paragraph, look.Edit) is { } from
+            ? only with { SelectedFrom = from, RedoneFrom = from } : all;
+    }
 
     private static DocxStepCarets? PlacesOf(int block, DocxParagraphEdit edit, DocxEditOutcome made, bool isTable) => edit switch
     {
@@ -87,5 +111,5 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
     /// this one's did - past what <paramref name="next"/> took out after this one's text (a Delete key held down); a selection is the first one's.
     /// </summary>
     public DocxStepCarets Continued(DocxStepCarets next) => SelectedFrom is not null ? this with { Redone = next.Redone } :
-        new(Undone with { Offset = Undone.Offset + Math.Max(0, next.Undone.Offset - Redone.Offset) }, next.Redone);
+        this with { Undone = Undone with { Offset = Undone.Offset + Math.Max(0, next.Undone.Offset - Redone.Offset) }, Redone = next.Redone };
 }

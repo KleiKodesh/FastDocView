@@ -26,6 +26,7 @@ public static class DocxHeaderFooterEditTest
         {
             RunText(big);
             RunTypingIsOneStep(big);
+            RunUndoneCaret(big);
             RunCrash(big);
             RunStyle(big);
             RunRefused(big);
@@ -587,6 +588,37 @@ public static class DocxHeaderFooterEditTest
         TestReport.Check(file.All(part => part.Key is Main or Foot || saved[part.Key] == part.Value) && saved.Count == file.Count, "every other part byte for byte, the first and even headers too");
         using (DocxWindowedDocument document = sample.Open())
             TestReport.Check(Texts(document, document.Sections[1].Headers.HeaderDefault) == "main new top|left cell|right cell|in a control", "read back, by the section after");
+    }
+
+    /// <summary>
+    /// An undo (a redo) says where in the header's own text the caret goes, as LibreOffice's (unins.cxx SwUndoInsert::UndoImpl, undobj.cxx SwUndRng::SetPaM, unattr.cxx SwUndoAttr::UndoImpl):
+    /// what was typed taken out, where it began; what was deleted back, its end; a look on a range, that range selected.
+    /// </summary>
+    private static void RunUndoneCaret(bool big)
+    {
+        var sample = new Sample("undone-caret", big);
+        void Check(string what, string undone, string redone, params DocxNoteStep[][] edits)
+        {
+            using DocxWindowedDocument document = sample.Open();
+            for (int i = 0; i < edits.Length; i++) document.ApplyParagraphEdit(20, new DocxEditHeaderFooter(Main, edits[i], ContinuesUndoStep: i > 0));
+            static string Of(DocxUndoneChange? change) => change is not { KeepsCaret: true, Caret: { Block: 20 }, SelectedFrom: null } ? "the body's" : change.InStory is not { } at ? "none"
+                : $"{(at.From is { } from ? $"{from.Block}:{from.Offset}-" : "")}{at.Caret.Block}:{at.Caret.Offset}";
+            document.Undo(out DocxUndoneChange? one);
+            document.Redo(out DocxUndoneChange? again);
+            TestReport.Check(!document.CanRedo && document.EditSteps(9).Undo.Length == 1 && Of(one) == undone && Of(again) == redone, $"big {big}: {what}: undone {Of(one)}, redone {Of(again)}");
+            while (document.CanUndo) document.Undo();
+            document.SaveEdits();
+        }
+        // "main top" | "left cell" | "right cell" | "in a control"
+        Check("typed", "0:4", "0:6", [Replace(0, 4, 0, 4, "xy")]);
+        Check("typed on, one step", "0:4", "0:7", [Replace(0, 4, 0, 4, "x")], [Replace(0, 5, 0, 5, "y")], [Replace(0, 6, 0, 6, "z")]);
+        Check("deleted", "0:4", "0:1", [Replace(0, 1, 0, 4, "")]);
+        Check("an Enter", "0:4", "1:0", [Replace(0, 4, 0, 4, "", "")]);
+        Check("in a cell", "2:5", "2:8", [Replace(2, 0, 2, 5, "other"), Replace(2, 5, 2, 5, "abc")]);
+        Check("bold on a range: selected", "3:3-3:6", "3:3-3:6", [new DocxNoteStep(3, new DocxParagraphFormatRange(3, 3, 6, new DocxRunFormat { Bold = true }))]);
+        Check("bold to the text's end", "0:2-0:8", "0:2-0:8", [new DocxNoteStep(0, new DocxParagraphFormatRange(2, 0, int.MaxValue, new DocxRunFormat { Bold = true }))]);
+        Check("typed in bold", "0:4", "0:6", [Replace(0, 4, 0, 4, "xy"), new(0, new DocxParagraphFormatRange(4, 0, 6, new DocxRunFormat { Bold = true }))]);
+        Check("a field", "0:4", "0:5", [new DocxNoteStep(0, new DocxInsertField(4, "PAGE", "1"))]);
     }
 
     private static void RunTypingIsOneStep(bool big)
