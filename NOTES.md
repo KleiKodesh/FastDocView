@@ -1360,6 +1360,10 @@ writerfilter/dmapper and Word 16 (COM / PDF export of synthetic files). Regressi
   its pPr) work across blocks; inside cells / text boxes the siblings are used.
 - **Tabs**: stops merge across layers ("clear" removes); the paragraph writes them as `data-tabs` and a ptab as
   `data-ptab`; the page's tab pass lays them out (see "Tab layout" below).
+- **A justified paragraph's manual breaks**: its lines up to the last one stand in a block of their own (`justified-lines`, stretched), the rest in
+  `after-justified-lines`. The last break is a `<br>` at the first block's end, as every other: a reader of the page counts the paragraph's text by it (the app's
+  editor: without it the page's text was one letter short of the file's, and no key typed in such a paragraph was taken). With nothing after the break there is no
+  second block: it would have no line, and the browser takes a caret there as the next paragraph's.
 - **Compatibility** (settings.xml w:compat, `DocxCompatibilitySettings`, read like LibreOffice SettingsTable):
   compatibilityMode (highest valid, absent = 12), doNotExpandShiftReturn (default: lines ending in a manual break
   of a justified paragraph are stretched), autospacing (280 / 100 twips + LibreOffice's first / last / same-list
@@ -6674,7 +6678,7 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   start (`markBreaksWithoutText`), else it was named by a later line, or by the break itself.
 - A note's reference is a page's only when it stands on it: its line's bottom is read from the next line's text, which stands lower beside a picture.
 - An empty page has no entry of its own in a pass, so the notes are kept by the page's place in the list, not by its column: a note on the page after
-  an empty one was on no page. A justified paragraph's line break is no `<br>` (`DocxBlockHtmlRenderer` after-justified-lines): it counts as one here.
+  an empty one was on no page. A justified paragraph's last line break ends the box `justified-lines` (`DocxBlockHtmlRenderer`), as a `<br>` in it.
 - A break stands beside its run's span on the page, never inside it (`liftBreak`): Chromium 131 breaks before the line the outermost inline
   element begins on, or nowhere, when the break is inside one, which is where every .docx run puts it; 159 breaks at the break either way. In
   131 `breakEndCheck.mjs` was wrong on 13 of 16 .docx files (run locally, as the counts below); the runners use 131 (Playwright 1.49.1), readers whatever WebView2 has updated to
