@@ -361,7 +361,7 @@ public static class DocxUndoRangeTest
         _ => $"<w:p><w:r><w:t>text of step {step}</w:t></w:r></w:p>",
     };
 
-    private static DocxParagraphEdit RandomEdit(Random random, int block, int end, int step) => random.Next(26) switch
+    internal static DocxParagraphEdit RandomEdit(Random random, int block, int end, int step) => random.Next(26) switch
     {
         0 or 1 => new DocxParagraphReplaceText(0, 0, $"typed {step} "),
         2 or 3 => new DocxParagraphSplit(0, random.Next(4)),

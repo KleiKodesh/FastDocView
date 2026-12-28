@@ -32,8 +32,78 @@ internal static class DocxBodyControlReadersTest
             }
             TestReport.Check(wrong.Count == 0, $"{documents} documents, {controls} controls: every reader as without them");
             foreach ((string what, string difference) in wrong) TestReport.Check(false, $"{what}: {difference}");
+            Told(folder);
         }
         finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    /// <summary>
+    /// Random edits of every kind on such documents, over the ends too, undone and made again, over saves: a page that draws again only the blocks it is told of
+    /// shows the document as it is, and the index kept is a fresh scan's.
+    /// </summary>
+    private static void Told(string folder)
+    {
+        int made = 0, undos = 0, refused = 0;
+        var kinds = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var wrong = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        for (int seed = 1; seed <= 60; seed++)
+        {
+            var random = new Random(seed);
+            string file = Write(folder, string.Concat(Document(random).parts)), journals = file + "-journal";
+            DocxWindowedDocument document = DocxUndoRangeTest.Opened(file, seed % 2 == 0, journals, null);
+            bool isLive = false;
+            try
+            {
+                for (int step = 0; step < 50; step++)
+                {
+                    WordDocumentBlockHtml[] before = DocxUndoRangeTest.Drawn(document);
+                    string what = "";
+                    IReadOnlyList<DocxBlocksChange> told = [];
+                    int choice = random.Next(12);
+                    if (choice == 0 && document.HasEdits)
+                    {
+                        document.SaveEdits();
+                        DocxEditHistory? history = document.TakeEditHistory();
+                        document.Dispose();
+                        document = DocxUndoRangeTest.Opened(file, random.Next(2) == 0, journals, history);
+                        what = "a save";
+                        isLive = false;
+                    }
+                    else if (choice < 5 && (choice < 3 ? document.CanUndo : document.CanRedo))
+                    {
+                        what = (choice < 3 ? "undo of " : "redo of ") + (choice < 3 ? document.EditSteps(1).Undo : document.EditSteps(1).Redo)[0].Kind;
+                        _ = choice < 3 ? document.Undo(out DocxUndoneChange? change) : document.Redo(out change);
+                        told = change?.Blocks.ToArray() ?? [];
+                        undos++;
+                        isLive |= change is not null;
+                    }
+                    else
+                    {
+                        int block = random.Next(document.BlockCount), end = Math.Min(document.BlockCount - 1, block + random.Next(5));
+                        DocxParagraphEdit edit = DocxUndoRangeTest.RandomEdit(random, block, end, step);
+                        what = $"{edit.GetType().Name} at {block} to {end}";
+                        try
+                        {
+                            DocxEditOutcome outcome = document.ApplyParagraphEdit(block, edit);
+                            told = outcome.Told;
+                            if (outcome.Changed) { made++; isLive = true; kinds[edit.GetType().Name] = kinds.GetValueOrDefault(edit.GetType().Name) + 1; }
+                        }
+                        catch (Exception exception) when (exception is DocxEditRefusedException or ArgumentException or DocxPlaceOutsideParagraphException) { refused++; }
+                    }
+                    // letters alone do not tell a field elsewhere that shows them (DocxBlocksChange.IsReadElsewhere)
+                    bool isLetters = told.All(change => change.OldLast == change.NewLast && !change.IsReadElsewhere);
+                    string? problem = DocxUndoRangeTest.Difference(DocxUndoRangeTest.Followed(before, told).Select(block => isLetters && block?.ReadsOtherBlocks == true ? null : block).ToArray(), DocxUndoRangeTest.Drawn(document));
+                    if (problem is null && isLive && !document.LiveIndexMatchesFreshScan(out string index)) problem = "index: " + index;
+                    if (problem is null) continue;
+                    wrong.TryAdd(what.Split(' ')[0], $"seed {seed}, step {step}, {what}: {problem}; told {string.Join(" ", told)}");
+                    break;
+                }
+            }
+            catch (Exception exception) { wrong.TryAdd(exception.GetType().Name, $"seed {seed}: {exception}"); }
+            finally { document.Dispose(); }
+        }
+        TestReport.Check(wrong.Count == 0 && made > 800 && undos > 400, $"{made} edits ({string.Join(", ", kinds.Select(kind => $"{kind.Key} {kind.Value}"))}), {refused} refused, {undos} undone or made again: what is not told of draws as before");
+        foreach (string problem in wrong.Values) TestReport.Check(false, problem);
     }
 
     /// <summary>The body in parts, and the number each block of the document without controls has in the one with them.</summary>

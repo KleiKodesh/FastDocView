@@ -360,7 +360,7 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>What one side of a step holds that reaches further, and how its first and last block draw beside others.</summary>
-    private readonly record struct SideFacts(int Blocks, bool ListItems, int Footnotes, int Endnotes, (string Facts, bool DrawsInNext) First, (string Facts, bool DrawsInNext) Last);
+    private readonly record struct SideFacts(int Blocks, bool ListItems, int Footnotes, int Endnotes, EndFacts First, EndFacts Last);
 
     /// <summary>
     /// <see cref="ReachOf"/> for a step that takes many blocks out of the body or puts them back (a big delete, its undo and redo): told by what the index holds of them
@@ -389,15 +389,17 @@ public sealed partial class DocxWindowedDocument
         bool lists = one.ListItems || other.ListItems;
         if (lists && now.Length + then.Length <= ReachScanBytes) return null;
         return new Reach(AnyList: lists, Notes: one.Footnotes != other.Footnotes || one.Endnotes != other.Endnotes,
-                         Before: one.First.Facts != other.First.Facts, After: one.Last.DrawsInNext || other.Last.DrawsInNext || one.Last.Facts != other.Last.Facts, ReadElsewhere: true);
+                         Before: one.First.DiffersFrom(other.First), After: one.Last.DrawsInNext || other.Last.DrawsInNext || one.Last.DiffersFrom(other.Last), ReadElsewhere: true);
 
         SideFacts? Few(DocxPieceRun run)
         {
             if (HoldsListItemsOnly(run) is not { } holds || ScanRunAlone(run, 0) is not { } scanned || scanned.BlockStartOffsets.Count == 0) return null;
             int count = scanned.BlockStartOffsets.Count;
-            return new SideFacts(count, holds, Counted(scanned, WordDocumentNoteKind.Footnote), Counted(scanned, WordDocumentNoteKind.Endnote), FactsOfBlock(run, scanned, 0), FactsOfBlock(run, scanned, count - 1));
+            (EndFacts first, EndFacts last) = FactsOfEnds(run, scanned);
+            return new SideFacts(count, holds, Counted(scanned, WordDocumentNoteKind.Footnote), Counted(scanned, WordDocumentNoteKind.Endnote), first, last);
         }
-        (string, bool) OfBlock(byte[] block) => ScanBlocksAlone(block, 0, block.Length) is { } scanned && scanned.BlockStartOffsets.Count > 0 ? FactsOfBlock(DocxPieceRun.OfBytes(block), scanned, 0) : ("", true);
+        // (the first or last of many, drawn or not: when it is not, the ones beside are told)
+        EndFacts OfBlock(byte[] block) => ScanBlocksAlone(block, 0, block.Length) is { } scanned && scanned.BlockStartOffsets.Count > 0 ? FactsOfEnds(DocxPieceRun.OfBytes(block), scanned).First : new("", true);
     }
 
     /// <summary>A step no larger than this on both sides is scanned.</summary>
@@ -415,22 +417,38 @@ public sealed partial class DocxWindowedDocument
     private (bool Before, bool After) BesideReach(DocxPieceRun now, DocxBodyBlockScanner nowScanned, DocxPieceRun then, DocxBodyBlockScanner thenScanned)
     {
         if (now.Length == 0 || then.Length == 0 || nowScanned.BlockStartOffsets.Count == 0 || thenScanned.BlockStartOffsets.Count == 0) return (true, true);
-        (string Facts, bool DrawsInNext) nowFirst = FactsOfBlock(now, nowScanned, 0), thenFirst = FactsOfBlock(then, thenScanned, 0);
-        (string Facts, bool DrawsInNext) nowLast = nowScanned.BlockStartOffsets.Count == 1 ? nowFirst : FactsOfBlock(now, nowScanned, nowScanned.BlockStartOffsets.Count - 1),
-                                         thenLast = thenScanned.BlockStartOffsets.Count == 1 ? thenFirst : FactsOfBlock(then, thenScanned, thenScanned.BlockStartOffsets.Count - 1);
-        return (nowFirst.Facts != thenFirst.Facts, nowLast.DrawsInNext || thenLast.DrawsInNext || nowLast.Facts != thenLast.Facts);
+        (EndFacts nowFirst, EndFacts nowLast) = FactsOfEnds(now, nowScanned);
+        (EndFacts thenFirst, EndFacts thenLast) = FactsOfEnds(then, thenScanned);
+        return (nowFirst.DiffersFrom(thenFirst), nowLast.DrawsInNext || thenLast.DrawsInNext || nowLast.DiffersFrom(thenLast));
+    }
+
+    /// <summary>What a run's end draws beside others (<see cref="BesideFactsOf"/>). Null facts: no block of it is drawn, so the ones beside it stand beside each other.</summary>
+    private readonly record struct EndFacts(string? Facts, bool DrawsInNext)
+    {
+        public bool DiffersFrom(EndFacts other) => Facts is null || other.Facts is null || Facts != other.Facts;
+    }
+
+    /// <summary>The first and the last block of a run that is drawn: a bookmark, or an end of a content control, stands between two paragraphs that draw beside each other (<see cref="BesideLocked"/>).</summary>
+    private (EndFacts First, EndFacts Last) FactsOfEnds(DocxPieceRun run, DocxBodyBlockScanner scanned)
+    {
+        int first = 0, last = scanned.BlockStartOffsets.Count - 1;
+        while (first <= last && scanned.BlockKinds[first].DrawsNothing()) first++;
+        while (last > first && scanned.BlockKinds[last].DrawsNothing()) last--;
+        if (first > last) return (default, default);
+        EndFacts facts = FactsOfBlock(run, scanned, first);
+        return (facts, last == first ? facts : FactsOfBlock(run, scanned, last));
     }
 
     /// <summary><see cref="BesideFactsOf"/> for a scanned block of a run, whatever its kind.</summary>
-    private (string Facts, bool DrawsInNext) FactsOfBlock(DocxPieceRun run, DocxBodyBlockScanner scanned, int block)
+    private EndFacts FactsOfBlock(DocxPieceRun run, DocxBodyBlockScanner scanned, int block)
     {
         long start = scanned.BlockStartOffsets[block], end = block + 1 < scanned.BlockStartOffsets.Count ? scanned.BlockStartOffsets[block + 1] : run.Length;
         WordDocumentBlockKind kind = scanned.BlockKinds[block];
-        if (kind != WordDocumentBlockKind.Paragraph) return ("block:" + kind, false);
+        if (kind != WordDocumentBlockKind.Paragraph) return new("block:" + kind, false);
         string xml = System.Text.Encoding.UTF8.GetString(run.Read(start, checked((int)(end - start))));
         string? style = scanned.BlockStyleIds[block] is var id and >= 0 ? scanned.StyleIdTable[id] : null;
         (string facts, bool drawsInNext) = BesideFactsOf(xml, style);
-        return ("p:" + style + facts, drawsInNext);
+        return new("p:" + style + facts, drawsInNext);
     }
 
     /// <summary>
