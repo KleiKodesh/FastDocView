@@ -78,9 +78,11 @@ internal static class DocxRangeContent
     private static bool IsObject(string name) => name is "drawing" or "pict" or "object" or "AlternateContent" or "sym" or "noBreakHyphen" or "softHyphen" or "ptab" or "pgNum" or "ruby"
         or "dayShort" or "monthShort" or "yearShort" or "dayLong" or "monthLong" or "yearLong";
     private static bool IsContainer(string name) => name is "sdt" or "smartTag" or "customXml" or "dir" or "bdo" or "oMath" or "oMathPara";
-    private static bool HoldsDrawing(string name) => name is "drawing" or "pict" or "object" or "AlternateContent";
+    internal static bool HoldsDrawing(string name) => name is "drawing" or "pict" or "object" or "AlternateContent";
 
     private static readonly Regex Anchored = new(@"<wp:anchor[\s>]|position\s*:\s*absolute", RegexOptions.CultureInvariant);
+    /// <summary>Whether a drawing (<see cref="HoldsDrawing"/>) floats: it is anchored at its place in the text, and no character of it.</summary>
+    internal static bool IsAnchored(string drawing) => Anchored.IsMatch(drawing);
 
     /// <summary>The paragraph's items in order.</summary>
     internal static List<Item> Items(string xml)
@@ -124,7 +126,7 @@ internal static class DocxRangeContent
                 // (a numbered reference in a run with text is a character of it; one alone in its run is found above, a custom mark is text)
                 if (IsObject(name) || (name is "footnoteReference" or "endnoteReference" && !customMarks.Contains(tags[part].Start)))
                     found.Add(new Item(ItemKind.Object, tags[part].Start, tags[partClose].End, at, 0,
-                        IsAnchored: HoldsDrawing(name) && Anchored.IsMatch(xml.Substring(tags[part].Start, tags[partClose].End - tags[part].Start)), RunStart: tags[open].Start, RunEnd: tags[close].End, Name: name));
+                        IsAnchored: HoldsDrawing(name) && IsAnchored(xml.Substring(tags[part].Start, tags[partClose].End - tags[part].Start)), RunStart: tags[open].Start, RunEnd: tags[close].End, Name: name));
                 else if (name == "t") at += tags[part].Kind == DocxEditXmlTagKind.Empty ? 0 : DocxEditXmlText.Unescape(xml.Substring(tags[part].End, tags[partClose].Start - tags[part].End)).Length;
                 else if (name is "tab" or "br" or "cr") at++;
             }
