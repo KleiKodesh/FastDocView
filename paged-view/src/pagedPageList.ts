@@ -170,6 +170,20 @@ export class PagedPageList {
     this.at = 0
   }
 
+  /** The pages from page `i` on as a new list: their slices, not their pages. */
+  pagesFrom(i: number): PagedPageList {
+    const after = new PagedPageList()
+    if (i < this.count) after.append(this.slicesFrom(i, 0))
+    this.open = null                                                             // its pages are in the new list too
+    return after
+  }
+
+  private slicesFrom(i: number, delta: number): PlacedPages[] {
+    const k = this.locate(i), rest = this.placed.slice(this.at).map(({ slice, shift }) => ({ slice, shift: shift + delta }))
+    if (k > 0) { const { slice, shift } = rest[0]!; rest[0] = { slice: new PageSlice(slice.piece, slice.from + k, slice.end), shift } }
+    return rest
+  }
+
   /**
    * The pages starting after the block after `last` as a new list, the blocks after it renumbered by `delta` - an edit replaced blocks [first, last]. Not a page
    * that starts in the block right after them: its space before goes by the paragraph before it (pagedFlow.ts buildFlow). Not a page on which a
@@ -194,11 +208,7 @@ export class PagedPageList {
       if (start.carry) start.carry = start.carry.map(carry => ({ ...carry, block: move(carry) }))
       after.push(start, this.geometryAt(i), this.bodyHeightAt(i), this.notesAt(i).map(note => ({ ...note, block: move(note) })), this.lastLineGapAt(i), this.endsAtNextAt(i))
     }
-    if (i < this.count) {
-      const k = this.locate(i), rest = this.placed.slice(this.at).map(({ slice, shift }) => ({ slice, shift: shift + delta }))
-      if (k > 0) { const { slice, shift } = rest[0]!; rest[0] = { slice: new PageSlice(slice.piece, slice.from + k, slice.end), shift } }
-      after.append(rest)
-    }
+    if (i < this.count) after.append(this.slicesFrom(i, delta))
     this.open = null                                                             // its pages are in the new list too
     return after
   }

@@ -182,6 +182,9 @@ public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns 
     /// </summary>
     public DocxBlocksChange[] Told { get => _told ?? []; init => _told = value; }
     private readonly DocxBlocksChange[]? _told;
+    /// <summary>The names of the parts of the package a header or footer command changed beside the body, as <see cref="DocxUndoneChange.Parts"/> tells its undo; empty: none.</summary>
+    public string[] Parts { get => _parts ?? []; init => _parts = value; }
+    private readonly string[]? _parts;
     /// <summary>Replace All of a plain text or an expression: the range replaced holds no match of the find any more, so nobody has to search it again. False: it may
     /// hold some (the new text makes one), or some were left out.</summary>
     public bool HasNoMatchLeft { get; init; }
@@ -219,6 +222,12 @@ public static class DocxParagraphFormatter
     /// content kept (Word formats a selected field whole: its result made anew has the look of its code).
     /// </summary>
     public static string FormatRange(string paragraphXml, int from, int to, DocxRunFormat format) => FormatRange(paragraphXml, from, to, new RunLooks(format), out _);
+
+    /// <summary>
+    /// The look of text put in, over that text alone: a picture, a note's mark or a content control right beside it, with no length in the text, keeps its own. In LibreOffice the attributes are
+    /// set from the first new character to the last (DocumentContentOperationsManager.cxx lcl_InsAttr), and those are characters of their own. To int.MaxValue: the paragraph's mark too.
+    /// </summary>
+    internal static string FormatTyped(string paragraphXml, int from, int to, RunLooks looks) => FormatRange(paragraphXml, from, to, looks, out _, startsPast: true, endsPast: false);
 
     /// <summary>One format's edits: each run look (w:rPr's inner XML) set once - a document has many runs, few looks.</summary>
     /// <param name="sizesOf">The sizes (half-points: w:sz, w:szCs) a paragraph style and a character style give a run, for <see cref="DocxRunFormat.GrowSteps"/>.</param>

@@ -25,6 +25,9 @@ twice from the same file, by the service and by real Word (COM), lets Word save 
   Word's own edit / ours): any change, better or worse, fails the run with the lines, until the file (or the mark) is corrected. To write it again from a run's
   artifact, unpacked (an "A or B" is kept by hand: Word is not the same in every run): `--edit-fidelity-compare test-data/word-edit-fidelity <out> [cases] --record`, after reading the new lines.
 - Lists are compared by the level each paragraph has, not by the definitions: over COM Word makes a one-level one, ours is the nine-level one its buttons make.
+- `"turnsDiffer"` in a case: a known difference of the document edited in turns alone, with its reason: a regular expression for each of its lines. Any other line fails the run, and so does one of them that is
+  gone. `table-in-rtl`: "Oseen " typed by us as the last text of a right-to-left cell: the space waits in the Latin run for what comes behind it; Word's `TypeText` of the whole text puts it with the paragraph, its
+  keys leave it in the Latin run too. Whatever comes behind it later decides it (a letter, a paste, a note's mark, a field, the next paragraph joined), while it is what was typed last.
 - `"accept"` in a case: a difference that is no fault, a regular expression over its line, with the reason below. `"without"`: the same for a part of a line, taken out of both files' lines; the rest of the line is compared.
 - Step 5's "the same after Word saved it" reads both files as Word saves them (`WordEditFidelity.AsSaved`, each seen in run 51739203831): style ids by the style's name and note ids by their place, as Word gives new ones at every
   save; direct formatting equal to what the styles give left out (Word drops it; LibreOffice keeps it on the text, so ours writes it); a tracked change that changes nothing left out; a formula's runs of one look joined;
@@ -181,7 +184,10 @@ what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-ancho
   of brackets as in UAX #9 N0.
 - Typed text is cut as Word cuts the same text put in whole, not as `TypeText` leaves it: with TypeText's runs Word itself draws the stop or bracket after Latin on the wrong side of it ("של (abc) ועוד"). TypeText
   gave the same runs with the keyboard set to Hebrew by COM; real key presses are not verified (run 52002549131: an unactivated Word saved nothing typed so).
-  What is no letter waits in the run at the caret till a letter or a closing bracket decides it, and goes over in that key's own undo step and journal record. Only what was typed on in one place is turned
+  At the end of the paragraph (or of a line in it) what is no letter waits in the run at the caret till a letter or a closing bracket decides it. Where something stands behind the caret nothing waits
+  (2026-12-28): "word " typed before "לכל" is L "word", R " לכל" at the space, as Word has the same text put in whole; it stayed L "word " when its user stopped there, and Word drew the space on the
+  wrong side of the word (26 cases of the comparison with Word). Every key, Backspace too, decides anew all that was typed since the caret was put there, so key by key gives the runs of the same text typed
+  at once: "x" after that space is L "word x" again. What goes over joins the run beside it when the look is the same. All in the key's own undo step and journal record. Only what was typed on in one place is turned
   (`DocxWindowedDocument.TypedOnLocked`): never what stood in the file, or was typed before another edit, an undo or typing elsewhere. A caret moved away and back to the same place with nothing typed between
   is not known to the document: there it still turns. A save ends nothing: the notebook saves by itself while its user types, and the copy opened after it goes on (`DocxEditHistory.TypedOn`).
 - A closing bracket typed after one that opens in the file (or was typed before) goes to that one's run; one that closes nothing is passed over (UAX #9 BD16). `TypeText` does so after L "abc (def" and leaves it in the caret's run after
@@ -193,8 +199,9 @@ what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-ancho
 - `Selection.RtlRun` / `LtrRun` before `TypeText` (nearer to a changed keyboard than `KeyboardBidi`): what is typed goes into a run of the direction set, digits and signs too. Set only before each letter, the signs stay in the run
   before, as with plain `TypeText`; set before the signs, they go with the letter after them (L " abc (def", R ") ועוד"; R " 12 ועוד" after L "part"; L " 3D"). Word decides nothing there by the text: it saves the keyboard the
   writer had, which the page does not know.
-- Text of the page: typing and one pasted line come as the same edit. One with letters of both directions, and lines, are taken whole; one line of one direction as typed, so a stop at its end waits in the
-  run at the caret where Word's paste gives it the paragraph's direction (`edit-edge-stop`, `edit-edge-words`, `edit-first-space`, `edit-over-stop`, pasted).
+- Text of the page: typing and one pasted line come as the same edit. One with letters of both directions, and lines, are taken whole; one line of one direction as typed, so at the paragraph's end a stop
+  that ends it waits in the run at the caret where Word's paste gives it the paragraph's direction.
+- Named: a sign typed over a selection goes with the paragraph, and a digit typed on after it is then in that run (in one edit: in the run the selection began in).
 - "3D" after Hebrew: Word cuts it itself and draws D3. The page here and LibreOffice draw such a file 3D (both order the paragraph's whole text; the page marks only R runs in a left-to-right paragraph,
   `WordHtmlText.RunDirectionCss`).
 - Other than Word's: a digit typed after a paragraph's first word was deleted has that word's look (Word: the run's after it); a digit typed over a selection of two looks goes into the run the
@@ -223,7 +230,7 @@ what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-ancho
 - `cell-bold-across`, `cell-bold-from-body`, `cell-bold-to-body`: a selection over several cells is of whole cells in Word, one that begins or ends outside
   the table of whole rows; ours formats the text selected, as the page shows it. LibreOffice too selects whole cells (`crsrsh.cxx SwCursorShell::UpdateCursor`: the table cursor) and
   the whole table from outside (`swcrsr.cxx SwCursor::IsSelOvr`; from inside a table out it refuses). The page's selection has to show whole cells first; then the edit follows it.
-- `type-after-note`: the library puts text, a paste or an Enter behind a note's mark when told how many marks stand before the place (`DocxParagraphEdit.NoteMarksBefore`; in
+- `type-after-note`: the library puts text, a paste or an Enter behind a note's mark when told how many marks stand before the place (`DocxParagraphEdit.PlacesBefore`; in
   LibreOffice the mark is a character of the text, `ndtxt.cxx SwTextNode::InsertText`). The page does not tell it yet, so there it still goes before the mark.
 - `link-*-into`, `-from`, `-half`: Word selects all of a link a selection's edge falls in; ours formats what is selected.
 - `style-select-one-part`: a part of one paragraph selected: Word puts the style's look on that part alone, ours the style on the paragraph, as LibreOffice (`docfmt.cxx SwDoc::SetTextFormatColl`).

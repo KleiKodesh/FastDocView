@@ -2,6 +2,7 @@ import { NumberedPieces } from './numberedPieces'
 import { mergeDirtyRanges, pairsOf, renumberedRanges, type DirtyRange } from './pagedDirtyRanges'
 import type { BlockHeight } from './pagedKeptHeights'
 import type { PagedBlock, PagedDocumentSource, PagedEditReach } from './pagedDocumentSource'
+import type { TableColumns } from './pagedTableRows'
 
 /**
  * Whether a block drawn before an edit reads otherwise after it, at `index` now (outside the blocks the edit changed): DocxBlocksChange.Reaches is the
@@ -34,8 +35,8 @@ export function isSupersededFetchError(error: unknown): boolean {
   return error instanceof BlockNotDeliveredError || (typeof error === 'object' && error !== null && (error as { staleFetch?: unknown }).staleFetch === true)
 }
 
-/** A block held, when it was read last (the oldest go first), and what it takes on a page, once measured. */
-interface HeldBlock { block: PagedBlock; used: number; height?: BlockHeight }
+/** A block held, when it was read last (the oldest go first), and what it takes on a page, once measured (`columns`: of a table whose header rows repeat). */
+interface HeldBlock { block: PagedBlock; used: number; height?: BlockHeight; columns?: TableColumns }
 
 /**
  * A block beside `held` changed or went: its height is near what it was, no more exact. One block to either side and no further: the spaces and
@@ -108,6 +109,16 @@ export class PagedBlockCache {
     if (held && (height.isExact || height.isBeside || !held.height?.isExact || held.height.key !== height.key)) held.height = height
   }
 
+  /** The columns of table `index`, as last measured with `key`: every page it stands on has them (pagedTableRows.ts alignColumns). They go when its text does. */
+  columnsOf(index: number, key: string): TableColumns | undefined {
+    const columns = this.held.get(index)?.columns
+    return columns?.key === key ? columns : undefined
+  }
+  keepColumns(index: number, columns: TableColumns): void {
+    const held = this.held.get(index)
+    if (held) held.columns = columns
+  }
+
   /** The blocks held now, by their number (their ages stay): what a test reads. */
   heldBlocks(): Map<number, PagedBlock> { return new Map([...this.held].map(([index, { block }]) => [index, block])) }
 
@@ -120,6 +131,7 @@ export class PagedBlockCache {
       this.uncount(old.block)
       now.height = old.height
       if (old.block.html !== block.html) neighbourChanged(now)
+      else now.columns = old.columns
     }
     if (old?.block.html !== block.html) this.neighboursChanged(block.index, block.index)
     this.characters += PagedBlockCache.sizeOf(block)

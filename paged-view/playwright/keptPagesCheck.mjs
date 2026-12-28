@@ -418,15 +418,25 @@ try {
   // objects that reach past their paragraph, the paragraphs after them beside them (pagedFlow.ts .paged-beside): random edits make them, take them away and push them over a page's end. The
   // shown pages are what a new drawing makes, tab stops of the lines beside them too; each letter of the text stands on one page, in its order; the pages are those of a fresh layout, and
   // those of the whole flow (verifyKept)
-  if (only.test('beside objects')) {
+  // `among tables`: tables cut by the pages too, with header rows, rows that may not split and long ones (pagedTableRows.ts), a section with other margins in the middle of a page, and headers of
+  // another height on even pages
+  for (const what of ['beside objects', 'beside objects, among tables']) if (only.test(what)) {
+    const hasTables = what !== 'beside objects'
     const bad = [], sum = { edits: 0, pages: 0, made: 0, kept: 0, checked: 0, different: 0, beside: 0, anew: 0, letters: 0 }
     for (let round = 0; round < 2 * rounds; round++) {
-      const result = await page.evaluate(async seed => {
-        const next = random(seed), of = (...all) => all[Math.floor(next() * all.length)], hasColumns = seed % 5 === 0
+      const result = await page.evaluate(async ([seed, hasTables]) => {
+        const next = random(seed), of = (...all) => all[Math.floor(next() * all.length)], hasColumns = !hasTables && seed % 5 === 0
         let word = 0
         const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)} `).join('')
         const object = () => `<span class="word-picture" style="float:${of('left', 'right')};width:${of(90, 200, 330)}px;height:${of(30, 90, 200, 420, 800)}px;margin:${of('0', '0 12px 9px')};background:red"></span>`
+        const table = () => {
+          const count = next() < 0.12 ? 160 : 2 + Math.floor(next() * 40), headers = of(0, 0, 1, 2), isWide = next() < 0.8, cell = inner => `<td style="border:1px solid;padding:0;font:12pt/1.15 Arial">${inner}</td>`
+          const row = i => i < headers ? `<tr data-header-row="">${cell('head ')}${cell('<p style="margin:0">head</p>'.repeat(of(1, 3)))}</tr>`
+            : `<tr${next() < 0.2 ? ' data-cant-split=""' : ''}>${cell(`<p style="margin:0">${words(of(1, 4, 9, 30))}</p>`)}${cell(next() < 0.1 ? '' : words(of(1, 2, 60)))}</tr>`
+          return { table: 1, html: `<table style="border-collapse:collapse;width:${isWide ? '100%' : '260px'}"><tbody>${Array.from({ length: count }, (_, i) => row(i)).join('')}</tbody></table>` }
+        }
         const some = () => {
+          if (hasTables && next() < 0.13) return table()
           const style = `margin:${of(0, 0, 3, 6.4, 12)}pt ${of('0', '0', '0', '0 0')}`.replace(/0 0$/, '0') + ` ${of(0, 0, 8, 10.1)}pt;font:12pt/1.15 Arial;orphans:2;widows:2;text-align:${of('left', 'justify')}`
           const count = 1 + Math.floor(next() * next() * 90), kind = next(), p = (attributes, inner, more = '') => ({ html: `<p ${attributes} style="${style};${more}">${inner}</p>` })
           if (kind < 0.18) return p('', words(of(0, 0, 5, count)) + object() + words(of(3, count)))
@@ -447,10 +457,13 @@ try {
         }
         const many = n => Array.from({ length: n }, some), count = 60 + Math.floor(next() * 60), larger = { usesLargerParagraphSpacing: true }, third = Math.floor(count / 3)
         const sections = [{ ...plainSection, ...of(larger, {}) }, ...(hasColumns ? [{ ...plainSection, columnCount: 2, textWidthTwips: 4153, firstBlockIndex: third, start: of('NextPage', 'Continuous') }, { ...plainSection, firstBlockIndex: 2 * third }] : [])]
+        const stories = { 1: '<p style="margin:0;font:16px/20px Arial">odd</p>', 2: '<p style="margin:0;font:16px/20px Arial">even</p>'.repeat(9) }
+        if (hasTables && seed % 2) sections.push({ ...plainSection, rightMarginTwips: 3600, firstBlockIndex: third, start: 'Continuous' }, { ...plainSection, firstBlockIndex: 2 * third, start: 'Continuous' })
+        if (hasTables && seed % 3 === 0) for (const section of sections) Object.assign(section, { hasEvenAndOddHeaders: true, headers: { headerDefault: 1, headerEven: 2, footerDefault: 0, footerEven: 0, headerFirst: 0, footerFirst: 0 } })
         // tab stops as the host's: by where the line stands
         const decorate = root => { for (const tab of root.querySelectorAll('[data-tab]')) { tab.style.paddingInlineEnd = '0px'; const paragraph = tab.closest('p').getBoundingClientRect(), left = tab.getBoundingClientRect().right - paragraph.left; tab.style.paddingInlineEnd = `${(60 - left % 60).toFixed(1)}px` } }
         // (every paragraph a line high, cells filled from the top, as the reader's own stylesheet has it: WordDocumentHtmlStylesheet.cs)
-        const options = { decorate, source: { stylesheet: '.word-document p { min-height: 1lh; } .word-document td { vertical-align: top; }' } }
+        const options = { decorate, source: { stylesheet: '.word-document p { min-height: 1lh; } .word-document td { vertical-align: top; }', renderHeaderFooter: async id => stories[id] ?? null } }
         const doc = await openText(many(count), sections, { ...options, verifyKept: true }), { view } = doc, log = [], undos = [], wrong = []
         await settled(view)
         let pages = 0, beside = 0
@@ -498,7 +511,9 @@ try {
           for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
             const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
-            if (rect.width > 0 && rect.left < area.right && rect.right > area.left && y > area.top && y < area.bottom) seen.push(`${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`)
+            // (under header rows made again the rows of the page before are cut off: by the part of their box on this page)
+            const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left < area.right && one.right > area.left)
+            if (rect.width > 0 && rect.left < area.right && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom) seen.push(`${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`)
           }
           element.remove()
         }
@@ -508,11 +523,11 @@ try {
         const lost = off < 0 && a.length === b.length ? null : { at: off, seen: a.slice(Math.max(0, off - 2), off + 4), wanted: b.slice(Math.max(0, off - 2), off + 4), counts: [a.length, b.length] }
         const state = view.state().keptChecks, { made, kept } = view.blocksDrawn, difference = await compare(doc, options)
         return { edits: log.length, pages, made, kept, beside, anew, letters: wanted.length, ...state, lost, difference, wrong, log }
-      }, firstSeed + round)
+      }, [firstSeed + round, hasTables])
       for (const key of Object.keys(sum)) sum[key] += result[key]
       if (result.wrong.length > 0 || result.lost || result.difference || result.different > 0) bad.push({ seed: firstSeed + round, lost: result.lost, difference: result.difference, different: result.different, wrong: result.wrong.slice(0, 1), log: result.log.slice(-3) })
     }
-    tell(`beside objects, random edits: ${JSON.stringify(sum)}`, bad.length === 0 && sum.beside > 0 && sum.anew > 0 ? null : { count: bad.length, seeds: bad.map(one => one.seed), first: bad.slice(0, 3) })
+    tell(`${what}, random edits: ${JSON.stringify(sum)}`, bad.length === 0 && sum.beside > 0 && sum.anew > 0 ? null : { count: bad.length, seeds: bad.map(one => one.seed), first: bad.slice(0, 3) })
   }
   await check('a held Enter', (`
     doc.view.quietMs = 1500                                          // as in the app

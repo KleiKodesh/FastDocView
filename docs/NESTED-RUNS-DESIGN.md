@@ -33,7 +33,7 @@ Page (vue-frontend/src/features)
  - A content control is a pair of characters in the same text: a start character and an end one, each one place long; its text is between them (attrcontentcontrol.cxx SwTextContentControl::ToString:
    GetStart() + 1 to *End() - 1).
  So: one text, every kind counted, and a list of ranges to hide. The nearest here: RunIndexes goes into ins / del / sdt / smartTag, each run told what it is in; "drawn" text = without del runs, by a map as ModelToViewHelper.
- A control's two edge characters have no counterpart in our text: a place at its edge is ambiguous (in or beside), as at a link's (DocxLinks.OutsideAt) and a note's mark (NoteMarksBefore).
+ A control's two edge characters have no counterpart in our text: a place at its edge is ambiguous (in or beside), as at a link's (DocxLinks.OutsideAt) and a note's mark (PlacesBefore).
 
 3. AN EDIT OVER A TRACKED INSERTION OR A CONTROL
  Ours leaves it and takes the text around it ("replaced over it to next" -> aZ[IN]xt). LibreOffice takes it with the rest (one text). Track changes: Word as measured decides.

@@ -35,11 +35,11 @@ public sealed partial class DocxWindowedDocument
                 if (range.Lines.Length == 0) throw new ArgumentException("No lines: an empty replacement is one empty line.", nameof(step));      // as its journal record is read
                 DocxNoteFields.RefuseNotEdited(noteXml, step.Paragraph, range.EndBlock);
                 if (GoesOverBlocks(noteXml, step.Paragraph, range.EndBlock))
-                    return HeaderRangeReplaced(noteXml, step.Paragraph, range.Offset, range.EndBlock, range.EndOffset, range.Lines, new DocxRangeItems(range.StartItems, range.EndItems),
+                    return HeaderRangeReplaced(noteXml, step.Paragraph, range.Offset, range.EndBlock, range.EndOffset, range.Lines, DocxRangePlaces.Of(range),
                         (made, offset) => DirectLinesLocked(made, offset, range.Lines, range.TypedBefore));
                 return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, range.EndBlock, paragraphs =>
                 {
-                    IReadOnlyList<string> edited = DocxNoteFields.WithRange(paragraphs, range.Offset, range.EndOffset, range.Lines, new DocxRangeItems(range.StartItems, range.EndItems), WithNextStyleLocked);
+                    IReadOnlyList<string> edited = DocxNoteFields.WithRange(paragraphs, range.Offset, range.EndOffset, range.Lines, DocxRangePlaces.Of(range), WithNextStyleLocked);
                     if (ReferenceEquals(edited, paragraphs) || edited.SequenceEqual(paragraphs)) return edited;
                     List<string> directed = [.. edited];
                     DirectLinesLocked(directed, range.Offset, range.Lines, range.TypedBefore);
@@ -57,12 +57,21 @@ public sealed partial class DocxWindowedDocument
                     while (noteXml.IndexOf(stand) >= 0) stand++;
                     try
                     {
-                        return HeaderRangeReplaced(noteXml, step.Paragraph, field.Offset, last, field.EndOffset, [stand.ToString()], default,
-                            (made, _) => { for (int i = 0; i < made.Count; i++) made[i] = DocxNoteFields.WithFieldAt(made[i], stand, field.Code, field.Result); });
+                        return HeaderRangeReplaced(noteXml, step.Paragraph, field.Offset, last, field.EndOffset, [stand.ToString()], DocxRangePlaces.Of(field),
+                            (made, offset) =>
+                            {
+                                for (int i = 0; i < made.Count; i++) made[i] = DocxNoteFields.WithFieldAt(made[i], stand, field.Code, field.Result);
+                                DirectLinesLocked(made, offset, [""], field.TypedBefore);
+                            });
                     }
                     catch (ArgumentException exception) when (exception is not ArgumentOutOfRangeException) { throw new DocxEditRefusedException(exception.Message); }
                 }
-                try { return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, last, paragraphs => DocxNoteFields.WithField(paragraphs, field.Offset, replaces ? field.EndOffset : field.Offset, field.Code, field.Result)); }
+                try { return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, last, paragraphs =>
+                    {
+                        List<string> made = [.. DocxNoteFields.WithField(paragraphs, field.Offset, replaces ? field.EndOffset : field.Offset, field.Code, field.Result, DocxRangePlaces.Of(field))];
+                        DirectLinesLocked(made, field.Offset, [""], field.TypedBefore);
+                        return made;
+                    }); }
                 catch (ArgumentException exception) when (exception is not ArgumentOutOfRangeException) { throw new DocxEditRefusedException(exception.Message); }
             }
             case DocxParagraphFormatRange format:
@@ -118,8 +127,8 @@ public sealed partial class DocxWindowedDocument
     private static bool GoesOverBlocks(string storyXml, int first, int last) =>
         last > first && DocxNoteEditor.IsHeaderFooter(storyXml) && !DocxNoteEditor.AreTogether(storyXml, DocxNoteEditor.ParagraphSpans(storyXml), first, last);
 
-    /// <summary>A range of a header over blocks, replaced as one of the body over tables is (<see cref="DocxTableEditor.ReplaceRange(DocxTableText, int, int, int, int, IReadOnlyList{string}, Action{List{string}, int}?, bool, bool, Func{string, string}?, DocxRangeItems, int)"/>).</summary>
-    private string HeaderRangeReplaced(string storyXml, int first, int offset, int last, int endOffset, IReadOnlyList<string> lines, DocxRangeItems items, Action<List<string>, int> formatNew)
+    /// <summary>A range of a header over blocks, replaced as one of the body over tables is (<see cref="DocxTableEditor.ReplaceRange(DocxTableText, int, int, int, int, IReadOnlyList{string}, Action{List{string}, int}?, bool, bool, Func{string, string}?, DocxRangePlaces)"/>).</summary>
+    private string HeaderRangeReplaced(string storyXml, int first, int offset, int last, int endOffset, IReadOnlyList<string> lines, DocxRangePlaces places, Action<List<string>, int> formatNew)
     {
         List<(int start, int end)> spans = DocxNoteEditor.ParagraphSpans(storyXml);
         if (first < 0 || last >= spans.Count) throw new DocxEditRefusedException($"The header has no paragraphs {first} to {last}.");
@@ -133,7 +142,7 @@ public sealed partial class DocxWindowedDocument
         }
         Check(first, offset);
         Check(last, endOffset);
-        return DocxTableEditor.ReplaceRange(story, IndexOf(first), offset, IndexOf(last), endOffset, lines, formatNew, afterEnd: WithNextStyleLocked, items: items);
+        return DocxTableEditor.ReplaceRange(story, IndexOf(first), offset, IndexOf(last), endOffset, lines, formatNew, afterEnd: WithNextStyleLocked, places: places);
     }
 
     /// <summary>Whether the last paragraph of a range is in another cell of its table than the first one of that table in the range, and whether the range comes from outside that table.</summary>

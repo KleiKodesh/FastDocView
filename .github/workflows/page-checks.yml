@@ -62,6 +62,14 @@ jobs:
       - name: Pages shown far apart
         if: ${{ !cancelled() }}
         run: node playwright/farPagesCheck.mjs
+      # headers and footers of other heights on odd, even and first pages: every page has the room its own leave it, and the pages an edit leaves are those of a fresh layout
+      - name: Header and footer heights
+        if: ${{ !cancelled() }}
+        run: node playwright/headerHeightsCheck.mjs
+      # headers and footers edited while the pages are shown: what is drawn again, what is laid out again, and what it costs in 1,000 and 50,000 paragraphs
+      - name: Headers and footers edited
+        if: ${{ !cancelled() }}
+        run: node playwright/headerEditCheck.mjs
       - name: Tab stops in level and turned text
         if: ${{ !cancelled() }}
         run: node playwright/tabsCheck.mjs
@@ -99,6 +107,10 @@ jobs:
         with: { chromium: '${{ matrix.chromium }}' }
       - name: Build
         run: dotnet build FastDocView.DevServer -c Release -nologo -v q
+      # the pages of documents with other headers on odd, even and first pages are LibreOffice's (test-data/paged-headers); it starts the document server itself
+      - name: Pages under headers of other heights
+        if: ${{ matrix.part == 0 }}
+        run: cd paged-view && node playwright/headerPagesCheck.mjs
       - name: Every word on one page, 32 documents
         run: cd paged-view && node playwright/breakWordsCheck.mjs --floats --whole --documents 32 --seed $((${{ inputs.float_seed || '101' }} + 32 * ${{ matrix.part }}))
       # beside an object a word goes below it whole, and no word marked for that is wider than its line (WordWholeWords)
