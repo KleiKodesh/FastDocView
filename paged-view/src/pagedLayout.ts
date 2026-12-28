@@ -348,8 +348,8 @@ export class PagedLayout {
     const start = run.next
     const epoch = this.editEpoch
     const inputs = this.inputCount()
-    // decided when the blocks come: a jump asked meanwhile, or a gap scrolled into view, keeps the pass
-    const pass = await this.measurePass(start, this.numberOfNext(run), undefined, () => this.isBackground() && this.inputCount() !== inputs)
+    // decided when the blocks come: a jump asked meanwhile, or a gap scrolled into view, keeps the pass; an edit does not (its blocks are other ones by now: a start in their old text is no place in them)
+    const pass = await this.measurePass(start, this.numberOfNext(run), undefined, () => epoch !== this.editEpoch || (this.isBackground() && this.inputCount() !== inputs))
     // input came while its blocks were read (SwLayAction::CheckIdleEnd -> IsInterrupt): nothing measured; the loop asks again
     if (pass === INTERRUPTED) return () => true
     if (!pass) return null

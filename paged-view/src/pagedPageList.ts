@@ -20,6 +20,8 @@ const NO_NOTES: readonly PagedPageNote[] = Object.freeze([])
 interface PageExtras {
   repeatsHeader?: true
   beginsAnew?: true
+  /** The row it begins with, a piece of which the browser put on the page before. */
+  handsOnRow?: number
   /** The footnotes going on from the page before. */
   carry?: NoteCarry[]
   /** Empty pages before the page. */
@@ -116,6 +118,8 @@ export class PagedPageList {
     const start: PageStart = { block: this.blockAt(i), offset: this.offsetAt(i), y0: this.y0At(i) }
     if (this.repeatsHeaderAt(i)) start.repeatsHeader = true
     if (this.beginsAnewAt(i)) start.beginsAnew = true
+    const row = this.extrasAt(i)?.handsOnRow
+    if (row !== undefined) start.handsOnRow = row
     const carry = this.carryAt(i)
     if (carry) start.carry = carry
     const blanks = this.blanksBeforeAt(i)
@@ -293,10 +297,11 @@ function shifted<T extends { block: number }, L extends readonly T[]>(notes: L |
 }
 
 function extrasOf(start: PageStart, bodyHeight: number | undefined, notes: readonly PagedPageNote[], lastLineGap: number, endsAtNext: boolean): PageExtras | undefined {
-  if (lastLineGap <= 0 && !endsAtNext && !start.repeatsHeader && !start.beginsAnew && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
+  if (lastLineGap <= 0 && !endsAtNext && !start.repeatsHeader && !start.beginsAnew && start.handsOnRow === undefined && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
   const extras: PageExtras = {}
   if (start.repeatsHeader) extras.repeatsHeader = true
   if (start.beginsAnew) extras.beginsAnew = true
+  if (start.handsOnRow !== undefined) extras.handsOnRow = start.handsOnRow
   if (start.carry?.length) extras.carry = start.carry
   if (start.blanksBefore) extras.blanksBefore = start.blanksBefore
   if (bodyHeight !== undefined) extras.bodyHeight = bodyHeight

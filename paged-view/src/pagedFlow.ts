@@ -1,7 +1,6 @@
 import type { PagedSection } from './pagedDocumentSource'
 import { FLOATS, markObjectsTooLow, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAILING } from './pagedFloats'
 import { sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
-import { textNodes } from './pagedText'
 
 /**
  * Where a page starts: a block, the text offset in it (UTF-16 units of its text nodes in DOM order; 0 = the block's start;
@@ -27,6 +26,11 @@ export interface PageStart {
    * object, its lines end elsewhere.
    */
   beginsAnew?: boolean
+  /**
+   * The page begins with this row of the block's table, whole, though the browser put a piece of it on the page before (movedRow): that page is drawn without it (hideRowsHandedOn). A row the page before
+   * only cuts has none: its first letter and its height do not tell the two apart.
+   */
+  handsOnRow?: number
   /** Footnotes continued from the previous page (shown first at this page's foot): the first was cut `shown` px into it. */
   carry?: NoteCarry[]
   /**
@@ -66,8 +70,12 @@ export const textBeforeStart = (offset: number) => offset < 0.5 ? 0 : Math.ceil(
 const LETTER = /[^\s\p{M}]/u
 
 export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && a.offset === b.offset
-/** Pages from the two starts are the same pages: the same place, with the same footnotes going on there from the same line. */
+/**
+ * Pages from the two starts are the same pages: the same place, with the same footnotes going on there from the same line. The place is its height in the block too: a row the page before cuts lower is named by the
+ * same letter while another of its cells goes on from there. (px; a stored start is rounded)
+ */
 export const isSamePage = (a: PageStart, b: PageStart) => sameStart(a, b) && !a.beginsAnew === !b.beginsAnew && (a.carry?.length ?? 0) === (b.carry?.length ?? 0)
+  && Math.abs(a.y0 - b.y0) < 0.5 && a.handsOnRow === b.handsOnRow
   && (a.carry ?? []).every(({ block, ordinal, shown }, i) => { const other = b.carry![i]!; return other.block === block && other.ordinal === ordinal && Math.abs(other.shown - shown) < 0.5 })
 export const compareStarts = (a: PageStart, b: PageStart) => a.block !== b.block ? a.block - b.block : a.offset - b.offset
 export const blockStart = (block: number): PageStart => ({ block, offset: 0, y0: 0 })
@@ -146,10 +154,10 @@ export const PAGED_FLOW_CSS = `
 .paged-break-only > h5, .paged-break-only > h6, .paged-break-only > .word-paragraph-block { min-height: 0; }
 .paged-block [data-keep-next], .paged-keep-next { break-after: avoid; break-inside: avoid; }
 /* (in a table's cells nothing but the row keeps with what follows, and which row begins the next page is reckoned: movedRow; not in a section of columns, where the browser breaks) */
+/* (nor the paragraphs of a table all of whose rows keep, in columns: it stays in one piece, and one that does not fit is split as if none did: tabfrm.cxx MakeAll, bAllowSplitOfRow) */
 .paged-block:not(.paged-columns *) :is(td, th) [data-keep-next], .paged-block :is(td, th) table [data-keep-next], .paged-columns .paged-keep-next > table [data-keep-next] { break-after: auto; break-inside: auto; }
-/* (of a table all of whose rows keep: it stays in one piece, and one that does not fit is split as if none did: tabfrm.cxx MakeAll, bAllowSplitOfRow) */
-/* the rows a page hands on to the next one, and the text after their table (hideRowsHandedOn): the rows take no room, their columns stay as wide */
-.paged-row-handed-on { visibility: collapse; }
+/* the row a page hands on to the next one (hideRowsHandedOn): it and what comes after it go to the next column, off the page. (Not by a rule for the rows after it: the browser then looks for it from each row of the table) */
+.paged-block tr.paged-row-handed-on { break-before: column; }
 .paged-block [data-keep-lines], .paged-keep-lines { break-inside: avoid; }
 /* an empty paragraph: one line, never split (buildFlow) */
 .paged-block .paged-empty-line { break-inside: avoid; }
@@ -701,7 +709,7 @@ export interface PageOfRows {
   mayMove: boolean
   /** How many rows the whole table has. */
   count: number
-  /** Whether the last row of the whole table that does not keep (lastFreeRow) stands before `row`. */
+  /** Whether the page has only rows that keep: the last row of the whole table that does not (lastFreeRow) stands before its first one. `row`: one of the page's. */
   isPastFree: (row: number) => boolean
   isJoint: (at: number) => boolean
   holds: (at: number) => boolean
@@ -722,52 +730,32 @@ const MOST_KEPT_ROWS = 64
 export function movedRow(rows: readonly HTMLTableRowElement[], at: number, page: PageOfRows): number {
   const isHeader = (row: HTMLTableRowElement) => row.hasAttribute('data-header-row')
   const isFirst = (i: number) => i <= page.headers || isHeader(rows[i - 1]!) || !page.holds(i - 1)
-  // (the page's first row: only this page's rows are asked, not the table's)
-  let first = Math.min(at, rows.length - 1)
-  while (first > page.headers && page.holds(first - 1)) first--
-  const isFree = page.isPastFree(first) && (!page.isAfterText || (page.count <= MOST_KEPT_ROWS && !page.mayMove))
+  // (asked only of a row that keeps)
+  const isFree = () => page.isPastFree(Math.min(at, rows.length - 1)) && (!page.isAfterText || (page.count <= MOST_KEPT_ROWS && !page.mayMove))
   if (at < rows.length) {
     const isCut = page.holds(at), isWhole = rows[at]!.hasAttribute('data-cant-split')
     // (header rows that may not be split and do not fit under the text before them: the table moves with them)
     if (isHeader(rows[at]!) && isCut && page.isAfterText && isWhole) return 0
     if (isHeader(rows[at]!) || !page.isJoint(at)) return isCut ? -1 : at
-    if (isCut && !isWhole && page.isCut(at) && (isFree || !rowKeeps(rows[at]!) || (isFirst(at) && !page.isAfterText))) return -1
+    if (isCut && !isWhole && page.isCut(at) && (!rowKeeps(rows[at]!) || isFree() || (isFirst(at) && !page.isAfterText))) return -1
     if (isFirst(at)) return isCut && !page.hasHeader && !page.isAfterText ? -1 : at
   }
   let from = at
-  if (!isFree) while (!isFirst(from) && rowKeeps(rows[from - 1]!) && page.isJoint(from - 1)) from--
+  if (from > 0 && rowKeeps(rows[from - 1]!) && !isFree()) while (!isFirst(from) && rowKeeps(rows[from - 1]!) && page.isJoint(from - 1)) from--
   return from < at && isFirst(from) && !(from === page.headers && page.isAfterText) ? at : from
 }
 
 /**
- * A drawn page ends above the row the next page begins with, wherever the browser would put that row: it and those after it are not shown. A row cut by the page's end stays: the next page begins
- * further on in it. A row without a letter has no name in the text: movedRow tells it again.
+ * A drawn page whose next one begins with a whole row of which the browser has a piece here (PageStart.handsOnRow, told where the page was ended): neither that row nor what comes after it is drawn. A row
+ * the page only cuts is not told so and stays, whatever the next page goes on with. Only that row is looked at, not the table's.
  */
-export function hideRowsHandedOn(body: HTMLElement, start: PageStart, next: PageStart | null): void {
-  for (const row of [...body.querySelectorAll('.paged-row-handed-on')]) {
-    row.classList.remove('paged-row-handed-on')
-    if (row.className === '') row.removeAttribute('class')
+export function hideRowsHandedOn(body: HTMLElement, next: PageStart | null): void {
+  for (const one of [...body.querySelectorAll('.paged-row-handed-on')]) {
+    one.classList.remove('paged-row-handed-on')
+    if (one.className === '') one.removeAttribute('class')
   }
-  const block = next && (next.offset > 0 || next.y0 > 0) ? body.querySelector<HTMLElement>(`.paged-block[data-block="${next.block}"]`) : null, rows = block ? ownRows(block) : []
-  if (!next || !block || rows.length === 0) return
-  const { left, width, top } = body.getBoundingClientRect(), rest = block.querySelector('.paged-cut-rest')?.getClientRects()[0]?.top ?? top
-  const isIn = (rect: DOMRect) => rect.height > 0 && rect.left + rect.width / 2 < left + width * 1.5 && rect.bottom > rest + 0.5
-  const holds = (at: number) => [...rows[at]!.getClientRects()].some(isIn)
-  let at = -1
-  if (isTextOffset(next.offset)) {
-    const text = textBeforeStart(next.offset), run = textNodes(block).find(run => run.end > text)
-    if (run?.start === text) at = rows.findIndex(row => row.contains(run.node) && textNodes(row)[0]!.node === run.node)
-  } else {
-    let headers = 0
-    while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
-    const joints = spanJoints(rows), first = rows.findIndex(row => [...row.getClientRects()].some(rect => rect.height > 0 && rect.bottom > rest + 0.5 && !isIn(rect)))
-    if (first >= 0) at = movedRow(rows, first, { headers, hasHeader: start.repeatsHeader === true || holds(0), isAfterText: start.block !== next.block, mayMove: true, count: rows.length, isPastFree: row => lastFreeRow(rows) < row,
-      isJoint: at => joints[at] === 1, holds, isCut: at => textNodes(rows[at]!).length === 0 })
-  }
-  if (at <= 0 || !holds(at)) return
-  for (const row of rows.slice(at)) row.classList.add('paged-row-handed-on')
-  // (the text after the table is on the next page with its last row: drawn here only as what the row keeps with, pageContent)
-  for (let after = block.nextElementSibling; after; after = after.nextElementSibling) after.classList.add('paged-row-handed-on')
+  if (next?.handsOnRow === undefined) return
+  body.querySelector(`.paged-block[data-block="${next.block}"]`)?.querySelector<HTMLTableElement>('table:not(.paged-repeated-header)')?.rows[next.handsOnRow]?.classList.add('paged-row-handed-on')
 }
 
 /** The rows of a block's table, not those of a table in a cell. */

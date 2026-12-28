@@ -1920,7 +1920,7 @@ export class PagedView {
   private readonly drawnTo = new WeakMap<HTMLElement, number | string>()
   private endsBefore(entry: number): number | string {
     const pages = this.entryPages(entry), pageIndex = this.strip.pageIndexAt(entry), next = pageIndex + 1 < pages.length ? pages.startAt(pageIndex + 1) : this.strip.run(entry)?.next
-    return next?.offset === 0 ? next.block : next && pages.endsAtNextAt(pageIndex) ? `${next.block}:${next.offset}` : -1
+    return next?.offset === 0 ? next.block : next && (pages.endsAtNextAt(pageIndex) || next.handsOnRow !== undefined) ? `${next.block}:${next.offset}:${next.handsOnRow ?? ''}` : -1
   }
 
   /**
@@ -2214,7 +2214,7 @@ export class PagedView {
         this.decorateFilled(element, refilled.filter(field => !anew.some(part => part.contains(field))))
       }
       endPagesInColumns(body)
-      hideRowsHandedOn(body, page.start, next)
+      hideRowsHandedOn(body, next)
       // in a section of columns also a page that ends between two blocks: what follows is here for the columns' height (pageContent drawnEnd), and headings that keep with a text further
       // than that stayed on this page
       const following = next !== null && next.block < drawnEnd() ? body.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${next.block}"], :scope > .paged-columns > .paged-block[data-block="${next.block}"]`) : null
@@ -2246,6 +2246,8 @@ export class PagedView {
     if (!isThumbnail) { this.relaidIfOther(entry); this.shownBlocks(from, end) }
     const result = element as HTMLElement & { filled?: Promise<void> }
     if (isHere()) { fill(); result.filled = Promise.resolve() }
+    // (a page of the text before an edit that took its blocks away, asked for before the layout has taken the edit in: no page of this document. VS Code's view never asks for a line past the model's end)
+    else if (first >= this.layout.blockCount) result.filled = Promise.resolve().then(onFailed)
     else {
       result.filled = Promise.all([this.cache.get(from, end - from), ...noteBlocks.map(block => this.cache.get(block, 1)), this.layout.headers.prepare(section), this.layout.prepareSeparator()]).then(fill, error => {
         onFailed()
@@ -2298,7 +2300,7 @@ export class PagedView {
       && !/^\s*<[^>]*\bdata-paged-inline\b/.test(this.cache.peek(next.block)?.html ?? '') ? next.block : end
     const noteBlocks = [...new Set(page.notes.map(note => note.block))]
     const from = Math.max(0, first - 1)                                    // with the block before: its space after spaces the first (buildFlow previousHtml)
-    const isHere = () => this.cache.has(from, end - from) && noteBlocks.every(block => this.cache.has(block, 1)) && (noteBlocks.length === 0 || this.layout.isSeparatorReady())
+    const isHere = () => first < this.layout.blockCount && this.cache.has(from, end - from) && noteBlocks.every(block => this.cache.has(block, 1)) && (noteBlocks.length === 0 || this.layout.isSeparatorReady())
     return { run, pageIndex, page, next, first, end, drawnEnd, from, noteBlocks, isHere }
   }
 
