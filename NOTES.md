@@ -5629,7 +5629,8 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   runs are written (DocxBlockHtmlRenderer.PlanRunLines: shown w:t runs of the paragraph and of those its deleted marks join
   to it, outside text boxes, deleted text, ruby guides and the mc:AlternateContent side not drawn; not yet: a field result
   replaced by computed text is still counted),
-  each run's span opened with its line-height (white-space runs none: they set no line, as in the .doc path); checked on
+  each run's span opened with its line-height (white-space runs none: they set no line, as in the .doc path; but one that looks as
+  the run beside it is one portion with it and has its line, 2026-12-28: "Blanks and their portion" below); checked on
   LibreOffice's .docx of hon-yosef (block 97). RTF: runs are noted where they sit in the paragraph's inline buffer and
   measured against the document run their spans are written against (the \listtext label's place is shifted by what was
   inserted before it). Writer does the same per line (SwLineLayout::CalcLine, porlay.cxx:256-420: the line is its tallest
@@ -8176,6 +8177,16 @@ editsCheck.mjs; LibreOffice layact.cxx `SwLayAction::InternalAction` starts at t
 Checks: `--find-replace`. FastDocView.Tests/find-cases.txt is one file of over 1,400 cases (expressions, plain texts, marks, fields, soft hyphens, new texts) run by the service's
 engine (`DocxExpressionFindTest.RunCaseFile`; find-joined-cases.txt: the ones with a line end, over paragraphs; find-property-cases.txt: 900 more with properties and characters beyond the first plane) and by the page's (the app's vsCodeFindCases.test.ts); whole-words.txt likewise.
 
+## Blanks and their portion (.docx, 2026-12-28)
+
+| LibreOffice | Here |
+|---|---|
+| porlay.cxx `SwLineLayout::CalcLine`: with IGNORE_TABS_AND_BLANKS_FOR_LINE_CALCULATION a text portion of blanks alone (`lcl_HasOnlyBlanks`) is left out of the line's height | `DocxBlockHtmlRenderer.PlanRunLines`: a run of white space alone carries no line height, at the paragraph's end 0 |
+| thints.cxx `SwpHints::MergePortions`: neighbours of the same attributes are one portion, those that differ by rsid alone too | `SpacesOfText`: white space beside a run that looks the same (its CSS, direction, scale, link) has that run's line. Before, the file's own cut into runs decided, so two files that look the same had lines of two heights |
+| a tab or a break is a portion of its own | different, on purpose: a run with a tab or a break has a line here, and blanks beside it that look the same go with it (the drawing does not say how the file cut them) |
+
+Not done: the .doc and RTF paths (`WordParagraphLineBoxes.NoteSpace`) still go by the file's runs. Check: `--line-height` (line-height-blanks-v1).
+
 ## What a drawing tells the app's page beside its look (2026-12-27)
 
 The app's page draws a format (bold, underline, superscript...) itself, at the key, and compares it with the service's drawing when that comes. Two things of a
@@ -8201,6 +8212,7 @@ together; these scenarios of the app do (`node e2e-hosted/run-linux-rig.mjs <nam
 | `DocxBlockHtmlRenderer.PlanRunLines`, `WordParagraphLineBoxes.ApplyRuns` (which runs carry a line height) | fastDocViewFormatDrawing.ts `withLineHeights`; notebookDomText.ts `joinedDrawing`, `giveLineToRuns` | `format-drawing`, `join-at-key` |
 | `DocxParagraphEditor.JoinContents` (whose look a joined paragraph has), `RunAt` (the run typed text goes into) | notebookDomText.ts `joinedDrawing` | `join-at-key` |
 | `DocxParagraphEditor.LookAt` (text put over other text has the look of the first character it takes the place of) | notebookDomText.ts `inLookAt` | `join-at-key` |
+| `DocxParagraphFormatter.WithFormat` (size, grow and shrink, colour, highlight), `WordHtmlColor.Css`, `WordHtmlText.HighlightCss` | fastDocViewFormatDrawing.ts `drawRunFormat`; fastDocViewThemeColor.ts | `format-drawing` |
 | `DocxLinks.WithoutEmptiedRuns` (a run a deletion empties goes), `AppendTypedLook` (the run a letter goes into in a paragraph without text) | fastDocViewFormatDrawing.ts `drawWithoutLook`, `drawOwnLines`; notebookDomText.ts `dropEmptyRuns`, `takeOwnLineOfTyped` | `empty-runs` |
 | `WordLastLineHtml`, `DocxBlockHtmlRenderer.AppendLastLine` | notebookDomText.ts `withLastLine`, `moveIntoBreaksRun` | `justified-break` |
 ## Contextual spacing: each paragraph drops its own space (2026-12-27)
