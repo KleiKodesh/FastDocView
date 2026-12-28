@@ -92,9 +92,13 @@ interface OldPages { oldLast: number; newLast: number; aim: number }
 /** What a measuring pass found: its pages, and where the next one starts (null: the document's end). */
 interface MeasuredPages { pages: PagedMeasuredPage[]; next: PageStart | null; end: number }
 
-/** Whether `next` can be the page after `at`: it begins further on, or at the same place with less left of the footnotes that went on to `at`. */
+/**
+ * Whether `next` can be the page after `at`: it begins further on, or at the same place with less left of the footnotes that went on to `at`. Or lower in the block at an earlier letter: a picture as high as
+ * most of a column, whose page is drawn from above its first letter (as before; the lines above are there twice). Such a layout comes to its end, for a block has only its height.
+ */
 function movesOn(at: PageStart, next: PageStart): boolean {
   const further = compareStarts(next, at)
+  if (further < 0 && next.block === at.block && at.y0 > 0 && next.y0 > at.y0) return true
   if (further !== 0 || !at.carry?.length) return further > 0
   const [first] = at.carry, now = next.carry?.[0]
   return !now || next.carry!.length < at.carry.length || (now.block === first!.block && now.ordinal === first!.ordinal && now.shown > first!.shown)

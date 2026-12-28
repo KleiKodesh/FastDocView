@@ -175,19 +175,6 @@ export const PAGED_FLOW_CSS = `
 .paged-columns.paged-columns-unbalanced { column-fill: auto; }
 `
 
-/**
- * Added to PAGED_FLOW_CSS where the browser tells rows at a wrong place (misplacesRows): each row a row group of its own. The gap a row leaves at a page's foot by moving whole then
- * stands between the parts of the table, where such a browser counts it. The table lays out the same (NOTES.md "The end of a page in a table"). Not in a table with a row
- * span: no cell reaches over its row group. As weak as `.paged-block tr`: what hides a row wins.
- */
-const ROWS_IN_PLACE_CSS = (() => {
-  const table = '.paged-block :where(table:not(:has(> :is(thead, tbody, tfoot) > tr > [rowspan]:not([rowspan="1"]))) > :is(thead, tbody, tfoot))'
-  return `
-${table} { display: contents; }
-${table} > tr { display: table-row-group; }
-`
-})()
-
 let areRowsMisplaced: boolean | undefined                    // of the browser: the same in every window
 /**
  * Whether the browser tells a table's row that moved whole to the next column at the place it would have had: getClientRects of the row, of its letters and of every row after it leave out
@@ -206,8 +193,16 @@ export function misplacesRows(document: Document): boolean {
   return pieces > 1
 }
 
+/**
+ * Added to PAGED_FLOW_CSS in such a browser, for the rows a cell over several of them ties together (setRowsApart): a place in every cell where it may break, before the first line.
+ * The line then goes on to the next page whole; the row's empty top stays at the page's foot, where a browser that breaks between rows moves the row.
+ */
+const FIRST_LINES_WHOLE_CSS = `
+.paged-block tr ~ tr > td::before, .paged-block tr ~ tr > th::before { content: ''; display: block; height: 0; }
+`
+
 /** The CSS of a paged flow in the browser that draws it. */
-export const pagedFlowCss = (document: Document) => PAGED_FLOW_CSS + (misplacesRows(document) ? ROWS_IN_PLACE_CSS : '')
+export const pagedFlowCss = (document: Document) => PAGED_FLOW_CSS + (misplacesRows(document) ? FIRST_LINES_WHOLE_CSS : '')
 
 /** The text width a block inside a section's columns lays out at. */
 export function innerWidth(section: PagedSection, bodyWidth: number, isLastSection: boolean): number {
@@ -329,7 +324,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     block.className = 'paged-block word-document'
     block.dataset.block = String(item.index)
     block.innerHTML = item.html
-    if (item.html.includes(' rowspan="') && misplacesRows(document)) setSpannedRowsApart(block)
+    if (item.html.includes('<table') && misplacesRows(document)) setRowsApart(block)
     markObjectsTooLow(block, item.html, pagePoints)
     const root = block.firstElementChild
     if (root) {
@@ -578,9 +573,12 @@ export function spanJoints(rows: readonly HTMLTableRowElement[]): Uint8Array {
 }
 
 const ROWS_APART = 'paged-rows-apart'
-/** What ROWS_IN_PLACE_CSS does for a table without row spans, for one that has them: a row group from each row that no cell of a row before reaches into. */
-function setSpannedRowsApart(block: HTMLElement): void {
-  for (const table of block.querySelectorAll('table')) if (table.querySelector(':scope > * > tr > [rowspan]:not([rowspan="1"])')) for (const section of [...table.tBodies]) {
+/**
+ * For a browser that tells rows at a wrong place (misplacesRows): a `tbody` from each row that no cell of a row before reaches into. The gap a row leaves at a page's foot by moving whole then stands between the
+ * parts of the table, where such a browser counts it. The table lays out the same. Not by CSS (`display: table-row-group` on the rows): of a row with a height Chromium 131 then tells only the pieces that height reaches to.
+ */
+function setRowsApart(block: HTMLElement): void {
+  for (const table of block.querySelectorAll('table')) for (const section of [...table.tBodies]) {
     const rows = [...section.rows], joints = spanJoints(rows)
     let group = section
     for (const [i, row] of rows.entries()) {
