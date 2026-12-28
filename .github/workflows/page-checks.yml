@@ -57,7 +57,7 @@ jobs:
       # a small edit keeps the page rows after it, draws the shown pages only, and ends with the pages of a fresh layout
       - name: Rows and pages an edit keeps
         if: ${{ !cancelled() }}
-        run: node playwright/keptPagesCheck.mjs && node playwright/keptPagesCheck.mjs --only 'kept heights' --scale 1.25
+        run: node playwright/keptPagesCheck.mjs && node playwright/keptPagesCheck.mjs --only 'kept heights|beside objects' --scale 1.25
       # blocks changed in place while the caret's page is in the DOM far from the reader: only the pages shown are laid out at once
       - name: Pages shown far apart
         if: ${{ !cancelled() }}

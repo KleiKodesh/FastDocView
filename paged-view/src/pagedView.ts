@@ -10,7 +10,7 @@ import { formatPageNumber } from './pagedNumbers'
 import { placeAcross, placeStoryObjects, type PageKind } from './pagedHeaders'
 import { PARAGRAPH_SELECTOR } from './tabs'
 import { blockStart, buildFlow, cutsRowsAnywhere, endPagesInColumns, compareStarts, isTextOffset, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
-import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, type LineBreak, forgetLayout } from './pagedFloats'
+import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, type LineBreak, forgetLayout, unitsPerPixel, wholeUnits } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, PagedStripBuilder, STRIP_NONE } from './pagedStrip'
@@ -2258,11 +2258,12 @@ export class PagedView {
     const table = goesOn !== null && cutsRowsAnywhere(this.document) ? body.querySelector(`.paged-block[data-block="${goesOn}"] tr`)?.closest<HTMLElement>('.paged-block') : null
     const hasFloats = end !== null || holdsFloats(body)
     if (!hasFloats && !table) return
-    const { left, right, height: drawn } = body.getBoundingClientRect(), perPixel = drawn / height
+    // (the page is as high as the whole layout units in its height)
+    const { left, right, height: drawn } = body.getBoundingClientRect(), units = unitsPerPixel(body), perPixel = drawn / (wholeUnits(height, units) / units)
     if (!(perPixel > 0)) return
     const pitch = right - left + (parseFloat(body.style.columnGap) || 0) * perPixel
     // (the next column is two pages off: what hangs out to either side is still this one's)
-    const columns = { of: (rect: DOMRect) => Math.max(0, Math.floor((rect.left + Math.min(rect.width / 2, pitch / 4) - left + pitch / 4) / pitch)), perPixel }
+    const columns = { of: (rect: DOMRect) => Math.max(0, Math.floor((rect.left + Math.min(rect.width / 2, pitch / 4) - left + pitch / 4) / pitch)), perPixel, units }
     if (hasFloats) fitPage(body, height, columns, end)
     if (table) sendHangingLinesOn(body, table, height, columns)
   }

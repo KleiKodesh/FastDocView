@@ -8794,6 +8794,7 @@ Found by a reviewer and by random edits with real pictures and shapes up to 1,00
 | up to 11 words on no page (Chromium 131) | with an object at the beginning of the line that goes, the browser ends a line between it and the first letter, and the mover stays above | such objects are not on that page at all (`paged-line-object`) |
 | words above the page's top (131) | a paragraph with a page break before was a context of its own, so what its object left over was a piece without lines | what a block holds after its own break begins a reach (`paged-after-break`) |
 | a kept page unlike a new one | drawn into at another height, Chromium leaves an object where it stood | the page is laid out from nothing before the decoration (`forgetLayout`) |
+| the text beside an object on both pages, on a screen at 125 % | the object is moved up by its line's place, which Chromium tells only to about a thousandth of a pixel far down the strip, and a length is cut to a whole layout unit (there 1/80 px): one unit too low, an object as high as its column does not fit it | reckoned in the browser's whole layout units (`lift`, `unitsPerPixel`; a page's scale by the whole units of its height) |
 
 Difference, until objects are moved up as LibreOffice does: an object lifted to the text area's foot lies over lines of its own page (three in the case tried); LibreOffice keeps it at its line, down to the paper's foot.
 Three objects at the column's left, of three paragraphs one after the other (scripts/make-object-cases.py `three-*`; Word 16.0.17932 through its API, LibreOffice 24.2.7, 2026-12-28). Aligned left or by an offset of 0: the same in both programs, only the mode decides:
@@ -8827,6 +8828,7 @@ It follows the pages shown and the objects on them. What was done twice and is n
 pages were laid out up to four times; an edit's pass aimed at several pages where each ends before an object, all but the first thrown away (`aimAfterObject` holds for an edit too).
 Check: keptPagesCheck "objects near the page's height" (11 documents, one page a pass and as many as fit) and "beside objects, random edits", 96 documents each from seed 101 and 501: Chromium 147 none fails, 131 one
 (seed 556: a table row that ends exactly at the page's foot, on both pages).
+At `--scale 1.25`: ten documents of each kind, 10 of the 20 failed in 147 before the whole units and none now; page-checks runs them so. Chromium 131: seven among tables, six of them a table row on both pages as at 100 %, and one where a layout from a kept page ends a table's page a line earlier than a fresh one (seed 6); in seed 19 also an object 1/80 px off its fresh drawing.
 
 ## Objects and pages of other heights (2026-12-28; Pages view)
 

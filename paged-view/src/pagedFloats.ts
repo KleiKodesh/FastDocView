@@ -26,22 +26,29 @@ const OWN_STYLE = 'data-paged-own-style'
 /** The line a page ends before: a block and its first letter's offset (0: the block's own beginning). */
 export interface LineBreak { block: HTMLElement; offset: number }
 
-/** The container's columns: the column a rectangle stands in, and pixels of the container for one of the rectangles' (a zoom, a scaled page). */
-export interface FlowColumns { of: (rect: DOMRect) => number; perPixel: number }
+/** The container's columns: the column a rectangle stands in, pixels of the container for one of the rectangles' (a zoom, a scaled page), and the browser's layout units in one of them. */
+export interface FlowColumns { of: (rect: DOMRect) => number; perPixel: number; units: number }
+
+/** The browser's layout units in a CSS pixel there: 1/64 of a device pixel (Chromium LayoutUnit), the CSS zooms included (a Chromium without currentCSSZoom gives rectangles without them: 1). */
+export const unitsPerPixel = (element: Element) =>
+  64 * (element.ownerDocument.defaultView?.devicePixelRatio || 1) * ((element as Element & { currentCSSZoom?: number }).currentCSSZoom || 1)
 
 /** Whether anything floats in there at all: without, nothing is asked of the layout. */
 export const holdsFloats = (container: Element) => container.querySelector(FLOATS) !== null
 
+/** A written length in the browser's layout units: what is over a whole one is cut off (the little more is for a whole number a hair too low). */
+export const wholeUnits = (length: number, units: number) => Math.floor(length * units + 0.001)
+
 /** The columns a block's lines stand in: the page's one, or those of its section. A place is a column counted through the pages. */
-interface Area { wrapper: HTMLElement | null; count: number; of: (rect: DOMRect, side?: 'left' | 'right') => number; top: number; height: number }
+interface Area { wrapper: HTMLElement | null; count: number; of: (rect: DOMRect, side?: 'left' | 'right') => number; top: number; height: number; /** Its height in whole layout units. */ room: number }
 
 function areaOf(container: HTMLElement, block: HTMLElement, height: number, columns: FlowColumns): Area {
-  const pageTop = container.getBoundingClientRect().top, wrapper = block.parentElement!.closest<HTMLElement>('.paged-columns')
-  if (!wrapper) return { wrapper, count: 1, of: columns.of, top: pageTop, height }
+  const pageTop = container.getBoundingClientRect().top, wrapper = block.parentElement!.closest<HTMLElement>('.paged-columns'), room = wholeUnits(height, columns.units)
+  if (!wrapper) return { wrapper, count: 1, of: columns.of, top: pageTop, height, room }
   const count = Number(wrapper.style.columnCount), gap = (parseFloat(wrapper.style.columnGap) || 0) * columns.perPixel, pieces = new Map<number, DOMRect>()
   for (const rect of wrapper.getClientRects()) if (rect.height > 0 && !pieces.has(columns.of(rect))) pieces.set(columns.of(rect), rect)
-  const top = pieces.get(0)?.top ?? pageTop
-  return { wrapper, count, top, height: height - (top - pageTop) / columns.perPixel, of: (rect, side) => {
+  const top = pieces.get(0)?.top ?? pageTop, down = (top - pageTop) / columns.perPixel
+  return { wrapper, count, top, height: height - down, room: room - Math.round(down * columns.units), of: (rect, side) => {
     const page = columns.of(rect), piece = pieces.get(page)
     if (!piece) return page * count
     // (an object wider than its column: by the side it stands at)
@@ -89,7 +96,7 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
     if (page > 0) return page
     const line = lineOf(float, block, anchor, area),
       // (it may stand far below its line: where it fits under the line itself it is lifted within that room, and the lines above it keep their place)
-      isAbove = isShownAbove(container, block, line.before, float, area, at, top) && !fitsUnderLine(float, area, at, columns.perPixel, settle)
+      isAbove = isShownAbove(container, block, line.before, float, area, at, top) && !fitsUnderLine(float, area, at, columns, settle)
     if (!area.wrapper) {
       if (isAbove) {
         for (let { offset } = line; ;) {
@@ -106,10 +113,10 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
           break
         }
       }
-      lift(float, area, at, columns.perPixel, settle)
+      lift(float, area, at, columns, settle)
       continue
     }
-    if (!isAbove && (area.height >= height - 1 || outerHeight(float, columns.perPixel) <= area.height)) { lift(float, area, at, columns.perPixel, settle); endPagesInColumns(container); settle(); continue }
+    if (!isAbove && (area.height >= height - 1 || outerHeight(float, columns.perPixel) <= area.height)) { lift(float, area, at, columns, settle); endPagesInColumns(container); settle(); continue }
     // from the page's last column, and past columns too low for it, to the next page
     const passed = isAbove ? 1 : area.count - at
     const first = isAbove ? firstOfNext(block, line.offset, anchor, area, at, columns.perPixel, settle) : { block, offset: line.offset }
@@ -598,37 +605,42 @@ const outerHeight = (float: HTMLElement, perPixel: number) => [...float.getClien
   + (parseFloat(float.ownerDocument.defaultView!.getComputedStyle(float).marginBottom) || 0)
 
 /** Whether the object, with an offset below its line, fits in its column right under the line's top. */
-function fitsUnderLine(float: HTMLElement, area: Area, at: number, perPixel: number, settle: () => void): boolean {
+function fitsUnderLine(float: HTMLElement, area: Area, at: number, { perPixel, units }: FlowColumns, settle: () => void): boolean {
   if (!(parseFloat(float.ownerDocument.defaultView!.getComputedStyle(float).marginTop) > 0)) return false
   const own = float.getAttribute('style'), tall = outerHeight(float, perPixel)
   Object.assign(float.style, { width: `${float.getClientRects()[0]!.width / perPixel}px`, boxSizing: 'border-box', aspectRatio: 'auto', minHeight: '0', height: '0', marginTop: '0' })
   settle()
-  const fits = placeOfFloat(float, area) === at && (float.getBoundingClientRect().top - area.top) / perPixel + tall <= area.height
+  const fits = placeOfFloat(float, area) === at && Math.round((float.getBoundingClientRect().top - area.top) / perPixel * units) + Math.round(tall * units) <= area.room
   if (own === null) float.removeAttribute('style'); else float.setAttribute('style', own)
   settle()
   return fits
 }
 
 /** The object moved up until it ends at the page's foot, not above its column's top; one higher than the column is cut at its foot. */
-function lift(float: HTMLElement, area: Area, at: number, perPixel: number, settle: () => void): void {
+function lift(float: HTMLElement, area: Area, at: number, { perPixel, units }: FlowColumns, settle: () => void): void {
   const style = float.ownerDocument.defaultView!.getComputedStyle(float), above = parseFloat(style.marginTop) || 0, below = parseFloat(style.marginBottom) || 0
   const isRight = style.float === 'right' || style.float === 'inline-end', left = parseFloat(style.marginLeft) || 0, right = parseFloat(style.marginRight) || 0
   // (Chromium 131 cuts one higher than the page: its width is a piece's, its height all pieces')
   const { width } = float.getClientRects()[0]!, wide = width / perPixel, own = float.getAttribute('style') ?? '', tall = outerHeight(float, perPixel)
   float.setAttribute(OWN_STYLE, own)
+  // in the browser's whole layout units: a rectangle far down the strip is told only to a thousandth of a pixel, and a length is cut to a whole unit. Read so, an object as high as
+  // its column stood a unit too low for it (a screen at 125 %: 1/80 px)
+  const { room } = area, high = Math.round(tall * units), offset = wholeUnits(above, units), isCut = high > room
+  /** A length of whole units (a quarter more, which the browser cuts off: never one less). */
+  const px = (whole: number) => `${(whole + Math.sign(whole) / 4) / units}px`
   /** Placed by the line it stands at, with `sides`: its margins at the sides. */
   const place = (sides: Partial<CSSStyleDeclaration>) => {
     // the line: as wide, without height or space above
     float.setAttribute('style', own)
     Object.assign(float.style, { boxSizing: 'border-box', width: `${wide}px`, aspectRatio: 'auto', minHeight: '0', height: '0', marginTop: '0' }, sides)
     settle()
-    const line = (float.getBoundingClientRect().top - area.top) / perPixel, isCut = tall > area.height, shown = Math.min(tall, area.height)
-    if (isCut) Object.assign(float.style, float.matches('img') ? { objectFit: 'cover', objectPosition: 'top' } : { overflow: 'clip' }, { height: `${area.height}px`, marginBottom: '0' })
+    const line = Math.round((float.getBoundingClientRect().top - area.top) / perPixel * units)
+    if (isCut) Object.assign(float.style, float.matches('img') ? { objectFit: 'cover', objectPosition: 'top' } : { overflow: 'clip' }, { height: px(room), marginBottom: '0' })
     else { float.setAttribute('style', own); Object.assign(float.style, sides) }
-    // (up to a layout unit, 1/64 px, more: never a hair too low)
-    const down = above - Math.min(line + above, Math.max(0, Math.ceil((line + above + shown - area.height) * 64 + 1) / 64))
+    // (a unit more: never a hair too low)
+    const down = offset - Math.min(line + offset, Math.max(0, line + offset + Math.min(high, room) - room + 1))
     // below its line by an offset, the room above it kept free under it: Chromium 147 moves one with a large margin on though it fits (at-char-image-copy.odt)
-    Object.assign(float.style, down > 0 ? { position: 'relative', top: `${down}px`, marginTop: '0', marginBottom: `${(isCut ? 0 : below) + down}px` } : { marginTop: `${down}px` })
+    Object.assign(float.style, down > 0 ? { position: 'relative', top: px(down), marginTop: '0', marginBottom: px((isCut ? 0 : wholeUnits(below, units)) + down) } : { marginTop: px(down) })
     settle()
   }
   place({})

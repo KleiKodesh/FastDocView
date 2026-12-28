@@ -4,7 +4,7 @@ import type { PageGeometry } from './pagedGeometry'
 import { pageGeometry, sectionIndexAt } from './pagedGeometry'
 import { alignColumns, PagedTableRows, type TableColumns } from './pagedTableRows'
 import { runPast, textNodes, type TextRun } from './pagedText'
-import { containerOf, fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, objectPlaces, type ObjectPlace, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
+import { containerOf, fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, objectPlaces, type ObjectPlace, OUT_OF_FLOW, removeFloatDrawing, unitsPerPixel } from './pagedFloats'
 import { isObjectBesideText, BREAKING, buildFlow, cutsRowsAnywhere, endPagesInColumns, blockStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, isPulledOnly, placeOffset, repeatHeader, spanJoints, spanningCells, type DrawnBlock, type FlowItem, type PageStart } from './pagedFlow'
 
 /**
@@ -127,11 +127,8 @@ export class PagedMeasurer {
   /** What facesLoaded found, for the script that runs now: a face's status changes in a task of its own, never while script runs. */
   private faces: string | undefined
 
-  /** The browser's layout units in a CSS pixel here: 1/64 of a device pixel (Chromium LayoutUnit), the zooms included. */
-  unitsPerPixel(): number {
-    this.readZoom(this.box)
-    return 64 * (this.box.ownerDocument.defaultView?.devicePixelRatio || 1) * this.cssZoom
-  }
+  /** The browser's layout units in a CSS pixel here. */
+  unitsPerPixel(): number { return unitsPerPixel(this.box) }
 
   /** What a block's height depends on beside its own text and its neighbours: the page, its section's rules, the zoom, the fonts. */
   heightKey(geometry: PageGeometry, section: PagedSection): string {
@@ -247,7 +244,7 @@ export class PagedMeasurer {
 
     const pitch = geometry.bodyWidth + COLUMN_GAP
     const columnOf = (rect: DOMRect) => Math.max(0, this.columnAt(rect, boxLeft, pitch))
-    const columns = { of: (rect: DOMRect) => columnOf(this.unzoomed(rect)), perPixel: this.cssZoom }
+    const columns = { of: (rect: DOMRect) => columnOf(this.unzoomed(rect)), perPixel: this.cssZoom, units: this.unitsPerPixel() }
     const cut = fitFloats(box, bodyHeight, columns)
 
     this.objects = objectPlaces(box, columns).map(place => ({ ...place, top: place.top / this.cssZoom, bottom: place.bottom / this.cssZoom }))
