@@ -1,4 +1,4 @@
-// How long a jump takes past a table of 2,000 rows (and past 6,000 paragraphs), and its longest frame, in this tree and in another one, turn about in one browser.
+// How long a jump takes past a table of 2,000 rows (and past 6,000 paragraphs), the layout of a whole document of 500 pages and more ("whole"), and the longest frame, in this tree and in another one, turn about in one browser.
 //   node playwright/jumpSpeed.mjs --base <the other tree's paged-view folder> [--rounds <n>] [--only <regular expression>]        numbers only, nothing judged
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
@@ -16,7 +16,7 @@ await page.goto(vite.resolvedUrls.local[0])
 const headers = lines => ({ hasEvenAndOddHeaders: true, headers: { headerDefault: 1, headerFirst: 0, headerEven: lines, footerDefault: 0, footerFirst: 0, footerEven: 0 } })
 const kinds = { 'no headers': {}, 'odd and even headers of one height': headers(1), 'odd and even headers of two heights': headers(9) }
 const median = list => list.sort((a, b) => a - b)[list.length >> 1]
-for (const content of ['table', 'paragraphs']) for (const [name, setup] of Object.entries(kinds)) {
+for (const content of ['table', 'paragraphs', 'whole']) for (const [name, setup] of Object.entries(kinds)) {
   if (!only.test(`${content}, ${name}`)) continue
   const seen = { base: [], now: [] }
   for (let round = 0; round <= rounds; round++) for (const [tree, folder] of round % 2 ? trees : [...trees].reverse()) {
@@ -25,7 +25,7 @@ for (const content of ['table', 'paragraphs']) for (const [name, setup] of Objec
       const host = document.getElementById('pages'), wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
       host.replaceChildren()
       const table = `<table style="width:100%;border-collapse:collapse">${Array.from({ length: 2000 }, (_, i) => `<tr><td>row ${i}</td><td>some words in the second cell of it</td></tr>`).join('')}</table>`
-      const blocks = content === 'table' ? [...Array.from({ length: 20 }, (_, i) => `<p>line ${i}</p>`), table, ...Array.from({ length: 200 }, (_, i) => `<p>line ${i}</p>`)] : Array.from({ length: 6000 }, (_, i) => `<p>line ${i} of the paragraphs</p>`)
+      const blocks = content === 'table' ? [...Array.from({ length: 20 }, (_, i) => `<p>line ${i}</p>`), table, ...Array.from({ length: 200 }, (_, i) => `<p>line ${i}</p>`)] : content === 'whole' ? Array.from({ length: 9000 }, (_, i) => `<p>${'some words of a paragraph '.repeat(1 + i * 7 % 13)}</p>`) : Array.from({ length: 6000 }, (_, i) => `<p>line ${i} of the paragraphs</p>`)
       let view = null
       view = new PagedView(host, {
         sections: [{ ...DEFAULT_SECTION, ...setup }], knownBlockCount: () => blocks.length, isIndexComplete: () => true, scan: async () => blocks.length,
@@ -37,7 +37,8 @@ for (const content of ['table', 'paragraphs']) for (const [name, setup] of Objec
       let longest = 0, last = began, isDone = false
       const frame = () => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; if (!isDone) requestAnimationFrame(frame) }
       requestAnimationFrame(frame)
-      await view.jumpToBlock(blocks.length - 20)
+      if (content === 'whole') while (!view.state().isComplete) await wait(5)
+      else await view.jumpToBlock(blocks.length - 20)
       isDone = true
       const result = { jump: performance.now() - began, longest, passes: view.layout.passes - passes, pages: view.pageInfo().pageCount ?? view.laidOutPageCount() }
       if (view.lastError) throw view.lastError

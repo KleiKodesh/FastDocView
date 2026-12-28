@@ -181,5 +181,59 @@ async function check({ name, one, where, scrolled }) {
   if (!isRight) failures++
   console.log(`${isRight ? 'PASS' : 'FAIL'} [passes, blocks read, pages read for the strip, blocks drawn] of a word typed and of nine lines more, 1,000 and 50,000 paragraphs: ${JSON.stringify(costs)}`)
 }
+// a page break put in just before a section deep in the document, whose odd and even pages have different room: the section's first page comes to the other side.
+// No page is kept with the other side's room, the pages shown are right when the edit is answered, and that costs the same however long the document
+{
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
+  await page.route('**/empty.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><link rel="icon" href="data:,"><div id="pages" style="height:700px;overflow:auto;position:relative"></div>' }))
+  await page.goto(`${base}empty.html`)
+  const told = await page.evaluate(async source => {
+    const { DEFAULT_SECTION, PagedView } = await import(source), { createDemoViewport } = await import('/demoViewport.ts'), told = {}
+    const wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)), host = document.getElementById('pages')
+    for (const count of [1000, 50000]) {
+      const middle = count / 2, broken = new Set()
+      let blocksRead = 0
+      const open = () => {
+        host.replaceChildren()
+        const headers = { headerDefault: 1, headerFirst: 0, headerEven: 9, footerDefault: 0, footerFirst: 0, footerEven: 0 }
+        let view = null
+        return view = new PagedView(host, {
+          sections: [{ ...DEFAULT_SECTION, hasEvenAndOddHeaders: true, headers: { ...headers, headerEven: 1 } }, { ...DEFAULT_SECTION, firstBlockIndex: middle, hasEvenAndOddHeaders: true, headers }],
+          knownBlockCount: () => count, isIndexComplete: () => true, scan: async () => count, stylesheet: 'p { margin: 0; font: 16px/20px Arial; }', isRightToLeft: false,
+          anchors: [], weights: new Int32Array(count).fill(8), renderHeaderFooter: async id => '<p>head</p>'.repeat(id),
+          renderBlocks: async (first, length) => { blocksRead += length; return Array.from({ length }, (_, i) => ({ index: first + i, html: `<p${broken.has(first + i) ? ' data-page-break-before' : ''}>line ${first + i}</p>` })) },
+        }, { viewport: createDemoViewport(host, () => view) })
+      }
+      const settled = async view => { do await wait(50); while (!(view.pageInfo().isExact && view.state().isComplete)) }
+      const pagesOf = view => view.layout.regions.flatMap(({ run }) => run ? Array.from({ length: run.pages.length }, (_, i) => `${run.pages.blockAt(i)}.${run.pages.offsetAt(i)} ${run.pages.geometryAt(i).bodyHeight}`) : ['a gap'])
+      const wrongShown = () => [...document.querySelectorAll('.paged-page')].filter(element => element.style.visibility !== 'hidden' && element.dataset.number && element.querySelector('.paged-page-header')).filter(element => {
+        const header = element.querySelector('.paged-page-header'), isSecond = Number(element.querySelector('.paged-block')?.dataset.block) >= middle, gap = element.querySelector('.paged-page-body').getBoundingClientRect().top - header.getBoundingClientRect().bottom
+        return header.querySelectorAll('p').length !== (isSecond && parseInt(element.dataset.number, 10) % 2 === 0 ? 9 : 1) || gap < -1
+      }).map(element => `page ${element.dataset.number}: ${element.querySelector('.paged-page-header').querySelectorAll('p').length} lines, ${element.querySelector('.paged-page-header').innerHTML.slice(0, 80)}`)
+      const view = open()
+      await settled(view)
+      await view.jumpToBlock(middle)
+      await wait(400)
+      const before = pagesOf(view), first = before.findIndex(start => parseInt(start, 10) >= middle)
+      const counts = () => [view.layout.passes, blocksRead, view.stripBuilder.pagesRead, view.blocksDrawn.made], was = counts()
+      broken.add(middle - 2)
+      await view.blocksChanged(middle - 2, middle - 2, middle - 2)
+      const cost = counts().map((n, i) => n - was[i]), shown = wrongShown()
+      await settled(view)
+      const after = pagesOf(view), later = wrongShown()
+      view.dispose()
+      const fresh = open()
+      await settled(fresh)
+      const expected = pagesOf(fresh), wrong = expected.findIndex((start, i) => after[i] !== start)
+      fresh.dispose()
+      told[count] = { cost, shown, later, sides: [first + 1, after.findIndex(start => parseInt(start, 10) >= middle) + 1], wrong: wrong < 0 && after.length === expected.length ? null : `page ${wrong + 1}: ${after[wrong]}, opened that way ${expected[wrong]} (${after.length} pages, ${expected.length})` }
+    }
+    return told
+  }, source)
+  const [small, large] = [told[1000], told[50000]]
+  const isRight = [small, large].every(({ shown, later, sides, wrong }) => shown.length === 0 && later.length === 0 && wrong === null && sides[0] % 2 !== sides[1] % 2) && large.cost.every((n, i) => n <= small.cost[i] * 1.5 + 3)
+  if (!isRight) failures++
+  console.log(`${isRight ? 'PASS' : 'FAIL'} a deep section comes to the other side, [passes, blocks read, pages read for the strip, blocks drawn], 1,000 and 50,000 paragraphs: ${JSON.stringify(told)}`)
+}
 console.log(failures === 0 ? 'every check passed' : `${failures} failed`)
 process.exit(failures === 0 ? 0 : 1)

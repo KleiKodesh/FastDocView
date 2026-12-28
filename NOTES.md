@@ -8387,6 +8387,9 @@ picture, a VML text box, a bookmark and a content control; linked and not; field
 - Cost (`headerEditCheck`), 1,000 and 50,000 paragraphs alike: a word typed in a header 0 passes, 0 blocks read, 0 drawn; nine lines more 3 passes for the pages shown.
 - A jump to the end, this tree against 94449644 taking turns (`jumpSpeed.mjs`, Linux, local, median of 3): a table of 2,000 rows and 6,000 paragraphs without headers or with headers of one height: the same. Two heights: 6,000 paragraphs
   403 ms against 440; the table 2.2 s against 0.7, its longest frame 238 ms against 692. The base laid the table out once, with the wrong room on every second page. **Slower, open.**
+  A table with header rows, two heights: 3.1 s against 8.1 (one round); without headers 5.9 both.
+- A whole document of 9,000 paragraphs, 621 pages, two heights: 1,686 ms; with equal heights (567 pages) 1,407, the base with two heights 1,624.
+- A page break put in before a section deep in the document, whose first page comes to an even side (`headerEditCheck`): 6 passes, 1 block read, 124 drawn, at 1,000 and at 50,000 paragraphs; the pages after it by the layout as it goes on, those of a document opened that way.
 - LibreOffice's pages: 12 of 12 documents the same (`headerPagesCheck`, LibreOffice 24.2.7; 1 of 12 before).
 Checks: `headerHeightsCheck`, `headerEditCheck`, `headerPagesCheck`.
 
