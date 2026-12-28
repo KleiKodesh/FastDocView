@@ -109,11 +109,11 @@ public sealed partial class DocxEditJournal : IDisposable
     /// 15: steps over several places and the parts beside the body (<see cref="DocxEditJournalStep"/>).
     /// 16: Enter at a paragraph's end in a header or a note gives its style's next style; a format from a table's last cell on past the table takes that cell's mark.
     /// 17: lists and the other paragraph formats in cells and content controls; a new list goes on with the item above over empty paragraphs and cells.
-    /// 18: an edit says on which side of the pictures, symbols, note marks and content controls at its place it is (<see cref="DocxParagraphEdit.PlacesBefore"/>), one count for all.
     /// 19: a selection of cells: every cell of it whole, and the end it was moved to (<see cref="ParagraphPointIsStart"/>).
+    /// 20: an edit says on which side of the pictures, symbols, note marks and content controls at its place it is (<see cref="DocxParagraphEdit.PlacesBefore"/>), one count for all.
     /// Another version's journal is kept beside (an application up to version 5 deletes one that is not its own).
     /// </summary>
-    private const ushort FormatVersion = 19;
+    private const ushort FormatVersion = 20;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 

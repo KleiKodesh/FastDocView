@@ -71,7 +71,7 @@ internal sealed class DocxTableText
     }
 
     /// <param name="IsJoinedToPrevious">The paragraph before it in the same cell is its neighbour (nothing but markup without content between).</param>
-    internal sealed class Paragraph(Cell cell, int start, int end, bool isJoinedToPrevious)
+    internal sealed class Paragraph(DocxTableText table, Cell cell, int start, int end, bool isJoinedToPrevious)
     {
         public readonly Cell Cell = cell;
         public readonly int Start = start, End = end;
@@ -82,9 +82,15 @@ internal sealed class DocxTableText
         public bool IsNextToPrevious;
         /// <summary>The innermost content control around it in its cell.</summary>
         public Control? Control;
-        public int TextStart, TextLength;
+        private int _textStart = -1;
+        private string _text = "";
+        /// <summary>Where its text starts in the block's (<see cref="DocxTableText.Text"/>, read when first asked).</summary>
+        public int TextStart { get { ReadText(); return _textStart; } }
+        public int TextLength => Text.Length;
         public int TextEnd => TextStart + TextLength;
-        public string Text = "";
+        public string Text { get { ReadText(); return _text; } }
+        private void ReadText() { if (_textStart < 0) _ = table.Text; }
+        internal void Holds(int textStart, string text) => (_textStart, _text) = (textStart, text);
     }
 
     /// <summary>What this thread read as tables: an edit's cost, for the tests.</summary>
@@ -129,10 +135,9 @@ internal sealed class DocxTableText
         {
             Paragraph paragraph = Paragraphs[i];
             if (i > 0) text.Append(ReferenceEquals(paragraph.Cell, Paragraphs[i - 1].Cell) ? ParagraphMark : CellMark);
-            paragraph.TextStart = text.Length;
-            paragraph.Text = DocxParagraphEditor.Text(XmlOf(paragraph), _keepsCodes);
-            paragraph.TextLength = paragraph.Text.Length;
-            text.Append(paragraph.Text);
+            string own = DocxParagraphEditor.Text(XmlOf(paragraph), _keepsCodes);
+            paragraph.Holds(text.Length, own);
+            text.Append(own);
         }
         return text.ToString();
     }
@@ -289,7 +294,7 @@ internal sealed class DocxTableText
                         {
                             if (!takesAnyParagraph) ThrowIfDrawnWithNext(tags, i, close);
                             bool isNext = holder.LastRead >= 0 && holder.LastRead == model.Paragraphs.Count - 1;
-                            model.Paragraphs.Add(new Paragraph(holder, tag.Start, tags[close].End, top.PreviousIsParagraph) { IsLocked = top.IsLocked, IsNextToPrevious = isNext, Control = top.Control });
+                            model.Paragraphs.Add(new Paragraph(model, holder, tag.Start, tags[close].End, top.PreviousIsParagraph) { IsLocked = top.IsLocked, IsNextToPrevious = isNext, Control = top.Control });
                             holder.LastRead = model.Paragraphs.Count - 1;
                         }
                         top.PreviousIsParagraph = top.HasContent = true;

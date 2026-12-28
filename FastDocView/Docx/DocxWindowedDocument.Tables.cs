@@ -45,11 +45,11 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The lines a range takes from a table: its covered paragraphs one by one, as the page's copy has them.</summary>
-    private static List<string> TableLines(string xml, int from, int to, bool startsPastNested = false, bool? endsPastNested = null)
+    private static List<string> TableLines(string xml, int from, int to, int? placesBefore = null, int? endPlacesBefore = null)
     {
         DocxTableText table = DocxTableText.Read(xml);
         int length = table.Text.Length;
-        if (table.Paragraphs.Count == 0 || from <= 0 && to >= length && !startsPastNested && endsPastNested != false) return DocxParagraphFormatter.PlainParagraphs(xml);      // the whole table, hidden cells' paragraphs too
+        if (table.Paragraphs.Count == 0 || from <= 0 && to >= length && placesBefore is null or 0 && endPlacesBefore is null) return DocxParagraphFormatter.PlainParagraphs(xml);      // the whole table, hidden cells' paragraphs too
         to = Math.Min(to, length);
         from = Math.Min(from, to);      // places read from a drawing that shows more than the modelled text (a link): never past it
         var lines = new List<string>();
@@ -58,10 +58,9 @@ public sealed partial class DocxWindowedDocument
             DocxTableText.Paragraph paragraph = table.Paragraphs[i];
             int start = Math.Max(0, from - paragraph.TextStart), end = Math.Min(paragraph.TextLength, to - paragraph.TextStart);
             // as a paragraph's copy: the text of links and content controls in the part too
-            bool startsPast = startsPastNested && i == table.ParagraphAt(from);
-            bool? endsPast = i == last ? endsPastNested : null;
-            bool isWhole = start == 0 && end == paragraph.TextLength && !startsPast && endsPast is null;
-            lines.Add(DocxParagraphFormatter.RangeText(table.XmlOf(paragraph), start, isWhole ? int.MaxValue : Math.Max(start, end), startsPast, endsPast));
+            int? places = i == table.ParagraphAt(from) ? placesBefore : null, endPlaces = i == last ? endPlacesBefore : null;
+            bool isWhole = start == 0 && end == paragraph.TextLength && places is null or 0 && endPlaces is null;
+            lines.Add(DocxParagraphFormatter.RangeText(table.XmlOf(paragraph), start, isWhole ? int.MaxValue : Math.Max(start, end), places, endPlaces));
         }
         return lines;
     }
@@ -136,11 +135,11 @@ public sealed partial class DocxWindowedDocument
             {
                 DirectLinesLocked(made, offset, [replace.Text], ofStyle: ofStyle);
                 if (TypedFormatOf(replace) is { } format) made[0] = DocxParagraphFormatter.FormatTyped(made[0], offset, offset + replace.Text.Length, LooksLocked(format, head));
-            });
+            }, places: DocxRangePlaces.Of(replace));
         if (string.Equals(current, edited, StringComparison.Ordinal)) return new DocxEditOutcome(false);
         bool continuesStep = replace.ContinuesUndoStep && (replace.Format is not null || !replace.ClearFormat);
         PutRowsLocked(live, blockIndex, rows, row, row, before, Encoding.UTF8.GetBytes(OutOfTable(rows, row, edited)), continuesStep, joinable: true);
-        return new DocxEditOutcome(true) { TextChanges = isInOne ? null : TextChangesOf(table, DocxTableText.Read(edited), textStart, inRows.Offset, inRows.Offset + replace.Length) };
+        return new DocxEditOutcome(true) { TextChanges = isInOne ? null : TextChangesOf(table, DocxTableText.Read(edited), textStart, inRows.Offset, inRows.Offset + replace.Length, DocxRangePlaces.Of(replace)) };
     }
 
     /// <summary>What an edit over cells answers: where it leaves the caret, which only it knows (the cells before that one are emptied).</summary>
@@ -150,13 +149,13 @@ public sealed partial class DocxWindowedDocument
     private static DocxCellsTextChange[]? TextChangesOf(TableRowsRead read, DocxTableText made) => DocxTableEditor.TextChanges(read.Table, made, read.TextStart)?.ToArray();
 
     /// <summary>The same for an edit from one place to another: in one cell, no other cell's text between them (a table in it, whose marks stay), that one change.</summary>
-    private static DocxCellsTextChange[]? TextChangesOf(DocxTableText table, DocxTableText made, int textStart, int from, int to)
+    private static DocxCellsTextChange[]? TextChangesOf(DocxTableText table, DocxTableText made, int textStart, int from, int to, DocxRangePlaces places)
     {
         to = Math.Min(to, table.Text.Length);
         int first = table.ParagraphAt(from), last = table.ParagraphAt(to), next = first + 1;
         while (next <= last && ReferenceEquals(table.Paragraphs[next].Cell, table.Paragraphs[first].Cell)) next++;
         bool isInCell = next > last;
-        return DocxTableEditor.TextChanges(table, made, textStart, isInCell ? (from, to) : null)?.ToArray();
+        return DocxTableEditor.TextChanges(table, made, textStart, isInCell ? (from, to) : null, places)?.ToArray();
     }
 
     private static DocxTableText.Paragraph FirstOf(DocxTableText table, DocxTableText.Cell cell) => table.Paragraphs[table.FirstParagraphAfter(cell.Start)];
@@ -528,9 +527,10 @@ public sealed partial class DocxWindowedDocument
     /// An undo or a redo of a change inside a table's rows: those rows are read and the index follows as after typing there. False, and nothing done: the step is
     /// something else (whole blocks, a note's text, styles, the table's columns), <see cref="UndoOrRedoToldLocked"/> takes it.
     /// </summary>
-    private bool UndoOrRedoInTableLocked(DocxLiveBody live, DocxLiveBody.Splice? next, bool undo, Func<int?> apply, out int? block)
+    /// <param name="rowsRead">The rows, where they were read: what it does to their text is told by them, whoever takes the step.</param>
+    private bool UndoOrRedoInTableLocked(DocxLiveBody live, DocxLiveBody.Splice? next, bool undo, Func<int?> apply, out int? block, out RowsUndone? rowsRead)
     {
-        block = null;
+        (block, rowsRead) = (null, null);
         if (next is not { KeptFirst: > 0, Note: null, Texts: null } step) return false;
         // a style the step made is named in its rows alone, and one without a list counts nothing in them
         if (step.Styles is { } styles && (ChangesOthers(styles) || Array.Exists(styles, style => NamesListLocked(XElement.Parse(style.After!))))) return false;
@@ -548,23 +548,29 @@ public sealed partial class DocxWindowedDocument
         before.AsSpan(0, from).CopyTo(after);
         then.Read(0, (int)then.Length).CopyTo(after, from);
         before.AsSpan(to).CopyTo(after.AsSpan(from + (int)then.Length));
+        bool isToEnd = last == rows.RowCount - 1;
+        RowsUndone read;
+        try { rowsRead = read = new(RowsAsTable(rows, isToEnd, before), RowsAsTable(rows, isToEnd, after), rows.TextStartOf(first)); }
+        catch (DocxEditRefusedException) { return false; }
         if (ChangeOfRowsLocked(live, blockIndex, step.BlockStart, rows, first, last, before, after) is not { } change) return false;
         HoldRowsLocked(live, blockIndex, step.BlockStart, rows, first, last, before);
         _undoRedoChangedBlocks = null;
-        bool isToEnd = last == rows.RowCount - 1;
-        int textStart = rows.TextStartOf(first);
         block = apply();
         live.KeepTaken(undone: undo, null);
         IndexAfterRowsLocked(live, blockIndex, step.BlockStart, rows, change);
         if (step.Styles is not null) StylesChangedLocked(reindex: false);
         _undoRedoChange = ToldOfRowsLocked(blockIndex, change);
-        TellCaretLocked(step, undo, () => EndOfChange(blockIndex, TextOfRows(rows, isToEnd, before), TextOfRows(rows, isToEnd, after), textStart));
+        TellCaretLocked(step, undo, () => EndOfChange(blockIndex, read.Before.Text, read.After.Text, read.TextStart));
+        _undoRedoText = DocxStepText.Of(blockIndex, read.Before, read.After, _undoRedoCaret, read.TextStart);
         return true;
     }
 
-    /// <summary>The text of rows read, as the table's text has it; <paramref name="isToEnd"/>: its last row is among them.</summary>
-    private static string TextOfRows(DocxTableRowIndex rows, bool isToEnd, byte[] bytes) =>
-        DocxTableText.Read(AsTable(rows, isToEnd ? rows.RowCount - 1 : -1, Encoding.UTF8.GetString(bytes)), keepsCodes: true).Text;
+    /// <summary>The rows a step changes, as they were and as it leaves them, and where their text starts in the table's.</summary>
+    private sealed record RowsUndone(DocxTableText Before, DocxTableText After, int TextStart);
+
+    /// <summary>Rows read, as the table has them; <paramref name="isToEnd"/>: its last row is among them.</summary>
+    private static DocxTableText RowsAsTable(DocxTableRowIndex rows, bool isToEnd, byte[] bytes) =>
+        DocxTableText.Read(AsTable(rows, isToEnd ? rows.RowCount - 1 : -1, Encoding.UTF8.GetString(bytes)), keepsCodes: true);
 
     /// <summary>For tests: whether a table's rows are held and are what a fresh read of it gives, and the bytes held for each.</summary>
     internal bool TableRowsMatchFreshRead(int blockIndex, out double bytesPerRow)
@@ -749,7 +755,7 @@ public sealed partial class DocxWindowedDocument
         int caret = read.TextStart + made.Caret, selectedFrom = made.From < 0 ? -1 : read.TextStart + made.From;
         bool changed = PutRowsLocked(live, blockIndex, read, made.Xml);
         // (a table of its own went in at the place, what was selected there taken out)
-        DocxCellsTextChange[]? changes = cells is null && made.AsNew is not null ? TextChangesOf(read.Table, made.Made, read.TextStart, paste.Offset - read.TextStart, paste.EndOffset - read.TextStart) : TextChangesOf(read, made.Made);
+        DocxCellsTextChange[]? changes = cells is null && made.AsNew is not null ? TextChangesOf(read.Table, made.Made, read.TextStart, paste.Offset - read.TextStart, paste.EndOffset - read.TextStart, DocxRangePlaces.Of(paste)) : TextChangesOf(read, made.Made);
         return CellsOutcome(changed, blockIndex, caret, changes) with
         {
             SelectedFrom = selectedFrom, CellsLeftOut = made.LeftOut, JournalAs = paste with { Table = made.AsNew ?? source },
