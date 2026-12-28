@@ -1,0 +1,36 @@
+left: tables 1, text x/ab/head|top right||tall|one/two|z|||low|||cd/y/
+  OTHER table : in the file style Table Grid, right to left False, alignment 1; pasted style Table Normal, right to left False, alignment 1
+  OTHER 1,1 paragraph 1 : in the file alignment 1 order 1 before 0 after 8; pasted alignment 1 order 1 before 5 after 5
+  OTHER 1,2 paragraph 1 : in the file alignment 2 order 1 before 0 after 8; pasted alignment 2 order 1 before 5 after 5
+  OTHER 2,1 paragraph 1 : in the file alignment 0 order 1 before 0 after 8; pasted alignment 0 order 1 before 5 after 5
+  OTHER 2,2 paragraph 1 : in the file alignment 0 order 1 before 0 after 8; pasted alignment 0 order 1 before 5 after 5
+  OTHER 2,2 paragraph 2 : in the file alignment 0 order 1 before 0 after 8; pasted alignment 0 order 1 before 5 after 5
+  OTHER 2,3 paragraph 1 : in the file alignment 0 order 1 before 0 after 8; pasted alignment 0 order 1 before 5 after 5
+  OTHER 3,2 paragraph 1 : in the file alignment 0 order 1 before 0 after 8; pasted alignment 0 order 1 before 5 after 5
+  60 facts
+hebrew: tables 1, text x/ab/head|ראש הטבלה||tall|one/two|z|||שורה|||cd/y/
+  OTHER table : in the file style Table Grid, right to left False, alignment 0; pasted style Table Normal, right to left True, alignment 0
+  OTHER 1,1 colour : in the file 52479; pasted -16777216
+  OTHER 1,1 borders : in the file 1/4/-16777216 1/4/-16777216 1/4/-16777216 1/4/-16777216; pasted 1/4/0 1/4/0 1/4/0 1/4/0
+  OTHER 1,1 paragraph 1 : in the file alignment 1 order 1 before 0 after 8; pasted alignment 1 order 1 before 5 after 5
+  OTHER 1,1 letters 1 : in the file Aptos 12 bold -1 italic 0 colour -16777216; pasted Times New Roman 12 bold -1 italic 0 colour -16777216
+  OTHER 1,2 borders : in the file 1/4/-16777216 1/4/-16777216 1/4/-16777216 1/4/-16777216; pasted 1/4/0 1/4/0 1/4/0 1/4/0
+  OTHER 1,2 paragraph 1 : in the file alignment 0 order 0 before 0 after 8; pasted alignment 0 order 0 before 5 after 5
+  OTHER 1,2 letters 1 : in the file Aptos 12 bold 0 italic 0 colour -16777216; pasted Times New Roman 12 bold 0 italic 0 colour -16777216
+  OTHER 2,1 borders : in the file 1/4/-16777216 1/4/-16777216 1/4/-16777216 1/4/-16777216; pasted 1/4/0 1/4/0 1/4/0 1/4/0
+  OTHER 2,1 paragraph 1 : in the file alignment 0 order 1 before 0 after 8; pasted alignment 0 order 1 before 5 after 5
+  OTHER 2,1 letters 1 : in the file Aptos 12 bold 0 italic 0 colour -16777216; pasted Times New Roman 12 bold 0 italic 0 colour -16777216
+  OTHER 2,2 borders : in the file 1/4/-16777216 1/4/-16777216 7/12/255 1/4/-16777216; pasted 1/4/0 1/4/0 7/4/255 1/4/0
+  OTHER 2,2 paragraph 1 : in the file alignment 0 order 1 before 0 after 8; pasted alignment 0 order 1 before 5 after 5
+  OTHER 2,2 letters 1 : in the file Aptos 12 bold 0 italic 0 colour -16777216; pasted Times New Roman 12 bold 0 italic 0 colour -16777216
+  OTHER 2,2 paragraph 2 : in the file alignment 0 order 1 before 0 after 8; pasted alignment 0 order 1 before 5 after 5
+  OTHER 2,2 letters 2 : in the file Aptos 16 bold 0 italic -1 colour 16711680; pasted Times New Roman 16 bold 0 italic -1 colour 16711680
+  OTHER 2,3 borders : in the file 1/4/-16777216 1/4/-16777216 1/4/-16777216 1/4/-16777216; pasted 1/4/0 1/4/0 1/4/0 1/4/0
+  OTHER 2,3 paragraph 1 : in the file alignment 0 order 1 before 0 after 8; pasted alignment 0 order 1 before 5 after 5
+  OTHER 2,3 letters 1 : in the file Aptos 12 bold 0 italic 0 colour -16777216; pasted Times New Roman 12 bold 0 italic 0 colour -16777216
+  OTHER 3,2 borders : in the file 7/12/255 1/4/-16777216 1/4/-16777216 1/4/-16777216; pasted 7/4/255 1/4/0 1/4/0 1/4/0
+  OTHER 3,2 paragraph 1 : in the file alignment 0 order 1 before 0 after 8; pasted alignment 0 order 1 before 5 after 5
+  OTHER 3,2 letters 1 : in the file Aptos 12 bold 0 italic 0 colour -16777216; pasted Times New Roman 12 bold 0 italic 0 colour -16777216
+  OTHER 3,3 borders : in the file 1/4/-16777216 1/4/-16777216 1/4/-16777216 1/4/-16777216; pasted 1/4/0 1/4/0 1/4/0 1/4/0
+  60 facts
+31 other than in the file
