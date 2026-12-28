@@ -21,4 +21,5 @@ rig*.log
 FastDocView.ColdBench/bin/
 FastDocView.ColdBench/obj/
 paged-view/playwright/break-words-files/
+paged-view/playwright/whole-words-files/
 probe-out/

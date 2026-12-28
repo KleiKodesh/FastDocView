@@ -1,10 +1,12 @@
 import { PagedWeights } from './pagedWeights'
-import type { PagedDocumentSource } from './pagedDocumentSource'
+import { mergeDirtyRanges, renumberedRanges, takeDirty, type DirtyRange } from './pagedDirtyRanges'
+import type { PagedBlock, PagedDocumentSource } from './pagedDocumentSource'
 import { DEFAULT_SECTION, pageGeometry, sectionColumns, sectionIndexAt, startsNewPage, type PageGeometry } from './pagedGeometry'
-import { blockStart, compareStarts, isSamePage, sameStart, type NoteCarry, type PageStart } from './pagedFlow'
+import { blockStart, compareStarts, isSamePage, sameStart, textBeforeStart, type FlowItem, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
 import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
-import { MeasuredKind, type MeasuredNoteReference, type MeasuredPass, type PagedMeasurer } from './pagedMeasurer'
+import { MeasuredKind, type MeasuredNoteReference, type MeasuredPass, type NoteLine, type PagedMeasurer } from './pagedMeasurer'
+import { shortenFlow, type BlockHeight } from './pagedKeptHeights'
 import { PagedPageList, type PagedPageNote } from './pagedPageList'
 
 export type { PagedPageNote } from './pagedPageList'
@@ -15,6 +17,10 @@ interface PagedMeasuredPage {
   geometry: PageGeometry
   /** The text's height on this page: the page body less its footnotes (CSS px). */
   bodyHeight: number
+  /** How far it is drawn below that: its last line's gap (withLastLineGap). */
+  lastLineGap?: number
+  /** It ends before the next page's first line, whose floating object does not fit here (MeasuredPass.floatCut). */
+  endsAtNext?: boolean
   /** The footnotes at the page's foot, in reference order. */
   notes: PagedPageNote[]
 }
@@ -74,8 +80,8 @@ const MAX_BLOCKS_PER_PASS = 400
 const BLOCK_WEIGHT_OVERHEAD = 40
 /** The footnote separator's height (CSS px) when the document has no separator story of its own (ftnfrm.cxx:258-272). */
 export const FOOTNOTE_SEPARATOR_HEIGHT = 18
-/** Footnote layout passes per page before the best consistent one is taken. */
-const MAX_FOOTNOTE_PASSES = 6
+/** Tries of a pass whose first page's end was not where the kept heights foretold it; the next one lays out every block. */
+const MAX_KEPT_TRIES = 3
 
 /** The pages laid out before an edit that made blocks up to `newLast` of those up to `oldLast`: they bound its passes; `aim`: the pages a pass aims at. */
 interface OldPages { oldLast: number; newLast: number; aim: number }
@@ -113,7 +119,7 @@ export class PagedLayout {
   private seenCount = -1
   private seenSections: unknown = null
   private readonly noteHeights = new Map<string, number>()
-  private readonly noteFirstLines = new Map<string, number>()
+  private readonly noteLines = new Map<string, NoteLine[]>()
   /** Total time spent measuring (ms) and passes run, for the speed numbers. */
   measureMilliseconds = 0
   passes = 0
@@ -160,12 +166,12 @@ export class PagedLayout {
   /** Whether the separator story is known (prepareSeparator done, or the source has none): a restored layout's pages wait for it. */
   isSeparatorReady(): boolean { return this.separatorHtml !== undefined || !this.source.renderFootnoteSeparator }
 
-  /** The footnote separator's height at `width` (CSS px): its story measured as a note is, else the default. */
-  separatorHeight(width: number): number {
-    if (!this.separatorHtml) return FOOTNOTE_SEPARATOR_HEIGHT
+  /** The footnote separator's height on a page (CSS px): its story measured as a note is, else the default; at most half the page, so that a page has room for a note (our limit). */
+  separatorHeight({ bodyWidth: width, bodyHeight }: { bodyWidth: number; bodyHeight: number }): number {
+    if (!this.separatorHtml) return Math.min(FOOTNOTE_SEPARATOR_HEIGHT, bodyHeight / 2)
     let height = this.separatorHeights.get(width)
     if (height === undefined) { height = this.measurer.noteHeight(this.separatorHtml, width); this.separatorHeights.set(width, height) }
-    return height
+    return Math.min(height, bodyHeight / 2)
   }
 
   get sections() { return this.source.sections.length > 0 ? this.source.sections : [this.source.isRightToLeft ? { ...DEFAULT_SECTION, isRightToLeft: true } : DEFAULT_SECTION] }
@@ -178,7 +184,7 @@ export class PagedLayout {
 
   /**
    * Re-reads the known block count (an on-demand index grows): new blocks join the last gap, or a new gap. Per frame this
-   * is a few comparisons; the weights are read whole only when the index was read again (PagedDocumentSource.weights), an edit changes its own (renumberWeights).
+   * is a few comparisons; the weights are read whole only when the index was read again (PagedDocumentSource.weights), an edit changes its own (blocksEdited).
    */
   refreshBlockCount(): void {
     const count = this.blockCount
@@ -218,12 +224,32 @@ export class PagedLayout {
     if (this.source.weights === this.weightsFrom) return
     this.weightsFrom = this.source.weights
     this.weights = new PagedWeights(this.weightsFrom)
+    this.unweighed = []
   }
 
+  /** Blocks an edit changed since the index was read, not read themselves yet: the pass that reads them weighs them (weighRead). */
+  private unweighed: DirtyRange[] = []
+
   /** An edit replaced blocks [first, oldLast] by [first, newLast]: the weights follow the new numbering at once, as the source's count does. */
-  renumberWeights(first: number, oldLast: number, newLast: number): void {
+  blocksEdited(first: number, oldLast: number, newLast: number): void {
     this.readWeights()                                          // (index data not seen yet is from before this edit)
-    this.weights.splice(first, oldLast, newLast)
+    if (newLast !== oldLast) {
+      this.weights.splice(first, oldLast, newLast, this.source.weighedBlockCount?.())
+      this.unweighed = renumberedRanges(this.unweighed, { first, oldLast, newLast })
+    }
+    this.blocksChangedInPlace([first, newLast])
+  }
+
+  /** The blocks of `pairs` ([first, last, ...], ascending) were changed in place. */
+  blocksChangedInPlace(pairs: readonly number[]): void { this.unweighed = mergeDirtyRanges(this.unweighed, pairs) }
+
+  /** `blocks` (in a row) were read: those an edit changed weigh what their text is long, as the index counts it (a drawn label counts here too). */
+  private weighRead(blocks: readonly PagedBlock[]): void {
+    if (this.unweighed.length === 0 || blocks.length === 0) return
+    const from = blocks[0]!.index, { span, kept } = takeDirty(this.unweighed, from, from + blocks.length - 1)
+    if (!span) return
+    this.unweighed = kept
+    this.weights.weigh(span.first, blocks.slice(span.first - from, span.last - from + 1).map(({ html }) => html.replace(/<[^>]*>/g, '').replace(/&[^;]*;/g, ' ').length))
   }
 
   /** The estimated weight of the blocks before `end`; one past the index data weighs as the source says (the endnotes), or the average. */
@@ -336,9 +362,9 @@ export class PagedLayout {
     return shownEnd === null || (pages.length > 0 && compareStarts(pages[pages.length - 1]!.start, shownEnd) >= 0)
   }
 
-  /** A page after the edited blocks starts at `start` (by the new numbering) already: the new pages join the old ones there. */
+  /** A page after the block after the edited ones (PagedPageList.pagesAfter) starts at `start` (by the new numbering) already: the new pages join the old ones there. */
   private isKeptStart(start: PageStart, first: number, oldLast: number, newLast: number): boolean {
-    if (start.block <= newLast) return false
+    if (start.block <= newLast + 1) return false
     const before = (block: number) => block > newLast ? block - (newLast - oldLast) : block
     const old: PageStart = { ...start, block: before(start.block) }
     if (start.carry) old.carry = start.carry.map(carry => ({ ...carry, block: before(carry.block) }))
@@ -376,7 +402,7 @@ export class PagedLayout {
     this.noteHeights.clear()
     // the next note page's start is named by block too
     this.notePageAhead = null
-    this.noteFirstLines.clear()
+    this.noteLines.clear()
     const restart = this.editRestart(first, oldLast)
     // blocks changed in place (any edit that keeps the block count: typing in one paragraph, a Replace All, its undo / redo): the pages as they were bound each pass's blocks (measurePass)
     // ... and an edit that changed it: those after it moved by as much. No more is aimed at than the pages shown need (isEditReplaced): LibreOffice formats
@@ -430,7 +456,7 @@ export class PagedLayout {
         const run = region.run
         if (cut !== null && cut.run === run) {
           const oldNext = run.next
-          const after = run.pages.pagesAfter(first, oldLast, move)
+          const after = run.pages.pagesAfter(first, oldLast, delta)
           run.pages.truncate(cut.pageIndex)
           run.next = cut.start
           cutIndex = regions.length
@@ -441,7 +467,7 @@ export class PagedLayout {
         const runEnd = run.next === null ? Number.MAX_SAFE_INTEGER : endOf(run.next)
         if (runEnd <= first) { regions.push(region); continue }                        // wholly before the edit
         // its pages after the edited blocks stay, renumbered; the run before it goes on over the others
-        const after = run.pages.pagesAfter(first, oldLast, move)
+        const after = run.pages.pagesAfter(first, oldLast, delta)
         if (after.length > 0) regions.push({ kind: 'run', run: { pages: after, next: run.next && { ...run.next, block: move(run.next.block) } } })
       }
       this.regions = regions
@@ -535,6 +561,67 @@ export class PagedLayout {
     return pages
   }
 
+  /** Blocks laid out themselves and passes, those tried again because their first page was not decided, and those that then laid out every block (tests). */
+  readonly keptCounts = { blocks: 0, passes: 0, again: 0, whole: 0 }
+  /** Lays out every block after each shortened flow and counts the page starts and note lines that differ: [compared, different]. Tests only, never in the app. */
+  verifyKept = false
+  readonly keptChecks = [0, 0]
+  /** The last flow laid out had kept boxes: its time says nothing of a whole one's. */
+  private wasShortened = false
+
+  /**
+   * One flow from `start`, every page end laid out and the blocks between of known height as boxes (pagedKeptHeights.ts): what it costs follows the
+   * pages and the changed blocks, not the blocks on the pages. Its pages up to the first undecided one are the whole flow's; the pass that comes
+   * after goes on from there, its place then known exactly. When not even the first page is decided, its end is laid out where it now shows.
+   */
+  private layOut(geometry: PageGeometry, start: PageStart, items: FlowItem[], isEnd: boolean, height: number, previousHtml: string | undefined, kind: MeasuredKind): MeasuredPass {
+    // blocks read before an edit that came meanwhile stand under the old numbers (the pass is thrown away, planBlocksChanged isNumbered, planExtend): their
+    // heights are another block's in the cache
+    const isCurrent = items.every(item => this.cache.isHeldAs(item.index, item.html)) && (previousHtml === undefined || this.cache.isHeldAs(start.block - 1, previousHtml))
+    const learn = isCurrent ? (index: number, block: BlockHeight) => this.cache.keepHeight(index, block) : undefined
+    const real: [number, number][] = []
+    for (let tries = 1; ; tries++) {
+      const flow = tries > MAX_KEPT_TRIES || !isCurrent ? items : this.shortened(geometry, start, items, height, real)
+      const pass = this.measurer.measure(geometry, this.sections, start, flow, isEnd, height, previousHtml, learn)
+      this.counted(pass, kind)
+      this.wasShortened = flow !== items
+      this.keptCounts.passes++
+      for (const item of flow) if (!item.kept) this.keptCounts.blocks++
+      if (tries > MAX_KEPT_TRIES) this.keptCounts.whole++
+      if (pass.undecidedAt === undefined || pass.starts.length > 1) {
+        if (this.verifyKept && this.wasShortened) this.compareWhole(pass, this.measurer.measure(geometry, this.sections, start, items, isEnd, height, previousHtml))
+        return pass
+      }
+      this.keptCounts.again++
+      real.push([pass.undecidedAt - 4, pass.undecidedAt + 5])
+    }
+  }
+
+  private shortened(geometry: PageGeometry, start: PageStart, items: FlowItem[], bodyHeight: number, real: [number, number][]): readonly FlowItem[] {
+    if (!items.some(item => this.cache.heightOf(item.index)?.isExact)) return items
+    const sections = this.sections, keys = new Map<number, string>()
+    const heightOf = (index: number) => {
+      const height = this.cache.heightOf(index)
+      if (!height) return undefined
+      const section = sectionIndexAt(sections, index)
+      let key = keys.get(section)
+      if (key === undefined) keys.set(section, key = this.measurer.heightKey(geometry, sections[section]!))
+      return height.key === key ? height : undefined
+    }
+    return shortenFlow({ items, start, bodyHeight, unitsPerPixel: this.measurer.unitsPerPixel(), heightOf, real,
+      estimate: index => this.weight(index, index + 1) / this.weightPerPage * geometry.bodyHeight,
+      isFirstOfSection: index => sections[sectionIndexAt(sections, index)]!.firstBlockIndex === index })
+  }
+
+  private compareWhole(pass: MeasuredPass, whole: MeasuredPass): void {
+    const told = (one: MeasuredPass) => JSON.stringify([one.starts.slice(0, pass.starts.length), pass.isComplete ? [one.starts.length, one.trailingBlanks] : null,
+      [...one.footnotes].filter(([page]) => pass.isComplete || page < pass.starts.length - 1)])
+    this.keptChecks[0]!++
+    if (told(pass) === told(whole)) return
+    this.keptChecks[1]!++
+    console.error('[paged] kept heights laid out other pages', told(pass), told(whole))
+  }
+
   /** Set while cutAtSection lays its page out again (its passes are counted apart). */
   private measuringSectionCut = false
 
@@ -577,7 +664,7 @@ export class PagedLayout {
     for (const page of pages) {
       if (run.next && compareStarts(page.start, run.next) < 0) continue          // already measured (never: a pass starts at next)
       if (this.joinFollowing(index, page.start)) return true
-      run.pages.push(page.start, page.geometry, page.bodyHeight, page.notes)
+      run.pages.push(page.start, page.geometry, page.bodyHeight, page.notes, page.lastLineGap, page.endsAtNext)
     }
     run.next = next
     if (next === null) { this.regions.splice(index + 1); return false }               // the document's end: nothing follows
@@ -599,8 +686,7 @@ export class PagedLayout {
     while (pages.length > 0 && (pages.compareStartAt(0, start) < 0 || (pages.compareStartAt(0, start) === 0 && !isSamePage(pages.startAt(0), start)))) pages.dropFirst()
     if (pages.length > 0 && pages.compareStartAt(0, start) === 0) {
       // the empty pages before the joint were counted by the run that reached it
-      const { blanksBefore: _, ...joined } = pages.startAt(0)
-      pages.replaceStart(0, start.blanksBefore ? { ...joined, blanksBefore: start.blanksBefore } : joined)
+      pages.setBlanksBefore(0, start.blanksBefore ?? 0)
       run.pages.pushAll(pages)
       run.next = following.run.next
       this.regions.splice(index + 1, 1)
@@ -691,6 +777,7 @@ export class PagedLayout {
       await Promise.all([...[...touched].map(i => this.headers.prepare(sections[i]!)), this.prepareSeparator()])
       // from the block before the start: its space after spaces the first block (buildFlow previousHtml)
       const blocks = await this.cache.get(Math.max(0, start.block - 1), end - Math.max(0, start.block - 1))
+      this.weighRead(blocks)
       if (isInterrupted?.()) {
         this.interruptedPasses++
         // the live test's log (set by the test rig only): whether a background pass's blocks came back after a key and were dropped
@@ -709,7 +796,7 @@ export class PagedLayout {
       const nextAfterAll = endsAtBoundary ? blockStart(end) : null
       if (start.carry?.length) {
         // the page holds at most about the blocks of two pages' weight (it loses room to the continued notes): laid out alone
-        // over those, not over the whole pass (the fixpoint lays it out up to MAX_FOOTNOTE_PASSES times)
+        // over those, not over the whole pass (the fixpoint lays it out two or three times)
         const room = 2 * wanted / (aim + 1)
         let limit = start.block + 1
         while (limit < end && this.weight(start.block, limit) < room) limit++
@@ -721,24 +808,25 @@ export class PagedLayout {
         if (sectionCut !== null) return this.cutAtSection(geometry, start, blocks, sectionCut, end)
         // (the next try goes past the bounds of the first one: with them it would read the same blocks again, without end)
         isFirstTry = false
-        if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
-        return { pages: [page.page], next: page.next ?? nextAfterAll, end }
+        if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; if (reachesEnd && await this.isSettledPast(end)) continue; return null }
+        return { pages: [page.page], next: page.next ?? this.nextAfterNotes(geometry, start, blocks, page.carry, nextAfterAll), end }
       }
       const previousHtml = blocks.find(block => block.index === start.block - 1)?.html
       // a pass that meets a footnote reference is cut at the first page holding one: laid out first only to a page past the
       // first block with a footnote (noteBoundedPass); the whole pass when that layout does not decide the same pages
       const laying = performance.now()
+      const laidOutBefore = this.keptCounts.blocks
       const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
-      const pass = bounded?.pass ?? this.measurer.measure(geometry, sections, start, items, isEnd, undefined, previousHtml)
-      this.passTook(performance.now() - laying, pass.starts.length)
+      const pass = bounded?.pass ?? this.layOut(geometry, start, items, isEnd, geometry.bodyHeight, previousHtml, MeasuredKind.Pass)
+      // (a flow with kept boxes tells nothing of what a whole one takes)
+      if (!this.wasShortened) this.passTook(performance.now() - laying, pass.starts.length)
       // the live test's frame log: each pass's pages and cost (set by the test rig only)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
-        performance.measure(`paged pass ${start.block}-${end} ${pass.starts.length} pages (aim ${this.pagesPerPass})`, { start: laying, end: performance.now() })
-      if (!bounded) this.counted(pass, MeasuredKind.Pass)
+        performance.measure(`paged pass ${start.block}-${end} ${pass.starts.length} pages (aim ${aim}), ${this.keptCounts.blocks - laidOutBefore} blocks laid out`, { start: laying, end: performance.now() })
       isFirstTry = false
       if (!pass.isComplete && pass.starts.length < 2) {
         if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) { wanted *= 2; continue }
-        if (!isEnd) return null                                                  // the index has not reached further yet: try later
+        if (!isEnd) { if (reachesEnd && await this.isSettledPast(end)) continue; return null }
       }
       const pageCount = pass.isComplete ? pass.starts.length : pass.starts.length - 1
       // the first later page that needs a layout of its own
@@ -746,6 +834,8 @@ export class PagedLayout {
       for (let k = 1; k < pageCount; k++) {
         if (pass.starts[k]!.repeatsHeader || pass.starts[k]!.cutsTable || this.measuringGeometry(pass.starts[k]!).key !== geometry.key) { cut = k; break }
       }
+      // a page that ends before a floating object's line: the first one does so in this flow, a later one in a pass of its own
+      if (pass.floatCut !== undefined) cut = Math.min(cut, Math.max(1, pass.floatCut))
       const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
       if (firstNotePage === 0) {
         // the note page alone: its text only shrinks below what the full-height layout put on it, so the blocks up to the
@@ -753,21 +843,38 @@ export class PagedLayout {
         const limit = pass.starts.length > 1 ? Math.min(end, pass.starts[1]!.block + 3) : end
         // the bounded pass over exactly the blocks below the limit is the fixpoint's first layout (full height, same flow)
         const firstLayout = bounded && bounded.end === limit ? pass : undefined
-        const page = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < limit), isEnd && limit >= end, firstLayout)
+        let page = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < limit), isEnd && limit >= end, firstLayout)
+        // headings kept with a text past those blocks, whose floating object does not fit here: they stayed on this page without it, and no page came after
+        if (page.next === null && limit < end) page = this.footnoteFixpoint(geometry, start, blocks, isEnd)
         const sectionCut = this.continuousSectionAfterNotes(start, page)
         if (sectionCut !== null) return this.cutAtSection(geometry, start, blocks, sectionCut, end)
-        if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; return null }
-        return { pages: [page.page], next: page.next ?? nextAfterAll, end }
+        if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; if (reachesEnd && await this.isSettledPast(end)) continue; return null }
+        return { pages: [page.page], next: page.next ?? this.nextAfterNotes(geometry, start, blocks, page.carry, nextAfterAll), end }
       }
-      if (firstNotePage !== undefined) cut = firstNotePage
+      if (firstNotePage !== undefined && firstNotePage < cut) cut = firstNotePage
       // the note page the next pass starts at, and its next page's start here: the next pass's bounded layout ends there
-      if (firstNotePage !== undefined && firstNotePage + 1 < pass.starts.length) this.notePageAhead = { start: pass.starts[firstNotePage]!, next: pass.starts[firstNotePage + 1]! }
-      const pages = pass.starts.slice(0, cut).map(s => ({ start: s, geometry, bodyHeight: geometry.bodyHeight, notes: [] }))
+      if (firstNotePage !== undefined && firstNotePage === cut && firstNotePage + 1 < pass.starts.length) this.notePageAhead = { start: pass.starts[firstNotePage]!, next: pass.starts[firstNotePage + 1]! }
+      const pages = pass.starts.slice(0, cut).map((s, i) => ({ start: s, geometry, bodyHeight: geometry.bodyHeight, notes: [], endsAtNext: i === pass.floatCut }))
       // a forced break right before a new-page section leaves empty pages: the section's first page counts them
       const nextAtBoundary = nextAfterAll && pass.trailingBlanks > 0 ? { ...nextAfterAll, blanksBefore: pass.trailingBlanks } : nextAfterAll
       const next = cut < pageCount ? pass.starts[cut]! : pass.isComplete ? nextAtBoundary : pass.starts[pageCount]!
       return { pages, next, end }
     }
+  }
+
+  /**
+   * Waits until blocks past `end` are settled (or the index is complete): a page that begins before it needs them to end. The settled count can stand while
+   * the index grows (a .doc's partial index is made again every half second, DocBinaryWindowedDocument.IsRefreshDue); a pass that gave up then stopped the
+   * layout for good. False: the index grows no more.
+   */
+  private async isSettledPast(end: number): Promise<boolean> {
+    while (this.settledBlockCount <= end && !this.source.isIndexComplete()) {
+      const known = this.source.knownBlockCount()
+      await this.source.scan(5000)
+      this.refreshBlockCount()
+      if (this.source.knownBlockCount() === known && this.settledBlockCount <= end && !this.source.isIndexComplete()) return false
+    }
+    return true
   }
 
   /** A note page found by a pass (laid out there at full height in the pass's flow) and the start of the page after it. */
@@ -797,8 +904,7 @@ export class PagedLayout {
       bound += 3
     }
     if (bound >= end || !this.isFlowEnd(items, bound)) return null
-    const pass = this.measurer.measure(geometry, this.sections, start, items.filter(item => item.index < bound), false, undefined, previousHtml)
-    this.counted(pass, MeasuredKind.Pass)
+    const pass = this.layOut(geometry, start, items.filter(item => item.index < bound), false, geometry.bodyHeight, previousHtml, MeasuredKind.Pass)
     const pageCount = pass.starts.length - 1
     let cut = pageCount
     for (let k = 1; k < pageCount; k++) {
@@ -819,6 +925,15 @@ export class PagedLayout {
     const section = sectionIndexAt(sections, end)
     if (section !== sectionIndexAt(sections, end - 1)) return true
     return sectionColumns(sections[section]!, section === sections.length - 1).count <= 1
+  }
+
+  /**
+   * Where the pages go on after one that holds the last of the text up to a section's page break (`boundary`) or the document's end (null). Notes it has no room for go on there: on that
+   * section's first page, or on a page of their own, as LibreOffice puts one in where none follows (ftnfrm.cxx SwFrame::GetNextFootnoteLeaf: InsertPage).
+   */
+  private nextAfterNotes(geometry: PageGeometry, start: PageStart, blocks: readonly FlowItem[], carry: NoteCarry[], boundary: PageStart | null): PageStart | null {
+    if (carry.length === 0) return boundary
+    return { ...(boundary ?? this.measurer.startAfter(blocks.find(block => block.index === this.blockCount - 1)!, this.sections, geometry, start)), carry }
   }
 
   /**
@@ -860,21 +975,18 @@ export class PagedLayout {
    * Word's multiple line spacing puts a line's gap after the line, so the page's last line needs only its text height
    * (PagedMeasurer.nextPageFirstLineGap; Word's PDF of hon-yosef.doc page 5: its last line's text ends at 615.3 pt, the
    * separator at 615.76 pt, the line's gap below that). The next page's first line comes onto this page when it fits so and
-   * its notes still fit; the body height (the notes area's top) stays.
+   * its notes still fit; the body height (the notes area's top) stays, and the page is drawn with the gap below it (lastLineGapAt): drawn at the body height
+   * alone, Chromium 147 put a table row with that line on the next page, which began after it, and the row was on neither (abi11870-2.odt).
    */
   private withLastLineGap(geometry: PageGeometry, start: PageStart, items: { index: number; html: string }[], isEnd: boolean,
-                          blocks: { index: number; html: string }[], chosen: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] },
+                          blocks: { index: number; html: string }[], chosen: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[]; lastLineGap?: number },
                           needOf: (references: MeasuredNoteReference[]) => number, full: number) {
     const next = chosen.pass.starts[1]
     if (!next || chosen.pass.starts.length < 2) return chosen
     // a page whose notes already fill the notes area (a cut note) has no room for another reference's notes either
     if (needOf(chosen.references) > full - chosen.height + 0.5) return chosen
     const previousHtml = blocks.find(block => block.index === start.block - 1)?.html
-    const measure = (height: number) => {
-      const pass = this.measurer.measure(geometry, this.sections, start, items, isEnd, height, previousHtml)
-      this.counted(pass, MeasuredKind.LastLineGap)
-      return pass
-    }
+    const measure = (height: number) => this.layOut(geometry, start, items, isEnd, height, previousHtml, MeasuredKind.LastLineGap)
     // the chosen layout in the measuring box again (another pass may have come after it; when none did, the box holds it)
     const again = this.measurer.isShowing(chosen.pass) ? chosen.pass : measure(chosen.height)
     const gap = this.measurer.nextPageFirstLineGap(geometry, again.starts[1] ?? next)
@@ -883,28 +995,28 @@ export class PagedLayout {
     const moved = pass.starts[1]
     // one more line: of the same block, or its last line (the next page then starts at the following block); never a
     // further block (an empty paragraph, a space before dropped at the top)
-    const oneLine = moved && (moved.block === next.block || (moved.block === next.block + 1 && moved.offset === 0))
-    if (!moved || !oneLine || compareStarts(moved, next) <= 0) return chosen
+    // (letters came up: a place without text further down the same block, named by its height, is an empty paragraph that went whole)
+    const oneLine = moved && (moved.block === next.block ? textBeforeStart(moved.offset) > textBeforeStart(next.offset) : moved.block === next.block + 1 && moved.offset === 0)
+    if (!moved || !oneLine) return chosen
     // the line came up only when its text ends above the notes' top (Word's PDF of hon-yosef.doc: page 5's last line's
     // text ends 0.46 pt above the notes, page 2's next line's would end 1.4 pt below them and goes on)
     const textBottom = this.measurer.firstColumnLastTextBottom(geometry)
     if (textBottom === null || textBottom > chosen.height + 0.5) return chosen
     const references = pass.footnotes.get(0) ?? []
     if (needOf(references) > full - chosen.height + 0.5) return chosen
-    return { height: chosen.height, pass, references }
+    return { height: chosen.height, pass, references, lastLineGap: gap }
   }
 
   /**
-   * One page with footnotes, LibreOffice's rules (docs/paged-view/research-libreoffice-pagination.md §3): the notes of the
-   * references on the page (after any continued from the page before) come off the body; the body keeps at least
-   * footnoteBodyMinimum of the page (ftnfrm.cxx:2721-2724); when the notes do not fit, the last reference's line moves to the
-   * next page with its note, unless it is the page's first line (txtftn.cxx:867-919) - then the notes are cut where the
-   * page ends and continue at the next page's foot (ftnfrm.cxx AddChained). Laid out again until the height settles; of the
-   * layouts whose notes fit, the tallest body wins.
+   * One page with footnotes, as LibreOffice fills it line by line (txtftn.cxx SwTextFormatter::NewFootnotePortion, SwTextFrame::ConnectFootnote; ftnfrm.cxx SwFootnoteBossFrame::SetFootnoteDeadLine).
+   * The page laid out without its notes tells where each reference's line stands; `place` goes down those lines: a line's notes get the room below it that the notes before them left, the first that
+   * does not fit is cut and the notes after it go on to the next page. A line with nothing of its notes on the page stays when there are notes on the page and one more line fits, or in a table, or as
+   * the page's first; else it goes on with them and the page ends above it. The body gets all the room the notes do not take, at least footnoteBodyMinimum of the page. Laid out again at that height
+   * the page may hold fewer references (a paragraph kept with the next one): placed again, only ever lower, so it ends.
+   * Differences: in columns, which have one height, a line beside a column that reaches lower stays; and objects of the paragraphs before a line do not count for its bottom (lcl_GetFootnoteLower).
    */
   private footnoteFixpoint(geometry: PageGeometry, start: PageStart, blocks: { index: number; html: string; notes?: { kind: string; html: string }[] }[],
                            isEnd: boolean, firstLayout?: MeasuredPass): { page: PagedMeasuredPage; next: PageStart | null; carry: NoteCarry[] } {
-    const sections = this.sections
     const items = blocks.filter(block => block.index >= start.block).map(block => ({ index: block.index, html: block.html }))
     const full = geometry.bodyHeight
     const minimum = full * this.footnoteBodyMinimum
@@ -924,117 +1036,146 @@ export class PagedLayout {
     // every note's space after counts, the last one's too (Word's PDF of hon-yosef.doc: pages 2 and 4's notes areas are the
     // separator plus every note's lines and space after, to the bottom margin)
     const needOf = (references: MeasuredNoteReference[]) =>
-      references.length === 0 && carried.length === 0 ? 0 : this.separatorHeight(geometry.bodyWidth) + carriedNeed + references.reduce((sum, r) => sum + noteHeight(r.block, r.ordinal), 0)
-    // the least of a note this page takes: its first two lines (PagedMeasurer.noteFirstLinesHeight)
-    const firstLines = (block: number, ordinal: number) => {
+      references.length === 0 && carried.length === 0 ? 0 : this.separatorHeight(geometry) + carriedNeed + references.reduce((sum, r) => sum + noteHeight(r.block, r.ordinal), 0)
+    // where a page may cut a note (PagedMeasurer.noteLines), asked only for one that does not fit whole
+    const linesOf = (block: number, ordinal: number) => {
       const key = `${block}:${ordinal}:${geometry.bodyWidth}`
-      let height = this.noteFirstLines.get(key)
-      if (height === undefined) {
+      let lines = this.noteLines.get(key)
+      if (lines === undefined) {
         const notes = blocks.find(b => b.index === block)?.notes?.filter(note => note.kind === 'footnote') ?? []
-        height = notes[ordinal] ? this.measurer.noteFirstLinesHeight(notes[ordinal].html, geometry.bodyWidth, 2) : 0
-        if (this.noteFirstLines.size > 20000) this.noteFirstLines.clear()
-        this.noteFirstLines.set(key, height)
+        lines = notes[ordinal] ? this.measurer.noteLines(notes[ordinal].html, geometry.bodyWidth) : []
+        if (this.noteLines.size > 20000) this.noteLines.clear()
+        this.noteLines.set(key, lines)
       }
-      return height
+      return lines
     }
-    let height = Math.max(minimum, full - (carried.length ? this.separatorHeight(geometry.bodyWidth) + carriedNeed : 0))
-    let best: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] } | null = null
-    let last: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] } | null = null
-    // a page whose last reference line's notes do not all fit (Word's PDFs: test-data/paged-notes/*-v1.docx keep the line and cut
-    // its note, the body ending at that line; hon-yosef.doc page 4 keeps the line, moves the note whose first two lines do not
-    // fit whole to the next page and fills the body on)
-    let cut: { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] } | null = null
-    let cutHeight = -1, cutReference = '', cutPitch = 0, cutLine = 0, cutLimit = 0, orphanTried = false
-    const tried = new Map<number, { height: number; pass: MeasuredPass; references: MeasuredNoteReference[] }>()
-    const lastReferenceOf = (references: MeasuredNoteReference[]) => references.length ? `${references[references.length - 1]!.block}:${references[references.length - 1]!.ordinal}` : ''
-    for (let attempt = 0; attempt < MAX_FOOTNOTE_PASSES; attempt++) {
-      // the first layout at the full height may be given: the same flow laid out already (measurePass's bounded pass)
-      const given = attempt === 0 && firstLayout && height === full ? firstLayout : undefined
-      const pass = given ?? this.measurer.measure(geometry, sections, start, items, isEnd, height, blocks.find(block => block.index === start.block - 1)?.html)
-      if (!given) this.counted(pass, this.measuringSectionCut ? MeasuredKind.SectionCut : MeasuredKind.Fixpoint)
-      const references = pass.footnotes.get(0) ?? []
-      const need = needOf(references)
-      last = { height, pass, references }
-      tried.set(Math.round(height), last)
-      if (need <= full - height + 0.5 && (!best || height > best.height)) best = last
-      // the planned height keeps the planned line last (a body never grows past a measured pass here: checked all the same)
-      if (Math.abs(height - cutHeight) < 0.5 && lastReferenceOf(references) === cutReference) { cut = last; break }
-      // the body ending at a cut note's reference line left that line alone - a paragraph's first line, which orphan control
-      // moves on - Word keeps the next line too and cuts the note shorter (its PDF of hon-yosef.doc page 17: notes 39 and 40
-      // on a 4-line paragraph's first line, the body down to its second line, note 39 cut to 8 of 10 lines; one-line
-      // paragraphs - test-data/paged-notes/fill-on-*-v1.docx - end at the reference line)
-      // (only when the line went: another cause keeps it; the line taller stays within the planning pass and leaves the
-      // line's first note its first two lines)
-      const lineGone = !references.some(r => `${r.block}:${r.ordinal}` === cutReference)
-      if (Math.abs(height - cutHeight) < 0.5 && cutPitch > 0 && !orphanTried && lineGone
-          && cutLine + cutPitch > cutHeight + 0.5 && cutLine + cutPitch <= cutLimit + 0.5) {
-        orphanTried = true
-        cutHeight = cutLine + cutPitch
-        height = cutHeight
-        continue
+    const separator = this.separatorHeight(geometry)
+    type Page = { height: number; pass: MeasuredPass; references: MeasuredNoteReference[]; lastLineGap?: number }
+    /** A line that takes the next one with it (`held` below): its first reference, and the next line's height. */
+    let held: { line: string; pitch: number } | null = null
+    const lineOf = (r: MeasuredNoteReference) => `${r.block}:${r.ordinal}`
+    /**
+     * The bottom of the text the page surely takes: of its first line, read once laid out (0: no text left), or of the line down to which Chromium does not part it (widow control, a row that may not
+     * split). It stays whole, whatever the notes from the page before take, and a line above it does not go on with its note. With the notes' side (`put`) this is why the pages end: a page takes some of
+     * the text, or a line of its first note; and once the text is over that note gets at least the half of the page the separator leaves.
+     */
+    let firstLine = 0
+    /** The notes of a page with these references in its text, the body's height with them, and the last line with a note here (`least`: the lowest that line may end); `left`: the bottom of the line that goes on with its note; `columns`: how low the columns reach
+     * that a line with a note here stands behind. */
+    const place = (references: MeasuredNoteReference[], height: number) => {
+      const notes: PagedPageNote[] = [], carry: NoteCarry[] = []
+      let used = 0, body = full, lowest = 0, left = 0
+      let noted: { line: string; bottom: number; pitch: number; least: number } | null = null, columns = 0
+      const taken = () => notes.length > 0 ? separator + used : 0
+      /** Whether any of the note is on this page. */
+      const put = (note: { block: number; ordinal: number; from: number; height: number }, bottom: number, isCarried = false) => {
+        const { block, ordinal, from } = note
+        if (carry.length > 0) { carry.push({ block, ordinal, shown: from }); return false }
+        const room = full - Math.max(minimum, firstLine, bottom) - separator - used
+        // (what fits by half a pixel takes none of the text's lines: Chromium 131 cuts a line of 16 px in a page of 15.5)
+        const take = (height: number) => { used += Math.min(height, Math.max(0, full - Math.max(firstLine, bottom) - separator - used)) }
+        if (note.height <= room + 0.5) { notes.push({ block, ordinal, from }); take(note.height); return true }
+        // cut after the last line that fits; the room under it is the body's (the notes' container is as high as its notes, at the page's foot)
+        const lines = linesOf(block, ordinal)
+        let fitting = 0, end = 0
+        for (; fitting < lines.length && lines[fitting]!.end <= from + room + 0.5; fitting++) if (!lines[fitting]!.isAlone) end = lines[fitting]!.end
+        // (only its space after does not fit: nothing of it goes on)
+        if (fitting > 0 && fitting === lines.length) { notes.push({ block, ordinal, from }); used += Math.max(0, room); return true }
+        // the page's first note, from the page before, keeps no orphans (widorp.cxx WidowsAndOrphans, bResetFlags) and takes a line where the body's minimum would leave it none; a line higher than the
+        // room beside the first line of the text is cut through (ours: LibreOffice leaves it out of the page), or it would never end
+        if (end <= from + 0.5 && isCarried && notes.length === 0) {
+          const line = lines[fitting - 1]?.end ?? 0
+          end = line > from + 0.5 ? line : Math.min(lines[fitting]?.end ?? Infinity, from + Math.max(0, full - firstLine - separator))
+        }
+        const shown = end > from + 0.5 ? end - from : 0
+        if (shown > 0 && end >= lines.at(-1)!.end) { notes.push({ block, ordinal, from }); take(shown); return true }
+        if (shown > 0) { notes.push({ block, ordinal, from, to: from + shown }); take(shown) }
+        carry.push({ block, ordinal, shown: from + shown })
+        return shown > 0
       }
-      let target: number
-      const lastLine = references.length > 0 ? references[references.length - 1]!.lineTop : 0
-      const onLine = references.filter(r => Math.abs(r.lineTop - lastLine) < 1)
-      const lineBottom = Math.max(...onLine.map(r => r.lineBottom), lastLine)
-      // the last reference line would not stay with all its notes
-      if (need > full - minimum || (references.length > 0 && full - need < lineBottom - 0.5)) {
-        const before = references.filter(r => !onLine.includes(r))
-        const beforeNeed = this.separatorHeight(geometry.bodyWidth) + carriedNeed + before.reduce((sum, r) => sum + noteHeight(r.block, r.ordinal), 0)
-        // the line stays when its first note gets a place: whole, or its first two lines; then the line's notes fill the notes
-        // area in order, a note cut where at least its first two lines fit (the body ends at the line), else moved whole with
-        // every note after it (the body takes the room the placed notes leave)
-        let room = full - lineBottom - beforeNeed
-        let placed = 0, isCut = false
-        for (const r of onLine) {
-          const whole = noteHeight(r.block, r.ordinal)
-          if (whole <= room + 0.5) { room -= whole; placed++; continue }
-          isCut = firstLines(r.block, r.ordinal) <= room + 0.5
+      for (const c of carried) put({ block: c.block, ordinal: c.ordinal, from: c.shown, height: c.height }, 0, true)
+      for (let i = 0; i < references.length;) {
+        const first = references[i]!, line = references.slice(i, i + 1)
+        while (i + line.length < references.length && Math.abs(references[i + line.length]!.lineTop - first.lineTop) < (first.lineBottom - first.lineTop) / 2) line.push(references[i + line.length]!)
+        i += line.length
+        const lineBottom = Math.max(...line.map(r => r.lineBottom)), pitch = lineBottom - first.lineTop
+        const bottom = Math.min(height, lineBottom + (held?.line === lineOf(first) ? held.pitch : 0)), before = taken(), isBeside = first.lineTop < lowest - pitch / 2
+        lowest = Math.max(lowest, lineBottom)
+        const least = full - separator - used - (carry.length > 0 ? 0 : Math.min(noteHeight(first.block, first.ordinal), linesOf(first.block, first.ordinal).find(one => !one.isAlone)?.end ?? 0))
+        const isHere = line.map(r => put({ block: r.block, ordinal: r.ordinal, from: 0, height: noteHeight(r.block, r.ordinal) }, bottom)).includes(true)
+        if (isHere) { noted = { line: lineOf(first), bottom: lineBottom, pitch, least }; columns = Math.max(columns, ...line.map(r => r.columnsBottom ?? 0)) }
+        else if (first.lineTop > 1 && lineBottom > firstLine + 0.5 && !first.isInTable && !isBeside && (notes.length === 0 || lineBottom + pitch > full - before + 0.5)) {
+          // the page ends above it: at its middle, so that the line above it surely stays
+          body = Math.min((first.lineTop + lineBottom) / 2, full - before)
+          left = lineBottom
           break
         }
-        if (lastLine > 1 && lineBottom <= height + 0.5 && (placed > 0 || isCut)) {
-          cutHeight = isCut ? lineBottom : Math.min(height, lineBottom + Math.max(0, room))
-          cutLine = lineBottom; cutPitch = lineBottom - lastLine
-          cutLimit = Math.min(height, full - beforeNeed - firstLines(onLine[0]!.block, onLine[0]!.ordinal))
-          cutReference = lastReferenceOf(references)
-          if (Math.abs(cutHeight - height) < 0.5) { cut = last; break }
-          target = cutHeight
-        } else if (need > full - minimum) {
-          // the notes cannot fit: the last reference's line goes to the next page (not the page's first line)
-          if (lastLine <= 1) break                                      // nothing to move: the notes are cut and continue
-          target = Math.max(minimum, Math.min(height, lastLine))
-        } else target = Math.max(minimum, full - need)
-      } else target = Math.max(minimum, full - need)
-      if (Math.abs(target - height) < 0.5) break
-      const earlier = tried.get(Math.round(target))
-      if (earlier) {
-        // measured before: it serves as the planned cut when it keeps the planned line last
-        if (Math.abs(target - cutHeight) < 0.5 && lastReferenceOf(earlier.references) === cutReference) cut = earlier
-        break
       }
-      height = target
+      return { notes, carry, noted, columns, left, body: Math.max(1, Math.min(full - taken(), Math.max(minimum, firstLine, body))) }
     }
-    let chosen = cut && (!best || cut.height > best.height) ? cut : best ?? last!
-    chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen, needOf, full)
-    // the notes shown here, in order; what does not fit the notes area continues on the next page
-    let room = full - chosen.height - this.separatorHeight(geometry.bodyWidth)
-    const notes: PagedPageNote[] = []
-    const carry: NoteCarry[] = []
-    const all = [
-      ...carried.map(c => ({ block: c.block, ordinal: c.ordinal, from: c.shown, height: c.height })),
-      ...chosen.references.map(r => ({ block: r.block, ordinal: r.ordinal, from: 0, height: noteHeight(r.block, r.ordinal) })),
-    ]
-    for (const note of all) {
-      if (carry.length > 0) { carry.push({ block: note.block, ordinal: note.ordinal, shown: note.from }); continue }
-      if (note.height <= room + 0.5) { notes.push({ block: note.block, ordinal: note.ordinal, from: note.from }); room -= note.height; continue }
-      // cut: the part that fits stays (at least a line's worth, else all of it moves on)
-      const shown = room >= (note.from === 0 ? Math.max(12, firstLines(note.block, note.ordinal)) : 12) ? room : 0
-      if (shown > 0) notes.push({ block: note.block, ordinal: note.ordinal, from: note.from, to: note.from + shown })
-      carry.push({ block: note.block, ordinal: note.ordinal, shown: note.from + shown })
-      room = 0
+    const previousHtml = blocks.find(block => block.index === start.block - 1)?.html
+    // the page's first three lines (widow control holds no more together), read in a page of the whole height: a lower one than a line cuts it into two columns (Chromium 131)
+    let firstLines: number[] | null = null
+    const lines = () => {
+      if (firstLines) return firstLines
+      this.layOut(geometry, start, items, isEnd, full, previousHtml, MeasuredKind.Fixpoint)
+      return firstLines = this.measurer.firstLineBottoms(geometry, 3)
     }
+    let height = place([], full).body
+    let chosen: Page
+    let planned: ReturnType<typeof place>['noted'] = null, wider: { page: Page; left: number; columns: number } | null = null
+    for (let isFirst = true; ; isFirst = false) {
+      // the first layout at the full height may be given: the same flow laid out already (measurePass's bounded pass)
+      const pass = isFirst && firstLayout && height === full ? firstLayout
+        : this.layOut(geometry, start, items, isEnd, height, previousHtml, this.measuringSectionCut ? MeasuredKind.SectionCut : MeasuredKind.Fixpoint)
+      const references = pass.footnotes.get(0) ?? []
+      chosen = { height, pass, references }
+      const isStuck = pass.starts[1] !== undefined && compareStarts(pass.starts[1], start) <= 0
+      const first = isFirst && (carried.length > 0 || references.length > 0) ? this.measurer.firstLineBottoms(geometry, 1)[0] ?? 0 : 0
+      // the notes leave its first line no room, or the page took nothing: it holds the next line too
+      const least = first > height - 0.5 ? lines()[0] : isStuck && !wider ? lines().find(bottom => bottom > Math.max(firstLine, height)) : undefined
+      if (first > 0) firstLine = Math.min(full, first)
+      if (least !== undefined) {
+        firstLine = Math.min(full, least)
+        const room = place([], full).body
+        if (room > height + 0.01) { height = room; continue }
+      }
+      // a column after the page's first begins with a line higher than the body: it goes to no further page, so the body holds it whole too
+      const high = height < full - 0.5 ? Math.min(full, this.measurer.highLineOfLaterColumns(geometry, height)) : 0
+      if (high > firstLine + 0.5) {
+        firstLine = high
+        const room = place([], full).body
+        if (room > height + 0.01) { height = room; wider = null; continue }
+      }
+      let placed = place(references, height)
+      // nothing of the text stays above the line that was to go on: it stays too. Or a line with a note went on, in a later column, since the columns before it did not fit above the note: they keep their
+      // height and the note gets what is left. (Each time a lower place of the page, so it ends)
+      const keeps = !wider ? 0 : isStuck ? wider.left : planned && !references.some(r => lineOf(r) === planned!.line) ? wider.columns : 0
+      if (wider && keeps > firstLine + 0.5) {
+        firstLine = keeps
+        chosen = wider.page
+        height = chosen.height
+        placed = place(chosen.references, height)
+        wider = null
+      }
+      if (placed.body < height - 0.5) {
+        wider = placed.left > 0 || placed.columns > 0 ? { page: chosen, left: placed.left, columns: placed.columns } : null
+        height = placed.body
+        planned = placed.noted
+        continue
+      }
+      // the page ends at a line with a note, a paragraph's first, and orphan control moved it on: Word keeps the next line too and cuts the note shorter (its PDF of hon-yosef.doc page 17: notes 39
+      // and 40 on a 4-line paragraph's first line, the body down to its second line, note 39 cut to 8 of 10 lines). Once, and only where the least of the note is left
+      if (held || !planned || references.some(r => lineOf(r) === planned!.line) || planned.bottom + planned.pitch <= height + 0.5 || planned.bottom + planned.pitch > planned.least + 0.5) break
+      // (a pixel more: a line's bottom is read from its text, up to half a pixel above the line's own)
+      held = { line: planned.line, pitch: planned.pitch + 1 }
+      height = planned.bottom + held.pitch
+    }
+    // (a page that ends before a floating object's line has room below its last line)
+    if (chosen.pass.floatCut !== 0) chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen, needOf, full)
+    const { notes, carry } = place(chosen.references, chosen.height)
     let next = chosen.pass.starts.length > 1 ? chosen.pass.starts[1]! : null
-    if (carry.length > 0) next = next ? { ...next, carry } : null
-    return { page: { start, geometry, bodyHeight: chosen.height, notes }, next, carry }
+    if (carry.length > 0 && next) next = { ...next, carry }                           // (null: nextAfterNotes)
+    return { page: { start, geometry, bodyHeight: chosen.height, lastLineGap: chosen.lastLineGap, notes, endsAtNext: chosen.pass.floatCut === 0 }, next, carry }
   }
 }

@@ -1,4 +1,4 @@
-import type { PagedView, PagedViewport } from '../src'
+import type { PagedRowsChange, PagedView, PagedViewport } from '../src'
 
 /**
  * The demo's scroller for a PagedView (an app gives its own: the KitveiHakodesh app its WindowedScroller): every row an
@@ -10,6 +10,8 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
   const content = document.createElement('div')
   scrollBox.replaceChildren(content)
   const rows: HTMLElement[] = []
+  /** Each row's size, as told (rowsChanged, rowsReplaced). */
+  let sizes: number[] = []
   const observer = new IntersectionObserver(entries => {
     const pages = view()
     if (!pages) return
@@ -32,7 +34,6 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
     content.style.display = isHorizontal ? 'flex' : 'block'
     content.style.width = isHorizontal ? 'max-content' : ''
     content.style.alignItems = 'flex-start'
-    const sizes = pages.rowSizes
     while (rows.length > sizes.length) { const row = rows.pop()!; observer.unobserve(row); pages.detachRow(row); row.remove() }
     while (rows.length < sizes.length) {
       const row = document.createElement('div')
@@ -71,12 +72,14 @@ export function createDemoViewport(scrollBox: HTMLElement, view: () => PagedView
     },
     isRowShown: row => !!rows[row]?.firstElementChild,
     scrollAcross(left) { if (!isHorizontal) scrollBox.scrollLeft = left },
-    rowsChanged() {
+    rowsChanged(change: PagedRowsChange) {
+      for (const { at, removed, added } of change.sizes) sizes = [...sizes.slice(0, at), ...added, ...sizes.slice(at + removed)]
       sync()
       const pages = view()
       rows.forEach((row, index) => { if (row.firstElementChild) pages?.attachRow(index, row) })
     },
-    rowsReplaced(start) {
+    rowsReplaced(start, whole) {
+      sizes = whole
       const pages = view()
       for (const row of rows.splice(0)) { observer.unobserve(row); pages?.detachRow(row) }
       content.replaceChildren()

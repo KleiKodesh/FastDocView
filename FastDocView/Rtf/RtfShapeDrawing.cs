@@ -42,7 +42,8 @@ internal static class RtfShapeDrawing
     /// </summary>
     private static void TextEffect(WordShape drawn, RtfShapePlacement shape)
     {
-        if (shape.WordArtText is { } text) WordOfficeArtFontwork.Apply(drawn, text, shape.WordArtFont, shape.WordArtAlign);
+        if (shape.WordArtText is { } text) WordOfficeArtFontwork.Apply(drawn, text, shape.WordArtFont, shape.WordArtAlign,
+            WordOfficeArtFontwork.Fit(shape.ShapeType, shape.IsWordArtStretched, shape.IsWordArtTrimmed));
         else { drawn.Geometry = WordShapeGeometry.Path; drawn.Paths = []; }
     }
 

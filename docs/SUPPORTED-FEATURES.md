@@ -67,7 +67,8 @@ separate paged view, which is not built yet.
 | Alignment (justified with manual-break rule) | yes | yes | yes | yes | n.a. | yes (2) |
 | Direction (RTL / LTR) | yes | yes | yes | yes | yes | yes |
 | Indents (start, end, first line, hanging) | yes | yes | yes | yes | n.a. | yes (2) |
-| Spacing before / after, contextual spacing | yes | yes | yes | yes | n.a. | yes (2) |
+| Spacing before / after | yes | yes | yes | yes | n.a. | yes (2) |
+| Contextual spacing (no space between paragraphs of one style) | yes | yes | no | no | n.a. | not checked |
 | Line spacing (auto, exact, at least) | yes | yes | yes | yes | n.a. | yes (2) |
 | Paragraph borders | yes | yes | yes (5) | yes | n.a. | yes (2) |
 | Paragraph shading | yes | yes | yes | yes | n.a. | yes (2) |
@@ -94,7 +95,9 @@ separate paged view, which is not built yet.
 7. ODT: the initial is the paragraph's first `style:length` characters (or its first word) wherever they run, across
    text nodes and spans, each piece in its span's look; a tab, a line break or a note ends it, as LibreOffice does.
 8. Torat Emet markup gives headings; plain .txt has none.
-9. Drop-cap frames are drawn; other frames flow as ordinary paragraphs (no positioning).
+9. Drop-cap frames are drawn. Other frames in headers and footers stand at their place, turned text too; the text goes round those at the left
+   or right in a .docx of compatibility mode 15 and runs under them in every other file, as in Word (NOTES.md "Framed paragraphs"). A frame in
+   the body is a paragraph in the text with the frame's width and side, no text beside it.
 
 ## Lists
 
@@ -324,6 +327,7 @@ not indexed yet shows nothing and the block is fetched again once the index is c
 | Floating pictures: square, tight, top-and-bottom wrap, offsets | yes | yes | yes | yes | n.a. | n.a. |
 | Contour wrap from the wrap polygon | yes | yes | yes | yes | n.a. | n.a. |
 | Two-sided wrap (floats flush to its nearer edge; contour as shape-outside) | yes (18) | yes (18) | yes (18) | yes (18) | n.a. | n.a. |
+| A word wider than the gap beside an object goes below it, whole (one longer than the line, and in a table cell: cut in the gap) | yes | yes | yes | yes | n.a. | n.a. |
 | Vertical offset from the anchor's paragraph or line, alignment to the anchor's line (top / centre / bottom) | yes (18a) | yes (18a) | yes (18a) | no | n.a. | n.a. |
 | Cropping, negative crop (padding) included (19) | yes | yes | yes | yes | n.a. | n.a. |
 | Picture effects: grey, black and white, brightness / contrast (washout) (19a, 19d) | yes | yes (19d) | yes (19d) | n.a. | n.a. | yes (19b) |
@@ -345,7 +349,7 @@ not indexed yet shows nothing and the block is fetched again once the index is c
 | VML shapes | yes | n.a. | n.a. | n.a. | n.a. | yes (19c) |
 | Groups, drawing canvas | yes | yes (20) | yes (20) | yes | n.a. | n.a. |
 | Text boxes (linked chains shown in the first box) | yes | yes (21) | yes (21) | yes | n.a. | n.a. |
-| WordArt / Fontwork (text on outlines) | yes | yes | yes | yes | n.a. | n.a. |
+| WordArt / Fontwork (text on outlines, its line round the letters; trimmed, not trimmed and not stretched as Word) | yes | yes | yes | yes | n.a. | n.a. |
 | Connectors | partial (22) | partial (22) | partial (22) | yes | n.a. | n.a. |
 | 3-D extrusion | yes (23a) | yes (23b) | yes (23b) | yes (23) | n.a. | n.a. |
 

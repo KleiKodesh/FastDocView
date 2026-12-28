@@ -82,6 +82,23 @@ internal static class LineHeightTest
                                       .Any(html => html.Contains("<span class=\"list-marker\" style=\"line-height:") && html.Substring(0, html.IndexOf('>')).Contains("line-height:0;"));
             TestReport.Check(hasLabelLine, ".docx: a list label in a paragraph without a strut carries its own line-height");
         }
+        // exact lines stay exact beside a label of another face, also where the text is all in the paragraph's own (LibreOffice: SwTextFormatter::CalcRealHeight, Fix)
+        string bullets = Path.Combine(data, "libreoffice", "sw", "qa", "extras", "ooxmlexport", "data", "tdf81345.docx");
+        using (IWordWindowedDocument document = WordWindowedDocumentOpener.Open(bullets, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            string[] labels = document.RenderBlocks(0, 1)[0].Html.Split(["<span class=\"list-marker\""], StringSplitOptions.None).Skip(1).ToArray();
+            TestReport.Check(labels.Length == 5 && labels.All(label => label.StartsWith(" style=\"line-height:0;")), $".docx: the {labels.Length} bullets in a cell's exact 12 pt lines add nothing to them");
+        }
+        string rtfBullets = Path.Combine(Path.GetTempPath(), $"fastdocview-exact-label-{Guid.NewGuid():N}.rtf");
+        try
+        {
+            File.WriteAllText(rtfBullets, @"{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}{\f1 Symbol;}}\pard\plain\f0\fs20\sl-240\slmult0\fi-360\li360{\listtext\f1\fs28 \'b7\tab}one item\par\pard\plain\f0\fs20\fi-360\li360{\listtext\f1\fs28 \'b7\tab}another\par}");
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(rtfBullets, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            string exact = document.RenderBlocks(0, 1)[0].Html, single = document.RenderBlocks(1, 1)[0].Html;
+            TestReport.Check(exact.Contains("list-marker\" style=\"line-height:0;") && single.Contains("list-marker") && !single.Contains("list-marker\" style=\"line-height:0;"),
+                             $".rtf: a bullet adds nothing to an exact line, and has its own line where the spacing is single (got {exact} {single})");
+        }
+        finally { File.Delete(rtfBullets); }
         string honYosefDocx = Path.Combine(data, "paged-real", "hon-yosef-libreoffice.docx");
         if (!File.Exists(honYosefDocx)) TestReport.Check(false, "test-data/paged-real/hon-yosef-libreoffice.docx present");
         else

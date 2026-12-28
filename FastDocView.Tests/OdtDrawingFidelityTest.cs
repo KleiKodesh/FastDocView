@@ -194,6 +194,10 @@ public static class OdtDrawingFidelityTest
                          && !OdtGeneratorVersion.GradientAngleIsTenths(1.3, OdtGeneratorVersion.OOo32),
                          "unitless gradient angles: tenths of a degree only for old ODF or old writers");
 
+        // a floating table's frame may break between pages, the paged view cuts it there (LibreOffice fly.cxx SwFlyFrame::IsFlySplitAllowed); every other frame stays whole
+        string floatingTable = Path.Combine(TestReport.DataDirectory, "libreoffice", "sw", "qa", "core", "layout", "data", "floattable-nested.odt");
+        if (File.Exists(floatingTable)) TestReport.Check(string.Concat(Render(floatingTable)).Contains("class=\"text-box text-box-splits\""), "loext:may-break-between-pages: a box the paged view may cut");
+
         const string oldWriter = "OpenOffice.org/3.2$Win32 OpenOffice.org_project/320m12$Build-9483", newWriter = "LibreOffice/7.3.7.2$Windows_X86_64 LibreOffice_project/e114ead";
         foreach ((string? generator, string label, string rotation) in new[] { ((string?)oldWriter, "OOo 3.2", "rotate(-90)"), (newWriter, "LibreOffice 7.3", "rotate(-180)"), (null, "no generator", "rotate(-180)") })
         {

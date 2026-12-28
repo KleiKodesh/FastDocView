@@ -251,8 +251,24 @@ public static class WordDocumentPageSetup
         return width >= MinimumTextWidthTwips && width <= 31680 * 2 ? (int)width : DefaultTextWidthTwips;
     }
 
+    /// <summary>
+    /// Whether a section begins at the block on the page of the one before (a continuous break): contextual spacing does not reach over it. LibreOffice
+    /// flowfrm.cxx <c>lcl_IdenticalStyles</c>: the two paragraphs' section frames differ; a section on a new page is no such frame, and there the space goes
+    /// (<c>lcl_PartiallyCollapseUpper</c>, "even at a sectionPageBreak"). Word reaches over a continuous one too.
+    /// </summary>
+    public static bool StartsOnSamePage(IReadOnlyList<WordDocumentSection> sections, int blockIndex)
+        => blockIndex > 0 && SectionAt(sections, blockIndex) is { Start: WordDocumentSectionStart.Continuous } section && section.FirstBlockIndex == blockIndex;
+
     /// <summary>The text width (points) of the section holding block <paramref name="blockIndex"/>.</summary>
     public static double TextWidthPointsAt(IReadOnlyList<WordDocumentSection> sections, int blockIndex) => SectionAt(sections, blockIndex).TextWidthTwips / 20.0;
+
+    /// <summary>The width (points) of one text column of the section, all columns equally wide, as the Pages view lays them out (pagedGeometry.ts sectionColumns).</summary>
+    public static double OneColumnWidthPoints(WordDocumentSection section)
+        => section.ColumnCount <= 1 ? section.TextWidthTwips / 20.0
+           : (section.TextWidthTwips - (section.ColumnCount - 1) * (section.ColumnSpacingTwips >= 0 ? section.ColumnSpacingTwips : 720)) / 20.0 / section.ColumnCount;
+
+    /// <summary>The width (points) of the text column block <paramref name="blockIndex"/> stands in.</summary>
+    public static double OneColumnWidthPointsAt(IReadOnlyList<WordDocumentSection> sections, int blockIndex) => OneColumnWidthPoints(SectionAt(sections, blockIndex));
 
     /// <summary>Where the text column of block <paramref name="blockIndex"/>'s section starts from the page's left edge (points); -1 = not known.</summary>
     public static double ColumnLeftPointsAt(IReadOnlyList<WordDocumentSection> sections, int blockIndex)
@@ -273,6 +289,19 @@ public static class WordDocumentPageSetup
     /// <returns>The gutter that narrows the text width, and the gutter that moves the column's start.</returns>
     public static (int WidthGutter, int LeftGutter) GutterPlacement(int gutterTwips, bool isRightToLeft, bool isAtTop)
         => isAtTop ? (0, 0) : (gutterTwips, isRightToLeft ? 0 : gutterTwips);
+
+    /// <summary>The page of block <paramref name="blockIndex"/>'s section, for sizes in percent.</summary>
+    public static Html.WordPageBox PageBoxAt(IReadOnlyList<WordDocumentSection> sections, int blockIndex) => Html.WordPageBox.Of(SectionAt(sections, blockIndex));
+
+    /// <summary>The same where a percent of the text's width is of the column the object is anchored in (LibreOffice fly.cxx SwFlyFrame::CalcRel: the frame around its anchor).</summary>
+    public static Html.WordPageBox ColumnPageBoxAt(IReadOnlyList<WordDocumentSection> sections, int blockIndex)
+    {
+        WordDocumentSection section = SectionAt(sections, blockIndex);
+        Html.WordPageBox page = Html.WordPageBox.Of(section);
+        if (section.ColumnCount <= 1 || page.TextWidthPt <= 0) return page;
+        double gaps = (section.ColumnSpacingTwips >= 0 ? section.ColumnSpacingTwips : 720) / 20.0 * (section.ColumnCount - 1);
+        return page with { TextWidthPt = Math.Max(0, page.TextWidthPt - gaps) / section.ColumnCount };
+    }
 
     private static WordDocumentSection SectionAt(IReadOnlyList<WordDocumentSection> sections, int blockIndex)
     {

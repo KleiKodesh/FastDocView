@@ -1,4 +1,4 @@
-import { PagedView, withEndnotes, type PagedPageList, type PagedScrollMode, type PagedSpreadMode } from '../src'
+import { layoutFontwork, PagedView, placeTabs, withEndnotes, type PagedPageList, type PagedScrollMode, type PagedSpreadMode } from '../src'
 import { devServerEndnotes, openDevServerSource } from './devServerSource'
 import { createDemoViewport } from './demoViewport'
 
@@ -26,7 +26,7 @@ async function open(path: string) {
   // ?pagesPerPass=<n>: another pass size (playwright/layoutGolden.mjs --pages-per-pass): the page starts must not change
   const parameters = new URLSearchParams(location.search)
   const pagesPerPass = Number(parameters.get('pagesPerPass')) || undefined
-  view = new PagedView(host, withEndnotes(source, devServerEndnotes(source.id)), { viewport, verifyY0: parameters.has('verifyY0'), pagesPerPass })
+  view = new PagedView(host, withEndnotes(source, devServerEndnotes(source.id)), { viewport, verifyY0: parameters.has('verifyY0'), pagesPerPass, decorate: (root) => { placeTabs(root); layoutFontwork(root) } })
   await view.ready
   const firstPageMilliseconds = performance.now() - began
   status.textContent = `${path}: first page ${firstPageMilliseconds.toFixed(0)} ms`
@@ -50,6 +50,7 @@ setInterval(() => {
 ;(window as unknown as { __pagedViewTest: unknown }).__pagedViewTest = {
   open,
   state: () => view?.state(),
+  view: () => view,
   jumpToBlock: (block: number) => view?.jumpToBlock(block),
   setZoom: (zoom: number) => view?.setZoom(zoom),
   setArrangement: (scrollMode: PagedScrollMode, spread: PagedSpreadMode) => view?.setArrangement(scrollMode, spread),
@@ -66,6 +67,17 @@ setInterval(() => {
         return { ...pages.startAt(i), bodyHeight: pages.bodyHeightAt(i), notes: notes.length > 0 ? notes : undefined }
       })
     }),
+  /**
+   * The document laid out again from block `from` on, from the heights the layout before kept: every page shifted, as after an edit above it. Each flow is
+   * compared with the whole one (verifyKept): how many were, and how many differ.
+   */
+  layOutFrom: async (from: number) => {
+    const layout = (view as unknown as { layout: { measurePass(start: object): Promise<{ next: object | null } | null>; verifyKept: boolean; keptChecks: number[]; keptCounts: Record<string, number>; blockCount: number } }).layout
+    if (from >= layout.blockCount) return null
+    layout.verifyKept = true
+    for (let next: object | null = { block: from, offset: 0, y0: 0 }; next;) next = (await layout.measurePass(next))?.next ?? null
+    return { compared: layout.keptChecks[0], different: layout.keptChecks[1], ...layout.keptCounts }
+  },
   documentId: () => documentId,
   scrollBy: (pixels: number) => { host.scrollTop += pixels },
   scrollToFraction: (fraction: number) => { host.scrollTop = fraction * (host.scrollHeight - host.clientHeight) },

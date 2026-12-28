@@ -15,6 +15,9 @@ internal static class WordParagraphFloats
     public const string Marker = "--word-float:paragraph;";
     private const string Done = "--word-float:lifted;   ";
 
+    /// <summary>A block's HTML as it is handed out: its floats lifted, its paragraphs beside an object told whether their words stay whole.</summary>
+    public static string Finish(string html, double columnWidthPt, WordRunFormatting documentRun) => WordWholeWords.Mark(Hoist(html), columnWidthPt, documentRun);
+
     /// <summary>The block's HTML with every marked float moved to just after its paragraph's opening tag (the &lt;p&gt; or heading that holds it, not across a text box or shape).</summary>
     public static string Hoist(string html)
     {

@@ -26,8 +26,11 @@ public static class DocxWordArtFidelityTest
             + "<w:p><w:r><mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice Requires=\"wps\"><w:t>choice</w:t></mc:Choice><mc:Fallback><w:pict " + Namespaces + "><v:shape type=\"#_x0000_t136\" style=\"width:72pt;height:36pt\"><v:textpath string=\"FallbackArt\"/></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>";
         // a footnote holding VML WordArt: its textpath string is found by the notes search, not as a hit on the referencing block
         string footnotes = "<w:footnote w:type=\"separator\" w:id=\"-1\"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:id=\"1\"><w:p><w:r><w:pict " + Namespaces + "><v:shape type=\"#_x0000_t136\" style=\"width:72pt;height:36pt\"><v:textpath string=\"NoteArt\"/></v:shape></w:pict></w:r></w:p></w:footnote>";
+        // what fills the shape: trimmed letters, the font's em, or nothing (each line on an outline of its own); and the line round the letters
+        string Fitted(string line, string fit) => $"<w:p><w:r><w:pict {Namespaces}><v:shape type=\"#_x0000_t136\" style=\"width:216pt;height:72pt\" fillcolor=\"red\" {line}><v:textpath style=\"font-family:Arial\" {fit} string=\"One&#xA;Two\"/></v:shape></w:pict></w:r></w:p>";
+        string fitted = Fitted("strokecolor=\"blue\" strokeweight=\"2pt\"", "trim=\"t\"") + Fitted("stroked=\"f\"", "") + Fitted("stroked=\"f\"", "fitshape=\"f\"");
         vml += "<w:p><w:r><w:t>noted</w:t></w:r><w:r><w:footnoteReference w:id=\"1\"/></w:r></w:p>";
-        List<string> html = DocxFidelityTest.RenderAll("wordart", drawingMl + vml, footnotes: footnotes,
+        List<string> html = DocxFidelityTest.RenderAll("wordart", drawingMl + vml + fitted, footnotes: footnotes,
             inspect: document =>
             {
                 foreach ((string text, int expected) in new[] { ("Arched", 1), ("VmlArt", 1), ("FallbackArt", 0), ("NoteArt", 0) })
@@ -60,5 +63,15 @@ public static class DocxWordArtFidelityTest
         TestReport.Check(html[0].Contains("<textPath") && html[0].Contains(">Arched</textPath>") && html[0].Contains("fill=\"#FF0000\"") && html[0].Contains("font-family=\"Impact\"")
                          && Regex.Matches(html[0], "Arched").Count == 1 && !html[0].Contains("class=\"text-box word-shape-text\""), "DrawingML WordArt: the text on the arch in its run colour and font, no text box (" + html[0] + ")");
         TestReport.Check(html[1].Contains(">VmlArt</textPath>") && html[1].Contains("fill=\"blue\"") && html[1].Contains("font-family=\"Arial Black\""), "VML WordArt: plain text shape 136 in its fill colour (" + html[1] + ")");
+        TestReport.Check(html[4].Contains("<g data-fontwork-shape=\"\">") && Regex.Matches(html[4], "data-fontwork=\"pair\"").Count == 2 && Regex.IsMatch(html[4], "<text [^>]*stroke=\"(blue|#0000ff)\" stroke-width=\"2\"", RegexOptions.IgnoreCase),
+                         "VML WordArt trimmed: its letters fill the shape, its line round them (" + html[4] + ")");
+        TestReport.Check(html[5].Contains("<g data-fontwork-shape=\"font\">") && Regex.Matches(html[5], "data-fontwork=\"pair\"").Count == 2 && !Regex.IsMatch(html[5], "<text [^>]*stroke="),
+                         "VML WordArt not trimmed: the font's em fills the shape (" + html[5] + ")");
+        TestReport.Check(html[6].Contains("<g data-fontwork-shape=\"font\">") && Regex.Matches(html[6], "data-fontwork=\"single\"").Count == 2 && Regex.Matches(html[6], "data-fontwork-line=\"0\" data-fontwork-lines=\"1\"").Count == 2,
+                         "VML WordArt with fitshape off: a line on each outline (" + html[6] + ")");
+        // .doc and .rtf: Word leaves gtextFStretch out where it is the shape type's own
+        TestReport.Check(FastDocView.Html.WordOfficeArtFontwork.Fit(136, null, null) == FastDocView.Html.WordTextEffectFit.Font && FastDocView.Html.WordOfficeArtFontwork.Fit(136, false, null) == FastDocView.Html.WordTextEffectFit.OnPath
+                         && FastDocView.Html.WordOfficeArtFontwork.Fit(100, null, true) == FastDocView.Html.WordTextEffectFit.OnPath && FastDocView.Html.WordOfficeArtFontwork.Fit(100, true, true) == FastDocView.Html.WordTextEffectFit.Ink,
+                         "gtextFStretch and gtextFShrinkFit: the fit Word gives them");
     }
 }
