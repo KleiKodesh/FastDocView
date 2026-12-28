@@ -62,7 +62,7 @@ range's other end. The old three are deleted. Null: not told, as today (find and
 | join (Backspace at a start) | the caret after it | offset and count of the first paragraph's end |
 | pictures put in | no such edit in the library yet | takes the field from the start |
 
-Backspace / Delete at a content control or an insertion: Word deletes nothing at a control; what LibreOffice does with the control's end character is **not checked**. To be read before that part is built.
+Backspace / Delete at a content control or an insertion: refused, and the user is told (`DocxThingBeside.Kept`). Word deletes nothing at a control; what LibreOffice does with the control's end character is **not checked**.
 
 **Undo and redo**: `DocxCaret` gets the same count, so the caret comes back to its side (`DocxStepCarets`).
 
@@ -74,7 +74,7 @@ taken out. The work is that paragraph's (the cell's row in a table), as for typi
 1. The library marks each thing with a place in the HTML it draws (one attribute, the same for all kinds). A content control, an insertion, a smart tag then are drawn parts with
    no text for the page, as a picture is: the rest of the paragraph can be typed in. Nothing in it can be, as now.
 2. The page counts the marked parts between the last letter and the caret, as `fieldPartsBefore` does for fields, and sends it with every edit and undo place.
-   `caretBeforeMark` goes. The arrow keys must stop on both sides of a part: what the browser does there by itself is **not checked**.
+   The arrow keys stop once on each side of a part; the browser by itself stops twice between two pictures that touch, so that step is the page's own.
 3. The service passes it on and gives it back in the result (caret and selection start).
 
 ## The journal

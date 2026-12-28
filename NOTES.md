@@ -7534,7 +7534,7 @@ run 51555239243, while the next shape, a third of it, had the fast one). A bookm
 A picture in the line, a note's mark, a symbol, a hyphen, a ruby, a formula, a content control or a tracked insertion has no letter in the text the offsets count, so several places share one offset.
 `DocxParagraphEdit.PlacesBefore` says which: how many of them there are before the caret, or before the start of the range replaced; `EndPlacesBefore` the same at the range's end. One count for typing, Enter, both
 pastes, deletions, a note, a field and a table put in; `DocxCaret.PlacesBefore` gives it back with an undo or a redo. Not told (null: Find and Replace) = text before all of them, a deletion leaves what is at its edges.
-Design, Word's answers and what is left (the service, the page): docs/CARET-PLACES-DESIGN.md. The app does not tell it yet.
+Design and Word's answers: docs/CARET-PLACES-DESIGN.md. The app tells it with every edit that has a place (its fast-doc-view/NOTES.md, "The caret beside a picture and the like").
 
 **In the HTML each of them is marked** (2026-12-28), so that an edited page counts what the edits count: `data-place` last in the tag of the one element drawn, else an element `<fdv-place>` around what is drawn, an empty one for what draws
 nothing. `DocxRangeContent.ForDrawing` marks them in the XML before it is parsed, from the same list `PlacesAt` reads (`Items`, `HasPlace`), so there is no second rule; body, cells, and notes and headers as they are edited. A block without
@@ -7544,8 +7544,7 @@ any is told from its bytes (`MayBeMarkedForDrawing`) and drawn as it was. What t
 - stand in a bare tag: a ruby's `<ruby>` is known by its literal (the app's search marks), so that gets the element around it.
 Something whose drawing is not whole elements (a justified paragraph's last break inside an insertion) gets none, as a field's drawing: the page is not to type in that paragraph.
 Sizes: +0.09% HTML over the sample files, up to +20% in a paragraph with one after every word; drawn in the same time (12.5-14.3 s both, 2,109 files).
-**The Pages view does not know them yet** (`paged-view`): an empty run before a page break is an empty `<span>` to it (`pagedFlow.ts` isEmptyInline), a break is lifted out of `span, a, sup` only (`INLINE_ELEMENTS`). It gets its HTML
-without marks till both know `<fdv-place>`. Tried with the marks (54 pages, 4,063 marks): one page began 10.7 px lower while empty runs were still written as elements; since they are not (`WordEmptyRunHtml`, which looks through the marks
+The Pages view gets them while it is edited: a break is lifted out of `<fdv-place>` too (`pagedFlow.ts` INLINE_ELEMENTS), an empty one takes no room. Tried with the marks (54 pages, 4,063 marks): one page began 10.7 px lower while empty runs were still written as elements; since they are not (`WordEmptyRunHtml`, which looks through the marks
 too: `PlacesAtEnd`) no page start moves, and characters move by about 0.1 px at most where looked at (33 of 50 pages; read as rounding at an element's edge, not established).
 
 - How: `DocxPlaceMarks.At` puts one character at the place (two where the paragraph is split, one on each side), the ordinary edit is made beside it, the character is taken out. The work is that paragraph's
