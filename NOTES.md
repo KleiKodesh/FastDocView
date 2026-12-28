@@ -7444,6 +7444,8 @@ breaks stay as they were (`KeepsSections`); that is checked wherever the tests c
 Held after the step, the book: about 3 MB more than before (which blocks changed and by how much, 12 bytes a block; the blank ones' places; their records until a save). It is bounded by the paragraphs changed. The step as a whole
 holds 84-112 MB there, as before it: the new paragraphs' bytes. They stay when it is undone and another Replace All takes its place, until a save or the document closes, as VS Code's buffers do.
 
+A look for a tag in an edit's blocks (`DocxPieceRun.IndexOf`) took a window of 64 KB each time, however few the blocks; now one of their size, from the pool. The book, `\n+`: undo 52 MB allocated before, 21 now, redo 55 and 25.
+
 A picture that is a paragraph's last is a character, so new text for the paragraph's end stands behind it (`DocxParagraphText.MayHoldPicture`): where the end stayed, it was put before it, and the journal, replayed, put it behind.
 A match over a section's end is left also where a content control stands before it and a bookmark after it (was: neither made nor counted).
 

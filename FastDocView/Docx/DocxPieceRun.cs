@@ -104,21 +104,26 @@ internal sealed class DocxPieceRun
         if (pattern.IsEmpty) return from;
         byte[] needle = pattern.ToArray();
         int keep = needle.Length - 1;
-        byte[] window = new byte[keep + ChunkSize];
+        // (most runs asked are an edit's few blocks: a window of their size)
+        byte[] window = ArrayPool<byte>.Shared.Rent(keep + (int)Math.Min(ChunkSize, Math.Max(0, Length - from)));
         int held = 0;           // bytes of the previous chunk's tail at the window's start
         long windowStart = from, found = -1;
-        ForEachChunk(from, Length, (chunk, count) =>
+        try
         {
-            Buffer.BlockCopy(chunk, 0, window, held, count);
-            int length = held + count;
-            int at = window.AsSpan(0, length).IndexOf(needle);
-            if (at >= 0) { found = windowStart + at; return false; }
-            int tail = Math.Min(keep, length);
-            Buffer.BlockCopy(window, length - tail, window, 0, tail);
-            windowStart += length - tail;
-            held = tail;
-            return true;
-        });
+            ForEachChunk(from, Length, (chunk, count) =>
+            {
+                Buffer.BlockCopy(chunk, 0, window, held, count);
+                int length = held + count;
+                int at = window.AsSpan(0, length).IndexOf(needle);
+                if (at >= 0) { found = windowStart + at; return false; }
+                int tail = Math.Min(keep, length);
+                Buffer.BlockCopy(window, length - tail, window, 0, tail);
+                windowStart += length - tail;
+                held = tail;
+                return true;
+            });
+        }
+        finally { ArrayPool<byte>.Shared.Return(window); }
         return found;
     }
 
