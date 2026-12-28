@@ -8286,6 +8286,23 @@ Paragraph formats the page leaves to the service, as the drawing does not tell w
 number, its level's indents), a style, spaces of a paragraph with contextual or automatic spacing or in a box of borders, a line spacing over an exact or a least one, borders where there
 are some or beside such, or on several paragraphs with a list's item among them, a shading taken off (the style's).
 
+## OPEN: list items in one box of borders (2026-12-28)
+
+Two bordered items of a list whose indent is the list's own are drawn here each in a box of its own; Word draws one box. Read, not mended: `DocxBlockHtmlRenderer.BorderGroupKeyOf` reads the
+neighbour without its list's level (`ResolveParagraph` with no `levelProperties`), while the paragraph itself has them, so `BorderGroupKey`'s `LeftIndentTwips` differ. Not from this change: so before it too.
+
+| Two paragraphs, four borders each | Word (scripts/word-refused-edits-probe.ps1, run 52346606104: the lines in its PDF) |
+| --- | --- |
+| no list, the same indent / 36 and 72 pt | one box / two |
+| items of one level, the list's indent (36, hanging 18) or 50 pt of their own | one box, its edge at the hanging line's start |
+| levels 1 and 2, the list's indents | two boxes that share the line between them |
+| levels 1 and 2, both 50 pt, hanging 18, of their own | one box |
+| an item (36, hanging 18) and a paragraph without a list at 36 | two: the hanging line's start is what counts |
+
+LibreOffice (frmtool.cxx `SwBorderAttrs::JoinWithCmp`, `CmpLeftRight`): shadow, the four lines and `CalcLeft` / `CalcRight` alike; `CalcLeft` has the list's margin in it (`GetLeftMarginWithNum`), in a
+left-to-right paragraph alone. For the mend: the neighbour's level read as the paragraph's own is, the first line's indent in the key where it hangs, and the page's own drawing by the same
+(fastDocViewParagraphDrawing.ts). Not asked: a positive first line indent, items of two lists, right to left.
+
 ## Contextual spacing: each paragraph drops its own space (2026-12-27)
 
 The fault: a paragraph took back, with a negative margin, its OWN space after in place of the one that stood above it, and kept the space it should have dropped. Where the two
