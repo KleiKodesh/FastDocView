@@ -8250,12 +8250,13 @@ Not done: the .doc and RTF paths (`WordParagraphLineBoxes.NoteSpace`) still go b
 
 ## What a drawing tells the app's page beside its look (2026-12-27)
 
-The app's page draws a format (bold, underline, superscript...) itself, at the key, and compares it with the service's drawing when that comes. Two things of a
+The app's page draws a format (bold, underline, superscript...) itself, at the key, and compares it with the service's drawing when that comes. Three things of a
 .docx paragraph did not stand in its HTML, so those formats waited for the service and showed a frame later:
 
 | Attribute | On | Says | Written only where |
 | --- | --- | --- | --- |
 | `data-own-size` | a raised or lowered run's span, a list's label | the size (points) it has without the raise; its CSS says `smaller` (`WordRunFormatting.HiddenSize`) | it is not the paragraph's |
+| `data-cleared` | a right-to-left paragraph, for its runs; a run's span, where it has another | how it looks without its direct formatting (what `DocxRunFormat.Clear` leaves: a character style's look, the size of w:rtl text), the line under it first; no value: as it looks now, `none`: as the paragraph (`DocxBlockHtmlRenderer.ClearedLookAttribute`) | that is not the paragraph's look |
 | `data-level-css` | a list's label | how many of its declarations, the last ones before `min-width`, are its level's and not the paragraph mark's (`DocxBlockHtmlRenderer.LabelAttributes`) | the level sets bold, italic, a line, a raise or a size |
 
 Only for .docx: the app edits nothing else. On samples/dor-hamelaktim-shabbat.docx (123,007 blocks) the HTML grows by 1.1 % (73.0 to 73.8 million characters: 42,404 labels, 230 runs).
@@ -8273,7 +8274,7 @@ together; these scenarios of the app do (`node e2e-hosted/run-linux-rig.mjs <nam
 | `DocxBlockHtmlRenderer.PlanRunLines`, `WordParagraphLineBoxes.ApplyRuns` (which runs carry a line height) | fastDocViewFormatDrawing.ts `withLineHeights`; notebookDomText.ts `joinedDrawing`, `giveLineToRuns` | `format-drawing`, `join-at-key` |
 | `DocxParagraphEditor.JoinContents` (whose look a joined paragraph has), `RunAt` (the run typed text goes into) | notebookDomText.ts `joinedDrawing` | `join-at-key` |
 | `DocxParagraphEditor.LookAt` (text put over other text has the look of the first character it takes the place of) | notebookDomText.ts `inLookAt` | `join-at-key` |
-| `DocxParagraphFormatter.WithFormat` (size, grow and shrink, colour, highlight), `WordHtmlColor.Css`, `WordHtmlText.HighlightCss` | fastDocViewFormatDrawing.ts `drawRunFormat`; fastDocViewThemeColor.ts | `format-drawing` |
+| `DocxParagraphFormatter.WithFormat` (size, grow and shrink, colour, highlight), `DocxRunFormat.KeptByClear`, `WordHtmlColor.Css`, `WordHtmlText.HighlightCss` | fastDocViewFormatDrawing.ts `drawRunFormat`; fastDocViewThemeColor.ts | `format-drawing` |
 | `DocxLinks.WithoutEmptiedRuns` (a run a deletion empties goes), `AppendTypedLook` (the run a letter goes into in a paragraph without text) | fastDocViewFormatDrawing.ts `drawWithoutLook`, `drawOwnLines`; notebookDomText.ts `dropEmptyRuns`, `takeOwnLineOfTyped` | `empty-runs` |
 | `WordLastLineHtml`, `DocxBlockHtmlRenderer.AppendLastLine` | notebookDomText.ts `withLastLine`, `moveIntoBreaksRun` | `justified-break` |
 ## Contextual spacing: each paragraph drops its own space (2026-12-27)

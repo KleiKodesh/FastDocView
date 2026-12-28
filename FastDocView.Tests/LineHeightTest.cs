@@ -115,7 +115,7 @@ internal static class LineHeightTest
         {
             // LibreOffice's .docx of hon-yosef.doc: the same paragraph (block 97; its spaces are Calibri runs, which set no line)
             using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(honYosefDocx, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
-            string mixed = document.RenderBlocks(97, 1)[0].Html;
+            string mixed = DocxFidelityTest.AsShown(document.RenderBlocks(97, 1)[0].Html);
             TestReport.Check(mixed.Substring(0, mixed.IndexOf('>')).Contains("line-height:0;")
                              && mixed.Contains("<span style=\"line-height:1.1315;font-size:10pt;font-family:'David';\">")
                              && mixed.Contains("<span style=\"font-size:10pt;\"> </span>"),

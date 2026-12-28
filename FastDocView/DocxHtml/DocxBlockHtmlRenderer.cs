@@ -438,6 +438,9 @@ public sealed class DocxBlockHtmlRenderer
         _paragraphLineEm = 0;
         RunLinePlan outerRunLines = _runLines;
         _runLines = PlanRunLines([.. neighbours.MergedBefore ?? [], paragraph], formatting);
+        string outerRightToLeftLook = _rightToLeftLook;
+        _rightToLeftLook = formatting.IsRightToLeft && _textBoxDepth == 0 ? ClearedLook(RightToLeftAlone, null, formatting.RunFormatting) : "";
+        if (_rightToLeftLook.Length > 0) attributes = (attributes is null ? "" : attributes + " ") + ClearedAttribute(_rightToLeftLook).TrimStart();
         WordHtmlText.AppendOpenTag(html, tag, css, _textBoxDepth > 0 ? "text-box-paragraph" : null, formatting.IsRightToLeft, attributes);
         _isParagraphRightToLeft = formatting.IsRightToLeft;
         _baselineShift = 0;
@@ -504,6 +507,7 @@ public sealed class DocxBlockHtmlRenderer
                                                      : WordParagraphFormatting.SingleLineHeightEmOf((mark ?? formatting.RunFormatting).EffectiveFontName));
         _paragraphLineEm = outerLineEm;
         _runLines = outerRunLines;
+        _rightToLeftLook = outerRightToLeftLook;
         html.Append("</").Append(tag).Append('>');
 
         // A w:sectPr inside pPr ends a section: in a flow view that is a rule, not a new page.
@@ -690,6 +694,7 @@ public sealed class DocxBlockHtmlRenderer
                            && run.Elements().All(e => e.Name.LocalName is "ruby" or "rPr" or "lastRenderedPageBreak");
         _rubyRaiseOf = leavesRaise ? paragraphBase : null;
         string css = (leavesRaise ? formatting.WithoutBaselineShift().ToCssInParagraph(paragraphBase, WordDecorationOutput.StrikeOnly) : _isInDropCap || _isInsideRun ? formatting.ToCss(paragraphBase, WordDecorationOutput.StrikeOnly) : formatting.ToCssInParagraph(paragraphBase, WordDecorationOutput.StrikeOnly)) + WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) + BaselineShiftCss;
+        string cleared = _isInDropCap || _isInsideRun || _textBoxDepth > 0 || _baselineShift != 0 ? "" : ClearedLookAttribute(rPr, formatting, paragraphBase, css);
         if (!_isInDropCap && !css.Contains("line-height") && run.Parent?.Name.LocalName != "rt")      // a ruby guide sits above the line
         {
             if (_runLines.ExactLineCss is { } exact) css = exact + css;
@@ -697,8 +702,8 @@ public sealed class DocxBlockHtmlRenderer
             else if (_runLines.Multiple > 0 && (run.Elements().Any(e => e.Name.LocalName is not ("t" or "rPr" or "lastRenderedPageBreak" or "proofErr")) || !string.IsNullOrWhiteSpace(string.Concat(run.Elements(W + "t").Select(t => t.Value))) || _runLines.SpacesOfText?.Contains(run) == true))   // white space sets no line (a field's output, a tab, a symbol: the run's)
                 css = "line-height:" + (_runLines.Multiple * WordParagraphFormatting.SingleLineHeightEmOf(formatting.EffectiveFontName)).ToString(WordParagraphFormatting.LineHeightEmFormat, CultureInfo.InvariantCulture) + ";" + css;
         }
-        bool hasSpan = css.Length > 0;
-        string openTag = "<span style=\"" + css + "\"" + (formatting.HiddenSize(paragraphBase) is { } hidden ? HiddenSizeAttribute(hidden) : "") + ">";
+        bool hasSpan = css.Length > 0 || cleared.Length > 0;
+        string openTag = "<span style=\"" + css + "\"" + (formatting.HiddenSize(paragraphBase) is { } hidden ? HiddenSizeAttribute(hidden) : "") + cleared + ">";
         if (hasSpan) { html.Append(openTag); _openInline.Add((openTag, "</span>")); }
         // A link is opened inside each run of the link (not around them), so it never crosses a run's span.
         string? linkTag = _activeLinkOpenTag ?? ActiveFieldLink();
@@ -983,6 +988,31 @@ public sealed class DocxBlockHtmlRenderer
 
     /// <summary>The HTML id a bookmark gets; links to it use "#" + this id.</summary>
     internal static string BookmarkElementId(string bookmarkName) => "bookmark-" + Uri.EscapeDataString(bookmarkName);
+
+    /// <summary>
+    /// What a run is without its direct formatting (<see cref="Docx.DocxRunFormat.Clear"/>), for the app's page, which draws "clear formatting" at the key: a character style's look, or that of
+    /// w:rtl text, whose size, face and bold may not be the paragraph's (<see cref="_rightToLeftLook"/>: a right-to-left paragraph says it once for its runs). The line under it, which is not
+    /// on its span, comes first. Written only where it is not what the paragraph says; no value: as it is drawn now; "none": as the paragraph looks.
+    /// </summary>
+    private string ClearedLookAttribute(XElement? rPr, WordRunFormatting formatting, WordRunFormatting paragraphBase, string css)
+    {
+        string look = ClearedLook(rPr, formatting, paragraphBase);
+        if (look == _rightToLeftLook) return "";
+        return look.Length == 0 ? " data-cleared=\"none\"" : formatting.UnderlineCss() + css == look + WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) ? " data-cleared=\"\"" : ClearedAttribute(look);
+    }
+
+    private static string ClearedAttribute(string look) => " data-cleared=\"" + look + "\"";
+
+    private string ClearedLook(XElement? rPr, WordRunFormatting? formatting, WordRunFormatting paragraphBase)
+    {
+        if (formatting is null || rPr is not null && rPr.Elements().Any(property => !Docx.DocxRunFormat.KeptByClear(property.Name.LocalName, property.Name.Namespace == W)))
+            formatting = _styles.ResolveRun(paragraphBase, new XElement(rPr!.Name, rPr.Elements().Where(property => Docx.DocxRunFormat.KeptByClear(property.Name.LocalName, property.Name.Namespace == W))));
+        return formatting.UnderlineCss() + formatting.ToCssInParagraph(paragraphBase, WordDecorationOutput.StrikeOnly);
+    }
+
+    /// <summary>What a w:rtl run of the right-to-left paragraph being drawn looks like without direct formatting; "": as the paragraph.</summary>
+    private string _rightToLeftLook = "";
+    private static readonly XElement RightToLeftAlone = new(W + "rPr", new XElement(W + "rtl"));
 
     private static string HiddenSizeAttribute(string size) => " data-own-size=\"" + size + "\"";
 
