@@ -5,6 +5,7 @@
 //   node playwright/rowsAfterEditCheck.mjs [--rounds <n>] [--seed <n>]
 // exit code 1 on a problem; the document is made here (no file, no DevServer)
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'

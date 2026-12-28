@@ -19,6 +19,7 @@
 // --tree: the repository whose DevServer and paged-view sources are run (a baseline checkout); the corpus paths are this
 // repository's. <i> is the document's line in the corpus list.
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'

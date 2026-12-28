@@ -103,6 +103,7 @@ export class PagedTableRows {
   /** Over a cut row: the header rows drawn on top, and the boxes the table then stands in. */
   private over: { header: HTMLElement; rest: HTMLElement; shifted: HTMLElement } | null = null
   private isOver = false
+  private goesOn: HTMLTableRowElement | null = null
   /** The height above and below what is laid out of the block. */
   leftOutAbove = 0
   leftOutBelow = 0
@@ -163,6 +164,7 @@ export class PagedTableRows {
 
   /** The block as it was: every row in it again. */
   makeWhole(): void {
+    this.goesOn?.classList.remove('paged-row-goes-on')
     this.put(0, 0, this.rows.length)
     this.standOver(false)
     releaseColumns(this.table)
@@ -196,7 +198,7 @@ export class PagedTableRows {
     if (!this.over) {
       const document = this.block.ownerDocument, rest = document.createElement('div'), shifted = document.createElement('div')
       rest.className = 'paged-cut-rest'
-      this.over = { header: repeatedHeader(this.table, this.rows.slice(0, this.headers)), rest, shifted }
+      this.over = { header: repeatedHeader(this.table, this.rows.slice(0, this.headers), row => this.parents[this.places.get(row)!]!), rest, shifted }
     }
     const { header, rest, shifted } = this.over
     shifted.append(...this.block.childNodes)
@@ -226,6 +228,10 @@ export class PagedTableRows {
     let end = from
     while (end < count && (this.tops[end]! <= y0 + reach || !this.isJoint[end])) end++
     this.standOver(isOver)
+    // the row a page goes on in is one that splits (pagedFlow.ts repeatHeaderOverCut)
+    this.goesOn?.classList.remove('paged-row-goes-on')
+    this.goesOn = isOver ? this.rows[Math.max(0, from - 1)]! : null
+    this.goesOn?.classList.add('paged-row-goes-on')
     this.put(isRow ? this.headers : 0, first, end)
     const holder = isOver ? this.over!.shifted : this.block, known = Math.min(first + 1, count - 1)
     let above = first === 0 ? 0 : this.tops[first]! - this.tops[0]!

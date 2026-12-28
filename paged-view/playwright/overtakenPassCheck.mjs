@@ -2,6 +2,7 @@
 // made again and the whole document laid out, and that is no error. Before, it stopped the layout and stayed as the view's lastError.
 //   node playwright/overtakenPassCheck.mjs
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { createServer } from 'vite'

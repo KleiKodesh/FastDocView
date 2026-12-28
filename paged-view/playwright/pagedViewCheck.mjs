@@ -2,6 +2,7 @@
 // scrolls, jumps, zooms, and reads window.__pagedViewTest. Prints timings and every problem; exit code 1 on a problem.
 //   node playwright/pagedViewCheck.mjs <file> [<file> ...]      (paths relative to the repository root work)
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'

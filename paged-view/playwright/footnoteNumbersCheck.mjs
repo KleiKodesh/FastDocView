@@ -2,6 +2,7 @@
 // page's footnote reference labels and note-body marks ("refs 1,2 / notes 1,2"), and compares with the expected list.
 //   node playwright/footnoteNumbersCheck.mjs <file> ["1,2/1,2|1,2/1,2|..."]
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
