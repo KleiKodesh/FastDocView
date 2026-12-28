@@ -436,8 +436,22 @@ public static class DocxFindReplaceTest
                 from = found.NextBlock;
             }
         }
-        TestReport.Check(DocxBlockSpans.Find("<w:p><w:pPr/></w:p ><w:p></w:p><w:p></w:p>"u8, 0, 2, false, out _) is null, "an end tag with a space in it is left to the index");
-        TestReport.Check(DocxBlockSpans.Find("<w:p><w:pPr></w:pPr></w:p><w:p/><w:p></w:p>"u8, 0, 2, false, out _) is [(0, 0, 26), (1, 26, 6)], "paragraph properties do not end a paragraph");
+        // tags that do not match (no program opens such a file): the raw bytes pair them by name, the index by depth, so they cut the blocks elsewhere; whatever the batch, the index's is told
+        const string Unlike = "<w:p><w:r><w:t>one</w:t></w:r></w:p><w:p><w:pPr></w:pw:r><w:t>two</w:t></w:r></w:p><w:p><w:pPr></w:pPr><w:r><w:t>three</w:t></w:r></w:p><w:p><w:pPr></w:pPr></w:p>";
+        TestReport.Check(DocxBlockSpans.Find(System.Text.Encoding.UTF8.GetBytes(Unlike), 0, 3, 5, out _) is null, "blocks the index counts otherwise are left to it");
+        using (DocxWindowedDocument broken = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("unlike-tags.docx", "", Unlike), new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            broken.ScanAhead(int.MaxValue);
+            string?[] ofIndex = broken.FindTexts(0, int.MaxValue, null, fromIndex: true).Texts;
+            for (int size = 1; size <= 6; size++)
+            {
+                DocxWindowedDocument.SearchPieceBlocksForTest = size;
+                try { TestReport.Check(broken.FindTexts(0, int.MaxValue).Texts.SequenceEqual(ofIndex), $"tags that do not match, read {size} blocks at a time: {string.Join("|", broken.FindTexts(0, int.MaxValue).Texts)}, the index has {string.Join("|", ofIndex)}"); }
+                finally { DocxWindowedDocument.SearchPieceBlocksForTest = null; }
+            }
+        }
+        TestReport.Check(DocxBlockSpans.Find("<w:p><w:pPr/></w:p ><w:p></w:p><w:p></w:p>"u8, 0, 2, 3, out _) is null, "an end tag with a space in it is left to the index");
+        TestReport.Check(DocxBlockSpans.Find("<w:p><w:pPr></w:pPr></w:p><w:p/><w:p></w:p>"u8, 0, 2, 3, out _) is [(0, 0, 26), (1, 26, 6)], "paragraph properties do not end a paragraph");
         int files = 0, edited = 0, different = 0;
         string first = "";
         foreach (string file in Directory.EnumerateFiles(data, "*.docx", SearchOption.AllDirectories))

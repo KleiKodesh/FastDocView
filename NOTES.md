@@ -7494,7 +7494,7 @@ What is left is mostly the new paragraphs' own bytes, which the step keeps, a st
 
 A batch is searched again when a match of the one before ended in it: `(.)\n(.)` 140 of 157 batches, `\n+` 12 to 26. That costs little: the search ends at the first match both found, which was the very first each time.
 
-A picture that is a paragraph's last is a character, so new text for the paragraph's end stands behind it (`DocxParagraphText.MayHoldPicture`): where the end stayed, it was put before it, and the journal, replayed, put it behind.
+A picture that is a paragraph's last is a character, so new text for the paragraph's end stands behind it (`DocxParagraphEditor.RunAtEnd`, "A paragraph's end" below): where the end stayed, it was put before it, and the journal, replayed, put it behind.
 A match over a section's end is left also where a content control stands before it and a bookmark after it (was: neither made nor counted).
 
 Where the selection is after a Replace All the service tells (`Keep`, `Kept`): it knows which matches were left, where a table's cells stayed, and how many paragraphs came or went.
@@ -7572,7 +7572,7 @@ What goes with the join. LibreOffice joins by docedt.cxx `sw_GetJoinFlags` (the 
 | --- | --- | --- | --- |
 | Properties (indent, style), list | the first one's or the last one's: the table below | the last one's, for `one^ptwo` to X and for `^p` to a space | LibreOffice's: what a command does goes by it |
 | Look of the new text | the text before it, in the paragraph being made, goes on; with none before it, its own paragraph's | not asked | LibreOffice's (was: an empty paragraph's new text looked as the text after it) |
-| Picture in the line, last in the paragraph | a character: the new text for the end stands behind it | not asked | the same (was: before it, where a text stood before the picture) |
+| Picture in the line, last in the paragraph | a character: the new text for the end stands behind it | behind it | the same (was: before it, where a text stood before the picture) |
 | `w:pPrChange` | with the properties | with the properties | with the properties, so the first one's where Word has the second one's |
 | The paragraph's end inserted, deleted, moved in tracked changes | the redline lies over the end itself (DomainMapper_Impl.cxx `CheckParaMarkerRedline`), and goes with it | the last one's | the last one's (`DocxParagraphEditor.WithMarkOf`) (was: the first one's) |
 | Bookmark in the match | places in the text: DocumentContentOperationsManager.cxx `ReplaceRangeImpl` takes no bookmark out, a join moves them (`ContentIdxStore`) | goes when all of it is in the match; `^p` leaves it where it was | LibreOffice's: stays, around the new text or beside it |
@@ -7582,6 +7582,34 @@ What goes with the join. LibreOffice joins by docedt.cxx `sw_GetJoinFlags` (the 
 | Note, control in the text, at the first one's end | a character in the text: no match over it | no match over it; new text for `^p` stands behind it | the same (`RunAtEnd`; was: before it). Also where the new text is put in at `$`, or begins with a line's text |
 | Tracked insertion at the first one's end | text as any | found | its text is not in the text searched (as all of the search): `one\ntwo` is not found; `\n` as Word |
 | Tracked deletion at the second one's start | - | not found over it | found: what is deleted is no text here |
+
+A paragraph's end (2026-12-28; `scripts/word-paragraph-end-probe.ps1`, 28 kinds of last element, each typed at and by Replace All of `^p`, 56 of 56 cases; `--paragraph-end`, 38 kinds). New text goes behind whatever stands last;
+there is no list of names any more (`RunAtEnd`). LibreOffice: ndtxt.cxx `SwTextNode::Update` moves neither a bookmark's end, a tracked change's end nor an at-char anchor that stands where text is put in.
+
+| What stands last | Word | Ours, Replace All, before | now | Ours, typed (no side in the edit: open) |
+| --- | --- | --- | --- | --- |
+| letters, tab, break | in or behind that run | the same | the same | the same |
+| `w:hyperlink`, `w:fldSimple`, a field | behind | behind | behind | behind |
+| `w:sdt`, `w:ins`, `w:del`, `w:moveTo`, picture in the line, `w:pict`, `w:object`, footnote | behind | behind | behind | before |
+| `w:smartTag`, `w:customXml` | behind; Word drops the element | before | behind, the element kept | before |
+| `w:dir`, `w:bdo` | inside, behind a U+202C it writes there | before | behind the element: the same place to a reader | before |
+| `m:oMath` | typed: in the formula; Replace All: behind | before | behind | before |
+| `w:ruby`, `w:sym`, `w:ptab`, `w:noBreakHyphen`, `w:softHyphen`, `w:pgNum`, a comment's mark, picture in `mc:AlternateContent` | behind | before | behind | before |
+| `m:oMathPara`, `w:subDoc`, `w:annotationRef` | not asked | before | behind | before |
+| floating anchor (`wp:anchor`, `mc:AlternateContent`, VML), bookmark's end | behind: it stays where it was | before | behind | before |
+
+The new text's look: that of the last run with a character (letters, tab, break, symbol, hyphen, picture in the line), never a floating anchor's or a note mark's (Word, typed: the same, `-Looks`; but for a picture in the line, where
+Word takes the text's before it and we LibreOffice's, a character with attributes; and a line break, which Word leaves plain). What Word's Replace All gives is the mark's look; ours stays LibreOffice's (above).
+A mark between two paragraphs that become one stands where the second begins, behind the new text (Word: `[START]one [END]two`); inside a control or a cell it stood before it. So `\n` to a space gives `<one two> three` for a bookmark over both,
+`(cone twoc)C three` for a comment, as Word saves them. A floating shape stays in its own paragraph when a line end is put in behind it: at once and one change after the other the same (tdf138739, shape-3d-effect-preservation), so the test
+over documents no longer leaves anchors out. The fast route takes only a paragraph that ends in letters (`DocxParagraphText.EndsInText`; a spelling check's mark behind them passed over).
+
+Text lost: new text with a line end in its middle over a control's end, two or more empty paragraphs behind the control (`{b}`, 3 empty ones, `\n` to `[\n]`: 3 told, 2 made). `CellChanges.Cut` makes two changes of one, both at offset 0 of the
+empty paragraph, and `ReplaceInParagraphs` took the first alone for its end. All of them now (tdf64531; "a line end put in over a control's end, blank paragraphs behind it").
+
+Tags that do not match (`<w:pPr>...</w:pw:r>`, ofz9934-1.docx): the index pairs tags by depth, the raw cut of a search (`DocxBlockSpans`) by name, so the blocks lay one apart, and a batch that ended between two starts the index knows was not
+compared with it: a block's text was told for another one. The cut goes on to the next start the index knows and must come to the same number of blocks and the same end, else the index is asked: a cost by one anchor's gap at most, only for a
+batch that ends inside one. Not covered: two such faults within one gap that cancel each other out.
 
 Whose properties a match over `one`, `two` leaves (LibreOffice 24.2 run through its API, 2026-12-28; ours the same in all 36 cases, of two and of three paragraphs: `DocxExpressionFindTest.RunAsLibreOfficeChecks`):
 
