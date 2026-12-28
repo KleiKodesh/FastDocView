@@ -85,7 +85,8 @@ All go through `DocxWindowedDocument.Editing.cs: MakeParagraphEditLocked` (`Appl
   properties (`w:pPrChange`) ends in both halves; a mark's `w:rPrChange` stays with the second half, with its look.
 - Joined, or a range replaced from the paragraph's start: the last paragraph's properties when nothing is left of the first and something of the last (`join-empty-*`,
   `delete-from-start-*`), with the first's page break before; else the first's (`paste-from-middle-into`). LibreOffice: `sw/source/core/doc/docedt.cxx sw_GetJoinFlags`,
-  `sw_JoinText`. Word takes the last one's when the range goes up to its end, too.
+  `sw_JoinText`. Word takes the last one's when the range goes up to its end, too. So of two paragraphs both emptied Word keeps the last one's mark, ours the first one's (named difference; scripts/word-emptied-runs-probe.ps1, run 52205771908).
+  LibreOffice there also puts the last paragraph's own character attributes on the first (`sw_JoinText`, the branch for an empty first one); what of a .docx mark's look stands there after its import is not checked.
 
 ## Paragraph styles (put on over direct formatting)
 
@@ -130,7 +131,8 @@ LibreOffice's rules (the user's decision: what a command does is LibreOffice's);
 ## What a delete takes beside the text
 
 `delete-object-*`, on `objects-v1` (pictures, symbols, content controls, bookmarks and other things without text): the table is in NOTES.md, "What a deletion takes beside the text". LibreOffice decides
-what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-anchored-whole-paragraph`. A locked control has no case: Word refuses the delete, ours takes it as LibreOffice does.
+what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-anchored-whole-paragraph`. Asked again (word-emptied-runs-probe.ps1, run 52205771908): in Word a bookmark goes when all the text it
+covers is deleted, by a selection, letter by letter, cut or typed over, `_Toc` and `_Ref` ones as well; undo brings it back, except a point at the word's end after the word was typed over. A locked control has no case: Word refuses the delete, ours takes it as LibreOffice does.
 
 ## Font sizes (Grow / Shrink Font)
 
