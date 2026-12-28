@@ -1,0 +1,68 @@
+Word 16.0 16.0.17932
+== the end before the start, opened and saved
+bookmark, side by side in one paragraph :: revisions 0, bookmarks  :: <p> <t>xxheldyy <p/>
+bookmark, text between them :: revisions 0, bookmarks  :: <p> <t>xxheldyy <p/>
+bookmark, the end in the paragraph before :: revisions 0, bookmarks  :: <p> <t>xx <p> <t>heldyy <p/>
+permission, side by side in one paragraph :: revisions 0, bookmarks  :: <p> <t>xxheldyy <p/>
+permission, text between them :: revisions 0, bookmarks  :: <p> <t>xxheldyy <p/>
+permission, the end in the paragraph before :: revisions 0, bookmarks  :: <p> <t>xx <p> <t>heldyy <p/>
+comment, side by side in one paragraph :: revisions 0, bookmarks  :: <p> <t>xxheldyy <p/>
+comment, text between them :: revisions 0, bookmarks  :: <p> <t>xxheldyy <p/>
+comment, the end in the paragraph before :: revisions 0, bookmarks  :: <p> <t>xx <p> <t>heldyy <p/>
+moveFrom, side by side in one paragraph :: revisions 3, bookmarks  :: <p> <t>xx <del id="0"> <delText>moved </del> <t>yy <p> <moveToRangeStart id="1" name="move1"/> <ins id="2"> <t>moved </ins> <moveToRangeEnd id="1"/> <p/>
+moveFrom, text between them :: revisions 3, bookmarks  :: <p> <t>xx <del id="0"> <delText>moved </del> <t>yy <p> <moveToRangeStart id="1" name="move1"/> <ins id="2"> <t>moved </ins> <moveToRangeEnd id="1"/> <p/>
+moveFrom, the end in the paragraph before :: revisions 3, bookmarks  :: <p> <t>xx <p> <del id="0"> <delText>moved </del> <t>yy <p> <moveToRangeStart id="1" name="move1"/> <ins id="2"> <t>moved </ins> <moveToRangeEnd id="1"/> <p/>
+customXmlIns, side by side in one paragraph :: revisions 0, bookmarks  :: <p> <t>xxheldyy <p/>
+customXmlIns, text between them :: revisions 0, bookmarks  :: <p> <t>xxheldyy <p/>
+customXmlIns, the end in the paragraph before :: revisions 0, bookmarks  :: <p> <t>xx <p> <t>heldyy <p/>
+== what Word leaves itself: x[x, the table with the start, ]yy with the end at its start or after its first letter; and the other way round
+bookmark, start in the cell, end at yy, Delete :: revisions 0, bookmarks  :: <p> <t>x <t>yy <p/>
+bookmark, start in the cell, end at yy, TypeText :: revisions 0, bookmarks  :: <p> <t>xQ <t>yy <p/>
+bookmark, start in the cell, end after y, up to yy, Delete :: revisions 0, bookmarks mark 1-2 :: <p> <t>x <bookmarkStart id="0" name="mark"/> <t>y <bookmarkEnd id="0"/> <t>y <p/>
+bookmark, start in the cell, end after y, up to yy, TypeText :: revisions 0, bookmarks mark 1-3 :: <p> <t>x <bookmarkStart id="0" name="mark"/> <t>Q <t>y <bookmarkEnd id="0"/> <t>y <p/>
+bookmark, start in the cell, end after y, up to it, Delete :: revisions 0, bookmarks  :: <p> <t>x <p> <t>y <p/>
+bookmark, start in the cell, end after y, up to it, TypeText :: revisions 0, bookmarks  :: <p> <t>xQ <t>y <p/>
+bookmark, start in a paragraph, end at yy, Delete :: revisions 0, bookmarks mark 1-2 :: <p> <t>x <bookmarkStart id="0" name="mark"/> <bookmarkEnd id="0"/> <p> <t>y <t>y <p/>
+bookmark, start in a paragraph, end at yy, TypeText :: revisions 0, bookmarks mark 1-3 :: <p> <t>x <bookmarkStart id="0" name="mark"/> <t>Q <bookmarkEnd id="0"/> <p> <t>y <t>y <p/>
+bookmark, start at x, end in the cell, Delete :: revisions 0, bookmarks  :: <p> <t>x <t>yy <p/>
+bookmark, start at x, end in the cell, TypeText :: revisions 0, bookmarks  :: <p> <t>xQ <t>yy <p/>
+permission, start in the cell, end at yy, Delete :: revisions 0, bookmarks  :: <p> <t>x <t>yy <p/>
+permission, start in the cell, end at yy, TypeText :: revisions 0, bookmarks  :: <p> <t>xQ <t>yy <p/>
+permission, start in the cell, end after y, up to yy, Delete :: revisions 0, bookmarks  :: <p> <t>x <permStart id="1132347874" edGrp="everyone"/> <t>y <permEnd id="1132347874"/> <t>y <p/>
+permission, start in the cell, end after y, up to yy, TypeText :: revisions 0, bookmarks  :: <p> <t>x <permStart id="1511411989" edGrp="everyone"/> <t>Q <t>y <permEnd id="1511411989"/> <t>y <p/>
+permission, start in the cell, end after y, up to it, Delete :: revisions 0, bookmarks  :: <p> <t>x <p> <t>y <p/>
+permission, start in the cell, end after y, up to it, TypeText :: revisions 0, bookmarks  :: <p> <t>xQ <t>y <p/>
+permission, start in a paragraph, end at yy, Delete :: revisions 0, bookmarks  :: <p> <t>x <permStart id="1905164005" edGrp="everyone"/> <permEnd id="1905164005"/> <p> <t>y <t>y <p/>
+permission, start in a paragraph, end at yy, TypeText :: revisions 0, bookmarks  :: <p> <t>x <permStart id="1154579946" edGrp="everyone"/> <t>Q <permEnd id="1154579946"/> <p> <t>y <t>y <p/>
+permission, start at x, end in the cell, Delete :: revisions 0, bookmarks  :: <p> <t>x <t>yy <p/>
+permission, start at x, end in the cell, TypeText :: revisions 0, bookmarks  :: <p> <t>xQ <t>yy <p/>
+comment, start in the cell, end at yy, Delete :: revisions 0, bookmarks  :: <p> <t>x <t>yy <p/>
+comment, start in the cell, end at yy, TypeText :: revisions 0, bookmarks  :: <p> <t>xQ <t>yy <p/>
+comment, start in the cell, end after y, up to yy, Delete :: revisions 0, bookmarks  :: <p> <t>x <t>yy <p/>
+comment, start in the cell, end after y, up to yy, TypeText :: revisions 0, bookmarks  :: <p> <t>xQ <t>yy <p/>
+comment, start in the cell, end after y, up to it, Delete :: revisions 0, bookmarks  :: <p> <t>x <p> <t>y <p/>
+comment, start in the cell, end after y, up to it, TypeText :: revisions 0, bookmarks  :: <p> <t>xQ <t>y <p/>
+comment, start in a paragraph, end at yy, Delete :: revisions 0, bookmarks  :: <p> <t>x <p> <t>y <t>y <p/>
+comment, start in a paragraph, end at yy, TypeText :: revisions 0, bookmarks  :: <p> <t>xQ <p> <t>y <t>y <p/>
+comment, start at x, end in the cell, Delete :: revisions 0, bookmarks  :: <p> <t>x <t>yy <p/>
+comment, start at x, end in the cell, TypeText :: revisions 0, bookmarks  :: <p> <t>xQ <t>yy <p/>
+moveFrom, start in the cell, end at yy, Delete :: revisions 1, bookmarks  :: <p> <t>x <t>yy <p> <ins id="0"> <t>m <t>oved </ins> <p/>
+moveFrom, start in the cell, end at yy, TypeText :: revisions 1, bookmarks  :: <p> <t>xQ <t>yy <p> <ins id="0"> <t>m <t>oved </ins> <p/>
+moveFrom, start in the cell, end after y, up to yy, Delete :: revisions 2, bookmarks  :: <p> <t>x <moveFromRangeStart id="0" name="move1"/> <t>y <moveFromRangeEnd id="0"/> <t>y <p> <moveToRangeStart id="1" name="move1"/> <moveTo id="2"> <t>m <t>oved </moveTo> <moveToRangeEnd id="1"/> <p/>
+moveFrom, start in the cell, end after y, up to yy, TypeText :: revisions 2, bookmarks  :: <p> <t>xQ <moveFromRangeStart id="0" name="move1"/> <t>y <moveFromRangeEnd id="0"/> <t>y <p> <moveToRangeStart id="1" name="move1"/> <moveTo id="2"> <t>m <t>oved </moveTo> <moveToRangeEnd id="1"/> <p/>
+moveFrom, start in the cell, end after y, up to it, Delete :: revisions 1, bookmarks  :: <p> <t>x <p> <t>y <p> <ins id="0"> <t>moved </ins> <p/>
+moveFrom, start in the cell, end after y, up to it, TypeText :: revisions 1, bookmarks  :: <p> <t>xQ <t>y <p> <ins id="0"> <t>m <t>oved </ins> <p/>
+moveFrom, start in a paragraph, end at yy, Delete :: revisions 2, bookmarks  :: <p> <t>x <moveFromRangeStart id="0" name="move1"/> <moveFromRangeEnd id="0"/> <p> <t>y <t>y <p> <moveToRangeStart id="1" name="move1"/> <moveTo id="2"> <t>moved </moveTo> <moveToRangeEnd id="1"/> <p/>
+moveFrom, start in a paragraph, end at yy, TypeText :: revisions 2, bookmarks  :: <p> <t>xQ <moveFromRangeStart id="0" name="move1"/> <moveFromRangeEnd id="0"/> <p> <t>y <t>y <p> <moveToRangeStart id="1" name="move1"/> <moveTo id="2"> <t>moved </moveTo> <moveToRangeEnd id="1"/> <p/>
+moveFrom, start at x, end in the cell, Delete :: revisions 1, bookmarks  :: <p> <t>x <t>yy <p> <ins id="0"> <t>m <t>oved </ins> <p/>
+moveFrom, start at x, end in the cell, TypeText :: revisions 1, bookmarks  :: <p> <t>xQ <t>yy <p> <ins id="0"> <t>m <t>oved </ins> <p/>
+customXmlIns, start in the cell, end at yy, Delete :: revisions 0, bookmarks  :: <p> <t>x <t>yy <p/>
+customXmlIns, start in the cell, end at yy, TypeText :: revisions 0, bookmarks  :: <p> <t>xQ <t>yy <p/>
+customXmlIns, start in the cell, end after y, up to yy, Delete :: revisions 0, bookmarks  :: <p> <t>x <t>yy <p/>
+customXmlIns, start in the cell, end after y, up to yy, TypeText :: revisions 0, bookmarks  :: <p> <t>xQ <t>yy <p/>
+customXmlIns, start in the cell, end after y, up to it, Delete :: revisions 0, bookmarks  :: <p> <t>x <p> <t>y <p/>
+customXmlIns, start in the cell, end after y, up to it, TypeText :: revisions 0, bookmarks  :: <p> <t>xQ <t>y <p/>
+customXmlIns, start in a paragraph, end at yy, Delete :: revisions 0, bookmarks  :: <p> <t>x <p> <t>y <t>y <p/>
+customXmlIns, start in a paragraph, end at yy, TypeText :: revisions 0, bookmarks  :: <p> <t>xQ <p> <t>y <t>y <p/>
+customXmlIns, start at x, end in the cell, Delete :: revisions 0, bookmarks  :: <p> <t>x <t>yy <p/>
+customXmlIns, start at x, end in the cell, TypeText :: revisions 0, bookmarks  :: <p> <t>xQ <t>yy <p/>
