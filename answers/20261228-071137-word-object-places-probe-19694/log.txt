@@ -1,0 +1,50 @@
+================ CASE rtf-against-page
+Word 16.0 build 16.0.17932, process 852
+  anchor on page 1, 1 pages; top 20 from 2, layout in cell 0, wrap 3 (3 in front, 5 behind)
+CASE rtf-against-page made
+================ CASE rtf-below-against
+  anchor on page 1, 1 pages; top 20 from 2, layout in cell 0, wrap 3 (3 in front, 5 behind)
+CASE rtf-below-against made
+================ CASE rtf-below-property
+  anchor on page 1, 1 pages; top 20 from 2, layout in cell 0, wrap 5 (3 in front, 5 behind)
+CASE rtf-below-property made
+================ CASE rtf-below-word
+  anchor on page 1, 1 pages; top 20 from 2, layout in cell 0, wrap 3 (3 in front, 5 behind)
+CASE rtf-below-word made
+================ CASE rtf-below-words-only
+  anchor on page 1, 1 pages; top 20 from 1, layout in cell 0, wrap 3 (3 in front, 5 behind)
+CASE rtf-below-words-only made
+================ CASE rtf-centre-margins
+  anchor on page 1, 1 pages; top -999995 from 0, layout in cell 0, wrap 3 (3 in front, 5 behind)
+CASE rtf-centre-margins made
+================ CASE rtf-half-across
+  anchor on page 1, 1 pages; top 20 from 1, layout in cell 0, wrap 3 (3 in front, 5 behind)
+CASE rtf-half-across made
+================ CASE rtf-half-down
+  anchor on page 1, 1 pages; top 20 from 2, layout in cell 0, wrap 3 (3 in front, 5 behind)
+CASE rtf-half-down made
+================ CASE rtf-ignored-margins
+  anchor on page 1, 1 pages; top 20 from 0, layout in cell 0, wrap 3 (3 in front, 5 behind)
+CASE rtf-ignored-margins made
+================ CASE rtf-ignored-page
+  anchor on page 1, 1 pages; top 20 from 2, layout in cell 0, wrap 3 (3 in front, 5 behind)
+CASE rtf-ignored-page made
+================ CASE rtf-ignored-pages
+  anchor on page 1, 1 pages; top 20 from 1, layout in cell 0, wrap 3 (3 in front, 5 behind)
+CASE rtf-ignored-pages made
+================ CASE rtf-words-against
+  anchor on page 1, 1 pages; top 20 from 2, layout in cell 0, wrap 3 (3 in front, 5 behind)
+CASE rtf-words-against made
+================ CASE rtf-words-centre
+  anchor on page 1, 1 pages; top -999995 from 0, layout in cell 0, wrap 3 (3 in front, 5 behind)
+CASE rtf-words-centre made
+================ CASE rtf-words-margin
+  anchor on page 1, 1 pages; top 20 from 0, layout in cell 0, wrap 3 (3 in front, 5 behind)
+CASE rtf-words-margin made
+================ CASE rtf-words-none
+  anchor on page 1, 1 pages; top 20 from 0, layout in cell 0, wrap 3 (3 in front, 5 behind)
+CASE rtf-words-none made
+================ CASE rtf-words-page
+  anchor on page 1, 1 pages; top 20 from 1, layout in cell 0, wrap 3 (3 in front, 5 behind)
+CASE rtf-words-page made
+CASES made 16 of 16

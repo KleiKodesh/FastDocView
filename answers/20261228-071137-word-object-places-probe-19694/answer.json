@@ -1,0 +1,31 @@
+{
+  "id": "20261228-071137-word-object-places-probe-19694",
+  "script": "scripts/word-object-places-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 6.3,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52233794087",
+  "at": "2026-12-28T07:11:46Z",
+  "args": [],
+  "commit": "937b0f16731d007ffb5e0dd2e97136a0325fdf10",
+  "scriptSeconds": 6.1,
+  "files": [
+    "probe-out/rtf-below-words-only.pdf",
+    "probe-out/rtf-half-across.pdf",
+    "probe-out/rtf-ignored-margins.pdf",
+    "probe-out/rtf-ignored-pages.pdf",
+    "probe-out/rtf-words-margin.pdf",
+    "probe-out/rtf-words-none.pdf",
+    "probe-out/rtf-words-page.pdf",
+    "probe-out/rtf-against-page.pdf",
+    "probe-out/rtf-below-against.pdf",
+    "probe-out/rtf-below-word.pdf",
+    "probe-out/rtf-centre-margins.pdf",
+    "probe-out/rtf-half-down.pdf",
+    "probe-out/rtf-ignored-page.pdf",
+    "probe-out/rtf-words-against.pdf",
+    "probe-out/rtf-words-centre.pdf",
+    "probe-out/rtf-below-property.pdf"
+  ],
+  "leftOut": []
+}
