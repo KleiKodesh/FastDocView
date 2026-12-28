@@ -8711,7 +8711,7 @@ elsewhere; no block was told, and the index and the held rows did not know. A ne
   140-156, once when the index is made. An edit: nothing, but for the one that makes a list or a style.
 - Not covered: a prefix other than w for the main namespace, as the scan has it everywhere; an unsaved journal of an earlier build of such a document gives its lists other ids when it is replayed.
 
-## Selecting table cells (2026-12-28; the library part, and in the app selecting by mouse and keys, typing, deleting, formats, copying and pasting; find and headers in the page are to come; journal version 19)
+## Selecting table cells (2026-12-28; the library part, and in the app selecting by mouse and keys, typing, deleting, formats, copying and pasting, find; headers in the page are to come; journal version 19)
 
 A selection with its two ends in different cells of one table is a selection of CELLS: a rectangle, each cell whole; not the text between the two places, so a drag down one column
 also takes the other columns, and the first and last cell only in part (so it was before). The library part and the app part land together (`DocxTableEditor.Cells.cs`, `--cell-selection`). For all of this section, its code comments and its test data:
@@ -8917,6 +8917,28 @@ Measured on this path (Chromium, 20,000 rows, one local run, only to find where 
 too, reads the whole table's text up to six times (`placeOf`: `domOffset`, `readDrawing`; `captureFormatTarget`, `usersSelection`): 1.5 to 5.6 s. Not from the cells; with the caret path's owner.
 The same on master before cells could be selected (1e58950b4 beside this, two runs each, the page's long tasks for a key, 20,000 rows): an arrow near the table's start 0.13 to 0.17 s and 0.13 to 0.15 s here, near its end 1.2 to 1.4 s and 1.2 to 1.3 s;
 Shift+Left near the start 2.0 to 2.1 s and 2.0 to 2.1 s, near the end 4.2 to 4.7 s and 4.1 to 4.4 s.
+
+### Find in selected cells
+
+Find and Replace All with cells selected look in those cells alone: `DocxFindCells` (the selection's two places and whether it is one cell) on `FindPlain` and `DocxParagraphReplacePlain`;
+`DocxWindowedDocument.CellPlaces` tells where their text stands. LibreOffice read: crsrsh.cxx `Find_Text`, swcrsr.cxx `SwTableCursor::MakeBoxSels`, `lcl_FindSelection`, `FindAll`, viewsrch.cxx; run: 24.2.7.2.
+VS Code read: findController.ts `_start`, `toggleSearchScope`; findModel.ts `research`, `_findMatches`, `_regularReplaceAll`; findDecorations.ts `getFindScope`.
+
+| | LibreOffice | VS Code (a selection over lines; it has no tables) | ours |
+|---|---|---|---|
+| What is searched | each selected cell by itself, a cursor a box (`FindInSelection`) | the selected range; several of them, each | the selected cells, whole; not the text between them, nor only between the two places (from B1 to A2: all four of A1:B2, run) |
+| `^`, `$` | `^` at each paragraph of a cell, `$` alone finds nothing | the lines' | the lines', as our find elsewhere: every cell paragraph's start and end |
+| A match over a cell's end | none | - | none, with a line end in the expression too |
+| Replace All | the selected cells alone, one undo step; they stay selected (run) | the cursors stay where they were | the cells stay selected; when a query was typed first, its first match is the selection and stays it (VS Code) |
+| Next | the first match in the cells is selected and the selection of cells is gone; "in selection" again then looks in that match (run) | the match is selected, the scope stays | VS Code's: from the first selected cell's start on, around within the cells |
+| Next past the last match, several places searched | - | goes on in the FIRST of the scopes (`getFindScope`) | around all the cells: with VS Code's rule the matches of the other cells would never come again |
+| The scope while the text changes | - | a decoration, kept on its text | the same cells, by which cell of the table's text the two ends stand in: typing, a replace and rows added above move them on; the table gone: nothing is left to look in |
+| Drawn | the cells selected | the scope's lines | each cell by itself, the cells held as selected while the box has the focus too |
+| Letters typed while the box opens | - | the scope is read in the step that opens it | what is typed waits for the selection to be read (before: the first match took its place, and the whole document was searched) |
+
+Work: the cells are asked for once a search (`TakeCells`), by the rows between the two ends (the table whole before the document's first change), beside a search of that table's text; the page keeps the
+places, two numbers a stretch. The text from the first selected cell to the last is searched and the matches in
+no selected cell left out: a column over many rows costs those rows whole, where LibreOffice looks through the boxes alone (not measured).
 
 ## Sections lost after a page with a footnote (2026-12-28; Pages view)
 

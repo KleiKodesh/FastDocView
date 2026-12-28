@@ -77,6 +77,24 @@ public abstract class DocxTextFind
 internal readonly record struct DocxBlockMatches(List<int>? Starts, List<int>? Lengths = null, List<string>? Texts = null)
 {
     public int Count => Starts?.Count ?? 0;
+
+    /// <summary>Those that <paramref name="isTaken"/>, asked with the start and the length of each.</summary>
+    /// <param name="length">The find's <see cref="DocxTextFind.Length"/>.</param>
+    public DocxBlockMatches Where(Func<int, int, bool> isTaken, int length)
+    {
+        if (Count == 0) return this;
+        List<int> starts = [];
+        List<int>? lengths = Lengths is null ? null : [];
+        List<string>? texts = Texts is null ? null : [];
+        for (int i = 0; i < Starts!.Count; i++)
+        {
+            if (!isTaken(Starts[i], Lengths?[i] ?? length)) continue;
+            starts.Add(Starts[i]);
+            lengths?.Add(Lengths![i]);
+            texts?.Add(Texts![i]);
+        }
+        return new DocxBlockMatches(starts, lengths, texts);
+    }
 }
 
 /// <summary>

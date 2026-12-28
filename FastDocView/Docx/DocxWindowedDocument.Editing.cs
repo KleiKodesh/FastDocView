@@ -508,7 +508,11 @@ public sealed partial class DocxWindowedDocument
     /// The cells a copy takes, when they are what is selected (LibreOffice fecopy.cxx SwFEShell::Copy -> CopySelToDoc: the selected boxes alone), and the rows they are in; null: the
     /// selection is text. Before the document's first change, and with a field in those rows whose text is drawn anew, the table is read whole.
     /// </summary>
-    private (DocxTableText Table, DocxTableEditor.SelectedCells Cells)? CopiedCells(int block, int offset, int endBlock, int endOffset, bool isCell)
+    private (DocxTableText Table, DocxTableEditor.SelectedCells Cells)? CopiedCells(int block, int offset, int endBlock, int endOffset, bool isCell) =>
+        CellsSelected(block, offset, endBlock, endOffset, isCell, showsFields: true) is var (table, _, cells) ? (table, cells) : null;
+
+    /// <param name="showsFields">See <see cref="CopiedCells"/>; else the table's text is that of the edits and the find.</param>
+    private (DocxTableText Table, int TextStart, DocxTableEditor.SelectedCells Cells)? CellsSelected(int block, int offset, int endBlock, int endOffset, bool isCell, bool showsFields)
     {
         lock (_readLock)
         {
@@ -518,10 +522,11 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 if (_live is { } live && RowsOfSelectionLocked(live, block, offset, (int)Math.Min(endOffset, TableRowsLocked(live, block).TextTotal - 1), keepsCodes: false, out DocxTableEditor.SelectedCells? cells) is { } read
-                    && !DocxNoteFields.MayHold(read.Table.Xml))
-                    return cells is not null ? (read.Table, cells) : isCell ? (read.Table, DocxTableEditor.CellAt(read.Table, offset - read.TextStart)) : null;
-                DocxTableText table = DocxTableText.Read(WithShownFieldsLocked(block, CurrentBlockXmlLocked(block)));
-                return DocxTableEditor.CellsOf(table, offset, Math.Min(endOffset, table.Text.Length)) is { } whole ? (table, whole) : isCell ? (table, DocxTableEditor.CellAt(table, offset)) : null;
+                    && !(showsFields && DocxNoteFields.MayHold(read.Table.Xml)))
+                    return cells is not null ? (read.Table, read.TextStart, cells) : isCell ? (read.Table, read.TextStart, DocxTableEditor.CellAt(read.Table, offset - read.TextStart)) : null;
+                string xml = CurrentBlockXmlLocked(block);
+                DocxTableText table = DocxTableText.Read(showsFields ? WithShownFieldsLocked(block, xml) : xml);
+                return DocxTableEditor.CellsOf(table, offset, Math.Min(endOffset, table.Text.Length)) is { } whole ? (table, 0, whole) : isCell ? (table, 0, DocxTableEditor.CellAt(table, offset)) : null;
             }
             catch (DocxEditRefusedException) { return null; }      // not edited, or places in two tables, which LibreOffice cannot select: copied as its paragraphs' plain text
             finally { _releasableFile?.Release(); }

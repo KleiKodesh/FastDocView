@@ -42,8 +42,86 @@ public static class DocxCellSelectionTest
         RunTextChanges();
         foreach (int seed in new[] { 1, 2, 3 }) RunRandom(seed);
         RunRowsRead();
+        RunFound();
+        foreach (int seed in new[] { 1, 2 }) RunFoundRandom(seed);
         RunSaved();
         RunCopiedForWord();
+    }
+
+    /// <summary>Find and Replace All in the selected cells: LibreOffice's own, run (NOTES.md, "Find in selected cells"): table xa|xb|xc / xd|xe xe|xf / xg|xh|xi.</summary>
+    private static void RunFound()
+    {
+        string body = P("xa") + Table(Row(Cell(P("xa")), Cell(P("xb")), Cell(P("xc"))), Row(Cell(P("xd")), Cell(P("xe xe")), Cell(P("xf"))), Row(Cell(P("xg")), Cell(P("xh")), Cell(P("xi")))) + P("xz");
+        var x = new DocxPlainFind("x", false, false);
+        foreach ((string from, string to, DocxTextFind find, string expected) in new (string, string, DocxTextFind, string)[]
+        {
+            ("xa", "xe", x, "Qa|Qb|xc/Qd|Qe Qe|xf/xg|xh|xi"), ("xb", "xd", x, "Qa|Qb|xc/Qd|Qe Qe|xf/xg|xh|xi"), ("xb", "xf", x, "xa|Qb|Qc/xd|Qe Qe|Qf/xg|xh|xi"), ("xa", "xi", x, "Qa|Qb|Qc/Qd|Qe Qe|Qf/Qg|Qh|Qi"), ("xb", "xe", x, "xa|Qb|xc/xd|Qe Qe|xf/xg|xh|xi"),
+            ("xa", "xe", new DocxExpressionFind("^x", false, false), "Qa|Qb|xc/Qd|Qe xe|xf/xg|xh|xi"), ("xb", "xf", new DocxExpressionFind("^x", false, false), "xa|Qb|Qc/xd|Qe xe|Qf/xg|xh|xi"),
+        })
+        {
+            using DocxWindowedDocument document = Open(body);
+            int first = At(document, from, 1), last = At(document, to, 1) + 2;
+            var cells = new DocxFindCells(first, last, false);
+            int[] places = document.CellPlaces(1, cells);
+            string was = Short(document, 1);
+            int found = document.FindPlain(find, 1, places[0], 1, places[places.Length - 1], int.MaxValue, 10_000, cells: cells).Places.Length / 2;
+            int replaced = document.ApplyParagraphEdit(1, new DocxParagraphReplacePlain(places[0], 1, places[places.Length - 1], find, new DocxReplaceText("Q", false, false)) { Cells = cells }).Replaced;
+            string now = Regex.Replace(Short(document, 1), @"\{[^}]*\}", "");
+            document.Undo();
+            TestReport.Check(now == expected && found == replaced && expected.Count(c => c == 'Q') == replaced && Short(document, 1) == was, $"{find.Key.Replace('\n', ' ')} in the cells from {from} to {to}: {now}, {found} found, {replaced} replaced");
+        }
+    }
+
+    /// <summary>In random tables, merged cells and tables in cells among them: what is found in the selected cells is what each of them has by itself, whatever is looked for and wherever a step begins.</summary>
+    private static void RunFoundRandom(int seed)
+    {
+        var random = new Random(seed);
+        string Text() => new([.. Enumerable.Range(0, random.Next(5)).Select(_ => "ab "[random.Next(3)])]);
+        string Content(bool nests) => string.Concat(Enumerable.Range(0, 1 + random.Next(3)).Select(_ => P(Text()))) + (nests && random.Next(6) == 0 ? Table(Row(Cell(P(Text())), Cell(P(Text())))) + P(Text()) : "");
+        int wrong = 0, asked = 0, found = 0, left = 0, outside = 0;
+        for (int round = 0; round < 60; round++)
+        {
+            int rows = 2 + random.Next(3);
+            bool[] merged = [random.Next(3) == 0, random.Next(3) == 0, random.Next(3) == 0];
+            string body = P("ab") + Table([.. Enumerable.Range(0, rows).Select(row => Row([.. Enumerable.Range(0, 3).Select(column => Cell(Content(nests: true), !merged[column] || row > 1 ? "" : row == 0 ? Restart : Away))]))]) + P("ab");
+            using DocxWindowedDocument document = Open(body);
+            if (round % 2 == 0) document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "x"));      // (from now on rows alone are read)
+            string text = document.ParagraphText(1);
+            for (int pick = 0; pick < 8; pick++)
+            {
+                int from = random.Next(text.Length), to = from + 1 + random.Next(text.Length - from);
+                bool isCell = random.Next(4) == 0;
+                var cells = new DocxFindCells(from, to, isCell);
+                DocxTableText table = DocxTableText.Read(document.BlockXmlForTest(1));
+                _ = table.Text;
+                DocxTableEditor.SelectedCells? selected;
+                try { selected = DocxTableEditor.CellsOf(table, from, to) ?? (isCell ? DocxTableEditor.CellAt(table, from) : null); } catch (DocxEditRefusedException) { continue; }
+                if (selected is null) continue;
+                asked++;
+                int[] places = document.CellPlaces(1, cells);
+                bool IsIn(int at, int end) => table.Paragraphs.Any(own => own.TextStart <= at && at <= own.TextEnd && selected.Hold(own.Start)) && table.Paragraphs.Any(own => own.TextStart <= end && end <= own.TextEnd && selected.Hold(own.Start));
+                foreach (DocxTextFind find in new DocxTextFind[] { new DocxPlainFind("ab", false, false), new DocxExpressionFind("^a?", false, false), new DocxExpressionFind("b*$", false, false), new DocxExpressionFind("a\\n", false, false), new DocxExpressionFind("(?<=\\n)[ab]", false, false) })
+                {
+                    static string Places(DocxPlainMatches all, Func<int, int, bool> isTaken) => string.Join(" ", Enumerable.Range(0, all.Places.Length / 2).Select(i => (Start: all.Places[2 * i + 1], End: all.Ends is { Length: > 0 } ends ? ends[2 * i + 1] : all.Places[2 * i + 1] + (all.Lengths is { Length: > 0 } lengths ? lengths[i] : 2)))
+                        .Where(one => isTaken(one.Start, one.End)).Select(one => $"{one.Start}-{one.End}"));
+                    DocxPlainMatches all = document.FindPlain(find, 1, 0, 1, int.MaxValue, int.MaxValue, 10_000);
+                    // the first one alone too, as find next asks
+                    string wanted = Places(all, IsIn), got = Places(document.FindPlain(find, 1, places[0], 1, places[places.Length - 1], int.MaxValue, 10_000, cells: cells), (_, _) => true);
+                    string one = Places(document.FindPlain(find, 1, places[0], 1, places[places.Length - 1], 1, 10_000, seesLines: true, start: new DocxFindStart(1, 0, false), cells: cells), (_, _) => true);
+                    if (wanted.Length > 0) found++;
+                    if (wanted.Split(' ').Length < all.Places.Length / 2) outside++;
+                    if (wanted != got || !(got + " ").StartsWith(one.Split(' ')[0], StringComparison.Ordinal) || (one.Length == 0) != (got.Length == 0)) { if (wrong++ < 3) Console.WriteLine($"      {find.Key} in {from}-{to}: '{got}', first '{one}', each cell by itself '{wanted}'"); continue; }
+                    // replaced: the text outside the cells is the same
+                    string before = document.BlockXmlForTest(1);
+                    int replaced = document.ApplyParagraphEdit(1, new DocxParagraphReplacePlain(places[0], 1, places[places.Length - 1], find, new DocxReplaceText("Q", false, false)) { Cells = cells }).Replaced;
+                    int expected = wanted.Length == 0 ? 0 : wanted.Split(' ').Length, made = document.ParagraphText(1).Count(c => c == 'Q');
+                    if (replaced != expected || made != expected) { if (left++ < 3) Console.WriteLine($"      {find.Key} in {from}-{to} replaced: {replaced}, {made} in the text, of {expected}"); }
+                    if (replaced > 0) document.Undo();
+                    if (document.BlockXmlForTest(1) != before) left++;
+                }
+            }
+        }
+        TestReport.Check(wrong == 0 && left == 0 && found > 100 && outside > 100, $"seed {seed}: found and replaced in {asked} random selections of cells as in each cell by itself: {wrong} wrong, {left} replaced otherwise ({found} with a match, {outside} with one outside)");
     }
 
     /// <summary>A copied table with a style the document lacks, widths, a header row and a cell of its own look.</summary>

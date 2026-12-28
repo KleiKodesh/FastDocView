@@ -138,12 +138,47 @@ public sealed partial class DocxWindowedDocument
     /// <param name="seesLines">For an expression: the text before the first place, and past the last, on their lines is seen (<see cref="DocxTextFind.Matches"/>).</param>
     /// <param name="finder">Who asks, step after step (one view's find): each has one search that goes on between its steps.</param>
     /// <param name="start">Of a step after the first, for an expression with a line end in it: where the first one began, as a match sees the paragraphs before it.</param>
+    /// <param name="cells">The cells of the one block searched that the matches are in.</param>
     /// <returns><see cref="DocxPlainMatches.NextBlock"/> (and <see cref="DocxPlainMatches.NextOffset"/>): where the next step begins, the first block again when this one got no further.</returns>
     public DocxPlainMatches FindPlain(DocxTextFind find, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds,
-                                      DocxReplaceText? with = null, bool seesLines = false, string finder = "", DocxFindStart? start = null)
+                                      DocxReplaceText? with = null, bool seesLines = false, string finder = "", DocxFindStart? start = null, DocxFindCells? cells = null)
         => find is DocxExpressionFind { Reach: not null } joined
-            ? FindJoined(joined, start ?? new(fromBlock, seesLines ? 0 : fromOffset, false), fromBlock, fromOffset, endBlock, endOffset, limit, milliseconds, with, seesLines, finder)
-            : FindPlain(find, fromBlock, fromOffset, endBlock, endOffset, limit, milliseconds, with, seesLines, null, default, out _, finder: finder);
+            ? FindJoined(joined, start ?? new(fromBlock, seesLines ? 0 : fromOffset, false), fromBlock, fromOffset, endBlock, endOffset, limit, milliseconds, with, seesLines, finder, cells)
+            : FindPlain(find, fromBlock, fromOffset, endBlock, endOffset, limit, milliseconds, with, seesLines, null, default, out _, finder: finder, cells: cells);
+
+    /// <summary>
+    /// Where the text of the selected cells stands in their block: start and end of each stretch, ascending; cells side by side in the text are one. No longer two cells (their table was changed): the text between the places.
+    /// LibreOffice looks through each cell by itself (swcrsr.cxx SwTableCursor::MakeBoxSels: a cursor a box; lcl_FindSelection, InSel). No match goes over a cell's end here
+    /// (<see cref="DocxTextFind"/>: it ends a line, and a joined text), so those of the whole table that stand in a selected cell are the same ones.
+    /// The rows between the ends are read; the table whole before the document's first change.
+    /// </summary>
+    public int[] CellPlaces(int block, DocxFindCells cells)
+    {
+        if (CellsSelected(block, cells.Offset, block, cells.EndOffset, cells.IsCell, showsFields: false) is not var (table, textStart, selected)) return [cells.Offset, cells.EndOffset];
+        var places = new List<int>();
+        _ = table.Text;      // (the paragraphs' places)
+        bool isHeld = false;
+        foreach (DocxTableText.Paragraph paragraph in table.Paragraphs)
+        {
+            bool was = isHeld;
+            if (!(isHeld = selected.Hold(paragraph.Start))) continue;
+            if (was) places[places.Count - 1] = textStart + paragraph.TextEnd;
+            else { places.Add(textStart + paragraph.TextStart); places.Add(textStart + paragraph.TextEnd); }
+        }
+        return places.ToArray();
+    }
+
+    /// <summary>Whether a match stands in the cells searched (<see cref="CellPlaces"/>).</summary>
+    private static bool StandsIn(int[] cells, int start, int end)
+    {
+        int low = 0, high = cells.Length / 2 - 1;
+        while (low < high)
+        {
+            int middle = (low + high + 1) / 2;
+            if (cells[2 * middle] <= start) low = middle; else high = middle - 1;
+        }
+        return cells.Length > 0 && cells[2 * low] <= start && end <= cells[2 * low + 1];
+    }
 
     /// <summary>A find step's batch, once read, is searched for this long at least before the step's time ends it.</summary>
     private const int BatchMilliseconds = 50;
@@ -295,7 +330,7 @@ public sealed partial class DocxWindowedDocument
     /// <param name="given">With <paramref name="run"/>: the changes are known (<see cref="ReplaceEachLocked"/>), nothing is searched (no <paramref name="find"/>) or answered.</param>
     /// <param name="readTicks">With <paramref name="run"/>: the time spent reading (Stopwatch ticks).</param>
     private DocxPlainMatches FindPlain(DocxTextFind? find, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds,
-                                       DocxReplaceText? with, bool seesLines, ReplaceRun? run, CancellationToken stop, out long readTicks, GivenChanges? given = null, string finder = "")
+                                       DocxReplaceText? with, bool seesLines, ReplaceRun? run, CancellationToken stop, out long readTicks, GivenChanges? given = null, string finder = "", DocxFindCells? cells = null)
     {
         readTicks = 0;
         var places = new List<int>();
@@ -307,6 +342,8 @@ public sealed partial class DocxWindowedDocument
         var watch = System.Diagnostics.Stopwatch.StartNew();
         int stoppedAt = 0;
         var search = new BlockSearch(find, with, given, run?.Again, fromBlock, fromOffset, endBlock, endOffset, seesLines);
+        // (a step that takes up a search already begun does not ask for them again)
+        void TakeCells() { if (cells is { } selected) search.Cells ??= CellPlaces(fromBlock, selected); }
         // a searched batch's matches gathered in block order (on this thread); false: the limit is reached at stoppedAt
         bool Collect(byte[] bytes, List<(int blockIndex, int start, int length)> blocks, DocxBlockMatches[] found, ReplaceSlot? slot, int from = 0)
         {
@@ -342,6 +379,7 @@ public sealed partial class DocxWindowedDocument
             for (int k = 0; k < slots; k++) free.Push(new ReplaceSlot(new DocxDirectionCutter(run!.DirectionOf)));
             var searching = new Queue<ReplaceSlot>(slots);
             using var workers = CancellationTokenSource.CreateLinkedTokenSource(stop);      // stopped by a failure of the edit too
+            TakeCells();
             void GatherOldest()
             {
                 long w = FineTimings ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
@@ -396,7 +434,7 @@ public sealed partial class DocxWindowedDocument
             }
             return Answer(-1);
         }
-        AskedFind asked = Asked($"{find!.Key}\n{with?.Key}\n{seesLines}", fromBlock, fromOffset, endBlock, endOffset);
+        AskedFind asked = Asked($"{find!.Key}\n{with?.Key}\n{seesLines} {cells}", fromBlock, fromOffset, endBlock, endOffset);
         var batch = (HeldFind?)TakeHeldFind(finder, asked);
         byte[] buffer = [];      // of the batches read here: the next one is read when the one before is searched whole, else the step ends
         for (; batch is not null || next < end; batch = null)
@@ -437,6 +475,7 @@ public sealed partial class DocxWindowedDocument
             int count = ReadFindBatch(next, end, fromIndex: false, ref buffer, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds);
             if (count == 0) return null;
             byte[] bytes = buffer;
+            TakeCells();
             var begun = new HeldFind(blocks, next + count);
             begun.Search = search.Batch(begun, bytes, kinds, Math.Max(milliseconds, BatchMilliseconds));
             return begun;
@@ -452,6 +491,9 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private sealed class BlockSearch(DocxTextFind? find, DocxReplaceText? with, GivenChanges? given, MatchAgain? again, int fromBlock, int fromOffset, int endBlock, int endOffset, bool seesLines)
     {
+        /// <summary><see cref="CellPlaces"/>; null: all of the text is searched.</summary>
+        public int[]? Cells;
+
         /// <summary>Block <paramref name="i"/> of a batch searched (and, for Replace All, replaced), with one worker's own characters, writer and chunk.</summary>
         public void Block(int i, byte[] bytes, List<(int blockIndex, int start, int length)> blocks, WordDocumentBlockKind[] kinds, DocxBlockMatches[] found, ReplacedBlock?[]? made,
                          ref char[] chars, CancellationToken cancel, ReplaceSlot? slot = null)
@@ -482,6 +524,7 @@ public sealed partial class DocxWindowedDocument
             {
                 (string? text, int[]? marks, _) = FindTextOf(kinds[i], bytes, blocks[i].start, blocks[i].length);
                 if (text is not null) found[i] = find!.Matches(text.AsSpan(), marks, from, to, seesLines, with, cancel);
+                if (Cells is not null) found[i] = found[i].Where((start, length) => StandsIn(Cells, start, start + length), find!.Length);
             }
             if (slot is null || found[i] is not { Count: > 0 } matches) return;
             here = ChangesAt(block, matches, find!, with!);
@@ -611,7 +654,7 @@ public sealed partial class DocxWindowedDocument
         if (edit.Find is DocxExpressionFind { Reach: not null } joined) return ReplaceJoinedLocked(live, joined, firstBlock, edit);
         // found and built in one pass under this one edit lock: nothing in the document changes before the splice at its end
         var run = new ReplaceRun(this, live) { Find = edit.Find, Stop = edit.Stop };
-        DocxPlainMatches found = FindPlain(edit.Find, firstBlock, edit.Offset, edit.EndBlock, edit.EndOffset, int.MaxValue, int.MaxValue, edit.With, false, run, edit.Stop, out long readTicks);
+        DocxPlainMatches found = FindPlain(edit.Find, firstBlock, edit.Offset, edit.EndBlock, edit.EndOffset, int.MaxValue, int.MaxValue, edit.With, false, run, edit.Stop, out long readTicks, cells: edit.Cells);
         int[] places = found.Places;
         _stages.Append(FormattableString.Invariant($"(read={readTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0.0} raw={_blockReader.Edits is not { HasEdits: true }}) "));
         if (FineTimings)
