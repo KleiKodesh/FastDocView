@@ -7166,12 +7166,40 @@ LibreOffice and Word part in five rows, and ours is LibreOffice's in each: the o
 heading's reference mark. The file is one Word writes too: whole elements go, both ends of a mark or none.
 The probe's first run (51543554663) stood still for an hour in its first case; why is not known: the same paragraphs opened, alone and all together, in the second.
 
-An offset does not say on which side of a picture an edge is: `DocxParagraphReplaceRange.StartItems` / `EndItems` do, the number of such things at the place that come before it (none given: what is at an
-edge stays). A selected picture is a range of one item at one offset. The journal writes them as a record of its own (`ParagraphReplaceRangeOfItems`); without them the record is the old one.
+An offset does not say on which side of a picture an edge is: `DocxParagraphEdit.PlacesBefore` / `EndPlacesBefore` do ("The caret beside what counts no text"; none given: what is at an edge stays).
+A selected picture is a range of one place at one offset.
 Find and replace leaves what its match runs over: the match does not show it.
 Tables: one without a mark is passed by its bytes, its kind is not looked up in the index (that alone made 50,000 tables slower than before).
 The byte pass is compiled whole at once (`CompiledWhole`): else the runtime runs its first, slow code for it through a session's first cuts ("all of it, a bookmark in each: asked" 16 -> 43 ms in
 run 51555239243, while the next shape, a third of it, had the fast one). A bookmark whose two ends are in one paragraph is paired there and then, nothing of it held on.
+
+## The caret beside what counts no text (2026-12-28, journal 18)
+
+A picture in the line, a note's mark, a symbol, a hyphen, a ruby, a formula, a content control or a tracked insertion has no letter in the text the offsets count, so several places share one offset.
+`DocxParagraphEdit.PlacesBefore` says which: how many of them there are before the caret, or before the start of the range replaced; `EndPlacesBefore` the same at the range's end. One count for typing, Enter, both
+pastes, deletions, a note, a field and a table put in; `DocxCaret.PlacesBefore` gives it back with an undo or a redo. Not told (null: Find and Replace) = text before all of them, a deletion leaves what is at its edges.
+Design, Word's answers and what is left (the drawn mark, the service, the page): docs/CARET-PLACES-DESIGN.md. The app does not tell it yet.
+
+- How: `DocxPlaceMarks.At` puts one character at the place (two where the paragraph is split, one on each side), the ordinary edit is made beside it, the character is taken out. The work is that paragraph's
+  (in a table the row's); where nothing of the kind stands at the offset, no such step is made.
+- No place of their own: floating objects, ends of bookmarks and permissions, comments' marks. A floating object between two places taken goes with them; at the range's edge only as before
+  (undobj.cxx `IsDestroyFrameAnchoredAtChar`). So a floating object alone can no longer be told by a count (only tests did): it needs a field of its own when the app has that command.
+- A tracked insertion has a place and is never taken by a deletion, as before.
+- Text put in with a look of its own (a caret look, a rich paste, Enter with a look) gives it to nothing beside it (`DocxParagraphFormatter.FormatTyped`; lcl_InsAttr sets it from the first new character to the
+  last). Before, a picture or a note's mark at the paragraph's start or end took the typed text's look, told of a place or not. The paragraph's mark takes a caret look only when nothing stands behind the text.
+
+| | LibreOffice does | Ours |
+|---|---|---|
+| text at the place | each thing is a character, the index says the side: ndtxt.cxx `SwTextNode::InsertText` | the count says it |
+| Backspace, Delete beside a thing | one press takes it: delete.cxx `SwWrtShell::DelLeft` (OpenMark, Left(1), Delete), `DelRight` | the same: `ThingBeside` answers, a range over that one place takes it. **Word differs**: at a picture, a note's mark, a ruby or a control its first Backspace selects |
+| a control or an insertion beside | the control's own characters: not read yet | `DocxThingBeside.Kept`: the key takes nothing, no text lost by a guess |
+| a field mark that ends at the caret | goes whole (`DelLeft`, getFieldmarkAt, GetMarkEnd == caret) | the same: `DocxParagraphRemoveField`, asked first |
+| a variation selector before the caret | goes with its letter (`DelLeft`, isVariationSelector); `DelRight` has no such rule | the same since now: `CharacterLengthBeside` |
+| a paragraph's start beside a table or a cell's edge | nothing (`DelLeft`, pSNdOld != pSNdNew) | the same: `CharacterLengthBeside` gives 0 at a cell's mark, `DocxParagraphJoinNext` refuses a table |
+
+Check: `--caret-places`: every kind alone, in pairs and in threes, sharing a run, in a link, beside a field: 81,690 edits at every place against a plain walk; then random edits in a document (paragraphs, cells, a
+note, a header), the index against a fresh scan, all undone, redone, replayed from the journal and saved.
+Not covered: a place inside a control, a formula or an insertion (their letters have no offset); typed text with the count 0 at a bookmark's end in the middle of a paragraph goes on in the run before it, as plain typing.
 
 ## The notes an undo past a save brings back, after a crash (2026-12-24)
 

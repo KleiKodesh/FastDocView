@@ -1,7 +1,7 @@
 # Where the caret can stand in Word round what is no letter (a picture, a mark, a control's or a tracked insertion's edge), and what a key does at each place: from behind "ab" with the
 # arrow to the right (Selection.MoveRight: the API, not a key press) and from the paragraph's end to the left; at each place on a new copy X is typed (-How type), or Enter, Backspace, Delete.
-#   scripts/ask-word.sh scripts/word-caret-places-probe.ps1 [-How type|enter|backspace|delete] [-Only <name>] --limit 15
-param([ValidateSet('type', 'enter', 'backspace', 'delete')][string]$How = 'type', [string]$Only = '')
+#   scripts/ask-word.sh scripts/word-caret-places-probe.ps1 [-How type|enter|backspace|delete|all] [-Only <pattern of names>] --limit 15
+param([ValidateSet('type', 'enter', 'backspace', 'delete', 'all')][string]$How = 'type', [string]$Only = '')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/word-probe-cases.ps1"
 
@@ -57,6 +57,8 @@ $asked = [ordered]@{
   'picture, note, picture' = $i + $f + $inline2; 'anchor, picture' = $a + $inline2; 'picture, anchor' = $i + $anchor2; 'two controls' = $c + ($c -replace '"77"', '"78"' -replace '>Z<', '>Y<')
   'control, picture' = $c + $i; 'control of a picture' = "<w:sdt><w:sdtPr><w:id w:val=`"77`"/></w:sdtPr><w:sdtContent>$i</w:sdtContent></w:sdt>"; 'inserted picture' = "<w:ins w:id=`"51`" $by>$i</w:ins>"
   'picture, then text' = $i + $cd; 'control, then text' = $c + $cd; 'inserted, then text' = $n + $cd; 'picture, bookmark, picture' = $i + $lasts['bookmark, a point'] + $inline2
+  'soft hyphen' = $lasts['softHyphen']; 'alignment tab' = $lasts['ptab']; 'page number' = $lasts['pgNum']; 'custom xml' = $lasts['customXml']; 'direction override' = $lasts['bdo']
+  'moved here' = "<w:moveToRangeStart w:id=`"52`" w:name=`"m`" $by/><w:moveTo w:id=`"51`" $by>$z</w:moveTo><w:moveToRangeEnd w:id=`"52`"/>"
 }
 
 function New-Document([string]$path, [string]$body) {
@@ -91,8 +93,9 @@ function Show-Body([string]$file) {
   $body = $body -replace '(?s)<w:(rPr|pPr|sdtPr|rubyPr)>.*?</w:\1>', '' -replace '<w:(rPr|pPr|proofErr|lastRenderedPageBreak)\b[^>]*/>', '' -replace '</?w:(r|t)( [^>]*)?>', '' -replace '</?w:sdt(Content|EndPr)[^>]*>', '' -replace '<(/?)w:(\w+)[^>]*?(/?)>', '<$1$2$3>'
   $body.Trim()
 }
-foreach ($name in $asked.Keys) { if ($Only -and $name -ne $Only) { continue }
-  Invoke-WordCase $name {
+foreach ($name in $asked.Keys) { if ($Only -and $name -notmatch $Only) { continue }
+ foreach ($key in $(if ($How -eq 'all') { 'type', 'enter', 'backspace', 'delete' } else { $How })) {
+  Invoke-WordCase "$name, $key" {
     New-Document $path ((P ((T 'ab') + $asked[$name])) + (P (T 'next')))
     foreach ($way in 'right', 'left') { for ($steps = 0; $steps -le 7; $steps++) {
       $opened = $script:word.Documents.Open($path, $false, $false, $false)
@@ -104,7 +107,7 @@ foreach ($name in $asked.Keys) { if ($Only -and $name -ne $Only) { continue }
         for ($k = 0; $k -lt $steps; $k++) { $before = $selection.Start; if ($way -eq 'right') { [void]$selection.MoveRight(1, 1) } else { [void]$selection.MoveLeft(1, 1) } }
         $at = "$($selection.Start)$(if ($selection.End -ne $selection.Start) { '-' + $selection.End })"
         if ($selection.Start -gt $last -or $selection.Start -lt 2) { break }
-        switch ($How) { 'type' { $selection.TypeText('X') } 'enter' { $selection.TypeParagraph() } 'backspace' { $selection.TypeBackspace() } 'delete' { [void]$selection.Delete(1, 1) } }
+        switch ($key) { 'type' { $selection.TypeText('X') } 'enter' { $selection.TypeParagraph() } 'backspace' { $selection.TypeBackspace() } 'delete' { [void]$selection.Delete(1, 1) } }
         Remove-Item $saved -ErrorAction SilentlyContinue
         $opened.SaveAs2($saved, 12)
       }
@@ -112,7 +115,7 @@ foreach ($name in $asked.Keys) { if ($Only -and $name -ne $Only) { continue }
       "  $way $steps, at $at of ${last}: $(Show-Body $saved)"
     } }
   }
-}
+} }
 
 Remove-Item $path, $saved -ErrorAction SilentlyContinue
 Complete-WordCases

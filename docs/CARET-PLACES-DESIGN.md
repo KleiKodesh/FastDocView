@@ -1,7 +1,8 @@
 # The caret's place among things without text (journal 18): design
 
 The question: an offset counts letters only. A picture, a note's mark, a symbol or a content control has no letter, so several places share one
-offset, and today all of them mean "before everything there". Proposed on 2026-12-28, nothing of it built yet.
+offset, and all of them meant "before everything there". Agreed on 2026-12-28. **Built: the library and the journal** (NOTES.md "The caret beside what counts no text"); the drawn mark, the service and the
+page are not.
 
 ## What the sources do
 
@@ -14,17 +15,18 @@ offset, and today all of them mean "before everything there". Proposed on 2026-1
 
 | Thing | Places | X typed / Enter at the place |
 |---|---|---|
-| picture in the line, note mark, symbol, non-breaking hyphen, ruby | before, behind | where the caret is; "picture, note, picture": 4 places, X between each |
-| smart tag; tracked insertion, deletion (one letter in it) | before, behind | outside the element on both sides |
+| picture in the line, note mark, symbol, non-breaking and soft hyphen, alignment tab (`ptab`), `pgNum`, ruby | before, behind | where the caret is; "picture, note, picture": 4 places, X between each |
+| smart tag, `customXml`; tracked insertion, deletion, move target (one letter in it) | before, behind | outside the element on both sides |
 | formula | before, inside at start and end, behind | where the caret is |
-| content control, `w:dir` | before, inside at start, inside at end, behind; two controls side by side: 7 | where the caret is; Enter inside the control of a picture is refused |
+| content control, `w:dir`, `w:bdo` | before, inside at start, inside at end, behind; two controls side by side: 7 | where the caret is; Enter inside the control of a picture is refused |
 | floating anchor | none | before it; at the paragraph's end behind it |
 | bookmark's end | none | behind it |
 
-  Backspace behind a picture, a note mark, a field, a ruby or a control: the first call deletes nothing, it selects the thing. Behind a symbol, a hyphen: it goes.
+  Backspace behind a picture, a note mark, a field, a ruby or a control: the first call deletes nothing, it selects the thing. Behind a symbol, a non-breaking or soft hyphen: it goes;
+  behind an alignment tab or `pgNum`: the first call deletes nothing.
   Delete before a picture, a note mark, a symbol, a ruby: it goes; before a control: nothing.
 
-## What ours does now
+## What ours did before
 
 Library (run on `ab`, thing, `cd`):
 - Typing, a pasted line, a rich paste: always before all things there, also with `StartItems` / `EndItems` given (they say what is deleted, not where text goes).
@@ -44,7 +46,7 @@ A content control, a tracked insertion, a smart tag, a symbol, a non-breaking hy
 range's other end. The old three are deleted. Null: not told, as today (find and replace, which know letters only).
 
 - With a place: picture in the line, note mark, symbol, both hyphens, ptab, pgNum, ruby, formula, content control, smart tag, customXml, dir, bdo, tracked insertion and move
-  target. Each counts one, whatever is in it. (Not asked in Word: soft hyphen, ptab, pgNum, customXml, move target.)
+  target. Each counts one, whatever is in it.
 - Without: floating anchors, bookmark and permission ends, comment marks, tracked deletions (we do not draw them, so the caret cannot stand on a side of one; Word, which
   shows them, has two places). The text goes, as in Word: behind a bookmark's end, before an anchor, and at the paragraph's end behind everything (`RunAtEnd`).
 - Inside a control, a formula, an insertion is **not** covered: their letters have no offset with us. That is a design of its own.

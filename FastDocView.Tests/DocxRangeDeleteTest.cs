@@ -100,7 +100,7 @@ public static class DocxRangeDeleteTest
     {
         const string Cut = "cut";       // what is left is "one|two" with nothing between
         const string Emptied = "<w:r><w:rPr><w:b/></w:rPr></w:r>";       // a run whose text all went
-        (string Name, string[] Paragraphs, int From, int To, int? StartItems, int? EndItems, string Left)[] cases =
+        (string Name, string[] Paragraphs, int From, int To, int? StartPlaces, int? EndPlaces, string Left)[] cases =
         [
             ("a picture inside", [R("one") + Picture + R("two")], 2, 4, null, null, R("on") + R("wo")),
             ("a picture at the start of the range", [R("one") + Picture + R("two")], 3, 4, null, null, R("one") + Picture + R("wo")),
@@ -110,7 +110,8 @@ public static class DocxRangeDeleteTest
             ("a picture alone", [R("one") + Picture + Symbol + R("two")], 3, 3, 0, 1, R("one") + Symbol + R("two")),
             ("the symbol after it", [R("one") + Picture + Symbol + R("two")], 3, 3, 1, 2, R("one") + Picture + R("two")),
             ("nothing", [R("one") + Picture + R("two")], 3, 3, null, null, R("one") + Picture + R("two")),
-            ("an anchored picture alone", [R("one") + Floating + R("two")], 3, 3, 0, 1, Cut),
+            ("an anchored picture has no place of its own", [R("one") + Floating + Symbol + R("two")], 3, 3, 0, 1, R("one") + Floating + R("two")),
+            ("an anchored picture between two in the line", [R("one") + Symbol + Floating + Symbol + R("two")], 3, 3, 0, 2, Cut),
             ("an anchored picture inside", [R("one") + Floating + R("two")], 2, 4, null, null, R("on") + R("wo")),
             ("an anchored picture at the paragraph's start, a part", [Floating + R("one")], 0, 1, null, null, Floating + R("ne")),
             ("an anchored picture at the paragraph's start, into the next", [Floating + R("one"), R("two")], 0, 1, null, null, Emptied + R("wo")),
@@ -146,7 +147,7 @@ public static class DocxRangeDeleteTest
             try
             {
                 string gaps = "";
-                left = string.Concat(DocxParagraphEditor.ReplaceRange([.. one.Paragraphs.Select(content => $"<w:p>{content}</w:p>")], ref gaps, one.From, one.To, [""], false, false, null, new DocxRangeItems(one.StartItems, one.EndItems)));
+                left = string.Concat(DocxParagraphEditor.ReplaceRange([.. one.Paragraphs.Select(content => $"<w:p>{content}</w:p>")], ref gaps, one.From, one.To, [""], false, false, null, new DocxRangePlaces(one.StartPlaces, one.EndPlaces)));
             }
             catch (DocxEditRefusedException refused) { left = refused.Message; }
             bool isLeft = left == $"<w:p>{(one.Left == Cut ? R("one") + R("two") : one.Left)}</w:p>";
@@ -168,9 +169,9 @@ public static class DocxRangeDeleteTest
         for (int round = 0; round < 6000 && wrong < 3; round++)
         {
             int count = random.Next(1, 5), ids = random.Next(1, 5);
-            var paragraphs = new List<List<string>>();       // "a" a character, "i" "f" "s" "c" objects, "S1" "E1" the ends of a mark
+            var paragraphs = new List<List<string>>();       // "a" a character, "i" "f" "s" "c" objects ("f" has no place), "n" an insertion (stays), "S1" "E1" the ends of a mark
             for (int i = 0; i < count; i++)
-                paragraphs.Add([.. Enumerable.Range(0, random.Next(0, 7)).Select(_ => random.Next(5) switch { < 2 => "a", 2 => "ifsc"[random.Next(4)].ToString(), _ => "" })]);
+                paragraphs.Add([.. Enumerable.Range(0, random.Next(0, 7)).Select(_ => random.Next(5) switch { < 2 => "a", 2 => "ifscn"[random.Next(5)].ToString(), _ => "" })]);
             for (int id = 1; id <= ids; id++)
             {
                 (int first, int second) = (random.Next(count), random.Next(count));
@@ -185,12 +186,11 @@ public static class DocxRangeDeleteTest
             int ItemsAt(int i, int place)
             {
                 int position = 0, items = 0;
-                foreach (string atom in paragraphs[i]) if (atom == "a") position++; else if (position == place && atom.Length == 1) items++;
+                foreach (string atom in paragraphs[i]) if (atom == "a") position++; else if (position == place && atom.Length == 1 && atom != "f") items++;
                 return items;
             }
             int startItems = random.Next(ItemsAt(0, from) + 1), endItems = random.Next(count == 1 && from == to ? startItems : 0, ItemsAt(count - 1, to) + 1);
             if (count == 1 && from == to && startItems == endItems) continue;
-            bool isLittle = count == 1 && from == to;
             bool isWhole = from == 0 && to == LengthOf(count - 1);
 
             // the walk: each atom before (0), at the start (1), inside (2), at the end (3) or after (4)
@@ -203,13 +203,13 @@ public static class DocxRangeDeleteTest
                     int toEnd = i < count - 1 ? -1 : position != to ? position.CompareTo(to) : index.CompareTo(endItems);
                     if (atom.Length == 1 && atom != "a" && toStart == 0) toStart = 1;      // the item after the edge
                     if (atom == "a") (toStart, toEnd) = (i > 0 || position >= from ? 1 : -1, i < count - 1 || position < to ? -1 : 1);
-                    if (atom == "f" && !isLittle)
+                    if (atom == "f")
                     {
-                        if (i == 0 && position == from) toStart = count > 1 && from == 0 ? 1 : -1;
-                        if (i == count - 1 && position == to) toEnd = count > 1 && to == LengthOf(i) ? -1 : 1;
+                        if (i == 0 && position == from) toStart = index > startItems || (count > 1 && from == 0 && startItems == 0) ? 1 : -1;
+                        if (i == count - 1 && position == to) toEnd = index < endItems || (count > 1 && to == LengthOf(i) && endItems == ItemsAt(i, to)) ? -1 : 1;
                     }
                     places[(i, k)] = toStart < 0 ? 0 : toEnd > 0 ? 4 : toStart == 0 ? 1 : toEnd == 0 ? 3 : 2;
-                    if (atom == "a") (position, index) = (position + 1, 0); else if (atom.Length == 1) index++;
+                    if (atom == "a") (position, index) = (position + 1, 0); else if (atom.Length == 1 && atom != "f") index++;
                 }
             var goes = new HashSet<string>();
             for (int id = 1; id <= ids; id++)
@@ -219,9 +219,9 @@ public static class DocxRangeDeleteTest
                 if (start is 0 or 4 || end is 0 or 4) continue;
                 if (start == 2 || end == 2 || (start == end ? start == 1 : isWhole)) goes.UnionWith(["S" + id, "E" + id]);
             }
-            string Xml(string atom) => atom[0] switch { 'a' => "<w:r><w:t>a</w:t></w:r>", 'i' => Picture, 'f' => Floating, 's' => Symbol, 'c' => Control(R("held")), 'S' => Start(int.Parse(atom.Substring(1))), _ => End(int.Parse(atom.Substring(1))) };
-            string expected = string.Concat(Enumerable.Range(0, count).SelectMany(i => paragraphs[i].Where((atom, k) => atom.Length == 1 ? places[(i, k)] != 2 : !goes.Contains(atom)).Select(Xml)));
-            string left = string.Concat(DocxParagraphEditor.ReplaceRange([.. paragraphs.Select(atoms => $"<w:p>{string.Concat(atoms.Select(Xml))}</w:p>")], ref _noGaps, from, to, [""], false, false, null, new DocxRangeItems(startItems, endItems)));
+            string Xml(string atom) => atom[0] switch { 'a' => "<w:r><w:t>a</w:t></w:r>", 'i' => Picture, 'f' => Floating, 's' => Symbol, 'c' => Control(R("held")), 'n' => $"<w:ins w:id=\"6\" w:author=\"A\">{R("i")}</w:ins>", 'S' => Start(int.Parse(atom.Substring(1))), _ => End(int.Parse(atom.Substring(1))) };
+            string expected = string.Concat(Enumerable.Range(0, count).SelectMany(i => paragraphs[i].Where((atom, k) => atom.Length == 1 ? atom == "n" || places[(i, k)] != 2 : !goes.Contains(atom)).Select(Xml)));
+            string left = string.Concat(DocxParagraphEditor.ReplaceRange([.. paragraphs.Select(atoms => $"<w:p>{string.Concat(atoms.Select(Xml))}</w:p>")], ref _noGaps, from, to, [""], false, false, null, new DocxRangePlaces(startItems, endItems)));
             left = left.Replace("<w:r></w:r>", "");
             made++;
             if (left == $"<w:p>{expected}</w:p>") continue;
@@ -247,13 +247,13 @@ public static class DocxRangeDeleteTest
         TestReport.Check(joined == P(R("fi") + Start(4) + R("st") + End(4) + Symbol) && document.BlockCount == before.Length - last && document.LiveIndexMatchesFreshScan(out _), $"a control over paragraphs, a table and a bookmark between go: {joined}");
         document.Undo();
         TestReport.Check(Blocks().SequenceEqual(before) && !document.CanUndo, "one undo brings every byte back");
-        document.ApplyParagraphEdit(last, new DocxParagraphReplaceRange(4, last, 4, [""], 0, 1));
+        document.ApplyParagraphEdit(last, new DocxParagraphReplaceRange(4, last, 4, [""]) { PlacesBefore = 0, EndPlacesBefore = 1 });
         string without = document.BlockXmlForTest(last);
         document.Undo();
         TestReport.Check(without == P(R("last") + End(4)) && Blocks().SequenceEqual(before), $"the symbol alone deleted and undone: {without}");
         string cells = DocxTableEditor.ReplaceRange("<w:tbl><w:tr><w:tc>" + P(R("ab") + Picture) + "</w:tc><w:tc>" + P(Floating + Symbol + R("cd")) + "</w:tc></w:tr></w:tbl>", 1, 4, [""]);
         TestReport.Check(!cells.Contains("drawing", StringComparison.Ordinal) && !cells.Contains("w:sym", StringComparison.Ordinal), $"pictures at the edges between two cells the range runs over go: {cells}");
-        IReadOnlyList<string> note = DocxNoteFields.WithRange([$"<w:p><w:r><w:footnoteRef/></w:r>{R("ab") + Picture + Symbol}</w:p>"], 2, 2, [""], new DocxRangeItems(0, 1));
+        IReadOnlyList<string> note = DocxNoteFields.WithRange([$"<w:p><w:r><w:footnoteRef/></w:r>{R("ab") + Picture + Symbol}</w:p>"], 2, 2, [""], new DocxRangePlaces(0, 1));
         TestReport.Check(note[0] == $"<w:p><w:r><w:footnoteRef/></w:r>{R("ab") + Symbol}</w:p>", $"a picture alone in a note: {note[0]}");
         // the journal keeps which of them the range takes
         string path = Path.Combine(folder, "objects.docx"), journals = Path.Combine(folder, "objects-journals");
@@ -263,7 +263,7 @@ public static class DocxRangeDeleteTest
         {
             edited.ScanAhead(int.MaxValue);
             edited.AttachJournal(journals);
-            edited.ApplyParagraphEdit(2, new DocxParagraphReplaceRange(0, 2, 1, [""], 1, null));
+            edited.ApplyParagraphEdit(2, new DocxParagraphReplaceRange(0, 2, 1, [""]) { PlacesBefore = 1 });
             left = edited.BlockXmlForTest(2);
         }
         using (DocxWindowedDocument again = DocxWindowedDocument.Open(path, InMemory))

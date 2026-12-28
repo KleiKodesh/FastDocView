@@ -151,13 +151,12 @@ internal static class DocxFieldTypingTest
         string mark = "<w:r><w:footnoteReference w:id=\"1\"/></w:r>";
         foreach ((string way, DocxParagraphEdit edit, string made) in new (string, DocxParagraphEdit, string)[]
         {
-            ("typed", new DocxParagraphReplaceText(3, 0, "X") { NoteMarksBefore = 1 }, mark + T("X")), ("Enter", Range(3, 0, 3, "", "") with { NoteMarksBefore = 1 }, mark + "</w:p>"),
-            ("a line pasted", Range(3, 0, 3, "X") with { NoteMarksBefore = 1 }, mark + T("X")),
+            ("typed", new DocxParagraphReplaceText(3, 0, "X") { PlacesBefore = 1 }, mark + T("X")), ("Enter", Range(3, 0, 3, "", "") with { PlacesBefore = 1 }, mark + "</w:p>"),
+            ("a line pasted", Range(3, 0, 3, "X") with { PlacesBefore = 1 }, mark + T("X")),
         })
         {
             string marked = DocxParagraphEditor.Text(P(T("ab") + caption + mark + T("cd")));
-            List<string> after = edit is DocxParagraphReplaceText ? DocxPlaceMarks.BehindNoteMarks(P(T("ab") + caption + mark + T("cd")), 3, 1, xml => [DocxParagraphEditor.ReplaceText(xml, 4, 0, "X")])!
-                : DocxParagraphEditor.ReplaceRange([P(T("ab") + caption + mark + T("cd"))], 3, 3, ((DocxParagraphReplaceRange)edit).Lines, noteMarksBefore: 1);
+            List<string> after = DocxParagraphEditor.ReplaceRange([P(T("ab") + caption + mark + T("cd"))], 3, 3, edit is DocxParagraphReplaceRange put ? put.Lines : ["X"], places: DocxRangePlaces.Of(edit));
             string whole = string.Concat(after).Replace(" xml:space=\"preserve\"", "");
             TestReport.Check(marked == $"ab{Object}cd" && whole.Contains(made.Replace(" xml:space=\"preserve\"", "")) && whole.Contains(caption.Replace(" xml:space=\"preserve\"", "")), $"{way} behind a note's mark that stands after a field: {whole}");
         }
