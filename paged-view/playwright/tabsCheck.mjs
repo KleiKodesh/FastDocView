@@ -1,0 +1,96 @@
+// Tab stops (src/tabs.ts placeTabs) in level and in turned text: a tab is as wide, and its line broken at the same place, whichever way the lines run, as LibreOffice turns
+// the frame's coordinates and goes on as in level text (sw/source/core/text/txttab.cxx NewTabPortion). And each stop holds its text: left at its start, right at its end, centre, decimal point.
+//   node playwright/tabsCheck.mjs
+import { chromium } from 'playwright'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+import fs from 'node:fs'
+import { createServer } from 'vite'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const paged = path.resolve(here, '..')
+// the tabs' rules of the library's stylesheet
+const css = fs.readFileSync(path.join(paged, '../FastDocView/Html/WordDocumentHtmlStylesheet.cs'), 'utf8').split('\n')
+  .filter(line => /^\s*\.word-document \.tab-/.test(line)).join('\n').replace(/\{\{TabLeaders\.\w+\}\}/g, '.'.repeat(400))
+
+const MODES = ['horizontal-tb', 'vertical-rl', 'vertical-lr', 'sideways-lr']
+// data-tabs, the text ("|" a tab), the paragraph's own look; at (pt): where the text after each tab stands, by its start (s), end (e), middle (c) or decimal point (d); no at: compared only
+const CASES = {
+  left: { tabs: '36 0 0 0;100 l', text: 'ab|cd', at: ['s100'] },
+  default: { tabs: '36 0 0 0', text: 'ab|cd|ef', at: ['s36', 's72'] },
+  right: { tabs: '36 0 0 0;200 r d', text: 'ab|cdef', at: ['e200'] },
+  centre: { tabs: '36 0 0 0;120 c', text: 'ab|cdefgh', at: ['c120'] },
+  decimal: { tabs: '36 0 0 0;120 d', text: 'ab|12.345', at: ['d120'] },
+  several: { tabs: '36 0 0 0;60 l;150 c u;290 r', text: 'a|b|cc|dd', at: ['s60', 'c150', 'e290'] },
+  hanging: { tabs: '36 40 -40 0', text: 'a|bc', style: 'margin-inline-start:40pt;text-indent:-40pt', at: ['s40'] },
+  'past the edge': { tabs: '36 0 0 0;500 r', text: 'a|bc', at: ['e300'] },
+  'over the line': { tabs: '36 0 0 0;100 l;200 l', text: 'one two three four five six seven eight nine ten eleven twelve|x|y|z' },
+  'to the next line': { tabs: '36 0 0 0;280 l;299.9 l', text: 'aa|bb bb bb|cc|dd' },
+  'border and padding': { tabs: '36 0 0 0;100 l;250 r', text: 'a|b|c', style: 'border:3pt solid;padding-inline:11pt 7pt', at: ['s114', 'e264'] },
+  bar: { tabs: '36 0 0 0;80 b;100 l', text: 'a|b', at: ['s100'], bar: 80 },
+  'bar before a right stop': { tabs: '36 0 0 0;80 b;200 r', text: 'a|b', at: ['e200'], bar: 80 },
+  'bar before a centre stop': { tabs: '36 0 0 0;150 c;250 b', text: 'a|b', at: ['c150'], bar: 250 },
+  ptab: { tabs: '36 0 0 0', text: 'a^b', at: ['e300'] },
+}
+
+const server = await createServer({ configFile: path.join(paged, 'demo/vite.config.ts'), server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' })
+await server.listen()
+const browser = await chromium.launch(process.env.PAGED_CHROMIUM ? { executablePath: process.env.PAGED_CHROMIUM } : {})
+let failures = 0, checks = 0
+const check = (ok, what) => { checks++; if (!ok) { failures++; console.log(`FAIL ${what}`) } }
+try {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 1200 } })
+  await page.route('**/tabs-check', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }))
+  await page.goto(`${server.resolvedUrls.local[0].replace(/\/$/, '')}/tabs-check`)
+  const source = `/@fs/${path.join(paged, 'src/tabs.ts').replaceAll('\\', '/').replace(/^\//, '')}`
+  // sideways-lr came with Chromium 132: an older one draws it level
+  const modes = await page.evaluate(all => all.filter(mode => CSS.supports('writing-mode', mode)), MODES)
+  console.log(`${browser.version()}: ${modes.join(', ')}`)
+  for (const scale of [1, 1.5]) for (const direction of ['ltr', 'rtl']) for (const [name, one] of Object.entries(CASES)) {
+    const shown = await page.evaluate(async ({ source, css, one, direction, modes, scale }) => {
+      const { placeTabs } = await import(source)
+      document.body.innerHTML = `<style>${css} .box { inline-size: 300pt; block-size: 90pt; font: 12pt "Liberation Sans", Arial, sans-serif; zoom: ${scale} } p { margin: 0; white-space: pre-wrap }</style>`
+        + modes.map(mode => `<div class="word-document box" style="writing-mode:${mode}"><p dir="${direction}" data-tabs="${one.tabs}" style="${one.style ?? ''}">`
+          + one.text.replaceAll('|', '\t').replace('^', '<span data-ptab="r - m">\t</span>') + '</p></div>').join('')
+      placeTabs(document.body)
+      placeTabs(document.body)      // again, as after a width change: nothing moves
+      return [...document.querySelectorAll('.box')].map((box, i) => {
+        const p = box.querySelector('p'), up = modes[i] === 'sideways-lr', isTurned = i > 0, isReversed = up !== (direction === 'rtl'), points = 96 / 72 * scale
+        const outer = box.getBoundingClientRect(), from = isTurned ? (isReversed ? outer.bottom : outer.top) : isReversed ? outer.right : outer.left
+        const place = rect => { const [a, b] = isTurned ? [rect.top, rect.bottom] : [rect.left, rect.right]; return isReversed ? [(from - b) / points, (from - a) / points] : [(a - from) / points, (b - from) / points] }
+        const spans = [...p.querySelectorAll('.tab-space')]
+        const after = spans.map((span, k) => {
+          const range = document.createRange(); range.setStartAfter(span)
+          if (spans[k + 1]) range.setEndBefore(spans[k + 1]); else range.setEndAfter([...p.childNodes].filter(node => !node.classList?.contains('tab-bar')).pop())
+          const text = place(range.getBoundingClientRect())
+          const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); walker.currentNode = span.lastChild
+          const node = walker.nextNode(), dot = node?.nodeValue.indexOf('.') ?? -1
+          let point = null
+          if (dot >= 0) { const r = document.createRange(); r.setStart(node, dot); r.setEnd(node, dot + 1); point = place(r.getBoundingClientRect())[0] }
+          return { start: text[0], end: text[1], point }
+        })
+        const bar = p.querySelector('.tab-bar'), line = bar && place(bar.getBoundingClientRect())
+        const size = rect => isTurned ? rect.width : rect.height
+        return { widths: spans.map(span => parseFloat(span.style.paddingInlineEnd)), breaks: spans.map(span => span.previousSibling?.classList?.contains('tab-break') ?? false), after,
+          bar: line && line[0], barIsWhole: !bar || Math.abs(size(bar.getBoundingClientRect()) - size(p.getBoundingClientRect())) < 1, text: p.textContent }
+      })
+    }, { source, css, one, direction, modes, scale })
+    const [level, ...turned] = shown, near = (a, b, by = 0.6) => Math.abs(a - b) <= by
+    const title = `${name}, ${direction}, zoom ${scale}`
+    one.at?.forEach((at, i) => {
+      if (at[0] === 'd' && direction === 'rtl') return      // the digits run left to right: the point is not where the text before it ends
+      const { start, end, point } = level.after[i], want = Number(at.slice(1)), is = { s: start, e: end, c: (start + end) / 2, d: point }[at[0]]
+      check(near(is, want), `${title}: the text after tab ${i + 1} at ${is?.toFixed(1)}, wanted ${at}`)
+    })
+    if (one.bar) check(near(level.bar, one.bar), `${title}: the bar at ${level.bar}`)
+    turned.forEach((one, i) => {
+      const what = `${title}, ${modes[i + 1]}`
+      check(one.widths.length > 0 && one.widths.every((width, k) => near(width, level.widths[k])), `${what}: tabs ${one.widths} wide, level ${level.widths}`)
+      check(String(one.breaks) === String(level.breaks), `${what}: line breaks ${one.breaks}, level ${level.breaks}`)
+      check(one.after.every((text, k) => near(text.start, level.after[k].start) && near(text.end, level.after[k].end)), `${what}: text at ${JSON.stringify(one.after)}, level ${JSON.stringify(level.after)}`)
+      check(one.text === level.text && one.barIsWhole && (level.bar === null ? one.bar === null : near(one.bar, level.bar)), `${what}: its bar or text differs (${one.bar}, level ${level.bar})`)
+    })
+  }
+} finally { await browser.close(); await server.close() }
+console.log(`${checks - failures} of ${checks} checks pass`)
+if (failures) process.exit(1)
