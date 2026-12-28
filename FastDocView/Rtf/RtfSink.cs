@@ -116,6 +116,11 @@ internal sealed class RtfShapePlacement
     public bool IsPageRelative;
     /// <summary>posrelh 3: the horizontal offset is from the anchor character (RTF 1.9.1 shape property posrelh: 0 margin, 1 page, 2 column, 3 character).</summary>
     public bool IsCharacterRelative;
+    /// <summary>pctHoriz / pctVert (tenths of a percent, 0 = the size is \shpleft .. \shpbottom) and sizerelh / sizerelv (not given = the page).</summary>
+    /// <summary>txflTextFlow: the text runs down or up (MSOTXFL: 0 across, 4 across with turned East Asian letters).</summary>
+    public bool HasVerticalText;
+    private long WidthPercent, HeightPercent, WidthPercentOf = 1, HeightPercentOf = 1;
+    public FastDocView.Html.WordRelativeSize RelativeSize => FastDocView.Html.WordRelativeSize.FromOfficeArt(WidthPercent, HeightPercent, WidthPercentOf, HeightPercentOf);
     /// <summary>posh (0 = not given: placed at \shpleft).</summary>
     public int HorizontalPosition;
     /// <summary>posv (0 = not given: placed at \shptop; 1 top, 2 centre, 3 bottom, 4 inside, 5 outside).</summary>
@@ -182,6 +187,8 @@ internal sealed class RtfShapePlacement
     public string? WordArtText;
     /// <summary>gtextAlign (1 = centre when not given).</summary>
     public int WordArtAlign = 1;
+    /// <summary>gtextFShrinkFit, gtextFStretch: Word's trim and fitshape (<see cref="FastDocView.Html.WordTextEffectFit"/>); null = not given.</summary>
+    public bool? IsWordArtTrimmed, IsWordArtStretched;
     public string? WordArtFont;
     public double WordArtSizePt;
     public string? TextHtml;
@@ -273,6 +280,11 @@ internal sealed class RtfShapePlacement
         {
             case "posh": HorizontalPosition = (int)Math.Max(0, Math.Min(5, number)); break;
             case "posrelh": IsPageRelative = number == 1; IsCharacterRelative = number == 3; break;
+            case "txflTextFlow": HasVerticalText = number is 1 or 2 or 3 or 5; break;
+            case "pctHoriz": WidthPercent = number; break;
+            case "pctVert": HeightPercent = number; break;
+            case "sizerelh": WidthPercentOf = number; break;
+            case "sizerelv": HeightPercentOf = number; break;
             case "posv": VerticalPosition = (int)Math.Max(0, Math.Min(5, number)); break;
             case "posrelv": VerticalRelation = (int)Math.Max(0, Math.Min(3, number)); break;
             case "dxWrapDistLeft": WrapLeft = number; break;
@@ -317,6 +329,8 @@ internal sealed class RtfShapePlacement
             case "fillType": FillType = clamped; break;
             case "fGtext": IsTextEffect = number != 0; break;
             case "gtextAlign": WordArtAlign = clamped; break;
+            case "gtextFShrinkFit": IsWordArtTrimmed = number != 0; break;
+            case "gtextFStretch": IsWordArtStretched = number != 0; break;
             case "geoLeft": GeoLeft = clamped; break;
             case "geoTop": GeoTop = clamped; break;
             case "geoRight": GeoRight = clamped; break;

@@ -692,6 +692,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             _renderer.CurrentBlockIndex = blockIndex;
             _renderer.ColumnWidthPt = WordDocumentPageSetup.TextWidthPointsAt(Sections, blockIndex);
             _renderer.ColumnLeftPt = WordDocumentPageSetup.ColumnLeftPointsAt(Sections, blockIndex);
+            _renderer.PageBox = WordDocumentPageSetup.ColumnPageBoxAt(Sections, blockIndex);
             _renderer.RootOpenTag ??= _blocks.RootOpenTag;
             _renderer.Pictures ??= ReadPicture;
             _renderer.Charts ??= ReadChart;
@@ -702,9 +703,9 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             fields.UsedIncompleteIndex = false;
             fields.BeginBlock(blockIndex, element, _blocks.FieldStateOf(blockIndex));
             (string html, IReadOnlyList<WordDocumentNoteHtml> notes) = _renderer.Render(element, _blocks.ListLabelOf(blockIndex), _blocks.ListLevelOf(blockIndex), _blocks.ListLabelLayoutOf(blockIndex),
-                                                                                       _blocks.NoteReferencesInBlocks(blockIndex, blockIndex), null);
+                                                                                       _blocks.NoteReferencesInBlocks(blockIndex, blockIndex));
             fields.EndBlock();
-            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), html, notes, _renderer.LastBlockIsProvisional || fields.UsedIncompleteIndex));
+            result.Add(new WordDocumentBlockHtml(blockIndex, _blocks.BlockKindOf(blockIndex), WordWholeWords.Mark(html, WordDocumentPageSetup.OneColumnWidthPointsAt(Sections, blockIndex), _styles.DefaultParagraph.Formatting.RunFormatting), notes, _renderer.LastBlockIsProvisional || fields.UsedIncompleteIndex));
         }
         return result;
     }
@@ -1165,17 +1166,17 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         WordDocumentSection section = Sections.FirstOrDefault(candidate => IsStoryOf(candidate.Headers, id));
         renderer.ColumnWidthPt = (section.TextWidthTwips > 0 ? section.TextWidthTwips : WordDocumentPageSetup.DefaultTextWidthTwips) / 20.0;
         renderer.ColumnLeftPt = section.ColumnLeftTwips >= 0 ? section.ColumnLeftTwips / 20.0 : -1;
+        renderer.PageBox = Html.WordPageBox.Of(section);
         renderer.CurrentBlockIndex = -1;
         var html = new System.Text.StringBuilder();
-        string? previousStyle = null;
         foreach (XElement child in story.Elements())
         {
             renderer.ResetProvisional();
-            (string blockHtml, _) = renderer.Render(child, null, -1, "", ReadOnlySpan<OdtNoteReference>.Empty, previousStyle);
+            (string blockHtml, _) = renderer.Render(child, null, -1, "", ReadOnlySpan<OdtNoteReference>.Empty);
             html.Append(blockHtml);
-            previousStyle = OdtBlockHtmlRenderer.StyleKeyOf(child);
         }
-        return html.ToString();
+        // (the whole story is one formatting context: an object of one paragraph stands beside the next one's text too)
+        return WordWholeWords.Mark(html.ToString(), renderer.ColumnWidthPt, _styles.DefaultParagraph.Formatting.RunFormatting);
     }
 
     private static bool IsStoryOf(WordDocumentHeaderFooterSet set, int id)

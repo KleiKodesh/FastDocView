@@ -75,6 +75,9 @@ public sealed partial class DocxWindowedDocument
         return new DocxFindTexts(texts.ToArray(), marks.ToArray(), edges.ToArray(), reachedEnd ? -1 : next, reachedEnd);
     }
 
+    /// <summary>For tests: how many blocks a find asked the index about, their bytes not telling where they are.</summary>
+    internal static int AskedOfIndexForTest;
+
     /// <summary>The raw bytes of the next blocks up to <paramref name="end"/> (one lock, one read), where each block is in them, and their kinds; 0: none left.</summary>
     /// <param name="bytes">The caller's buffer, written over when it is long enough: nobody may be reading the batch before in it.</param>
     private int ReadFindBatch(int next, int end, bool fromIndex, ref byte[] bytes, out List<(int blockIndex, int start, int length)> blocks, out WordDocumentBlockKind[] kinds)
@@ -113,6 +116,7 @@ public sealed partial class DocxWindowedDocument
                 (bytes, blocks) = _blockReader.ReadBlockBytes(next, count);
                 kinds = new WordDocumentBlockKind[blocks.Count];
                 for (int i = 0; i < kinds.Length; i++) kinds[i] = _blocks.BlockKindOf(blocks[i].blockIndex);
+                Interlocked.Add(ref AskedOfIndexForTest, count);
             }
             finally
             {

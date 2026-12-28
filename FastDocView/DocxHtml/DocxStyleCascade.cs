@@ -332,7 +332,7 @@ public sealed class DocxStyleCascade
         if (numberingParagraphProperties is not null) ApplyNumberingLevel(formatting, styleId, numberingParagraphProperties, directParagraphProperties);
         ApplyParagraphProperties(formatting, directParagraphProperties, _theme);
         ResolveToggles(formatting.RunFormatting);
-        formatting.StyleKey = styleId ?? _defaultParagraphStyleId ?? "";
+        formatting.StyleKey = StyleKeyOf(styleId);
         return formatting;
     }
 
@@ -344,9 +344,10 @@ public sealed class DocxStyleCascade
     /// ParaWidows / ParaOrphans 2 or 0 (DomainMapper.cxx:1817-1825, 2075-2081). Widow control is on unless a layer turns it
     /// off: LibreOffice's Word import gives the document defaults widows / orphans 2 (StyleSheetTable.cxx:2138-2141).
     /// The style part is cached per (table style, conditions, paragraph style).
+    /// <paramref name="isAfterEnter"/>: as the paragraph an Enter here makes has them, without what this one says itself (DocxParagraphEditor.Split).
     /// </summary>
     public DocxParagraphPagination ResolvePagination(string? styleId, XElement? directParagraphProperties, string? tableStyleId = null,
-                                                     DocxTableConditions tableConditions = DocxTableConditions.None, XElement? numberingParagraphProperties = null)
+                                                     DocxTableConditions tableConditions = DocxTableConditions.None, XElement? numberingParagraphProperties = null, bool isAfterEnter = false)
     {
         string paragraphStyle = styleId ?? _defaultParagraphStyleId ?? "";
         string key = tableStyleId is null ? paragraphStyle
@@ -359,16 +360,19 @@ public sealed class DocxStyleCascade
             foreach (XElement style in StyleChain(paragraphStyle.Length > 0 ? paragraphStyle : null)) flags = ApplyPagination(flags, style.Element(W + "pPr"));
             _resolvedPaginations[key] = flags;
         }
-        return ApplyPagination(ApplyPagination(flags, numberingParagraphProperties), directParagraphProperties);
+        return ApplyPagination(ApplyPagination(flags, numberingParagraphProperties), directParagraphProperties, isAfterEnter);
     }
 
-    private static DocxParagraphPagination ApplyPagination(DocxParagraphPagination flags, XElement? pPr)
+    private static DocxParagraphPagination ApplyPagination(DocxParagraphPagination flags, XElement? pPr, bool isAfterEnter = false)
     {
         if (pPr is null) return flags;
         static DocxParagraphPagination Set(DocxParagraphPagination flags, DocxParagraphPagination flag, bool isOn) => isOn ? flags | flag : flags & ~flag;
-        if (pPr.Element(W + "keepNext") is { } keepNext) flags = Set(flags, DocxParagraphPagination.KeepNext, IsOn(keepNext.Attribute(W + "val")));
-        if (pPr.Element(W + "keepLines") is { } keepLines) flags = Set(flags, DocxParagraphPagination.KeepLines, IsOn(keepLines.Attribute(W + "val")));
-        if (pPr.Element(W + "pageBreakBefore") is { } pageBreak) flags = Set(flags, DocxParagraphPagination.PageBreakBefore, IsOn(pageBreak.Attribute(W + "val")));
+        if (!isAfterEnter)
+        {
+            if (pPr.Element(W + "keepNext") is { } keepNext) flags = Set(flags, DocxParagraphPagination.KeepNext, IsOn(keepNext.Attribute(W + "val")));
+            if (pPr.Element(W + "keepLines") is { } keepLines) flags = Set(flags, DocxParagraphPagination.KeepLines, IsOn(keepLines.Attribute(W + "val")));
+            if (pPr.Element(W + "pageBreakBefore") is { } pageBreak) flags = Set(flags, DocxParagraphPagination.PageBreakBefore, IsOn(pageBreak.Attribute(W + "val")));
+        }
         if (pPr.Element(W + "widowControl") is { } widowControl) flags = Set(flags, DocxParagraphPagination.WidowControlOff, !IsOn(widowControl.Attribute(W + "val")));
         return flags;
     }
@@ -383,6 +387,18 @@ public sealed class DocxStyleCascade
         if ((flags & DocxParagraphPagination.WidowControlOff) != 0) attributes.Add("data-widow-control=\"0\"");
         if ((flags & DocxParagraphPagination.PageBreakBefore) != 0) attributes.Add("data-page-break-before");
         return string.Join(" ", attributes);
+    }
+
+    /// <summary>
+    /// The paragraph style that goes on after an empty rest of a paragraph of <paramref name="styleId"/> (null: the default style; w:next, ECMA-376 Part 1 §17.7.4.10), or null when it is
+    /// the same one. The styles it is based on do not hand theirs down.
+    /// </summary>
+    public string? NextStyleOf(string? styleId)
+    {
+        styleId ??= _defaultParagraphStyleId;
+        if (styleId is null || !TryGetStyle(styleId, out XElement style) || StyleTypeOf(styleId) != "paragraph") return null;
+        string? next = (string?)style.Element(W + "next")?.Attribute(W + "val");
+        return next is null || next == styleId || StyleTypeOf(next) != "paragraph" ? null : next;
     }
 
     /// <summary>The row properties (w:trPr) a table style gives a row: its whole-table part, then the applying conditional parts.</summary>
@@ -520,6 +536,9 @@ public sealed class DocxStyleCascade
         return built;
     }
 
+    /// <summary>What <see cref="WordParagraphFormatting.StyleKey"/> is for a paragraph of this style: one that names none has the default style.</summary>
+    public string StyleKeyOf(string? styleId) => styleId ?? _defaultParagraphStyleId ?? "";
+
     /// <summary>Whether the paragraph style or a style it is based on has w:framePr (a drop cap can come from a style).</summary>
     public bool HasDropCapStyle(string? styleId) => ResolveParagraphStyle(styleId).DropCapLines > 0;
 
@@ -607,7 +626,9 @@ public sealed class DocxStyleCascade
                 formatting.DropCapDistanceTwips = Math.Max(0, TwipsAttribute(frame, "hSpace") ?? 0);
             }
             else formatting.DropCapLines = 0;                  // a framePr without a drop cap replaces an inherited one
+            formatting.Frame = formatting.DropCapLines > 0 ? null : FrameOf(frame, formatting.Frame);
         }
+        if (pPr.Element(W + "textDirection") is { } textDirection) formatting.FrameTextDirection = (string?)textDirection.Attribute(W + "val");
         // w:suppressAutoHyphens (§17.3.1.34): LibreOffice DomainMapper.cxx LN_CT_PPrBase_suppressAutoHyphens → ParaIsHyphenation = !val.
         if (pPr.Element(W + "suppressAutoHyphens") is { } suppressHyphens) formatting.IsAutoHyphenationSuppressed = IsOn(suppressHyphens.Attribute(W + "val"));
         if (pPr.Element(W + "contextualSpacing") is { } contextual) formatting.IsContextualSpacing = IsOn(contextual.Attribute(W + "val"));
@@ -638,6 +659,30 @@ public sealed class DocxStyleCascade
         }
         // pPr/rPr formats the paragraph mark only (§17.3.1.29), not the paragraph's runs: the renderer uses it for the list
         // label and the height of an empty paragraph (DocxBlockHtmlRenderer.RenderParagraph).
+    }
+
+    /// <summary>
+    /// A w:framePr over the one of the styles below it: what it does not say comes from them (LibreOffice DomainMapper_Impl.cxx MakeFrameProperties). A place and an
+    /// alignment on one axis are one value: the layer above that gives either replaces both.
+    /// </summary>
+    private static Html.WordParagraphFrame FrameOf(XElement frame, Html.WordParagraphFrame? below)
+    {
+        below ??= new();
+        string? Text(string name) => (string?)frame.Attribute(W + name);
+        // 0x8000 and more is no place (DomainMapper.cxx LN_CT_FramePr_x)
+        int? Place(string name) => TwipsAttribute(frame, name) is { } twips ? twips >= 0x8000 ? 0 : twips : null;
+        bool placesX = Text("x") is not null || Text("xAlign") is not null, placesY = Text("y") is not null || Text("yAlign") is not null;
+        return new()
+        {
+            Width = Math.Max(0, TwipsAttribute(frame, "w") ?? below.Width),
+            Height = Math.Max(0, TwipsAttribute(frame, "h") ?? below.Height),
+            IsHeightExact = Text("hRule") is { } rule ? rule == "exact" : below.IsHeightExact,
+            X = placesX ? Place("x") : below.X, AlignX = placesX ? Text("xAlign") : below.AlignX,
+            Y = placesY ? Place("y") : below.Y, AlignY = placesY ? Text("yAlign") : below.AlignY,
+            OriginX = Text("hAnchor") ?? below.OriginX, OriginY = Text("vAnchor") ?? below.OriginY,
+            Wrap = Text("wrap") ?? below.Wrap,
+            SpaceX = Math.Max(0, TwipsAttribute(frame, "hSpace") ?? below.SpaceX), SpaceY = Math.Max(0, TwipsAttribute(frame, "vSpace") ?? below.SpaceY),
+        };
     }
 
     /// <param name="layer">Where <paramref name="rPr"/> sits in the style hierarchy: toggle properties combine per layer (<see cref="WordToggleLayers"/>);
@@ -719,6 +764,9 @@ public sealed class DocxStyleCascade
                 // hidden behind the letters and the bevel only shades their face, so the plain letters in the run colour are the nearest CSS.
                 case "caps": formatting.Toggles.Set(layer, WordToggleProperty.Caps, IsOn(property.Attribute(W + "val"))); break;
                 case "spacing": formatting.CharacterSpacingTwips = TwipsAttribute(property, "val") ?? formatting.CharacterSpacingTwips; break;
+                // a character style's counts for nothing: Word 16 draws and saves such a run as one without it (word-digits-in-hebrew-probe.ps1, ask-character-style-drawn);
+                // LibreOffice reads none at all (DomainMapper.cxx LN_EG_RPrBase_rtl), it goes by the letters
+                case "rtl" when layer == WordStyleLayer.CharacterStyle: break;
                 case "rtl": formatting.IsRightToLeft = IsOn(property.Attribute(W + "val")); break;
                 // w:cs (§17.3.2.7): use the complex-script properties for this run's text whatever its characters (Word 16: like w:rtl, without the direction).
                 case "cs": formatting.IsComplexScript = IsOn(property.Attribute(W + "val")); break;

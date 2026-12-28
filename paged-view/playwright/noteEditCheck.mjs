@@ -11,8 +11,8 @@ const folder = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const vite = await createServer({ configFile: path.join(folder, 'demo/vite.config.ts'), logLevel: 'error' })
 await vite.listen()
 const base = vite.resolvedUrls.local[0], source = `/@fs/${path.join(folder, 'src/index.ts').replaceAll('\\', '/').replace(/^\//, '')}`
-const channel = process.env.PAGED_VIEW_BROWSER ?? 'msedge'
-const browser = await chromium.launch(channel.includes('/') ? { executablePath: channel, args: ['--no-sandbox'] } : { channel })
+const channel = process.env.PAGED_VIEW_BROWSER
+const browser = await chromium.launch(channel ? { executablePath: channel, args: ['--no-sandbox'] } : {})
 let failures = 0
 for (const [noteLines, paragraphLines] of [[60, 300], [90, 400]]) {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })

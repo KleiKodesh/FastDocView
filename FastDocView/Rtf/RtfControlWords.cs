@@ -46,7 +46,7 @@ internal enum RtfWord : ushort
     // ── paragraph ──
     ParagraphDefault, AlignLeft, AlignRight, AlignCenter, AlignJustify, AlignDistribute,
     LeftIndent, RightIndent, StartIndent, EndIndent, FirstLineIndent, SpaceBefore, SpaceAfter, LineSpacing, LineSpacingMultiple,
-    RightToLeftParagraph, LeftToRightParagraph, InTable, NestingLevel, PageBreakBefore, KeepTogether, KeepWithNext, WidowControl, NoWidowControl, DropCapLines, DropCapType, FrameHorizontalDistance, ParagraphHyphenation,
+    RightToLeftParagraph, LeftToRightParagraph, InTable, NestingLevel, PageBreakBefore, KeepTogether, KeepWithNext, WidowControl, NoWidowControl, DropCapLines, DropCapType, FrameDistance, FrameHorizontalDistance, FrameVerticalDistance, FrameX, FrameY, FrameWidth, FrameHeight, FrameFlag, ParagraphHyphenation,
     TabPosition, TabBar, TabRight, TabCenter, TabDecimal, TabLeaderDot, TabLeaderMiddleDot, TabLeaderHyphen, TabLeaderUnderline, TabLeaderThick, TabLeaderEqual, DefaultTab,
     // ── table row ──
     RowDefault, CellBoundary, CellShading, RightToLeftRow, LeftToRightRow, RowLeft, RowHeight, RowAlignLeft, RowAlignCenter, RowAlignRight,
@@ -199,7 +199,15 @@ internal static class RtfControlWords
         // pagination (LibreOffice rtfdispatchflag.cxx:513-531 KEEP / KEEPN / PAGEBB, :636-641 WIDCTLPAR / NOWIDCTLPAR, :850-860 TRKEEP / TRHDR)
         ("keep", RtfWord.KeepTogether), ("keepn", RtfWord.KeepWithNext), ("widctlpar", RtfWord.WidowControl), ("nowidctlpar", RtfWord.NoWidowControl),
         ("trkeep", RtfWord.RowKeepTogether), ("trhdr", RtfWord.RowHeader),
-        ("pagebb", RtfWord.PageBreakBefore), ("dropcapli", RtfWord.DropCapLines), ("dropcapt", RtfWord.DropCapType), ("dxfrtext", RtfWord.FrameHorizontalDistance), ("dfrmtxtx", RtfWord.FrameHorizontalDistance), ("hyphpar", RtfWord.ParagraphHyphenation), ("lang", RtfWord.Language),
+        ("pagebb", RtfWord.PageBreakBefore), ("dropcapli", RtfWord.DropCapLines), ("dropcapt", RtfWord.DropCapType), ("dxfrtext", RtfWord.FrameDistance), ("dfrmtxtx", RtfWord.FrameHorizontalDistance), ("dfrmtxty", RtfWord.FrameVerticalDistance),
+        // frames (rtfdispatchvalue.cxx:360-396, rtfdispatchflag.cxx:977-1046, 1256-1279; \posnegx / \posnegy, which it leaves out, as Word writes them)
+        ("posx", RtfWord.FrameX), ("posnegx", RtfWord.FrameX), ("posy", RtfWord.FrameY), ("posnegy", RtfWord.FrameY), ("absw", RtfWord.FrameWidth), ("absh", RtfWord.FrameHeight),
+        ("phmrg", RtfWord.FrameFlag), ("phpg", RtfWord.FrameFlag), ("phcol", RtfWord.FrameFlag), ("pvmrg", RtfWord.FrameFlag), ("pvpg", RtfWord.FrameFlag), ("pvpara", RtfWord.FrameFlag),
+        ("posxl", RtfWord.FrameFlag), ("posxc", RtfWord.FrameFlag), ("posxr", RtfWord.FrameFlag), ("posxi", RtfWord.FrameFlag), ("posxo", RtfWord.FrameFlag),
+        ("posyt", RtfWord.FrameFlag), ("posyc", RtfWord.FrameFlag), ("posyb", RtfWord.FrameFlag), ("posyin", RtfWord.FrameFlag), ("posyout", RtfWord.FrameFlag), ("posyil", RtfWord.FrameFlag),
+        ("nowrap", RtfWord.FrameFlag), ("overlay", RtfWord.FrameFlag), ("wraparound", RtfWord.FrameFlag), ("wrapthrough", RtfWord.FrameFlag), ("wraptight", RtfWord.FrameFlag), ("wrapdefault", RtfWord.FrameFlag),
+        ("frmtxlrtb", RtfWord.FrameFlag), ("frmtxlrtbv", RtfWord.FrameFlag), ("frmtxtbrl", RtfWord.FrameFlag), ("frmtxtbrlv", RtfWord.FrameFlag), ("frmtxbtlr", RtfWord.FrameFlag),
+        ("hyphpar", RtfWord.ParagraphHyphenation), ("lang", RtfWord.Language),
         ("trowd", RtfWord.RowDefault), ("cellx", RtfWord.CellBoundary), ("clcbpat", RtfWord.CellShading), ("rtlrow", RtfWord.RightToLeftRow), ("ltrrow", RtfWord.LeftToRightRow),
         ("trleft", RtfWord.RowLeft), ("trrh", RtfWord.RowHeight), ("trql", RtfWord.RowAlignLeft), ("trqc", RtfWord.RowAlignCenter), ("trqr", RtfWord.RowAlignRight),
         // cell merges, vertical alignment, shading percentage (LibreOffice rtfdispatchflag.cxx:804-845 CLMGF / CLMRG / CLVMGF / CLVMRG / CLVERTAL*,

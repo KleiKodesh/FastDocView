@@ -25,6 +25,7 @@ export function withEndnotes(source: PagedDocumentSource, endnotes: PagedEndnote
     get footnoteBodyMinimum() { return source.footnoteBodyMinimum },
     get weights() { return source.weights },
     get weightPast() { return noteCount() > 0 ? ENDNOTE_WEIGHT : source.weightPast },
+    weighedBlockCount: bodyCount,
     knownBlockCount: () => bodyCount() + noteCount(),
     isIndexComplete: () => source.isIndexComplete(),
     // blocks past it have no final section yet: the layout stops there (without it a page could take the columns of the section before)

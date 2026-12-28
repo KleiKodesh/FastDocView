@@ -58,6 +58,8 @@ public static class OdtShapesFidelityTest
         "<text:p><draw:g text:anchor-type=\"paragraph\">"
             + "<draw:rect draw:style-name=\"ShapeNone\" svg:x=\"0.5in\" svg:y=\"0in\" svg:width=\"1in\" svg:height=\"0.5in\"><text:p>groupone</text:p></draw:rect>"
             + "<draw:ellipse draw:style-name=\"ShapeRed\" svg:x=\"1in\" svg:y=\"0.25in\" svg:width=\"1in\" svg:height=\"0.5in\"/></draw:g></text:p>",
+        // 12 fo:min-width: as wide as its text
+        "<text:p><draw:frame draw:style-name=\"BoxPlain\" text:anchor-type=\"paragraph\"><draw:text-box fo:min-height=\"0.1in\" fo:min-width=\"0.1in\"><text:p>widebox</text:p></draw:text-box></draw:frame>beside</text:p>",
     ];
 
     public static void Run()
@@ -91,6 +93,7 @@ public static class OdtShapesFidelityTest
     private static void CheckHandWritten(string path)
     {
         List<string> html = Render(path);
+        TestReport.Check(html[12].Contains("width:fit-content;max-width:100%;min-width:7.2pt;min-height:7.2pt;"), "fo:min-width: the box is as wide as its text (LibreOffice lcl_CalcAutoWidth)");
         TestReport.Check(html.Count == Body.Length, $"one block per paragraph ({html.Count})");
         string box = html[0];
         TestReport.Check(box.Contains("<span class=\"text-box\" style=\"box-sizing:border-box;overflow-wrap:break-word;width:108pt;min-height:36pt;float:left;margin:0pt 18pt 7.2pt 0pt;padding:7.2pt 7.2pt 7.2pt 7.2pt;border:2.15pt solid #008000;background:#ffff00;\">"),

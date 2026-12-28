@@ -74,7 +74,7 @@ internal static class WordLastLineHtml
     }
 
     // (what draws nothing but has a place in the text, DocxBlockHtmlRenderer.PlaceElement, keeps its mark: that has no line of its own)
-    private const string PlaceOpen = "<" + DocxHtml.DocxBlockHtmlRenderer.PlaceElement + ">", PlaceClose = "</" + DocxHtml.DocxBlockHtmlRenderer.PlaceElement + ">", Place = PlaceOpen + PlaceClose;
+    internal const string PlaceOpen = "<" + DocxHtml.DocxBlockHtmlRenderer.PlaceElement + ">", PlaceClose = "</" + DocxHtml.DocxBlockHtmlRenderer.PlaceElement + ">", Place = PlaceOpen + PlaceClose;
     private static readonly Regex EmptyRun = new($"<span style=\"[^\"]*\">(?<places>(?:{Place})*)</span>", RegexOptions.Compiled);
     private static readonly Regex EmptyPlace = new($"<span style=\"[^\"]*\" {DocxHtml.DocxBlockHtmlRenderer.PlaceAttribute}>(?:{Place})*</span>|{PlaceOpen}(?:{Place})+{PlaceClose}", RegexOptions.Compiled);
 

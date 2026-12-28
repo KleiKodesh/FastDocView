@@ -22,8 +22,8 @@ const rounds = option('--rounds', 40), firstSeed = option('--seed', 1)
 mkdirSync(out, { recursive: true })
 const vite = await createServer({ configFile: path.join(here, '../demo/vite.config.ts'), logLevel: 'error' })
 await vite.listen()
-const channel = process.env.PAGED_VIEW_BROWSER ?? 'msedge'
-const browser = await chromium.launch(channel.includes('/') ? { executablePath: channel, args: ['--no-sandbox', '--headless=new'] } : { channel })
+const channel = process.env.PAGED_VIEW_BROWSER
+const browser = await chromium.launch(channel ? { executablePath: channel, args: ['--no-sandbox', '--headless=new'] } : {})
 try {
   const page = await browser.newPage({ viewport: { width: 900, height: 1200 } })
   page.on('pageerror', error => { console.log('page error', error.message); process.exitCode = 1 })

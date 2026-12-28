@@ -85,6 +85,9 @@ public sealed class WordParagraphFormatting
     /// <summary>Whether the line height is a multiple of the text's single line (auto spacing, or none given: Word's single line).</summary>
     public bool HasAutoLineHeight => LineSpacingTwipsOrAuto <= 0 || IsLineSpacingAuto;
 
+    /// <summary>Whether each line is as high as the spacing says, whatever stands in it.</summary>
+    public bool HasExactLines => !HasAutoLineHeight && IsLineSpacingExact;
+
     /// <summary>That multiple: w:line / 240 for auto spacing, 1 when none is given.</summary>
     public double AutoLineMultiple => LineSpacingTwipsOrAuto <= 0 ? 1 : LineSpacingTwipsOrAuto / 240.0;
 
@@ -135,6 +138,23 @@ public sealed class WordParagraphFormatting
     /// </summary>
     public bool AreTabStopsRelativeToIndent;
     public string? StyleKey;                // what "same style" means for contextual spacing
+    /// <summary>Resolved by the renderer, for a paragraph with contextual spacing (<see cref="ResolveContextualSpacing"/>): its space before / after counts for nothing.</summary>
+    public bool DropsSpaceBefore, DropsSpaceAfter;
+
+    /// <summary>
+    /// Contextual spacing: a paragraph with the setting has no space of its own on a side where a paragraph of its style stands; what the other one has there
+    /// is that one's to drop, and nothing is taken back. LibreOffice does the same: flowfrm.cxx <c>SwFlowFrame::CalcUpperSpace</c>, frmtool.cxx
+    /// <c>GetSpacingValuesOfFrame</c>. Where the document adds two spaces up (PARA_SPACE_MAX there) the space before goes only when the paragraph above has the
+    /// setting too (<c>CalcUpperSpace</c>: "FIXME: apply bHalfContextualSpacing"; Word drops it: NOTES.md).
+    /// </summary>
+    /// <param name="isSameStyleAbove">A paragraph of this one's style stands right above, <paramref name="isSameStyleBelow"/> right below.</param>
+    /// <param name="isAboveContextual">Whether that one above has the setting too; asked only where spaces are added up.</param>
+    /// <param name="usesLargerSpacing"><see cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/>.</param>
+    public void ResolveContextualSpacing(bool isSameStyleAbove, bool isSameStyleBelow, bool usesLargerSpacing, Func<bool> isAboveContextual)
+    {
+        DropsSpaceBefore = isSameStyleAbove && (usesLargerSpacing || isAboveContextual());
+        DropsSpaceAfter = isSameStyleBelow;
+    }
     public string? BorderTopCss;            // CSS border values ("1pt solid #000"), null = none
     public string? BorderBottomCss;
     public string? BorderBetweenCss;        // w:pBdr/w:between: drawn between paragraphs of one border group
@@ -161,6 +181,17 @@ public sealed class WordParagraphFormatting
     /// on the text paragraph itself (its first <see cref="DropCapCharacterCount"/> characters).
     /// </summary>
     public int DropCapLines;
+    /// <summary>The frame the paragraph stands in, null when it is in the text (a drop cap is told above).</summary>
+    public Html.WordParagraphFrame? Frame;
+
+    /// <summary>How the text of the paragraph's frame runs, a w:textDirection name (tbRl, btLr ...); without a frame it says nothing (Word, v-no-frame of scripts/make-frame-cases.py).</summary>
+    public string? FrameTextDirection;
+
+    /// <summary>Set by the renderer for a framed paragraph of the body, not of a header, a table or a text box.</summary>
+    public Html.WordParagraphFrame? BodyFrame;
+    /// <summary>The paragraph above or below stands in the same frame.</summary>
+    public bool SharesFrame;
+    public double BodyFrameTextLeftPt;
     /// <summary>The initial sits in the margin, not in the text (.docx dropCap="margin", .doc fdct 2, RTF \dropcapt2).</summary>
     public bool IsDropCapInMargin;
     /// <summary>The gap between the initial and the text, twips (.docx hSpace, .doc sprmPDxaFromText, ODT style:distance).</summary>
@@ -186,12 +217,10 @@ public sealed class WordParagraphFormatting
         return clone;
     }
 
-    /// <param name="previousStyleKey">The style of the paragraph before; with contextual spacing on
-    /// and the same style, the space between the two collapses as Word does.</param>
-    public string ToCss(string? previousStyleKey = null)
+    public string ToCss()
     {
         var css = new StringBuilder();
-        bool isSpacingSuppressed = IsContextualSpacing && StyleKey is not null && StyleKey == previousStyleKey;
+        int spaceBefore = DropsSpaceBefore ? 0 : SpaceBeforeTwips, spaceAfter = DropsSpaceAfter ? 0 : SpaceAfterTwips;
         if (Alignment is { } alignment)
             css.Append("text-align:").Append(alignment switch
             {
@@ -202,16 +231,18 @@ public sealed class WordParagraphFormatting
             }).Append(';');
         // Word's "left"/"right" indent are start/end in a bidi paragraph; CSS logical properties match.
         // A physical left indent is the end side of a bidi paragraph (LibreOffice ww8par6.cxx Read_LR swaps them the same way).
-        if (LeftIndentTwips != 0) css.Append(IsLeftIndentPhysical && IsRightToLeft ? "margin-inline-end:" : "margin-inline-start:").Append(TwipsToPt(LeftIndentTwips)).Append("pt;");
-        if (RightIndentTwips != 0) css.Append(IsRightIndentPhysical && IsRightToLeft ? "margin-inline-start:" : "margin-inline-end:").Append(TwipsToPt(RightIndentTwips)).Append("pt;");
+        int startIndent = StartIndentTwips, endIndent = LeftIndentTwips + RightIndentTwips - startIndent;
+        if (BodyFrame?.BodyCss(SharesFrame, (IsRightToLeft ? endIndent : startIndent) / 20.0, (IsRightToLeft ? startIndent : endIndent) / 20.0, BodyFrameTextLeftPt) is { } frame) css.Append(frame);
+        else
+        {
+            if (LeftIndentTwips != 0) css.Append(IsLeftIndentPhysical && IsRightToLeft ? "margin-inline-end:" : "margin-inline-start:").Append(TwipsToPt(LeftIndentTwips)).Append("pt;");
+            if (RightIndentTwips != 0) css.Append(IsRightIndentPhysical && IsRightToLeft ? "margin-inline-start:" : "margin-inline-end:").Append(TwipsToPt(RightIndentTwips)).Append("pt;");
+        }
         if (FirstLineIndentTwips != 0) css.Append("text-indent:").Append(TwipsToPt(FirstLineIndentTwips)).Append("pt;");
-        // Contextual spacing: the previous same-style paragraph's space-after is cancelled by an
-        // equal negative top margin (sums to zero whether or not the margins collapse).
         // Inside a border group the spacing between the paragraphs is inside the box (padding), so the side borders run on. One past Word's limits
         // ends the page there (space-contextual.docx) and is a margin: a browser does not end a page inside a box's padding.
-        if (isSpacingSuppressed) { if (SpaceAfterTwips != 0) css.Append("margin-top:").Append(IsCapped(SpaceAfterTwips) ? $"calc(-1 * {SpaceCss(SpaceAfterTwips)})" : "-" + SpaceCss(SpaceAfterTwips)).Append(';'); }
-        else if (SpaceBeforeTwips != 0 && (!IsBorderJoinedAbove || IsCapped(SpaceBeforeTwips))) css.Append("margin-top:").Append(SpaceCss(SpaceBeforeTwips)).Append(';');
-        if (SpaceAfterTwips != 0 && (!IsBorderJoinedBelow || IsCapped(SpaceAfterTwips))) css.Append("margin-bottom:").Append(SpaceCss(SpaceAfterTwips)).Append(';');
+        if (spaceBefore != 0 && (!IsBorderJoinedAbove || IsCapped(spaceBefore))) css.Append("margin-top:").Append(SpaceCss(spaceBefore)).Append(';');
+        if (spaceAfter != 0 && (!IsBorderJoinedBelow || IsCapped(spaceAfter))) css.Append("margin-bottom:").Append(SpaceCss(spaceAfter)).Append(';');
         if (ShadingHex is not null) css.Append("background-color:").Append(WordHtmlColor.Css(ShadingHex)).Append(';');
         if (FirstTabStopTwips > 0) css.Append("tab-size:").Append(TwipsToPt(FirstTabStopTwips)).Append("pt;");
         bool hasBorder = false;
@@ -229,8 +260,8 @@ public sealed class WordParagraphFormatting
             // a side without a line has no distance (Word's heading of hon-yosef.doc: a bottom border 4 pt from the text and none
             // above, Paragraph.Borders.DistanceFromTop 0 - its first line starts right after the spacing, word-pdf.yml paragraphInfo)
             static bool Drawn(string? line) => line is not (null or "none");
-            string paddingTop = IsBorderJoinedAbove ? (IsCapped(SpaceBeforeTwips) ? "0pt" : SpaceCss(SpaceBeforeTwips)) : Drawn(top) ? Space(BorderTopSpaceTwips, "1pt") : "0pt";
-            string paddingBottom = IsBorderJoinedBelow ? (IsCapped(SpaceAfterTwips) ? "0pt" : SpaceCss(SpaceAfterTwips)) : Drawn(bottom) ? Space(BorderBottomSpaceTwips, "1pt") : "0pt";
+            string paddingTop = IsBorderJoinedAbove ? (IsCapped(spaceBefore) ? "0pt" : SpaceCss(spaceBefore)) : Drawn(top) ? Space(BorderTopSpaceTwips, "1pt") : "0pt";
+            string paddingBottom = IsBorderJoinedBelow ? (IsCapped(spaceAfter) ? "0pt" : SpaceCss(spaceAfter)) : Drawn(bottom) ? Space(BorderBottomSpaceTwips, "1pt") : "0pt";
             string paddingLeft = Drawn(BorderLeftCss) ? Space(BorderLeftSpaceTwips, "4pt") : "0pt", paddingRight = Drawn(BorderRightCss) ? Space(BorderRightSpaceTwips, "4pt") : "0pt";
             if (paddingLeft == paddingRight) css.Append("padding:").Append(paddingTop).Append(' ').Append(paddingLeft).Append(' ').Append(paddingBottom).Append(';');
             else css.Append("padding-top:").Append(paddingTop).Append(";padding-bottom:").Append(paddingBottom)
