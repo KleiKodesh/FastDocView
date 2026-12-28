@@ -29,7 +29,7 @@ on:
 
 env:
   # the commit the golden files were recorded from (sides ["base"], in the Chromium of .github/actions/paged-chromium)
-  DEFAULT_BASE: 2ef6e7235c560560c4411b050a8581dfb21f4453
+  DEFAULT_BASE: 79b877d772e14b64a41a187e75cd4436b2df969e
   # seconds for one document: the longest took 90 on the runner (2026-12-26); one the golden files have whole and that is stopped here fails
   PAGED_GOLDEN_TIMEOUT: 600
 
