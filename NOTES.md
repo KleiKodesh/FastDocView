@@ -7464,6 +7464,26 @@ inserts up to 64 KB each), as VS Code's. Times and pauses are the same within wh
 opened, 0.68 after a Replace All, before and now).
 Test: `--piece-tree` (`RunFreedBuffers`: freed only once dropped; a step of the journal taken back; an undo that fails), `--undo-across-save`.
 
+**A key makes no buffer anew (2026-12-28).** Every edit makes a new block reader and table over the changed body (`DocxBlockXmlReader.OverLiveBody`), and each made its own buffers: the ring of 512 KB, two of 64 KB. With what it
+read again, about 750 KB a letter, most of it on the large object heap, whose every few keys were a full collection. It also read the span around the paragraph again, from the file where the text is the file's (64 to 192 KB
+inflated). VS Code's buffers stay with the model and an edit changes the pieces (pieceTreeBase.ts `insert`, `appendToNode`). Ours now: the new table takes the old one's buffers (`TakeBuffersOf`), and what the ring holds stays, moved
+by the change (`WordIndexByteRing.Follow`, `DocxPieceTree.ChangeSince`): only the new bytes are read. Several changes at once, or another tree: the buffers alone go over. Held: what one table held before, but that the buffer of the last
+read may be 512 KB, not 64. The work of a key: the span it stands in, scanned again (up to 192 KB in the test) from memory; the document's length has no part in it.
+
+| | before | now |
+| --- | --- | --- |
+| bytes of the body read by a letter, 1,000 / 50,000 paragraphs | 65,536 / 196,608 | 0 / 0 |
+| made by a key, KB, 1,000 / 5,000 / 50,000 / 200,000 paragraphs | 650 / - / 780 / - | 52 / 98 / 97 / 98 |
+| full collections in 10,000 keys, the book as opened / after a Replace All | 690 / 57 | 0 / 0 |
+| a letter, middle of all, ms (this Linux machine) | 0.83 / 0.68 | 0.45 / 0.39 |
+
+The longest letter there: 3 to 6 ms before as opened, and now one of about 60: one collection of the young objects in 10,000 keys, because .NET lets 251 MB gather first on this machine (by the size of the processor's cache). With 6 MB
+(`DOTNET_GCgen0size`) the longest is 2.3 to 2.7 ms. On Windows, with the app's settings: not measured.
+
+The first letter after a Replace All, 60 to 70 ms in `--typing-time`: 38 of the book's 303 list spans, whose items `\n+` took out, are read again once (`ReadListRunsBefore`). In the app the window drawn after the command asks for them
+first (`RenderBlocks`, 105 ms with them); the letter after it takes 2.2 ms.
+Test: `--typing-cost` (what is kept against the body itself over 300 edits, undos, redos and windows; the ring against plain bytes; the counts above).
+
 A look for a tag in an edit's blocks (`DocxPieceRun.IndexOf`) took a window of 64 KB each time, however few the blocks; now one of their size, from the pool. The book, `\n+`: undo 52 MB allocated before, 21 now, redo 55 and 25.
 
 What a find of all and a Replace All allocate, the same book, MB before / now: `\n+` to `x\n` 793-804 / 638-654, `(.)\n(.)` to `$1x\n$2` 926-938 / 775-789, a plain word 282-289 / 192-199. A batch's bytes are read into the buffer of

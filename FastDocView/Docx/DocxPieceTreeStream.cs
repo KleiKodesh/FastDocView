@@ -13,6 +13,10 @@ internal sealed class DocxPieceTreeStream(DocxPieceTree tree) : Stream
     private readonly long _length = tree.Length;
     private long _position;
 
+    /// <summary>The tree's version this is a view of.</summary>
+    internal long Version => _version;
+    internal bool IsOver(DocxPieceTree other) => ReferenceEquals(tree, other);
+
     public override bool CanRead => true;
     public override bool CanSeek => true;
     public override bool CanWrite => false;
