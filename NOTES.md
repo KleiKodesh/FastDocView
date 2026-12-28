@@ -5812,6 +5812,8 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   RTF GiveLabelItsLine): a zero-height inline box sits inside the strut. The stylesheet's `> br { line-height: normal }` guard
   for strut-less blocks no longer applies under a run span. LibreOffice: sw/source/core/text/itrform2.cxx:2317
   SwTextFormatter::CalcRealHeight, case SvxLineSpaceRule::Fix at :2366 (the line made the fixed height).
+- A list label too, also where the text is all in the paragraph's own face and size (2026-12-28; .docx and RTF, .doc did): a 7 pt bullet made each 12 pt line 0.8 pt higher (tdf81345.docx, five bullets
+  in a cell that fills its page: 8 pages, not 6; `WordParagraphFormatting.HasExactLines`).
 
 ## Auto line heights to 4 decimals; the "gap after the line" fit tried and not taken (2026-12-04)
 
