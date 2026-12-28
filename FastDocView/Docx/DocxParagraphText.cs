@@ -148,6 +148,9 @@ internal static class DocxParagraphText
     public static bool MayHoldUnplaced(ReadOnlySpan<byte> xml) =>
         xml.IndexOf("noteReference"u8) >= 0 || xml.IndexOf(":ins "u8) >= 0 || xml.IndexOf(":del "u8) >= 0 || xml.IndexOf(":move"u8) >= 0 || xml.IndexOf(":sdt"u8) >= 0;
 
+    /// <summary>It may hold a picture, a character with no place in its text either: the paragraph's end is behind one that comes last, not behind the last letter (DocxParagraphEditor.RunAtEnd).</summary>
+    public static bool MayHoldPicture(ReadOnlySpan<byte> xml) => xml.IndexOf("drawing"u8) >= 0 || xml.IndexOf("pict"u8) >= 0 || xml.IndexOf("object"u8) >= 0;
+
     /// <summary><inheritdoc cref="TryReplaceEach(byte[], ReadOnlySpan{DocxTextChange}, DocxDirectionCutter, DocxByteWriter, out int)"/> The paragraph as
     /// <see cref="TryReadChars"/> just read it (<paramref name="chars"/>, <paramref name="pieces"/>): its tags are not gone through again. Without a <paramref name="cutter"/> the directions are left to the caller.</summary>
     /// <param name="isLastPutIn">The last change is a text put in after the one character it takes, which is the paragraph's own: only what follows it is new text.</param>

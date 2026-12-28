@@ -864,7 +864,7 @@ public sealed partial class DocxWindowedDocument
         {
             if (inside.Text.Length == 0) return here.AsSpan(0, here.Length - 1).ToArray();
             // (a text put in at a link's end goes outside the link: DocxLinks.OutsideAt)
-            if (text.Length == 0 || bytes.IndexOf("hyperlink"u8) >= 0 || DocxParagraphText.MayHoldUnplaced(bytes) || here.Length > 1 && here[here.Length - 2].EndOffset == text.Length) return null;
+            if (text.Length == 0 || bytes.IndexOf("hyperlink"u8) >= 0 || DocxParagraphText.MayHoldUnplaced(bytes) || DocxParagraphText.MayHoldPicture(bytes) || here.Length > 1 && here[here.Length - 2].EndOffset == text.Length) return null;
             inside = inside with { Offset = text.Length - 1, Text = text[text.Length - 1] + inside.Text };
             isPutIn = true;
         }
@@ -1802,8 +1802,7 @@ public sealed partial class DocxWindowedDocument
         // what goes without a text of its own (DocxParagraphEditor.TrimmedForJoin), and the end of a section
         if (bytes.IndexOf("eference"u8) >= 0 || bytes.IndexOf("hyperlink"u8) >= 0 || bytes.IndexOf("fld"u8) >= 0 || bytes.IndexOf("sectPr"u8) >= 0) return null;
         if (DocxParagraphText.MayHoldUnplaced(bytes)) return null;
-        // the paragraph's end may be behind a picture, not behind its last letter (DocxParagraphEditor.RunAtEnd)
-        if (here[here.Count - 1].Text.Length > 0 && (bytes.IndexOf("drawing"u8) >= 0 || bytes.IndexOf("pict"u8) >= 0 || bytes.IndexOf("object"u8) >= 0)) return null;
+        if (here[here.Count - 1].Text.Length > 0 && DocxParagraphText.MayHoldPicture(bytes)) return null;
         PartReader reader = PartReader.Own;
         reader.Pieces.Clear();
         if (!DocxParagraphText.TryReadChars(paragraph, 0, paragraph.Length, ref reader.Chars, out int length, out _, reader.Pieces) || length <= 0) return null;
@@ -1905,8 +1904,8 @@ public sealed partial class DocxWindowedDocument
         const string Open = "<w:sdt><w:sdtContent>", Close = "</w:sdtContent></w:sdt>";
         int count = blocks.Count;
         DocxTextChange end = changes[changes.Length - 1];
-        // over the last one's end, and it ends a section: left (Paragraphs.Make; the ends between them: ReplaceInTable)
-        if (end.EndBlock == firstBlock + count && SectionBreakOf(blocks[count - 1]) is not null)
+        // over the last one's end (bookmarks may stand between it and the next), and it ends a section: left (Paragraphs.Make; the ends between them: ReplaceInTable)
+        if (end.EndBlock == firstBlock + count && SectionBreakOf(blocks.FindLast(block => !IsMarkupBlock(block))!) is not null)
         {
             leftOut.Add(end);
             return changes.Length == 1 ? blocks.ConvertAll(Encoding.UTF8.GetString) : ReplaceOverBlocks(blocks, changes.AsSpan(0, changes.Length - 1).ToArray(), firstBlock, leftOut, inText);
