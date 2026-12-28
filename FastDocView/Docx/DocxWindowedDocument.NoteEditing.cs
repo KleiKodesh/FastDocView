@@ -58,11 +58,20 @@ public sealed partial class DocxWindowedDocument
                     try
                     {
                         return HeaderRangeReplaced(noteXml, step.Paragraph, field.Offset, last, field.EndOffset, [stand.ToString()], DocxRangePlaces.Of(field),
-                            (made, _) => { for (int i = 0; i < made.Count; i++) made[i] = DocxNoteFields.WithFieldAt(made[i], stand, field.Code, field.Result); });
+                            (made, offset) =>
+                            {
+                                for (int i = 0; i < made.Count; i++) made[i] = DocxNoteFields.WithFieldAt(made[i], stand, field.Code, field.Result);
+                                DirectLinesLocked(made, offset, [""], field.TypedBefore);
+                            });
                     }
                     catch (ArgumentException exception) when (exception is not ArgumentOutOfRangeException) { throw new DocxEditRefusedException(exception.Message); }
                 }
-                try { return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, last, paragraphs => DocxNoteFields.WithField(paragraphs, field.Offset, replaces ? field.EndOffset : field.Offset, field.Code, field.Result, DocxRangePlaces.Of(field))); }
+                try { return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, last, paragraphs =>
+                    {
+                        List<string> made = [.. DocxNoteFields.WithField(paragraphs, field.Offset, replaces ? field.EndOffset : field.Offset, field.Code, field.Result, DocxRangePlaces.Of(field))];
+                        DirectLinesLocked(made, field.Offset, [""], field.TypedBefore);
+                        return made;
+                    }); }
                 catch (ArgumentException exception) when (exception is not ArgumentOutOfRangeException) { throw new DocxEditRefusedException(exception.Message); }
             }
             case DocxParagraphFormatRange format:

@@ -35,6 +35,7 @@ public static class DocxHeaderFooterEditTest
             RunCopied(big);
             RunLinked(big);
             RunFields(big);
+            RunDirections(big);
             RunBreaks(big);
             RunStylesBrought(big);
         }
@@ -353,6 +354,24 @@ public static class DocxHeaderFooterEditTest
             document.SaveEdits();
         }
         using (DocxWindowedDocument document = sample.Open()) TestReport.Check(Shown(document) == "a/a/a foot f/f/f | own/own/own foot f/f/f | a/a/a foot f/f/f | a/a/a foot f/f/f", "saved and read back");
+    }
+
+    /// <summary>What is typed in a header waits at its end for what comes behind it, and goes there with it, as in the body (<see cref="DocxTextDirectionTest"/>).</summary>
+    private static void RunDirections(bool big)
+    {
+        foreach ((string what, DocxParagraphEdit then, bool goesOver) in new (string, DocxParagraphEdit, bool)[]
+        {
+            ("nothing", new DocxParagraphFormatRange(0, 0, 4, new DocxRunFormat { Bold = true }), false), ("a letter", new DocxParagraphReplaceRange(12, 0, 12, ["x"]), true),
+            ("two lines pasted", new DocxParagraphReplaceRange(12, 0, 12, ["x", "y"]), true), ("a page number", new DocxInsertField(12, "PAGE", "1"), true),
+        })
+        {
+            using DocxWindowedDocument document = new Sample("directions", big).Open();
+            int at = 8;
+            foreach (char key in " של ") { document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [new DocxNoteStep(0, new DocxParagraphReplaceRange(at, 0, at, [key.ToString()]))])); at++; }
+            document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [new DocxNoteStep(0, then)]));
+            string first = System.Text.RegularExpressions.Regex.Match(document.PartTextForTest(Main)!, "<w:p[ >].*?</w:p>").Value;
+            TestReport.Check(first.Contains(">של </w:t>") == !goesOver && first.Contains(">של<") == goesOver, $"big {big}: a space typed after Hebrew in a header, then {what} ({first})");
+        }
     }
 
     /// <summary>A field put into a header: page number, number of pages, date and time.</summary>
