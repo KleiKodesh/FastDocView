@@ -276,9 +276,10 @@ public sealed partial class OdtBlockHtmlRenderer
             hasLabel = true;
         }
         _dropCapTarget = html;
-        _dropCapInsertAt = html.Length;                       // the initial goes here, before any span the paragraph opens
+        int contentStart = _dropCapInsertAt = html.Length;                       // the initial goes here, before any span the paragraph opens
         RenderInline(paragraph, html, styleName, formatting.RunFormatting, formatting.RunFormatting, hasLabel);
         FinishDropCap();                                      // a paragraph shorter than the drop cap: what there is
+        if (WordLastLineHtml.EndsWithBreak(html, contentStart, out _)) html.Append(WordLastLineHtml.Apart(""));      // the line after it: the paragraph's own height
         _dropCapRemaining = outerDropCap;
         _dropCapFormat = outerDropCapFormat;
         (_dropCapTarget, _dropCapInsertAt, _dropCapCaptured) = outerDropCapCapture;
