@@ -7477,7 +7477,7 @@ read may be 512 KB, not 64. The work of a key: the span it stands in, scanned ag
 | full collections in 10,000 keys, the book as opened / after a Replace All | 690 / 57 | 0 / 0 |
 | a letter, middle of all, ms (this Linux machine) | 0.83 / 0.68 | 0.45 / 0.39 |
 
-The longest letter there: 3 to 6 ms before as opened, and now one of about 60 in 10,000 keys (2026-12-28, 7 runs). Not the young objects: 252 MB gather on this machine before a collection, 0.4 to 0.7 MB of them live on (what the undo steps and the
+The longest letter there: 3 to 6 ms before as opened, and now one of about 60 in 10,000 keys (2026-12-28, in 7 of 8 runs). Not the young objects: 252 MB gather on this machine before a collection, 0.4 to 0.7 MB of them live on (what the undo steps and the
 pieces keep), and that takes 2.5 to 4 ms. The 57 to 73 ms are the one collection of generation 1 among them, with 2.5 MB kept. Why it takes that long is not known: not a system call (strace: none over 5 ms), and `GCRetainVM` changes nothing.
 How much gathers first follows the processor's third-level cache: .NET's gc.cpp `get_gen0_min_size` takes 4/5 of it, then 5/8 of that, so half of it (504 MB here; 12 MB: 6), and `init_static_data` lets it grow to 6 MB or to that half,
 if more. With 6 MB and the service's own settings (workstation, concurrent, `ConserveMemory` 9, no size of its own in KitveiHakodeshService.csproj): about 112 collections in 10,000 keys, 0.4 to 0.5 ms each, the longest letter 2.0 to 6.6 ms.
@@ -7852,7 +7852,9 @@ An edit that changed an item in a cell had the table's whole span scanned again 
   in such a table, asked for after an edit while its rows are not held, read the table once for each body: to be settled with the page's part, which is what will ask.
 - The same for a content control longer than a span (2026-12-28; before, only tables): Enter, undo and redo in the paragraph before one read all of it, to find where the numbers are the same again (`EndOfListDifference`). A scan takes the same
   from it as from a table, its kind aside: no style of its own, no heading. Bytes scanned by Enter before a control of 10,000 and 100,000 paragraphs: 3,289 (was 1,602,233 at 10,000). The first such change after the book is opened, and after an
-  edit inside the control, reads it once. A plain paragraph of over 256 KB is not known this way and is still read. Checks: `--contextual-spacing` (allocated and scanned beside 10, 10,000 and 100,000 paragraphs), `--cell-lists` (random edits beside
+  edit inside the control, reads it once. A plain paragraph of over 256 KB is not known this way and is still read. Open; its cost beside one plain paragraph
+  of 1 MB (Linux, least of 9, the edited block drawn, 2026-12-28): no list: a letter above it 20.8 ms, below 19.0, Enter above 1.2, below 31.8; all in one list: 13.7, 11.9, 8.5, 10.9; beside one of 1,000 bytes 0.9 to 2.3. The letter
+  below scans 157 bytes only, so there the time is something else (not traced). Checks: `--contextual-spacing` (allocated and scanned beside 10, 10,000 and 100,000 paragraphs), `--cell-lists` (random edits beside
   and in three such controls). `--contextual-spacing` runs without `VerifiesTreeBoundsForTest`, which reads all the table holds twice at each key (850 KB of the 954 it told); the 640 KB of buffers made by every key before had hidden the reading of the control.
 - A range from outside a table into it puts another table in its place and lets go of its rows: `TableRowsLocked(isScanned: false)` finds where its texts are and leaves out the scan and the rows' items. From the end of the paragraph
   before into the first cell of 20,000 rows of items, median of 20, order swapped (local): 380-391 ms with the scan, 229-238 without, 255-278 on master before lists in cells. The undo reads the table once, as there: 32 ms against
