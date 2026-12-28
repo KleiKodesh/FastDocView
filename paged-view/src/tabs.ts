@@ -120,23 +120,51 @@ function boxOf(rect: DOMRect, { isVertical, isReversed }: Flow): Box {
   return { start: isReversed ? -to : from, end: isReversed ? -from : to, lineStart, lineEnd }
 }
 
-/** The part of the paragraph that holds `box`'s start: a paragraph laid out in columns has one in each (LibreOffice: an SwTextFrame each, whose own width a tab goes by, txttab.cxx SwTabPortion::PreFormat). */
-function partOf(box: Box, parts: Box[]): Box {
-  let nearest = parts[0]!, least = Infinity
-  for (const part of parts) {
-    const middle = (box.lineStart + box.lineEnd) / 2
-    const distance = Math.max(0, part.start - box.start, box.start - part.end) + Math.max(0, part.lineStart - middle, middle - part.lineEnd)
-    if (distance < least) { least = distance; nearest = part }
+/** A paragraph's part in a column, and how far its lines may begin before it (a hanging first line). */
+type Part = Box & { hang: number }
+
+/** The parts of the paragraph that hold `box`'s start, or the nearest: several where they lie side by side with no room between them (an indent out into the gap between the columns). */
+function partsAt(box: Box, parts: Part[]): { near: Part[]; isInside: boolean } {
+  const middle = (box.lineStart + box.lineEnd) / 2
+  const away = parts.map((part) => Math.max(0, part.start - part.hang - box.start, box.start - part.end) + Math.max(0, part.lineStart - middle, middle - part.lineEnd)), least = Math.min(...away)
+  return { near: parts.filter((_, i) => away[i]! <= least + 0.5), isInside: least <= 0.5 }
+}
+
+/**
+ * The part of the paragraph the tab stands in: a paragraph laid out in columns has one in each (LibreOffice: an SwTextFrame each, whose own width a tab goes by, txttab.cxx
+ * SwTabPortion::PreFormat). Where its place may be in several, the text up to it is followed through them in its order: it goes on in the next part where a piece stands above
+ * the one before it, or beside it after a break or at that part's start. (The place alone does not tell: one line's end may be the other's start.)
+ */
+function partOf(tab: HTMLElement, box: Box, parts: Part[], element: HTMLElement, flow: Flow): Part {
+  const { near, isInside } = partsAt(box, parts)
+  if (near.length === 1 && isInside) return near[0]!
+  let at = -1, before: Box | null = null, isBroken = false
+  const follow = (piece: Box) => {
+    const holding = partsAt(piece, parts).near.map((part) => parts.indexOf(part)), next = holding.find((i) => i > Math.max(at, 0))
+    const isAbove = before !== null && piece.lineEnd <= before.lineStart + 1, isBeside = before !== null && !isAbove && piece.lineStart < before.lineEnd - 1
+    const startsNext = next !== undefined && Math.abs(piece.start - parts[next]!.start) <= 1 && Math.abs(piece.start - (before?.end ?? piece.start)) > 1
+    const goesOn = isBeside && !isBroken && Math.abs(piece.start - before!.end) <= 1 && !startsNext      // (blanks past the line's end)
+    if (at < 0) at = isBroken ? next ?? holding[0]! : holding[0]!
+    else if (!goesOn && !holding.includes(at) || isAbove || isBeside && (isBroken || startsNext)) at = next ?? (holding.includes(at) ? at : holding[0]!)
+    before = piece; isBroken = false
   }
-  return nearest
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT), range = document.createRange()
+  for (let node = walker.nextNode(); node && node !== tab; node = walker.nextNode()) {
+    if (node.nodeType === Node.ELEMENT_NODE) { if ((node as Element).matches('.page-break, .column-break')) isBroken = true; continue }
+    if (node.parentElement?.closest(OWNER_SELECTOR) !== element) continue
+    range.selectNodeContents(node)
+    for (const rect of range.getClientRects()) if (rect.height > 0) follow(boxOf(rect, flow))
+  }
+  follow(box)
+  return parts[at]!
 }
 
 /** Width of the part of `range` on the line of `line` (px), from its first to its last box there; `parts`: the paragraph's, `part` the line's. */
-function widthOnLine(range: Range, line: Box, flow: Flow, parts: Box[], part: Box): number {
+function widthOnLine(range: Range, line: Box, flow: Flow, parts: Part[], part: Part): number {
   let start = Infinity, end = -Infinity
   for (const rect of range.getClientRects()) {
     const box = boxOf(rect, flow)
-    if (parts.length > 1 && partOf(box, parts) !== part) continue
+    if (parts.length > 1 && !partsAt(box, parts).near.includes(part)) continue
     if (box.lineEnd <= line.lineStart + 1 || box.lineStart >= line.lineEnd - 1) continue
     start = Math.min(start, box.start); end = Math.max(end, box.end)
   }
@@ -295,19 +323,19 @@ function planTabs({ paragraph, from }: Job, pixelsPerPoint: number) {
   const { element, data, tabs } = paragraph
   const style = getComputedStyle(element)
   const flow = paragraph.flow = flowOf(style)
-  const parts = [...element.getClientRects()].map((rect) => boxOf(rect, flow))
-  if (!parts.length) parts.push(boxOf(element.getBoundingClientRect(), flow))
   const zoom = pixelsPerPoint * 0.75      // a computed style's lengths are CSS px before the zoom, the boxes after it
+  const hang = Math.max(0, -parseFloat(style.textIndent) || 0) * zoom, shown = element.getClientRects()
+  const parts: Part[] = (shown.length ? [...shown] : [element.getBoundingClientRect()]).map((rect) => ({ ...boxOf(rect, flow), hang }))
   const insetStart = (parseFloat(style.paddingInlineStart) + parseFloat(style.borderInlineStartWidth)) * zoom
   const insetEnd = (parseFloat(style.paddingInlineEnd) + parseFloat(style.borderInlineEndWidth)) * zoom
   // widths, line by line (a tab moves everything after it on its line); positions read live, so earlier tabs count as set
-  let shift = 0, lineAt = NaN, partAt: Box | null = null
+  let shift = 0, lineAt = NaN, partAt: Part | null = null
   const lineStart = data.start + Math.max(0, data.firstLine) + 0.5
   const planned: { span: HTMLElement; line: number; width: number; leader: string; underline: Underline | null; wraps: boolean }[] = []
   for (let i = from; i < tabs.length; i++) {
     const tab = tabs[i]!
     const line = boxOf(tab.span.getBoundingClientRect(), flow)
-    const part = parts.length > 1 ? partOf(line, parts) : parts[0]!
+    const part = parts.length > 1 ? partOf(tab.span, line, parts, element, flow) : parts[0]!
     if (part !== partAt || Math.abs(line.lineStart - lineAt) > 1) { shift = 0; lineAt = line.lineStart; partAt = part }
     const toPoints = (x: number) => (x - part.start - insetStart) / pixelsPerPoint + data.start
     const right = toPoints(part.end - insetEnd)

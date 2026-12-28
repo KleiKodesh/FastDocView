@@ -5904,6 +5904,11 @@ Since the page library places the tabs (`placeTabs`), text was lost or drawn twi
   The measurer goes by `#`: a number that does not fit its line though the tab gives way would take a line more than measured (not seen).
 - In a paragraph over two columns the line's end was read from the box around both parts. A tab goes by the part its line stands in (tabs.ts `partOf`; LibreOffice: each part is a frame with its own width, txttab.cxx
   `SwTabPortion::PreFormat`).
+  An indent out into the gap between the columns makes the parts touch or lie over each other: a tab at the head of column 2 was taken for one past the end of column 1's line, went to a line of its own, and the next page began a
+  line too low (seed 3088 of `breakWordsCheck`, a word on no page). The place alone cannot tell, since one line's end may be the other's start (seed 4048: a right-aligned line that ends with its tab). There the text up to the tab is
+  followed through the parts in its order: into the next one where a piece stands above the one before it, or beside it after a break or at that part's start. A hanging first line begins before its part, in the gap,
+  nearer to the other column's edge: a part counts from there (`Part.hang`). Only where a tab may stand in more than one part, or in none; the walk is as long as
+  the paragraph's text before the tab. Not told apart: a paragraph of two lines, one in each column, centred or right-aligned, without a break.
 
 Three more faults of `placeTabs`, in the continuous view as well; the first two gave a paragraph other heights by where a layout pass began, so other page starts from run to run (bug65649.docx in one of about 60, under load):
 

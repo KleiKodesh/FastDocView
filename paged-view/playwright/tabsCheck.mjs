@@ -51,7 +51,7 @@ try {
   // what the first tab of a pass may stand in: the others' widths do not follow it (null: no paragraph before)
   const FIRST = [null, 'text-align:justify', 'text-align:justify;letter-spacing:3pt', 'word-spacing:9pt;text-align:center', 'writing-mode:vertical-rl;block-size:90pt;inline-size:200pt', 'font-size:40pt', 'text-align:justify;padding-inline:20pt;border:3pt solid', 'display:none']
   for (const direction of ['ltr', 'rtl']) {
-    const { numbers, beside, placed, rows, cut, whole } = await page.evaluate(async ({ source, css, direction, FIRST }) => {
+    const { numbers, beside, placed, rows, cut, whole, lapped } = await page.evaluate(async ({ source, css, direction, FIRST }) => {
       const { placeTabs } = await import(source)
       const line = 'word word word word word word word word word word word\tafter ', box = (id, style) => `<div class="word-document" id="${id}" style="inline-size:300pt;${style}">`
       document.body.innerHTML = `<style>${css} body { font: 12pt "Liberation Sans", Arial, sans-serif } p { margin: 0; white-space: pre-wrap }</style>`
@@ -61,6 +61,9 @@ try {
           + `<p dir="${direction}" data-tabs="36 0 0 0;70 l ">1.2.\tafter</p></div>`).join('')
         + box('row', 'position:fixed;top:0') + ['35.4 0 0 0', '35.4 35.25 0 0', '36 0 0 0;35.4 l ;70.8 l ;106.2 l ;141.6 l ;177 l '].map(stops => ['', 'a', 'ab', 'abc', 'abcd', 'abcdefgh', 'il', 'mmmm'].map(text => `<p dir="${direction}" data-tabs="${stops}">${text}\t\t\tword</p>`).join('')).join('') + '</div>'
         + ['cut', 'whole'].map(id => box(id, id === 'cut' ? 'block-size:70pt;column-width:300pt;column-gap:400pt;column-fill:auto' : '') + `<p dir="${direction}" data-tabs="36 0 0 0;290 l ">${line.repeat(8)}</p></div>`).join('')
+        // the same with an indent out into the gap: the parts lie over each other (100), or touch (20)
+        + [100, 20].flatMap(out => ['cut', 'whole'].map(id => box(`${id}${out}`, id === 'cut' ? 'block-size:70pt;column-width:300pt;column-gap:20pt;column-fill:auto' : '')
+          + `<p dir="${direction}" style="margin-inline-start:-${out}pt" data-tabs="36 -${out} 0 0;150 l ;250 l ;290 l ">${`\t${line}`.repeat(8)}</p></div>`)).join('')
       const placed = FIRST.map((_, i) => { const root = document.querySelector(`#after${i}`); placeTabs(root); return root.querySelector('p:last-child .tab-space').style.paddingInlineEnd })
       // tabs in a row, each to the next stop, wherever on the screen the paragraph stands
       const row = document.querySelector('#row'), rows = []
@@ -75,10 +78,10 @@ try {
         const outer = contents.getBoundingClientRect(), own = number.getBoundingClientRect()
         numbers.push({ text, lines: Math.round(contents.getBoundingClientRect().height / parseFloat(getComputedStyle(contents).fontSize) / 1.15), short: (direction === 'rtl' ? own.left - outer.left : outer.right - own.right) * 0.75 })
       }
-      const [cut, whole] = ['cut', 'whole'].map(id => [...document.querySelectorAll(`#${id} .tab-space`)].map(span => `${span.style.paddingInlineEnd}${span.previousSibling?.classList?.contains('tab-break') ? ' on the next line' : ''}`).join(', '))
+      const [cut, whole, over, overWhole, touching, touchingWhole] = ['cut', 'whole', 'cut100', 'whole100', 'cut20', 'whole20'].map(id => [...document.querySelectorAll(`#${id} .tab-space`)].map(span => `${span.style.paddingInlineEnd}${span.previousSibling?.classList?.contains('tab-break') ? ' on the next line' : ''}`).join(', '))
       const hidden = document.querySelector('#hidden'), end = hidden.querySelector('p > span:last-child').getBoundingClientRect(), edge = hidden.getBoundingClientRect()
       const beside = { short: (direction === 'rtl' ? end.left - edge.left : edge.right - end.right) * 0.75, added: hidden.querySelectorAll('[style*="none"] .tab-break, [style*="none"] .tab-space[style]').length }
-      return { numbers, beside, placed, rows, cut: document.querySelector('#cut p').getClientRects().length > 1 ? cut : 'not cut', whole }
+      return { numbers, beside, placed, rows, cut: document.querySelector('#cut p').getClientRects().length > 1 ? cut : 'not cut', whole, lapped: [[over, overWhole], [touching, touchingWhole]] }
     }, { source, css, direction, FIRST })
     for (const { text, lines, short } of numbers) check(lines === 1 && Math.abs(short - 0.5) < 0.2, `${direction} page number ${text} after its tab: ${lines} lines, ends ${short.toFixed(2)} pt before the line's end`)
     // a tab in text that is not shown takes no room and ends no other tab's text (LibreOffice: one hidden portion, itrform2.cxx lcl_BuildHiddenPortion)
@@ -87,6 +90,7 @@ try {
     for (const [i, width] of placed.entries()) check(width === placed[0], `${direction} a tab after a paragraph with one (${FIRST[i]}): ${width}; alone ${placed[0]}`)
     check(rows.length === 0, `${direction} three tabs in a row, each to the next stop: ${rows.length} are not; ${rows.slice(0, 3).join(' | ')}`)
     check(cut === whole, `${direction} a paragraph over two columns: ${cut}; whole ${whole}`)
+    for (const [i, [columns, one]] of lapped.entries()) check(columns === one, `${direction} a paragraph whose parts in two columns ${i === 0 ? 'lie over each other' : 'touch'}: ${columns}; whole ${one}`)
   }
   for (const scale of [1, 1.5]) for (const direction of ['ltr', 'rtl']) for (const [name, one] of Object.entries(CASES)) {
     const shown = await page.evaluate(async ({ source, css, one, direction, modes, scale }) => {
