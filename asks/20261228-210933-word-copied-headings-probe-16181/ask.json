@@ -1,0 +1,8 @@
+{
+ "script": "scripts/word-copied-headings-probe.ps1",
+ "args": [],
+ "limit": 6.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
