@@ -134,7 +134,8 @@ public static class DocxRandomAccessIndexBuilder
         DocxNotesPartIndex? footnotesPart = ScanNotes(footnotes, 1);
         DocxNotesPartIndex? endnotesPart = ScanNotes(endnotes, 2);
 
-        DocxRandomAccessIndex index = CreateIndex(sourceLength, sourceLastWriteTicksUtc, body, scanner, cursor.Checkpoints, anchors, footnotesPart, endnotesPart);
+        DocxRandomAccessIndex index = CreateIndex(sourceLength, sourceLastWriteTicksUtc, body, scanner, cursor.Checkpoints, anchors, footnotesPart, endnotesPart)
+            .WithNamed(NamedWithoutDefinition(parts, scanner, footnotesPart, endnotesPart));
         // in-memory mode: the block text lengths stay with the index (edits regroup the totals from them)
         return copies is null ? index : index.WithBlockTextLengths(scanner.BlockTextLengths.ToArray(), scanner.BlockStartOffsets.ToArray());
     }
@@ -142,7 +143,16 @@ public static class DocxRandomAccessIndexBuilder
     /// <summary>The finished notes-part index from its scanner — shared with <see cref="DocxIncrementalIndexBuilder"/> so both passes save the same sidecar.</summary>
     internal static DocxNotesPartIndex CreateNotesPartIndex(ZipEntryLocation entry, DocxNotesPartScanner notesScanner, List<DeflateCheckpoint> checkpoints)
         => new(entry, notesScanner.RootOpenTag, checkpoints,
-               notesScanner.NoteIds.ToArray(), notesScanner.NoteStarts.ToArray(), notesScanner.NoteEnds.ToArray()) { SeparatorNoteId = notesScanner.SeparatorNoteId };
+               notesScanner.NoteIds.ToArray(), notesScanner.NoteStarts.ToArray(), notesScanner.NoteEnds.ToArray()) { SeparatorNoteId = notesScanner.SeparatorNoteId, Named = notesScanner.Named };
+
+    /// <summary>What the body and the notes name of lists and styles the document has not.</summary>
+    internal static DocxNamedIds NamedWithoutDefinition(DocxDocumentParts parts, DocxBodyBlockScanner scanner, DocxNotesPartIndex? footnotesPart, DocxNotesPartIndex? endnotesPart)
+    {
+        var named = new DocxNamedIds(scanner.NamedLists, scanner.StyleIdTable);
+        if (footnotesPart?.Named is { } inFootnotes) named.Add(inFootnotes);
+        if (endnotesPart?.Named is { } inEndnotes) named.Add(inEndnotes);
+        return named.IsEmpty ? named : named.Without(parts.Styles, parts.Numbering);
+    }
 
     /// <summary>The finished index from a body scanner that has seen the whole part — shared with <see cref="DocxIncrementalIndexBuilder"/>.</summary>
     internal static DocxRandomAccessIndex CreateIndex(long sourceLength, long sourceLastWriteTicksUtc, ZipEntryLocation body,
