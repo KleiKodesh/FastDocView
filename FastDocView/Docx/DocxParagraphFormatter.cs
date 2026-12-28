@@ -493,9 +493,9 @@ public static class DocxParagraphFormatter
     /// (inside a direct run, the drawing's anchor) follow the paragraph's text one per line, as the page copy has them,
     /// when the anchor run starts in the range. <see cref="DocxEditRefusedException"/> for a block that is not a paragraph.
     /// </summary>
-    /// <param name="startsPastNested">Nested content standing at <paramref name="from"/> itself is before the range's start: not taken (its place has no length, so <paramref name="from"/> alone does not tell).</param>
-    /// <param name="endsPastNested">Whether nested content standing at <paramref name="to"/> itself is before the range's end, and so taken; null: not told, taken at the paragraph's end only.</param>
-    public static string RangeText(string paragraphXml, int from, int to, bool startsPastNested = false, bool? endsPastNested = null)
+    /// <param name="placesBefore">How many of what has a place and no length at <paramref name="from"/> are before the range's start, and so not taken (<see cref="DocxParagraphEdit.PlacesBefore"/>); null: none.</param>
+    /// <param name="endPlacesBefore">How many of those at <paramref name="to"/> are before the range's end, and so taken; null: not told, taken at the paragraph's end only.</param>
+    public static string RangeText(string paragraphXml, int from, int to, int? placesBefore = null, int? endPlacesBefore = null)
     {
         if (DocxNoteFields.TakenFrom(ref paragraphXml) is { } fields) (paragraphXml, from, to) = fields.WithResults(fields.WithoutHidden(paragraphXml), from, to);
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
@@ -504,7 +504,7 @@ public static class DocxParagraphFormatter
         string prefix = tags[0].Prefix;
         var direct = new HashSet<int>(DocxRunEditor.RunIndexes(paragraphXml, tags));
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
-        bool endsPast = endsPastNested ?? to >= runs.Sum(r => r.text.Length);
+        var range = new DocxRangeContent.Taken(paragraphXml, from, to, runs.Sum(r => r.text.Length), placesBefore, endPlacesBefore);
         var text = new StringBuilder();
         var textBoxes = new StringBuilder();
         int run = 0, position = 0;
@@ -520,13 +520,13 @@ public static class DocxParagraphFormatter
             if (direct.Contains(i))
             {
                 (int start, int end, string runText) = runs[run++];
-                if (IsNestedIn(position, from, to, startsPast: false, endsPast)) AppendTextBoxes(paragraphXml, tags, i, close, prefix, textBoxes);
+                if (range.Takes(position, start)) AppendTextBoxes(paragraphXml, tags, i, close, prefix, textBoxes);
                 int clipStart = Math.Min(Math.Max(from - position, 0), runText.Length);
                 int clipEnd = Math.Min(Math.Max(to - position, clipStart), runText.Length);
                 text.Append(runText, clipStart, clipEnd - clipStart);
                 position += runText.Length;
             }
-            else if (IsNestedIn(position, from, to, startsPastNested, endsPast))
+            else if (range.Takes(position, tags[i].Start))
             {
                 text.Append(DocxRunEditor.RunText(paragraphXml.Substring(tags[i].Start, tags[close].End - tags[i].Start), keepsCodes: true));
                 AppendTextBoxes(paragraphXml, tags, i, close, prefix, textBoxes);      // a text box anchored in a content control

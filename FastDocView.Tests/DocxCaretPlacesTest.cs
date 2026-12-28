@@ -308,6 +308,12 @@ public static class DocxCaretPlacesTest
         string Of(string held) => string.Concat(PlacesOf(Placed(held)).Select(place => string.Concat(new[] { true, false }.Select(backward => DocxRangeContent.Beside(Xml(held), place.Offset, place.Places, backward) switch
             { DocxThingBeside.Deleted => "d", DocxThingBeside.Kept => "k", _ => "-" })) + " "));
         TestReport.Check(Of("aPNb") == "-- -d dd d- -- " && Of("aCIb") == "-- -k kk k- -- " && Of("fOb") == "-- -d d- -- ", $"beside each place, before and behind: {Of("aPNb")}| {Of("aCIb")}| {Of("fOb")}");
+        string path = Path.Combine(TestReport.OutputDirectory, "caret-places", "beside.docx");
+        using DocxWindowedDocument document = Open(path, [Xml("aPNb"), $"<w:tbl><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr><w:tc>{Xml("aP")}</w:tc><w:tc>{Xml("SCa")}</w:tc></w:tr></w:tbl>", Xml("ab")], Xml("q"), Xml("q"));
+        int[] counts = [document.ThingsAt(0, 0), document.ThingsAt(0, 1), document.ThingsAt(0, 2), document.ThingsAt(1, 1), document.ThingsAt(1, 2), document.ThingsAt(1, 3), document.ThingsAt(2, 1)];
+        DocxThingBeside[] beside = [document.ThingBeside(0, 1, 2, backward: true), document.ThingBeside(1, 1, 0, backward: false), document.ThingBeside(1, 2, 2, backward: true), document.ThingBeside(1, 2, 0, backward: true)];
+        TestReport.Check(counts.SequenceEqual([0, 2, 0, 1, 2, 0, 0]) && beside.SequenceEqual([DocxThingBeside.Deleted, DocxThingBeside.Deleted, DocxThingBeside.Kept, DocxThingBeside.Nothing]),
+            $"asked of a document, a cell too: {string.Join(" ", counts)}; {string.Join(" ", beside)}");
     }
 
     private static DocxWindowedDocument Open(string path, string[] blocks, string note, string header)

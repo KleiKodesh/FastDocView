@@ -415,17 +415,24 @@ public sealed partial class DocxWindowedDocument
     /// (<see cref="DocxParagraphEdit.PlacesBefore"/>): asked by a key that deletes, before <see cref="CharacterLengthBeside"/>. The one there goes with a
     /// <see cref="DocxParagraphReplaceRange"/> from its place to the next. LibreOffice, delete.cxx SwWrtShell::DelLeft / DelRight: it is a character, one press takes it. Of a table only the place's row is read.
     /// </summary>
-    public DocxThingBeside ThingBeside(int blockIndex, int offset, int placesBefore, bool backward)
+    public DocxThingBeside ThingBeside(int blockIndex, int offset, int placesBefore, bool backward) =>
+        AtPlace(blockIndex, offset, (paragraph, at) => DocxRangeContent.Beside(paragraph, at, placesBefore, backward));
+
+    /// <summary>How many of what counts no text and has a place stand at <paramref name="offset"/>: <see cref="DocxParagraphEdit.PlacesBefore"/> of a caret behind them all.</summary>
+    public int ThingsAt(int blockIndex, int offset) => AtPlace(blockIndex, offset, DocxRangeContent.CountAt);
+
+    /// <summary>What is read of the paragraph at a place, and of the offset in it. Of a table only the place's row is read.</summary>
+    private T AtPlace<T>(int blockIndex, int offset, Func<string, int, T> read)
     {
         lock (_readLock)
         {
             ThrowIfSavedOver();
             try
             {
-                if (!IsTableLocked(blockIndex)) return DocxRangeContent.Beside(CurrentBlockXmlLocked(blockIndex), offset, placesBefore, backward);
-                TableRowsRead read = RowsOfRangeLocked(LiveForEditLocked(), blockIndex, offset, offset, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
-                DocxTableText.Paragraph paragraph = read.Table.Paragraphs[read.Table.ParagraphAt(offset - read.TextStart)];
-                return DocxRangeContent.Beside(read.Table.XmlOf(paragraph), offset - read.TextStart - paragraph.TextStart, placesBefore, backward);
+                if (!IsTableLocked(blockIndex)) return read(CurrentBlockXmlLocked(blockIndex), offset);
+                TableRowsRead rows = RowsOfRangeLocked(LiveForEditLocked(), blockIndex, offset, offset, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
+                DocxTableText.Paragraph paragraph = rows.Table.Paragraphs[rows.Table.ParagraphAt(offset - rows.TextStart)];
+                return read(rows.Table.XmlOf(paragraph), offset - rows.TextStart - paragraph.TextStart);
             }
             finally { _releasableFile?.Release(); }
         }
@@ -448,15 +455,15 @@ public sealed partial class DocxWindowedDocument
     /// offsets not applied. Read in batches of blocks, one lock and one file read each: only the result is built. Out-of-range
     /// blocks are clamped; an empty range gives "".
     /// </summary>
-    /// <param name="startsPastNested">At <paramref name="offset"/> stands content the offsets do not count (a link holding a field's code), and the selection starts after it.</param>
-    /// <param name="endsPastNested">Whether the selection takes such content at <paramref name="endOffset"/>; null: not told, taken at the paragraph's end only.</param>
-    public string SelectionText(int block, int offset, int endBlock, int endOffset, bool startsPastNested = false, bool? endsPastNested = null)
+    /// <param name="placesBefore">How many of what counts no text and stands at <paramref name="offset"/> (a content control, a link holding a field's code) are before the selection (<see cref="DocxParagraphEdit.PlacesBefore"/>); null: none.</param>
+    /// <param name="endPlacesBefore">How many of those at <paramref name="endOffset"/> are before the selection's end, and so taken; null: not told, taken at the paragraph's end only.</param>
+    public string SelectionText(int block, int offset, int endBlock, int endOffset, int? placesBefore = null, int? endPlacesBefore = null)
     {
         const int BlocksPerRead = 64;
         var text = new StringBuilder();
         if (block < 0) { block = 0; offset = 0; }
         // a collapsed selection takes nothing (not even a link or text box anchored at the caret)
-        if (block == endBlock && (offset > endOffset || offset == endOffset && (startsPastNested || endsPastNested != true))) return "";
+        if (block == endBlock && (offset > endOffset || offset == endOffset && (endPlacesBefore ?? 0) <= (placesBefore ?? 0))) return "";
         for (int first = block; ; first += BlocksPerRead)
         {
             lock (_readLock)
@@ -478,12 +485,11 @@ public sealed partial class DocxWindowedDocument
                         string xml = WithShownFieldsLocked(current, Encoding.UTF8.GetString(bytes, start, length));
                         int from = current == block ? Math.Max(0, offset) : 0;
                         int to = current == endBlock ? Math.Max(from, endOffset) : int.MaxValue;
-                        bool startsPast = current == block && startsPastNested;
-                        bool? endsPast = current == endBlock ? endsPastNested : null;
+                        int? places = current == block ? placesBefore : null, endPlaces = current == endBlock ? endPlacesBefore : null;
                         try
                         {
-                            if (!IsTableXml(xml)) text.Append(DocxParagraphFormatter.RangeText(xml, from, to, startsPast, endsPast)).Append('\n');
-                            else foreach (string line in TableLines(xml, from, to, startsPast, endsPast)) text.Append(line).Append('\n');
+                            if (!IsTableXml(xml)) text.Append(DocxParagraphFormatter.RangeText(xml, from, to, places, endPlaces)).Append('\n');
+                            else foreach (string line in TableLines(xml, from, to, places, endPlaces)) text.Append(line).Append('\n');
                         }
                         catch (DocxEditRefusedException)
                         {
@@ -530,11 +536,11 @@ public sealed partial class DocxWindowedDocument
     /// read the same way (batches of blocks, one lock and one file read each), each paragraph's own runs clipped at the range's
     /// ends; a block the editor does not model gives its paragraphs' plain text. Only the result is built.
     /// </summary>
-    public string SelectionHtml(int block, int offset, int endBlock, int endOffset, bool startsPastNested = false, bool? endsPastNested = null)
+    public string SelectionHtml(int block, int offset, int endBlock, int endOffset, int? placesBefore = null, int? endPlacesBefore = null)
     {
         const int BlocksPerRead = 64;
         if (block < 0) { block = 0; offset = 0; }
-        if (block == endBlock && (offset > endOffset || offset == endOffset && (startsPastNested || endsPastNested != true))) return "";
+        if (block == endBlock && (offset > endOffset || offset == endOffset && (endPlacesBefore ?? 0) <= (placesBefore ?? 0))) return "";
         string? title, subtitle;
         lock (_readLock) (title, subtitle) = (_styles.ParagraphStyleIdByName("Title"), _styles.ParagraphStyleIdByName("Subtitle"));
         var html = new DocxClipboardHtml(_styles.HeadingLevelOf, ListOfLocked, styleId => _styles.ResolveParagraphStyle(styleId).IsRightToLeft, title, subtitle, StyleCssLocked);
@@ -556,12 +562,11 @@ public sealed partial class DocxWindowedDocument
                         string xml = WithShownFieldsLocked(current, Encoding.UTF8.GetString(bytes, start, length));
                         int from = current == block ? Math.Max(0, offset) : 0;
                         int to = current == endBlock ? Math.Max(from, endOffset) : int.MaxValue;
-                        bool startsPast = current == block && startsPastNested;
-                        bool? endsPast = current == endBlock ? endsPastNested : null;
+                        int? places = current == block ? placesBefore : null, endPlaces = current == endBlock ? endPlacesBefore : null;
                         try
                         {
-                            if (IsTableXml(xml)) html.AddPlainParagraphs(TableLines(xml, from, to, startsPast, endsPast));
-                            else html.AddParagraph(xml, from, to, startsPast, endsPast);
+                            if (IsTableXml(xml)) html.AddPlainParagraphs(TableLines(xml, from, to, places, endPlaces));
+                            else html.AddParagraph(xml, from, to, places, endPlaces);
                         }
                         catch (DocxEditRefusedException) { html.AddPlainParagraphs(DocxParagraphFormatter.PlainParagraphs(xml)); }
                     }

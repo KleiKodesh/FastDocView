@@ -185,6 +185,31 @@ internal static class DocxRangeContent
         return here[at] is { Kind: ItemKind.Object or ItemKind.NoteReference } or { Kind: ItemKind.Container, Name: "oMath" or "oMathPara", IsBalanced: true } ? DocxThingBeside.Deleted : DocxThingBeside.Kept;
     }
 
+    /// <summary>
+    /// What a copy of [<paramref name="from"/>, <paramref name="to"/>) of a paragraph takes of what counts no text: what stands inside it, and at its two ends what the counts of
+    /// <see cref="DocxParagraphEdit.PlacesBefore"/> put in it. <paramref name="placesBefore"/> null: all at the start; <paramref name="endPlacesBefore"/> null: none at the end, but at the paragraph's own end all.
+    /// </summary>
+    internal readonly struct Taken(string xml, int from, int to, int length, int? placesBefore, int? endPlacesBefore)
+    {
+        // (read only where a count tells a side)
+        private readonly List<Item> _items = placesBefore is null or 0 && endPlacesBefore is null or 0 ? [] : Items(xml);
+
+        /// <summary>Whether what stands at <paramref name="position"/> of the text and at <paramref name="start"/> of the XML is taken.</summary>
+        internal bool Takes(int position, int start)
+        {
+            if (position < from || position > to) return false;
+            int before = position > from && position < to ? 0 : _items.FindAll(item => item.HasPlace && item.Position == position && item.End <= start).Count;
+            return (position > from || before >= (placesBefore ?? 0)) && (position < to || (endPlacesBefore is { } end ? before < end : to >= length));
+        }
+    }
+
+    /// <summary>How many of those stand at <paramref name="offset"/>.</summary>
+    internal static int CountAt(string paragraphXml, int offset)
+    {
+        DocxNoteFields.TakenFrom(ref paragraphXml);
+        return PlacesAt(paragraphXml, offset).Count;
+    }
+
     /// <summary>Those with a place of their own at <paramref name="offset"/> of the text (<see cref="Item.HasPlace"/>), in order: what <see cref="DocxParagraphEdit.PlacesBefore"/> counts. The paragraph's fields are out of it, or none is in it.</summary>
     internal static List<Item> PlacesAt(string xml, int offset) => Items(xml).FindAll(item => item.Position == offset && item.HasPlace);
 
