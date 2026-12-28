@@ -35,7 +35,7 @@ internal static class RevCheck {
         case 6: int c=comments.Count; comments.Add(c); b.Append($"<w:commentRangeStart w:id=\"{c}\"/>"+Run_(t)); open.Add(c); break;
         case 7: CloseC(b); b.Append(Run_(t)); break;
         case 8: b.Append($"<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText>PAGE</w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>{Run_("7")}<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>"); break;
-        case 9: b.Append(Run_(t)+"<w:r><w:br/></w:r>"); break;
+        case 9: b.Append(Run_(t)+(r.Next(3) switch{ 0=>"<w:r><w:br/></w:r>", 1=>"<w:r><w:br w:type=\"page\"/></w:r>", _=>"<w:r><w:br w:type=\"column\"/></w:r>" })); break;
         case 10: b.Append($"<w:hyperlink w:anchor=\"q\">{Run_(t==""?"k":t)}</w:hyperlink>"); break;
         case 11: b.Append(Run_(t)+"<w:proofErr w:type=\"spellStart\"/>"); break;
         default: b.Append(Run_(t,Fmt(t))); break; } }
@@ -46,11 +46,13 @@ internal static class RevCheck {
   static void CloseB(StringBuilder b){ foreach(int i in bms) b.Append($"<w:bookmarkEnd w:id=\"{i}\"/>"); bms.Clear(); }
   static void CloseC(StringBuilder b){ foreach(int i in open) b.Append($"<w:commentRangeEnd w:id=\"{i}\"/><w:r><w:commentReference w:id=\"{i}\"/></w:r>"); open.Clear(); }
   static string Table(int depth){ var b=new StringBuilder("<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid>");
-    int rows=1+r.Next(3); for(int y=0;y<rows;y++){ b.Append("<w:tr>"); bool span=r.Next(4)==0; for(int x=0;x<(span?1:2);x++){ b.Append("<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/>"+(span?"<w:gridSpan w:val=\"2\"/>":y>0&&r.Next(4)==0?"<w:vMerge/>":"")+"</w:tcPr>"); int n=1+r.Next(3); for(int i=0;i<n;i++){ if(depth<2&&r.Next(8)==0) b.Append(Table(depth+1)); if(r.Next(8)==0) b.Append(Control()); else b.Append(Para(inCell:true)); if(feat&&i<n-1){ if(r.Next(4)==0) CloseB(b); if(r.Next(6)==0) OpenB(b); } } if(b.ToString().EndsWith("</w:sdt>")) b.Append(Para(inCell:true)); b.Append("</w:tc>"); } b.Append("</w:tr>"); }
+    int rows=1+r.Next(3); for(int y=0;y<rows;y++){ b.Append("<w:tr>"); bool span=r.Next(4)==0; for(int x=0;x<(span?1:2);x++){ b.Append("<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/>"+(span?"<w:gridSpan w:val=\"2\"/>":y>0&&r.Next(4)==0?"<w:vMerge/>":"")+"</w:tcPr>"); int n=1+r.Next(3); for(int i=0;i<n;i++){ if(depth<2&&r.Next(8)==0) b.Append(Table(depth+1)); if(Bare&&r.Next(10)==0) b.Append(Hollow); if(r.Next(8)==0) b.Append(Control()); else b.Append(Para(inCell:true)); if(feat&&i<n-1){ if(r.Next(4)==0) CloseB(b); if(r.Next(6)==0) OpenB(b); } } if(b.ToString().EndsWith("</w:sdt>")) b.Append(Para(inCell:true)); b.Append("</w:tc>"); } b.Append("</w:tr>"); }
     return b.Append("</w:tbl>").ToString(); }
   /// <summary>REV_LOCKS=2: some controls hold a control, or are around one paragraph only; 1: some are locked too (the model does not know a lock: its TEXT and leftout differ then).</summary>
   static readonly bool Locks=Environment.GetEnvironmentVariable("REV_LOCKS") is "1" or "2", Locked=Environment.GetEnvironmentVariable("REV_LOCKS")=="1";
-  static string Control(int depth=0){ string more=Locked&&r.Next(4)==0?$"<w:lock w:val=\"{(r.Next(3) switch{0=>"contentLocked",1=>"sdtContentLocked",_=>"sdtLocked"})}\"/>":""; var b=new StringBuilder($"<w:sdt><w:sdtPr><w:id w:val=\"{++id}\"/>{more}</w:sdtPr><w:sdtContent>"); int n=Locks&&r.Next(2)==0?1:1+r.Next(5); for(int i=0;i<n;i++){ b.Append(Locks&&depth<2&&r.Next(3)==0?Control(depth+1):Para(inCell:true)); if(feat&&i<n-1&&r.Next(4)==0){ if(r.Next(2)==0) CloseB(b); else OpenB(b); } } return b.Append("</w:sdtContent></w:sdt>").ToString(); }
+  /// <summary>REV_BARE=1: some controls have no w:sdtPr, and some hold, or stand beside in a cell, one with nothing in it.</summary>
+  static readonly bool Bare=Environment.GetEnvironmentVariable("REV_BARE")=="1"; const string Hollow="<w:sdt><w:sdtContent/></w:sdt>";
+  static string Control(int depth=0){ string more=Locked&&r.Next(4)==0?$"<w:lock w:val=\"{(r.Next(3) switch{0=>"contentLocked",1=>"sdtContentLocked",_=>"sdtLocked"})}\"/>":""; var b=new StringBuilder(Bare&&r.Next(3)==0?"<w:sdt><w:sdtContent>":$"<w:sdt><w:sdtPr><w:id w:val=\"{++id}\"/>{more}</w:sdtPr><w:sdtContent>"); int n=Locks&&r.Next(2)==0?1:1+r.Next(5); for(int i=0;i<n;i++){ if(Bare&&r.Next(8)==0) b.Append(Hollow); b.Append(Locks&&depth<2&&r.Next(3)==0?Control(depth+1):Para(inCell:true)); if(feat&&i<n-1&&r.Next(4)==0){ if(r.Next(2)==0) CloseB(b); else OpenB(b); } } return b.Append("</w:sdtContent></w:sdt>").ToString(); }
   static string Entry(string path,string name){ using var z=System.IO.Compression.ZipFile.OpenRead(path); using var s=new StreamReader(z.GetEntry(name)!.Open()); return s.ReadToEnd(); }
   static void Write(string path,string body){ File.Delete(path); using var z=System.IO.Compression.ZipFile.Open(path,System.IO.Compression.ZipArchiveMode.Create);
     void E(string n,string t){ using var s=new StreamWriter(z.CreateEntry(n).Open(),new UTF8Encoding(false)); s.Write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"+t);}
@@ -74,13 +76,13 @@ internal static class RevCheck {
     var tr=all.Where(a=>a.Name==w+"ins"||a.Name==w+"del"||a.Name==w+"pPrChange").Select(I).ToList(); if(tr.Distinct().Count()!=tr.Count) f.Add("revision id doubled");
     foreach(var tc in all.Where(a=>a.Name==w+"tc")) if(tc.Elements().LastOrDefault(e=>!e.Name.LocalName.StartsWith("bookmark"))?.Name!=w+"p") f.Add("cell without last p");
     int d=0; foreach(var c in all.Where(a=>a.Name==w+"fldChar")){ var t=(string)c.Attribute(w+"fldCharType")!; d+=t=="begin"?1:t=="end"?-1:0; if(d<0)f.Add("field"); } if(d!=0)f.Add("field open"); return f; }
-  static Dictionary<string,int> Count(XDocument x)=>new[]{"sectPr","footnoteReference","commentReference","bookmarkStart","tbl","tr","tc","fldChar","ins","del","pPrChange","hyperlink"}.ToDictionary(n=>n,n=>x.Descendants(w+n).Count(e=>e.Parent!.Name!=w+"rPr")).Concat(new[]{"ins","del"}.ToDictionary(n=>"mark "+n,n=>x.Descendants(w+n).Count(e=>e.Parent!.Name==w+"rPr"))).ToDictionary(k=>k.Key,k=>k.Value);
+  static Dictionary<string,int> Count(XDocument x)=>new[]{"sectPr","footnoteReference","commentReference","bookmarkStart","tbl","tr","tc","fldChar","ins","del","pPrChange","hyperlink"}.ToDictionary(n=>n,n=>x.Descendants(w+n).Count(e=>e.Parent!.Name!=w+"rPr")).Concat(new[]{"ins","del"}.ToDictionary(n=>"mark "+n,n=>x.Descendants(w+n).Count(e=>e.Parent!.Name==w+"rPr"))).Concat(new[]{"page","column"}.ToDictionary(n=>"break "+n,n=>x.Descendants(w+"br").Count(e=>(string?)e.Attribute(w+"type")==n))).ToDictionary(k=>k.Key,k=>k.Value);
   static string Block(DocxWindowedDocument d)=>string.Join("|",Enumerable.Range(0,d.BlockCount).Select(d.BlockXml));
   // model
   /// <summary>A paragraph as the model reads it from the XML by itself: its text's characters with their kinds, the content controls around it, and whether the one after it is its neighbour.</summary>
   sealed class Pg{ public readonly List<(char C,char Kind,int At)> Chars=new(); public int Len; public List<XElement> Controls=new(); public bool Next,Sect,Null; public char Sep='|'; }
   static List<Pg>? Read(string[] xml,string?[] texts,int[]?[] marks){ var all=new List<Pg>(); Pg? last=null;
-    void Text(Pg g,string t,int[]? mk,int start){ g.Len=t.Length; for(int c=0;c<=t.Length;c++){ bool field=false; for(int k=0;mk is not null&&k+1<mk.Length;k+=2) if(mk[k]==c+start){ if(mk[k+1]==DocxParagraphFind.FieldMark) field=true; else if(mk[k+1]==mk[k]) g.Chars.Add((DocxTextFind.Mark,'\0',c)); } if(c<t.Length) g.Chars.Add((field?DocxTextFind.Mark:t[c],field?'\x01':t[c],c)); } }
+    void Text(Pg g,string t,int[]? mk,int start){ g.Len=t.Length; for(int c=0;c<=t.Length;c++){ bool field=false,brk=false; for(int k=0;mk is not null&&k+1<mk.Length;k+=2) if(mk[k]==c+start){ if(mk[k+1]==DocxParagraphFind.FieldMark) field=true; else if(mk[k+1]==DocxParagraphFind.BreakMark) brk=true; else if(mk[k+1]==mk[k]) g.Chars.Add((DocxTextFind.Mark,'\0',c)); } if(c<t.Length) g.Chars.Add((field?DocxTextFind.Mark:t[c],field?'\x01':brk?'\f':t[c],c)); } }
     for(int i=0;i<xml.Length;i++){ var e=XElement.Parse($"<x xmlns:w=\"{NS}\" xmlns:w14=\"{N14}\">{xml[i]}</x>").Elements().First(); string name=e.Name.LocalName;
       if(name is not("p" or "tbl" or "sdt")&&texts[i] is null){ if(name is "bookmarkStart" or "bookmarkEnd" or "commentRangeStart" or "commentRangeEnd" or "proofErr") continue; all.Add(new Pg{Null=true}); last=null; continue; }
       if(texts[i] is null){ all.Add(new Pg{Null=true}); last=null; continue; }
@@ -88,7 +90,7 @@ internal static class RevCheck {
       void Walk(XElement at,List<XElement> controls){ foreach(var c in at.Elements()) switch(c.Name.LocalName){
           case "p": var g=new Pg{Controls=controls,Sect=c.Element(w+"pPr")?.Element(w+"sectPr") is not null}; if(last is not null) last.Next=true; all.Add(g); last=g; break;
           case "tbl": last=null; foreach(var tc in c.Descendants(w+"tc").Where(q=>q.Ancestors(w+"tbl").First()==c)){ Walk(tc,new()); last=null; } break;
-          case "sdt": Walk(c.Element(w+"sdtContent")!,new(controls){c}); break; } }
+          case "sdt": if(!c.Descendants(w+"p").Any()) break; Walk(c.Element(w+"sdtContent")!,new(controls){c}); break; } }
       Walk(new XElement("x",e),new());
       var parts=Regex.Split(texts[i]!,"([\r\x07])"); if((parts.Length+1)/2!=all.Count-from) return null;
       for(int k=0,start=0;k<parts.Length;k+=2){ var g=all[from+k/2]; Text(g,parts[k],marks[i],start); start+=parts[k].Length+1; if(k+1<parts.Length) g.Sep=parts[k+1]=="\x07"?'#':'|'; } }
@@ -98,7 +100,7 @@ internal static class RevCheck {
     var made=new List<(int A,int Off,int B,int End,string Text)>();
     for(int f=0;f<ps.Count;){ int l=f; while(ps[l].Next) l++; if(ps[f].Null){ f=l+1; continue; }
       var t=new StringBuilder(); var where=new List<(int P,int Off,char Kind)>(); for(int p=f;p<=l;p++){ foreach(var c in ps[p].Chars){ t.Append(c.C); where.Add((p,c.At,c.Kind)); } where.Add((p,ps[p].Len,'B')); if(p<l) t.Append('\n'); }
-      foreach(Match m in re.Matches(t.ToString())){ int b=m.Index+m.Length; var z=where[b]; int end=z.Off; if(b>0&&b>m.Index&&where[b-1].P==z.P&&where[b-1].Kind=='\0') end=where[b-1].Off; 
+      foreach(Match m in re.Matches(t.ToString())){ if(Enumerable.Range(m.Index,m.Length).Any(i=>where[i].Kind=='\f')) continue; int b=m.Index+m.Length; var z=where[b]; int end=z.Off; if(b>0&&b>m.Index&&where[b-1].P==z.P&&where[b-1].Kind=='\0') end=where[b-1].Off; 
         string text=Regex.Replace(with,@"\$(\d)",g=>{ var gr=m.Groups[int.Parse(g.Groups[1].Value)]; var q=new StringBuilder(); for(int i=gr.Index;i<gr.Index+gr.Length;i++) if(where[i].Kind>'\x01') q.Append(where[i].Kind=='\n'?'\v':where[i].Kind=='B'?'\n':where[i].Kind); return q.ToString(); });
         if(m.Length>0&&where[m.Index].P==z.P&&where[m.Index].Off==end) continue;      // a note's mark alone
         var one=(where[m.Index].P,where[m.Index].Off,z.P,end,text); if(Enumerable.Range(one.Item1,one.Item3-one.Item1).Any(p=>ps[p].Sect)){ left++; continue; } made.Add(one); }
@@ -107,7 +109,7 @@ internal static class RevCheck {
     if(made.Any(c=>Lines(c.Text)&&Enumerable.Range(c.A,c.B-c.A).Any(Edge))) return null;
     // a control goes whole into a paragraph with what is beside it, or its edge stays
     int[] First(){ var of=new int[ps.Count]; for(int p=0;p<ps.Count;p++) of[p]=p>0&&made.Any(c=>!Lines(c.Text)&&c.A<p&&c.B>=p)?of[p-1]:p; return of; }
-    bool Whole(XElement c,int p){ var of=First(); int n=0; for(int q=0;q<ps.Count;q++) if(ps[q].Controls.Contains(c)){ n++; if(of[q]!=of[p]) return false; } return !c.Descendants(w+"tbl").Any(); }
+    bool Whole(XElement c,int p){ var of=First(); int n=0; for(int q=0;q<ps.Count;q++) if(ps[q].Controls.Contains(c)){ n++; if(of[q]!=of[p]) return false; } return !c.Descendants(w+"tbl").Any()&&!c.Descendants(w+"sdt").Any(q=>!q.Descendants(w+"p").Any()); }
     for(bool again=true;again;){ again=false; var gone=made.Where(c=>Enumerable.Range(c.A,c.B-c.A).Any(p=>ps[p].Controls.Except(ps[p+1].Controls).Any(q=>!Whole(q,p))||ps[p+1].Controls.Except(ps[p].Controls).Any(q=>!Whole(q,p+1)))).ToList(); if(gone.Count>0){ left+=gone.Count; made=made.Except(gone).ToList(); again=true; } }
     var group=First(); bool Inline(XElement c,int p)=>Enumerable.Range(0,ps.Count).Any(q=>group[q]==group[p]&&!ps[q].Controls.Contains(c));
     var o=new StringBuilder(); int next=0,until=0,to=-1;      // until: the paragraph the last change goes to, up to its character `to`
@@ -115,7 +117,7 @@ internal static class RevCheck {
       for(int c=0;c<=ps[p].Len;c++){ while(next<made.Count&&made[next].A==p&&made[next].Off==c){ var m=made[next++]; bool atEnd=c==ps[p].Len;
             bool Shows(XElement q){ int l=Enumerable.Range(0,ps.Count).Last(k=>ps[k].Controls.Contains(q)),f=Enumerable.Range(0,ps.Count).First(k=>ps[k].Controls.Contains(q)); return atEnd&&l==p&&m.B>p||(f==p&&c==0&&m.B>l)&&Enumerable.Range(f,l-f+1).Any(k=>ps[k].Len>0||l>f); }
             if(inline.All(Shows)) o.Append(m.Text.Replace('\n','|')); (until,to)=(m.B,m.End); done=until==p?to:int.MaxValue; }
-        if(c<ps[p].Len&&c>=done&&inline.Count==0){ char k=ps[p].Chars.First(q=>q.At==c&&q.Kind!='\0').Kind; o.Append(k=='\x01'?'\uFFFC':k=='\n'?'\v':k); } }
+        if(c<ps[p].Len&&c>=done&&inline.Count==0){ char k=ps[p].Chars.First(q=>q.At==c&&q.Kind!='\0').Kind; o.Append(k=='\x01'?'\uFFFC':k is '\n' or '\f'?'\v':k); } }
       if(until<=p&&p<ps.Count-1) o.Append(ps[p].Sep); }
     return o.ToString(); }
   public static void Go(int count,int seed){ string dir=Path.Combine(TestReport.OutputDirectory,"rev",$"{Environment.ProcessId}"); Directory.CreateDirectory(dir); string path=Path.Combine(dir,"d.docx"),copy=Path.Combine(dir,"c.docx");
