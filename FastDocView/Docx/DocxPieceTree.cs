@@ -6,7 +6,9 @@ namespace FastDocView.Docx;
 /// read-only original bytes and append-only added bytes. Each node caches the size of its left subtree and - instead of
 /// VS Code's line feeds (<c>lf_left</c>) - the block starts and ends in it, so offset -> node and block -> offset are
 /// O(log n) and no edit rescans the body. VS Code's CRLF handling has no counterpart: a block boundary is one position.
-/// Buffer 0 is the change buffer (VS Code <c>_buffers[0]</c>); the original body is buffer 1.
+/// VS Code's pieces name their buffer by number, and its list of buffers (<c>_buffers</c>) keeps each one for good. Ours name the buffer itself and
+/// there is no list: a buffer lives as long as something can read it (this tree, an undo step, a snapshot), so what a step wrote goes when
+/// the step is dropped. The change buffer is one, and stays.
 /// </summary>
 internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, DocxPieceTree.PieceMetrics>
 {
@@ -26,22 +28,23 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
     /// <summary>A piece (VS Code <c>Piece</c>): a range of one buffer, with the block starts / ends inside it.</summary>
     /// <param name="FirstStart">Buffer ordinal of the first block start at or after <paramref name="Start"/>.</param>
     /// <param name="FirstEnd">Buffer ordinal of the first block end after <paramref name="Start"/>.</param>
-    internal readonly record struct Piece(int BufferIndex, long Start, long Length, int FirstStart, int StartCount, int FirstEnd, int EndCount)
+    internal readonly record struct Piece(DocxPieceBuffer Buffer, long Start, long Length, int FirstStart, int StartCount, int FirstEnd, int EndCount)
     {
         public long End => Start + Length;
     }
 
-    private readonly List<DocxPieceBuffer> _buffers = new();
-    private DocxAddedBuffer ChangeBuffer => (DocxAddedBuffer)_buffers[0];
+    /// <summary>VS Code <c>_buffers[0]</c>: what is typed, and every small insert.</summary>
+    private readonly DocxAddedBuffer _changeBuffer = new();
+    /// <summary>The body as opened.</summary>
+    internal DocxPieceBuffer Original { get; }
     /// <summary>VS Code <c>_lastChangeBufferPos</c>: where the change buffer ended after the last insert into it.</summary>
     private long _lastChangeBufferPos;
     private (Node Node, long NodeStartOffset)? _searchCache;   // PieceTreeSearchCache(1)
 
     public DocxPieceTree(DocxPieceBuffer original)
     {
-        _buffers.Add(new DocxAddedBuffer());
-        _buffers.Add(original);
-        if (original.Length > 0) RbInsertRight(null, CreatePiece(1, 0, original.Length));
+        Original = original;
+        if (original.Length > 0) RbInsertRight(null, PieceOf(original, 0, original.Length));
         ComputeBufferMetadata();
     }
 
@@ -56,13 +59,20 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
     /// <summary>Goes up on every change (VS Code's version id): a view made at one version refuses to read at another.</summary>
     public long Version { get; private set; }
 
+    /// <summary>The last <see cref="Replace"/> or <see cref="ReplaceWithRun"/>: the versions before and after it, and the bytes that went and came.</summary>
+    private (long From, long To, long At, long Removed, long Added)? _lastChange;
+
+    /// <summary>What changed since version <paramref name="version"/>, when that was one change (nothing changed: an empty one); null: more, or not known.</summary>
+    internal (long At, long Removed, long Added)? ChangeSince(long version) =>
+        version == Version ? (Length, 0, 0) : _lastChange is { } last && last.From == version && last.To == Version ? (last.At, last.Removed, last.Added) : null;
+
     #region pieces
 
-    private Piece CreatePiece(int bufferIndex, long start, long length)
+    /// <summary>A piece over [<paramref name="start"/>, start + <paramref name="length"/>) of <paramref name="buffer"/>, its blocks counted.</summary>
+    internal static Piece PieceOf(DocxPieceBuffer buffer, long start, long length)
     {
-        DocxPieceBuffer buffer = _buffers[bufferIndex];
         int firstStart = buffer.StartsBefore(start), firstEnd = buffer.EndsAtOrBefore(start);
-        return new Piece(bufferIndex, start, length, firstStart, buffer.StartsBefore(start + length) - firstStart,
+        return new Piece(buffer, start, length, firstStart, buffer.StartsBefore(start + length) - firstStart,
                          firstEnd, buffer.EndsAtOrBefore(start + length) - firstEnd);
     }
 
@@ -131,7 +141,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
             if (left > block) x = x.Left;
             else if (left + inPiece > block)
             {
-                DocxPieceBuffer buffer = _buffers[x.Piece.BufferIndex];
+                DocxPieceBuffer buffer = x.Piece.Buffer;
                 int ordinal = (ends ? x.Piece.FirstEnd : x.Piece.FirstStart) + block - left;
                 return offset + x.LeftMetrics.Size + (ends ? buffer.BlockEnd(ordinal) : buffer.BlockStart(ordinal)) - x.Piece.Start;
             }
@@ -159,7 +169,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
             {
                 long remainder = offset - x.LeftMetrics.Size;
                 Piece piece = x.Piece;
-                return blocks + x.LeftMetrics.Starts + _buffers[piece.BufferIndex].StartsBefore(piece.Start + remainder) - piece.FirstStart;
+                return blocks + x.LeftMetrics.Starts + piece.Buffer.StartsBefore(piece.Start + remainder) - piece.FirstStart;
             }
             else
             {
@@ -183,7 +193,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
         {
             Piece piece = node.Piece;
             int count = (int)Math.Min(piece.Length - remainder, destination.Length - done);
-            _buffers[piece.BufferIndex].Read(piece.Start + remainder, destination.Slice(done, count));
+            piece.Buffer.Read(piece.Start + remainder, destination.Slice(done, count));
             done += count;
             remainder = 0;
             node = node.Next(_sentinel);
@@ -232,7 +242,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
         {
             Piece piece = node.Piece;
             long length = Math.Min(piece.Length - remainder, left);
-            pieces.Add(remainder == 0 && length == piece.Length ? piece : CreatePiece(piece.BufferIndex, piece.Start + remainder, length));
+            pieces.Add(remainder == 0 && length == piece.Length ? piece : PieceOf(piece.Buffer, piece.Start + remainder, length));
             left -= length;
             remainder = 0;
             node = node.Next(_sentinel);
@@ -240,10 +250,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
         return NewRun(pieces.ToArray());
     }
 
-    private DocxPieceRun NewRun(Piece[] pieces) => new(this, pieces, BufferOf);
-
-    /// <summary>A piece over [<paramref name="start"/>, start + <paramref name="length"/>) of buffer <paramref name="bufferIndex"/>.</summary>
-    internal Piece PieceOf(int bufferIndex, long start, long length) => CreatePiece(bufferIndex, start, length);
+    private DocxPieceRun NewRun(Piece[] pieces) => new(this, pieces);
 
     /// <summary>Where every block starts, in order (one walk over the pieces).</summary>
     internal IEnumerable<long> BlockStarts()
@@ -252,20 +259,10 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
         for (Node x = _root == _sentinel ? _sentinel : Leftest(_root); x != _sentinel; x = x.Next(_sentinel))
         {
             Piece piece = x.Piece;
-            DocxPieceBuffer buffer = _buffers[piece.BufferIndex];
+            DocxPieceBuffer buffer = piece.Buffer;
             for (int i = 0; i < piece.StartCount; i++) yield return before + buffer.BlockStart(piece.FirstStart + i) - piece.Start;
             before += piece.Length;
         }
-    }
-
-    internal int BufferCount => _buffers.Count;
-
-    /// <summary>Buffers written before this tree was made (a history carried over a save), read only by pieces of its undo steps; returns the first one's index.</summary>
-    internal int AddBuffers(IReadOnlyList<DocxPieceBuffer> buffers)
-    {
-        int first = _buffers.Count;
-        _buffers.AddRange(buffers);
-        return first;
     }
 
     /// <summary>Runs of this tree one after another as one; pieces that go on in the same buffer are one piece again.</summary>
@@ -275,8 +272,8 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
         var pieces = new List<Piece>(first.Pieces.Length + second.Pieces.Length + third.Pieces.Length);
         foreach (DocxPieceRun run in new[] { first, second, third })
             foreach (Piece piece in run.Pieces)
-                if (pieces.Count > 0 && pieces[pieces.Count - 1] is var last && last.BufferIndex == piece.BufferIndex && last.End == piece.Start)
-                    pieces[pieces.Count - 1] = CreatePiece(last.BufferIndex, last.Start, last.Length + piece.Length);
+                if (pieces.Count > 0 && pieces[pieces.Count - 1] is var last && last.Buffer == piece.Buffer && last.End == piece.Start)
+                    pieces[pieces.Count - 1] = PieceOf(last.Buffer, last.Start, last.Length + piece.Length);
                 else pieces.Add(piece);
         return NewRun(pieces.ToArray());
     }
@@ -293,8 +290,8 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
     internal DocxPieceRun RunOf(Piece[] pieces) => NewRun(pieces);
 
     /// <summary>
-    /// Buffers a <see cref="DocxPieceRunBuilder"/> filled, made part of this tree (VS Code <c>createNewPieces</c> pushes its
-    /// own buffers; ours are filled first, then pushed): one piece each. A run of one small buffer goes into the change
+    /// Buffers a <see cref="DocxPieceRunBuilder"/> filled, as a run of this tree (VS Code <c>createNewPieces</c> pushes its
+    /// own buffers; ours are filled first): one piece each. A run of one small buffer goes into the change
     /// buffer instead (as a small insert does), so typing-sized runs add no buffer.
     /// </summary>
     internal DocxPieceRun RegisterRun(List<DocxAddedBuffer> buffers)
@@ -310,15 +307,16 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
             for (int i = 0; i < starts.Length; i++) starts[i] = (int)small.BlockStart(i);
             var ends = new int[small.BlockEndCount];
             for (int i = 0; i < ends.Length; i++) ends[i] = (int)small.BlockEnd(i);
-            long at = ChangeBuffer.Append(bytes, starts, ends);
+            long at = _changeBuffer.Append(bytes, starts, ends);
+            BytesWritten += bytes.Length;
             _lastChangeBufferPos = -1;      // no node grows over these bytes by appendToNode: a run's piece reads them
-            return NewRun([CreatePiece(0, at, bytes.Length)]);
+            return NewRun([PieceOf(_changeBuffer, at, bytes.Length)]);
         }
         var pieces = new Piece[buffers.Count];
         for (int i = 0; i < buffers.Count; i++)
         {
-            _buffers.Add(buffers[i]);
-            pieces[i] = CreatePiece(_buffers.Count - 1, 0, buffers[i].Length);
+            pieces[i] = PieceOf(buffers[i], 0, buffers[i].Length);
+            BytesWritten += buffers[i].Length;
         }
         return NewRun(pieces);
     }
@@ -342,6 +340,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
             if (end > start) Delete(start, end - start);
             FailAfterDeleteForTest?.Invoke();
             if (run.Length > 0) InsertRun(start, run);
+            _lastChange = (version, Version, start, end - start, run.Length);
         }
         catch
         {
@@ -377,7 +376,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
             // inserting into the middle of a node (VS Code insert): the node keeps its head, its tail becomes a node of its own
             Piece piece = at.Piece;
             long splitInBuffer = piece.Start + remainder;
-            Piece right = CreatePiece(piece.BufferIndex, splitInBuffer, piece.End - splitInBuffer);
+            Piece right = PieceOf(piece.Buffer, splitInBuffer, piece.End - splitInBuffer);
             DeleteNodeTail(at, splitInBuffer);
             RbInsertRight(at, right);
         }
@@ -395,10 +394,8 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
     {
         ThrowUnlessChangeLockHeld();
         Version = version;
+        _lastChange = null;
     }
-
-    /// <summary>The buffer a snapshot's piece reads from (for writers streaming the pieces).</summary>
-    public DocxPieceBuffer BufferOf(Piece piece) => _buffers[piece.BufferIndex];
 
     #endregion
 
@@ -409,8 +406,8 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
     /// at <paramref name="blockStarts"/> / <paramref name="blockEnds"/> (relative to <paramref name="bytes"/>): VS Code
     /// <c>_doApplyEdits</c> for one operation, a delete then an insert.
     /// </summary>
-    /// <summary>For tests: the bytes edits wrote so far, into the change buffer and into buffers of their own.</summary>
-    internal long BytesWrittenForTest => _buffers.OfType<DocxAddedBuffer>().Sum(buffer => buffer.Length);
+    /// <summary>The bytes edits wrote so far, into the change buffer and into buffers of their own.</summary>
+    internal long BytesWritten { get; private set; }
 
     /// <summary>For tests: run between the delete and the insert of <see cref="Replace"/> (throws there to fail a change halfway).</summary>
     internal Action? FailAfterDeleteForTest { get; set; }
@@ -436,12 +433,13 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
         ThrowUnlessChangeLockHeld();
         (List<Piece> touched, long regionStart, long regionLength) = TouchedPieces(start, end);
         long version = Version, lastChangeBufferPos = _lastChangeBufferPos, lengthBefore = Length;
-        long changeBufferBefore = ChangeBuffer.Length;
+        long changeBufferBefore = _changeBuffer.Length;
         try
         {
             if (end > start) Delete(start, end - start);
             FailAfterDeleteForTest?.Invoke();
             if (!bytes.IsEmpty) Insert(start, bytes, blockStarts, blockEnds);
+            _lastChange = (version, Version, start, end - start, bytes.Length);
         }
         catch
         {
@@ -452,7 +450,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
             _searchCache = null;
             // bytes the failed insert appended stay in the change buffer (it is append-only) but no piece reads them: the old
             // position is good only when nothing was appended, else no node may grow over them (VS Code appendToNode)
-            _lastChangeBufferPos = ChangeBuffer.Length == changeBufferBefore ? lastChangeBufferPos : -1;
+            _lastChangeBufferPos = _changeBuffer.Length == changeBufferBefore ? lastChangeBufferPos : -1;
             ComputeBufferMetadata();
             ThrowUnlessChangeLockHeld();
             Version = version;      // the same pieces read the same bytes: views made at this version stay valid
@@ -517,7 +515,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
         {
             var (node, remainder, nodeStartOffset) = NodeAt(offset);
             Piece piece = node.Piece;
-            if (piece.BufferIndex == 0 && piece.End == _lastChangeBufferPos && nodeStartOffset + piece.Length == offset
+            if (piece.Buffer == _changeBuffer && piece.End == _lastChangeBufferPos && nodeStartOffset + piece.Length == offset
                 && value.Length < AverageBufferSize)
             {
                 // changed buffer
@@ -534,7 +532,7 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
             {
                 // inserting into the middle of a node
                 long insertPosInBuffer = piece.Start + remainder;
-                Piece newRightPiece = CreatePiece(piece.BufferIndex, insertPosInBuffer, piece.End - insertPosInBuffer);
+                Piece newRightPiece = PieceOf(piece.Buffer, insertPosInBuffer, piece.End - insertPosInBuffer);
                 DeleteNodeTail(node, insertPosInBuffer);
                 List<Piece> newPieces = CreateNewPieces(value, blockStarts, blockEnds);
                 if (newRightPiece.Length > 0) RbInsertRight(node, newRightPiece);
@@ -643,18 +641,19 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
                 var buffer = new DocxAddedBuffer(length);
                 buffer.Append(text.Slice(at, length), Relative(blockStarts.Slice(startAt, startTo - startAt), at),
                               Relative(blockEnds.Slice(endAt, endTo - endAt), at));
-                _buffers.Add(buffer);
-                pieces.Add(CreatePiece(_buffers.Count - 1, 0, length));
+                pieces.Add(PieceOf(buffer, 0, length));
+                BytesWritten += length;
                 at += length;
                 startAt = startTo;
                 endAt = endTo;
             }
             return pieces;
         }
-        long startOffset = ChangeBuffer.Append(text, blockStarts, blockEnds);
-        _lastChangeBufferPos = ChangeBuffer.Length;
+        long startOffset = _changeBuffer.Append(text, blockStarts, blockEnds);
+        BytesWritten += text.Length;
+        _lastChangeBufferPos = _changeBuffer.Length;
         FailAfterAppendForTest?.Invoke();
-        pieces.Add(CreatePiece(0, startOffset, text.Length));
+        pieces.Add(PieceOf(_changeBuffer, startOffset, text.Length));
         return pieces;
     }
 
@@ -683,33 +682,34 @@ internal sealed class DocxPieceTree : DocxRedBlackTree<DocxPieceTree.Piece, Docx
     /// </summary>
     private void AppendToNode(Node node, ReadOnlySpan<byte> value, ReadOnlySpan<int> blockStarts, ReadOnlySpan<int> blockEnds)
     {
-        ChangeBuffer.Append(value, blockStarts, blockEnds);
+        _changeBuffer.Append(value, blockStarts, blockEnds);
+        BytesWritten += value.Length;
         Piece old = node.Piece;
-        node.Piece = CreatePiece(0, old.Start, old.Length + value.Length);
-        _lastChangeBufferPos = ChangeBuffer.Length;
+        node.Piece = PieceOf(_changeBuffer, old.Start, old.Length + value.Length);
+        _lastChangeBufferPos = _changeBuffer.Length;
         UpdateTreeMetadata(node, new PieceMetrics(value.Length, node.Piece.StartCount - old.StartCount, node.Piece.EndCount - old.EndCount));
     }
 
     private void DeleteNodeTail(Node node, long newEnd)
     {
         Piece old = node.Piece;
-        node.Piece = CreatePiece(old.BufferIndex, old.Start, newEnd - old.Start);
+        node.Piece = PieceOf(old.Buffer, old.Start, newEnd - old.Start);
         UpdateTreeMetadata(node, new PieceMetrics(node.Piece.Length - old.Length, node.Piece.StartCount - old.StartCount, node.Piece.EndCount - old.EndCount));
     }
 
     private void DeleteNodeHead(Node node, long newStart)
     {
         Piece old = node.Piece;
-        node.Piece = CreatePiece(old.BufferIndex, newStart, old.End - newStart);
+        node.Piece = PieceOf(old.Buffer, newStart, old.End - newStart);
         UpdateTreeMetadata(node, new PieceMetrics(node.Piece.Length - old.Length, node.Piece.StartCount - old.StartCount, node.Piece.EndCount - old.EndCount));
     }
 
     private void ShrinkNode(Node node, long start, long end)
     {
         Piece old = node.Piece;
-        node.Piece = CreatePiece(old.BufferIndex, old.Start, start - old.Start);
+        node.Piece = PieceOf(old.Buffer, old.Start, start - old.Start);
         UpdateTreeMetadata(node, new PieceMetrics(node.Piece.Length - old.Length, node.Piece.StartCount - old.StartCount, node.Piece.EndCount - old.EndCount));
-        RbInsertRight(node, CreatePiece(old.BufferIndex, end, old.End - end));
+        RbInsertRight(node, PieceOf(old.Buffer, end, old.End - end));
     }
 
     /// <summary>VS Code <c>PieceTreeSearchCache.validate</c> (limit 1).</summary>

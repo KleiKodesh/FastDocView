@@ -19,6 +19,7 @@ public static class DocxUndoRangeTest
         RunComposed();
         RunRandom(20261223, 500);
         RunRandom(7, 500);
+        RunRandom(20261227, 500, contextual: true);
     }
 
     /// <summary>Known steps: the range is the edit's own, nothing wider.</summary>
@@ -219,11 +220,12 @@ public static class DocxUndoRangeTest
     /// Random edits of every kind, undone and redone one or several steps at once, over saves (the document held or over its file): the
     /// blocks outside the told ranges draw as before, moved by what was told.
     /// </summary>
-    private static void RunRandom(int seed, int steps)
+    private static void RunRandom(int seed, int steps, bool contextual = false)
     {
-        string path = WriteDocument($"undo-range-random-{seed}-v2.docx", 160);
+        string path = WriteDocument($"undo-range-random-{seed}-v2.docx", 160, contextual);
         string journals = Fresh("undo-range-random-journals");
-        var random = new Random(seed);
+        Random random = new(seed), stepRandom = new(seed + 1);
+        int severalPlaces = 0;
         bool big = true;
         int undos = 0, wide = 0, saves = 0, carried = 0, needlesslyWide = 0, needlesslyWhole = 0;
         var wholeNames = new SortedDictionary<string, int>();
@@ -240,6 +242,23 @@ public static class DocxUndoRangeTest
                     int block = random.Next(document.BlockCount), end = Math.Min(document.BlockCount - 1, block + random.Next(5));
                     DocxParagraphEdit edit = RandomEdit(random, block, end, i);
                     WordDocumentBlockHtml[] drawnBefore = Drawn(document);
+                    if (stepRandom.Next(4) == 0)
+                    {
+                        // one step over several places
+                        var places = new List<(int First, int Last, string Xml)>();
+                        for (int at = stepRandom.Next(40); at < document.BlockCount - 3 && places.Count < 4; at += 1 + stepRandom.Next(60))
+                        {
+                            int last = at + stepRandom.Next(3);
+                            if (!Enumerable.Range(at, last - at + 1).Any(one => document.BlockXml(one).Contains("sectPr")))
+                                places.Add((at, last, string.Concat(Enumerable.Range(0, 1 + stepRandom.Next(3)).Select(_ => StepBlock(stepRandom, i)))));
+                            at = last;
+                        }
+                        if (places.Count < 2 || !document.ApplyStepForTest(places[0].First, places)) continue;
+                        if (Difference(Followed(drawnBefore, document.ToldByStepForTest), Drawn(document)) is { } differs) { wrong = $"step {i}, places {string.Join(" ", places)}: {differs}; told {string.Join(" ", document.ToldByStepForTest)}"; break; }
+                        if (!document.LiveIndexMatchesFreshScan(out string problem)) { wrong = $"step {i}, places {string.Join(" ", places)}: {problem}"; break; }
+                        severalPlaces++;
+                        continue;
+                    }
                     try
                     {
                         DocxEditOutcome outcome = document.ApplyParagraphEdit(block, edit);
@@ -296,8 +315,9 @@ public static class DocxUndoRangeTest
         }
         finally { document.Dispose(); }
         Console.WriteLine($"   seed {seed}: {undos} undos / redos, {wide} told as reaching past their range ({needlesslyWide} where nothing did), {needlesslyWhole} told whole where three blocks at most changed ({string.Join(", ", wholeNames.Select(name => $"{name.Key} {name.Value}"))}), {carried} of {saves} saves carried the history; edits {string.Join(", ", kinds.Select(kind => $"{kind.Key} {kind.Value}"))}");
+        TestReport.Check(severalPlaces > steps / 20, $"{severalPlaces} steps over several places among them");
         // told whole only where a style others are in or a section's note settings were undone too
-        TestReport.Check(wholeNames.Keys.All(names => names.Split(new[] { ", " }, StringSplitOptions.None).Any(name => name is "Note" or "Other")), $"no other step is told whole for a few blocks (seed {seed})");
+        TestReport.Check(wholeNames.Keys.All(names => names.Split(new[] { ", " }, StringSplitOptions.None).Any(name => name is "Note" or "Other" || name == "Style" && kinds.ContainsKey(nameof(DocxParagraphUpdateStyle)))), $"no other step is told whole for a few blocks (seed {seed})");
         TestReport.Check(wrong is null && undos > steps / 6 && carried > 5, $"every block not told draws as before, after edits, undos and redos (seed {seed}) {wrong}");
     }
 
@@ -332,6 +352,14 @@ public static class DocxUndoRangeTest
 
     internal static string Text(WordDocumentBlockHtml block) => block.Html + string.Concat(block.Notes.Select(note => $"|{note.Number} {note.Label} {note.Html}"));
 
+    private static string StepBlock(Random random, int step) => random.Next(5) switch
+    {
+        0 => $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"{random.Next(2)}\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:r><w:t>item of step {step}</w:t></w:r></w:p>",
+        1 => $"<w:p><w:pPr><w:pStyle w:val=\"ListParagraph\"/></w:pPr><w:r><w:t>styled {step}</w:t></w:r></w:p>",
+        2 => $"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>cell {step}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
+        _ => $"<w:p><w:r><w:t>text of step {step}</w:t></w:r></w:p>",
+    };
+
     private static DocxParagraphEdit RandomEdit(Random random, int block, int end, int step) => random.Next(26) switch
     {
         0 or 1 => new DocxParagraphReplaceText(0, 0, $"typed {step} "),
@@ -357,7 +385,7 @@ public static class DocxUndoRangeTest
         _ => new DocxParagraphUpdateStyle(end, "heading 1", 0, 2, null, new DocxRunFormat(Italic: random.Next(2) == 0)),
     };
 
-    private static DocxWindowedDocument Opened(string path, bool big, string journals, DocxEditHistory? history)
+    internal static DocxWindowedDocument Opened(string path, bool big, string journals, DocxEditHistory? history)
     {
         DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = big ? WordIndexMode.Sidecar : WordIndexMode.InMemory, IndexesOnDemand = big, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "package-save", "undo-range-index") });
         if (history is not null) document.AdoptEditHistory(history);
@@ -366,7 +394,7 @@ public static class DocxUndoRangeTest
         return document;
     }
 
-    private static string Fresh(string name)
+    internal static string Fresh(string name)
     {
         string folder = Path.Combine(TestReport.OutputDirectory, "package-save", name);
         if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
@@ -374,7 +402,8 @@ public static class DocxUndoRangeTest
     }
 
     /// <summary>Paragraphs with lists, footnotes, headings, counted fields, tables and three sections among them, by a pattern of ten.</summary>
-    private static string WriteDocument(string name, int paragraphs)
+    /// <param name="contextual">Many with contextual spacing and unlike spaces, in three styles or none named, with bookmarks and content controls between them, in a document that adds two spaces up.</param>
+    internal static string WriteDocument(string name, int paragraphs, bool contextual = false)
     {
         string folder = Path.Combine(TestReport.OutputDirectory, "package-save");
         Directory.CreateDirectory(folder);
@@ -387,7 +416,8 @@ public static class DocxUndoRangeTest
             writer.Write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + text);
         }
         const string types = "application/vnd.openxmlformats-officedocument.wordprocessingml.", relations = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
-        string[] parts = ["styles", "numbering", "footnotes", "endnotes"];
+        string[] parts = contextual ? ["styles", "numbering", "footnotes", "endnotes", "settings"] : ["styles", "numbering", "footnotes", "endnotes"];
+        if (contextual) Entry("word/settings.xml", $"<w:settings {W}><w:compat><w:doNotUseHTMLParagraphAutoSpacing/></w:compat></w:settings>");
         Entry("[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/>"
               + $"<Override PartName=\"/word/document.xml\" ContentType=\"{types}document.main+xml\"/>" + string.Concat(parts.Select(part => $"<Override PartName=\"/word/{part}.xml\" ContentType=\"{types}{part}+xml\"/>")) + "</Types>");
         Entry("_rels/.rels", $"<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{relations}officeDocument\" Target=\"word/document.xml\"/></Relationships>");
@@ -395,6 +425,12 @@ public static class DocxUndoRangeTest
         Entry("word/styles.xml", $"<w:styles {W}><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style><w:style w:type=\"paragraph\" w:styleId=\"ListParagraph\"><w:name w:val=\"List Paragraph\"/><w:pPr><w:spacing w:before=\"200\" w:after=\"200\"/><w:contextualSpacing/></w:pPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr><w:rPr><w:b/></w:rPr></w:style><w:style w:type=\"paragraph\" w:styleId=\"Listed\"><w:name w:val=\"Listed\"/><w:pPr><w:numPr><w:numId w:val=\"1\"/></w:numPr></w:pPr></w:style></w:styles>");
         Entry("word/numbering.xml", $"<w:numbering {W}><w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/></w:lvl><w:lvl w:ilvl=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"lowerLetter\"/><w:lvlText w:val=\"%2)\"/></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>");
         var body = new System.Text.StringBuilder($"<w:document {W}><w:body>");
+        static string Contextual(int i)
+        {
+            string Spaced(int at) => $"<w:p><w:pPr>{(at % 4) switch { 0 => "", 1 => "<w:pStyle w:val=\"Normal\"/>", _ => "<w:pStyle w:val=\"ListParagraph\"/>" }}<w:spacing w:before=\"{at % 5 * 40}\" w:after=\"{at % 3 * 100}\"/>{(at % 7 < 5 ? "<w:contextualSpacing/>" : "<w:contextualSpacing w:val=\"0\"/>")}</w:pPr><w:r><w:t>paragraph {at} of the text</w:t></w:r></w:p>";
+            string bookmark = i % 3 == 0 ? $"<w:bookmarkStart w:id=\"{5000 + i}\" w:name=\"b{i}\"/><w:bookmarkEnd w:id=\"{5000 + i}\"/>" : "";
+            return bookmark + (i % 5 == 4 ? $"<w:sdt><w:sdtPr/><w:sdtContent>{Spaced(i)}{bookmark.Replace("50", "60").Replace("\"b", "\"c")}{Spaced(i / 2)}</w:sdtContent></w:sdt>" : Spaced(i / 3));
+        }
         var notes = new System.Text.StringBuilder($"<w:footnotes {W}><w:footnote w:type=\"separator\" w:id=\"-1\"><w:p/></w:footnote>");
         const string ofText = "<w:r><w:t>ab</w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> ADDIN Cited </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>cdef</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>";
         for (int i = 0, id = 1; i < paragraphs; i++)
@@ -403,6 +439,7 @@ public static class DocxUndoRangeTest
             string section = i == paragraphs / 3 || i == paragraphs * 2 / 3 ? "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr>" : "";
             body.Append(section.Length > 0 ? $"<w:p><w:pPr>{section}</w:pPr>{text}</w:p>" : (i % 10) switch
             {
+                < 7 when contextual && i % 7 != 6 => Contextual(i),
                 // drawn by what is beside them: a deleted mark, a drop cap, one border round two, automatic and contextual spacing
                 _ when i % 60 == 29 => $"<w:p><w:pPr><w:rPr><w:del w:id=\"{900 + i}\" w:author=\"a\"/></w:rPr></w:pPr>{text}</w:p>",
                 _ when i % 60 == 49 => $"<w:p><w:pPr><w:framePr w:dropCap=\"drop\" w:lines=\"3\" w:wrap=\"around\" w:vAnchor=\"text\" w:hAnchor=\"text\"/></w:pPr><w:r><w:t>D</w:t></w:r></w:p>",

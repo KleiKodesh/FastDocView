@@ -1,7 +1,8 @@
 namespace FastDocView.Docx;
 
 /// <summary>What an undo or a redo changed. A step of several changes tells each, in the order they were made.</summary>
-/// <param name="Blocks">The block ranges, each by the numbering the ones before it left (empty: no body block).</param>
+/// <param name="Blocks">The block ranges, to be taken in this order (empty: no body block): each one's First and OldLast count in the document as the ones before it in
+/// this list left it, its NewLast and places after it as it is once this one is made too. So the last one's NewLast counts in the document as it stands now.</param>
 /// <param name="Parts">The names of the parts of the package changed beside the body and the notes (a header's text); empty: none.</param>
 public sealed record DocxUndoneChange(DocxBlocksChange[] Blocks, string[] Parts)
 {
@@ -51,8 +52,12 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
     public bool IsReadElsewhere { get; init; }
 
     /// <summary>Blocks anywhere may look otherwise: a style that others are in, or a section's properties (page size, columns,
-    /// headers, how notes count - of the blocks before its end). The range is then the document's.</summary>
+    /// how notes count - of the blocks before its end). The range is then the document's.</summary>
     public bool IsWhole { get; init; }
+
+    /// <summary>A section shows other headers or footers, or has a first page of its own or none now (its w:sectPr's references, w:titlePg), and so may the sections after it:
+    /// the pages change, no block's drawing does. The host asks for the sections again.</summary>
+    public bool HasOtherHeaders { get; init; }
 
     /// <summary>The blocks really changed inside the range, [first, last] pairs ascending (the count is kept); null: the whole range.</summary>
     public int[]? ChangedBlocks { get; init; }
@@ -69,9 +74,9 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
         if (drawn.ReadsOtherBlocks && (Added != 0 || IsReadElsewhere || Renumbered is not null || NotesFrom is not null || Counted is not null || RenumbersFrom is not null)) return true;
         if (drawn.ShowsCounter && Counted is { } counted && block >= counted.First && block < counted.End) return true;
         if (block >= NotesFrom && drawn.Notes.Count > 0) return true;
-        if (drawn.ListId is { } list && Renumbered is { } renumbered)
+        if (Renumbered is { } renumbered)
             foreach (DocxListRenumbered one in renumbered)
-                if ((one.List is null || one.List == list) && (one.Levels & drawn.ListLevels) != 0 && block >= one.First && block < one.End) return true;
+                if ((one.List is null || drawn.ListId is null || one.List == drawn.ListId) && (one.Levels & drawn.ListLevels) != 0 && block >= one.First && block < one.End) return true;
         return false;
     }
 
@@ -104,6 +109,7 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
             RenumbersFrom = Earlier(next.Moved(RenumbersFrom), next.RenumbersFrom),
             IsReadElsewhere = IsReadElsewhere || next.IsReadElsewhere || !inPlace,
             IsWhole = IsWhole || next.IsWhole,
+            HasOtherHeaders = HasOtherHeaders || next.HasOtherHeaders,
             ChangedBlocks = inPlace ? Union(ChangedBlocks ?? [First, OldLast], next.ChangedBlocks ?? [next.First, next.OldLast]) : null,
         };
 
@@ -115,12 +121,12 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
 
     public bool Equals(DocxBlocksChange other) =>
         First == other.First && OldLast == other.OldLast && NewLast == other.NewLast && NotesFrom == other.NotesFrom && RenumbersFrom == other.RenumbersFrom
-        && Counted == other.Counted && IsWhole == other.IsWhole && IsReadElsewhere == other.IsReadElsewhere && (Renumbered ?? []).SequenceEqual(other.Renumbered ?? []) && (ChangedBlocks ?? []).SequenceEqual(other.ChangedBlocks ?? []);
+        && Counted == other.Counted && IsWhole == other.IsWhole && HasOtherHeaders == other.HasOtherHeaders && IsReadElsewhere == other.IsReadElsewhere && (Renumbered ?? []).SequenceEqual(other.Renumbered ?? []) && (ChangedBlocks ?? []).SequenceEqual(other.ChangedBlocks ?? []);
 
     public override int GetHashCode() => First * 31 * 31 + OldLast * 31 + NewLast;
 
     public override string ToString() =>
-        $"{First}-{OldLast}>{NewLast}{(IsWhole ? " whole" : "")}{(IsReadElsewhere ? " read" : "")}{(ChangedBlocks is { } blocks ? $"[{string.Join(",", blocks)}]" : "")}"
+        $"{First}-{OldLast}>{NewLast}{(IsWhole ? " whole" : "")}{(HasOtherHeaders ? " headers" : "")}{(IsReadElsewhere ? " read" : "")}{(ChangedBlocks is { } blocks ? $"[{string.Join(",", blocks)}]" : "")}"
         + $"{string.Concat((Renumbered ?? []).Select(one => $" list {one.List?.ToString() ?? "any"} levels {one.Levels:x} {one.First}..{one.End}"))}"
         + $"{(NotesFrom is { } notes ? $" notes+{notes}" : "")}{(Counted is { } counted ? $" counted {counted.First}..{counted.End}" : "")}{(RenumbersFrom is { } from ? $" all+{from}" : "")}";
 

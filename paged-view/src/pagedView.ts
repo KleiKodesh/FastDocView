@@ -6,8 +6,9 @@ import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type 
 import { sectionIndexAt, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
 import { placeStoryObjects, type PageKind } from './pagedHeaders'
-import { blockStart, buildFlow, endPagesInColumns, compareStarts, isTextOffset, objectKept, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
-import { breakLine, fitFloats, hasFloatDrawing, holdsFloats, type LineBreak } from './pagedFloats'
+import { PARAGRAPH_SELECTOR } from './tabs'
+import { blockStart, buildFlow, cutsRowsAnywhere, endPagesInColumns, compareStarts, isTextOffset, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
+import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, type LineBreak } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, PagedStripBuilder, STRIP_NONE } from './pagedStrip'
@@ -136,7 +137,7 @@ export interface PagedViewOptions {
 }
 
 /** The paginator's version: bump it when the page cuts change, so a layout saved by an older version is never used. */
-export const PAGED_LAYOUT_VERSION = 49   // 49: the empty line after a line break that ends a paragraph; 48: a justified paragraph that begins with its only line break has that line's height; 47: 43 and 44 with 45, a paragraph contextual spacing pulls up stands below the page's top, not half above it (spaceTakenBack), a page is drawn with its last line's gap (lastLineGapAt), objects sized in percent (WordRelativeSize), a floating object and its text stay on one page (pagedFloats.ts), a note's line is read from the text beside its mark (rowOf), no first line of a table row cut in two, and a page that starts in a cut row is laid out on its own (cutsRowsAnywhere, withTableCut); 46: a paragraph style that raises or lowers its text: its lines have their height (they were drawn at one place); 45: a theme font in a .docx without a theme part is Times New Roman (DocxStyleCascade.ThemelessFont): other line heights; 44: a page break in a section of columns begins a page; 43: a paragraph of a break alone leaves its space before on its own page; 42: the space over a page's first paragraph after a break is LibreOffice's (none in a .docx); what hangs into the margin counts to its own page (negative indents before a break lost text); a page after a break is named by what it starts with, blanks and points before the break or not; 41: a font's file is the one Windows finds by the name (another one for a family of many weights): other line heights; 40: an .odt's index titles are blocks, spaces past Word's limits as Word has them (29-39: branches); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
+export const PAGED_LAYOUT_VERSION = 50   // 50: the flow view's line over a paragraph with a page break before takes no room on its page; a note is cut between two lines (noteLines), a page with notes ends where LibreOffice ends it (footnoteFixpoint: place), 43 and 44 with 45, a paragraph contextual spacing pulls up stands below the page's top, not half above it (spaceTakenBack), a page is drawn with its last line's gap (lastLineGapAt), objects sized in percent (WordRelativeSize), a floating object and its text stay on one page (pagedFloats.ts), a note's line is read from the text beside its mark (rowOf), no first line of a table row cut in two, and a page that starts in a cut row is laid out on its own (cutsRowsAnywhere, withTableCut); 49: the empty line after a line break that ends a paragraph; 48: a justified paragraph that begins with its only line break has that line's height; 46: a paragraph style that raises or lowers its text: its lines have their height (they were drawn at one place); 45: a theme font in a .docx without a theme part is Times New Roman (DocxStyleCascade.ThemelessFont): other line heights; 44: a page break in a section of columns begins a page; 43: a paragraph of a break alone leaves its space before on its own page; 42: the space over a page's first paragraph after a break is LibreOffice's (none in a .docx); what hangs into the margin counts to its own page (negative indents before a break lost text); a page after a break is named by what it starts with, blanks and points before the break or not; 41: a font's file is the one Windows finds by the name (another one for a family of many weights): other line heights; 40: an .odt's index titles are blocks, spaces past Word's limits as Word has them (29-39: branches); 28: measured without the host's CSS zoom; 27: an object a header's / footer's text runs through (a page background) takes no room in it; 26: a page starting inside a table cut by the page before is laid out on its own, as it is drawn; 25: an empty paragraph is one line, never split; a break-only paragraph leaves nothing past its break; 24: a page starting inside its block after a break of that block is not broken again by it; 23: a page start inside a block without text counts the block's pieces before it by the columns' own rule (their middle); 22: no block is laid out before its section is final (.docx while the index builds); 21: a page start inside a block without text where the page begins is named by its distance below the block top (the same whichever pass measures it); 20: a reference line orphan control moves on keeps its next line, its note cut shorter; 19: a footnote page's last line needs only its text above the notes (multiple spacing gap after the line); 18: line heights in em to 4 decimals; 17: the last footnote's space after counts again (14 undone); exact lines exactly high (runs line-height 0); 16: references in a cut block's part on the page before are not this page's; 15: a reference line stays and its note is cut or moved whole as in Word; 14: the last footnote's space after may pass the bottom margin; 13: a paragraph ending with a break keeps its mark's line on the next page; 12: no negative space before at the top of a column; 11: the footnote separator story's own height; 10: the larger of space after / before between paragraphs where Word takes it; 2: empty pages between page breaks; breaks inside table cells ignored; 3: merged cells crossing a page; 4: header rows over a cut row; 5: rows shown before are hidden, not removed (whole-block offsets); 6: objects placed on the page are out of the flow; 7: empty spans before a break removed (leaf indices); 8: auto line height from the text faces; 9: continuous sections after notes start a page
 
 /** A view's pages and its reading position, to open the same document again exactly where the reader was. */
 export interface PagedViewSnapshot {
@@ -188,6 +189,8 @@ const VIEW_CSS = `
 .paged-notes-separator { height: ${FOOTNOTE_SEPARATOR_HEIGHT}px; position: relative; }
 .paged-notes-separator::after { content: ''; position: absolute; top: 60%; inset-inline-start: 0; width: 144px; border-top: 1px solid currentColor; }
 .paged-note { display: flow-root; }
+/* the rest of a note begun on the page before: pulled up inside its part, not with it over the separator */
+.paged-note-part { display: flow-root; }
 /* the page number: sized with the text around it (the host's font size), centred on its spot */
 .paged-page-number { position: absolute; left: 0; right: 0; text-align: center; unicode-bidi: isolate; font-size: .85em; line-height: 1; transform: translateY(-50%); opacity: .6; }
 .paged-page-loading .paged-page-body { animation: paged-pending 1.4s ease-in-out infinite; }
@@ -767,6 +770,13 @@ export class PagedView {
     return this.edits.then(() => this.cleanShown())
   }
 
+  /** Blocks laid out as they were drawn while the index was building (PagedBlock.provisional) are read again once it is complete, as the flow view does. */
+  private provisionalRefetched(): void {
+    if (!this.source.isIndexComplete()) return
+    for (const { first, last } of this.cache.takeProvisional())
+      this.blocksRefetched(first, last).catch(error => { this.lastError = error })
+  }
+
   /** Dirty block ranges (blocksRefetched, blocksChangedInPlace), sorted and disjoint: measured again when a page over them is shown, or when idle. */
   private dirty: DirtyRange[] = []
 
@@ -1106,6 +1116,8 @@ export class PagedView {
       editPasses: this.layout.editPasses,
       /** Blocks read again and not yet laid out again (blocksRefetched): laid out when a page over them is shown. */
       dirtyBlocks: this.dirty.reduce((sum, range) => sum + range.last - range.first + 1, 0),
+      /** Edits and blocks read again that are being laid out now: no more dirty, and not in the pages yet. */
+      editsPending: this.editsPending,
       hasLayoutWork: !this.isStalled && this.nextTask() !== null,
       nextTask: this.nextTask()?.label ?? null,
       isStalled: this.isStalled,
@@ -1210,13 +1222,19 @@ export class PagedView {
           if (!isOvertaken) this.lastError = error
         }
         if (this.isDisposed) return
+        // (before the pass is in: the layout is not told as whole while they wait)
+        this.provisionalRefetched()
         // the passes after an edit in another view take the place of pages it left, which the reader may be on: their text stays
         // (a pass before the gap only adds pages after all there are)
         const [first, following] = this.layout.regions
         const from = first?.kind === 'run' && following?.kind === 'run' ? first.run.next : null
         const reader = change && from && !this.held && this.viewport?.holdsText?.() ? this.readerText() : null
         // a task that changes nothing stalls the loop until a jump asks again (never spin on the same task)
-        if (!isOvertaken && (!change || !this.apply(change))) this.isStalled = true
+        if (!isOvertaken && (!change || !this.apply(change))) {
+          // (while the index builds it is asked again: a slow one did not grow while the pass waited for it. The jumps do not wait for that)
+          if (this.source.isIndexComplete() || this.lastError) this.isStalled = true
+          else this.releaseWaiters()
+        }
         if (reader && from && reader.block >= from.block) await this.showReaderText(reader)
         else if (reader) this.places.delete(reader.place)
         await this.keepHeld()
@@ -1905,11 +1923,11 @@ export class PagedView {
       if (element.dataset.number !== String(number) + isExact) {
         element.dataset.number = String(number) + isExact
         this.updateNumber(element, number, isExact, section)
-        if (!element.classList.contains('paged-page-loading')) this.fillFields(element, number, isExact, section)
+        if (!element.classList.contains('paged-page-loading')) this.decorateFilled(element, this.fillFields(element, number, isExact, section))
         element.dataset.fields = fieldsVersion
       } else if (element.dataset.fields !== fieldsVersion && !element.classList.contains('paged-page-loading')) {
         element.dataset.fields = fieldsVersion
-        this.fillFields(element, number, isExact, section)
+        this.decorateFilled(element, this.fillFields(element, number, isExact, section))
       }
     }
     // VS Code's view layer never takes a visible line out before its replacement is drawn: an invalid line's new DOM is
@@ -2098,19 +2116,27 @@ export class PagedView {
       const notes = this.notesArea(body, page.notes, geometry, page.bodyHeight, before?.notes ?? null, section, decoratedBy)
       const frame = this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry, before?.frame ?? null, decoratedBy)
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
+      // before the decoration: a tab's width goes by the number after it
+      const refilled = this.fillFields(element, number, isExact, sectionIndex)
       if (!before) this.decorate(element)
       else {
         const isNew = (part: PagePart | null, old: PagePart | null) => part !== old ? part?.elements ?? [] : []
         const stay = new Set(blocks.filter(block => stood.has(block)).map(block => block.element))
-        for (const child of [...body.children] as HTMLElement[]) if (!stay.has(child)) this.decorate(child)
-        for (const part of [...isNew(notes, before.notes), ...isNew(frame, before.frame)]) this.decorate(part)
+        const anew = [...([...body.children] as HTMLElement[]).filter(child => !stay.has(child)), ...isNew(notes, before.notes), ...isNew(frame, before.frame)]
+        for (const part of anew) this.decorate(part)
+        this.decorateFilled(element, refilled.filter(field => !anew.some(part => part.contains(field))))
       }
       endPagesInColumns(body)
-      const cut = page.endsAtNext && next !== null && next.block < drawnEnd() ? body.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${next.block}"]`) : null
-      if (cut) cut.classList.add('paged-ends-inside')
-      this.fitFloats(body, page.bodyHeight + page.lastLineGap, cut && { block: cut, offset: next!.offset })
-      this.fillFields(element, number, isExact, sectionIndex)
-      // after the host's decoration and the fields: they can change the text's height
+      // in a section of columns also a page that ends between two blocks: what follows is here for the columns' height (pageContent drawnEnd), and headings that keep with a text further
+      // than that stayed on this page
+      const following = next !== null && next.block < drawnEnd() ? body.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${next.block}"], :scope > .paged-columns > .paged-block[data-block="${next.block}"]`) : null
+      const cut = page.endsAtNext || (next?.offset === 0 && following?.previousElementSibling && following.parentElement !== body) ? following : null
+      this.fitFloats(body, page.bodyHeight + page.lastLineGap, cut && { block: cut, offset: next!.offset }, next !== null && next.offset > 0 ? next.block : null)
+      if (page.start.y0 > 0 && !page.start.repeatsHeader) {
+        const startBlock = body.querySelector<HTMLElement>('.paged-block'), perPixel = body.getBoundingClientRect().height / (page.bodyHeight + page.lastLineGap)
+        if (startBlock && perPixel > 0) openAboveRow(body, startBlock, element.getBoundingClientRect().top, perPixel)
+      }
+      // after the host's decoration: it can change the text's height
       this.alignVertically(body, geometry, page.bodyHeight, section)
       if (this.levelColumnEnds) this.levelColumns(body)
       this.placeOnPage(element, body, geometry)
@@ -2144,16 +2170,21 @@ export class PagedView {
     return result
   }
 
-  /** The page's floating objects as the measurer left them, and the line it ends before where one of them does not fit (pagedFloats.ts). */
-  private fitFloats(body: HTMLElement, height: number, end: LineBreak | null): void {
-    if (!end && !holdsFloats(body)) return
+  /**
+   * The page's floating objects as the measurer left them, and the line it ends before where one of them does not fit (pagedFloats.ts). `goesOn`: the block the next page goes on
+   * with; of a table, where the browser cuts rows anywhere, the lines that do not fit go there.
+   */
+  private fitFloats(body: HTMLElement, height: number, end: LineBreak | null, goesOn: number | null): void {
+    const table = goesOn !== null && cutsRowsAnywhere(this.document) ? body.querySelector(`.paged-block[data-block="${goesOn}"] tr`)?.closest<HTMLElement>('.paged-block') : null
+    const hasFloats = end !== null || holdsFloats(body)
+    if (!hasFloats && !table) return
     const { left, right, height: drawn } = body.getBoundingClientRect(), perPixel = drawn / height
     if (!(perPixel > 0)) return
     const pitch = right - left + (parseFloat(body.style.columnGap) || 0) * perPixel
     // (the next column is two pages off: what hangs out to either side is still this one's)
     const columns = { of: (rect: DOMRect) => Math.max(0, Math.floor((rect.left + Math.min(rect.width / 2, pitch / 4) - left + pitch / 4) / pitch)), perPixel }
-    if (end) breakLine(body, end, height, columns)
-    fitFloats(body, height, columns)
+    if (hasFloats) fitPage(body, height, columns, end)
+    if (table) sendHangingLinesOn(body, table, height, columns)
   }
 
   /** The page at strip entry `entry`: where it is laid out, and the blocks its drawing takes, [from, end) and those of its notes. `isHere`: they are all in the cache now. */
@@ -2205,8 +2236,10 @@ export class PagedView {
 
   /**
    * Draws page `page` (1-based) into `container`, `width` CSS px wide: the page's own drawing, scaled by a transform (nothing
-   * is laid out again). Resolves true once its text is in; false when the page is not laid out yet. The container is
+   * is laid out again). Resolves true once its text and page numbers are in; false when the page is not laid out yet. The container is
    * emptied first. The page's text comes from the bounded block cache (a window is fetched where missing).
+   * A container that is not shown (a print's pages, display:none until the print) has no layout, and a page is finished by reading where things stand (floating objects, columns, objects
+   * placed on the page, vertical alignment): it is drawn beside the measurer, where every page was laid out, and goes into the container when its text is in.
    */
   async drawThumbnail(page: number, container: HTMLElement, width: number): Promise<boolean> {
     const entry = this.pageEntry(page)
@@ -2220,14 +2253,27 @@ export class PagedView {
     Object.assign(frame.style, { position: 'relative', width: `${width}px`, height: `${geometry.pageHeight * scale}px`, overflow: 'hidden' })
     // in the container before the page is built: a page whose blocks are cached fills at once and asks whether it is wanted
     container.replaceChildren(frame)
+    const stage = frame.getClientRects().length === 0 ? this.document.createElement('div') : null
+    if (stage) {
+      // (not far off: places read there are coarser, and a tab's width would differ by a hundredth of a point. A box without a size that clips: nothing of it is seen, scrolled to or found, whatever a document's own style says)
+      stage.setAttribute('aria-hidden', 'true')
+      Object.assign(stage.style, { position: 'fixed', left: '0', top: '0', width: '0', height: '0', overflow: 'clip', visibility: 'hidden', pointerEvents: 'none', contain: 'layout style' })
+      stage.dir = frame.dir
+      this.root.append(stage)
+    }
     const place = (element: HTMLElement) => {
       Object.assign(element.style, { left: '0', top: '0', transform: `scale(${scale})`, transformOrigin: '0 0', boxShadow: 'none', pointerEvents: 'none' })
-      frame.appendChild(element)
+      ;(stage ?? frame).appendChild(element)
     }
     let element: HTMLElement & { filled?: Promise<void> }
     if (isBlank) { element = this.mountBlank(entry); place(element) }
     else element = this.buildPage(entry, () => !this.isDisposed && frame.isConnected, () => {}, true, place)
-    try { await element.filled } catch { return false }                             // logged where it failed
+    try {
+      await element.filled
+      // the page numbers of its references too (fillFields writes them when the source has told where their bookmarks are): a print is not drawn again
+      await this.referencesFilled.get(element)
+    } catch { return false }                                                        // logged where it failed
+    finally { if (stage) { frame.appendChild(element); stage.remove() } }
     return !element.classList.contains('paged-page-loading')
   }
 
@@ -2261,8 +2307,8 @@ export class PagedView {
       void this.layout.headers.prepare(section).then(() => {
         if (this.isDisposed) return
         this.addHeaderFooter(element, sectionIndex, number, isExact, false, geometry)
-        this.decorate(element)
         this.fillFields(element, number, isExact, sectionIndex)
+        this.decorate(element)
         delete element.dataset.number          // the next attachRow refreshes the number if it changed while the header loaded
       }, error => console.error('PagedView: an empty page\'s header / footer could not be read', { page: start, error }))
     }
@@ -2712,8 +2758,24 @@ export class PagedView {
     return { of, html, elements }
   }
 
-  /** Fills the page fields of a page (body, notes, header, footer) from the page index (PAGINATION-CONTRACT.md §5). */
-  private fillFields(element: HTMLElement, number: number, isExact: boolean, sectionIndex: number): void {
+  /** When the page numbers of a page's references are written: a print waits for them. */
+  private readonly referencesFilled = new WeakMap<HTMLElement, Promise<void>>()
+
+  /**
+   * The host's decoration again where a page field's text changed: the tab before a number is as much narrower as the number is wider (LibreOffice lays the field's line out anew,
+   * txtfrm.cxx SwTextFrame::SwClientNotify, RES_TXTATR_FIELD). Of one paragraph alone; of more in one part of the page (its text,
+   * notes, header or footer), that part in one layout (44 lines of contents: 5 ms, 28 ms one by one).
+   */
+  private decorateFilled(element: HTMLElement, fields: readonly HTMLElement[]): void {
+    for (const part of [...element.children] as HTMLElement[]) {
+      const around = new Set(fields.filter(field => part.contains(field)).map(field => field.closest(PARAGRAPH_SELECTOR)?.parentElement ?? field.parentElement!))
+      if (around.size > 0) this.decorate(around.size === 1 ? [...around][0]! : part)
+    }
+  }
+
+  /** Fills the page fields of a page (body, notes, header, footer) from the page index (PAGINATION-CONTRACT.md §5). Returns those whose text changed; the references' follow, decorated here. */
+  private fillFields(element: HTMLElement, number: number, isExact: boolean, sectionIndex: number): HTMLElement[] {
+    const changed: HTMLElement[] = [], references: Promise<() => HTMLElement | null>[] = []
     const entry = { number, isExact, section: sectionIndex }
     const sections = this.layout.sections
     const section = sections[entry.section]!
@@ -2730,22 +2792,29 @@ export class PagedView {
         text = formatPageNumber(target.number, field.dataset.format ?? sections[target.section]!.pageNumberFormat ?? null)
       } else if (name === 'PAGEREF' && field.dataset.bookmark && this.source.findBookmark) {
         const bookmark = field.dataset.bookmark, request = this.bookmarkBlock(bookmark)
-        void request.then(block => {
-          if (block === null || this.bookmarks.get(bookmark) !== request) return       // (asked before an edit that moved it: the fields are filled again with that one)
+        references.push(request.then(block => () => {
+          if (block === null || this.bookmarks.get(bookmark) !== request) return null       // (asked before an edit that moved it: the fields are filled again with that one)
           const target = this.numberAtBookmark(block, bookmark)
           const text = field.dataset.relative !== undefined ? (target.number < entry.number ? 'above' : 'below')
             : formatPageNumber(target.number, field.dataset.format ?? sections[target.section]!.pageNumberFormat ?? null)
-          if (field.textContent !== text) field.textContent = text
           field.classList.add('paged-field')
-        })
+          if (field.textContent === text) return null
+          field.textContent = text
+          return field
+        }))
         continue
       }
       if (text === null) continue
-      if (field.textContent !== text) field.textContent = text
+      if (field.textContent !== text) { field.textContent = text; changed.push(field) }
       field.classList.add('paged-field')
       if (!entry.isExact) field.title = ESTIMATED
       else if (field.title === ESTIMATED) field.removeAttribute('title')
     }
+    // written together and decorated once
+    if (references.length > 0) this.referencesFilled.set(element, Promise.all(references).then(writes => {
+      if (!this.isDisposed) this.decorateFilled(element, writes.map(write => write()).filter(field => field !== null))
+    }))
+    return changed
   }
 
   /** The blocks bookmarks are in, as asked for since the last edit that may have moved one (bookmarksMoved). */
@@ -2764,7 +2833,7 @@ export class PagedView {
     // (notes a page numbers itself are drawn anew: numberFootnotesByPage writes in them)
     const html = section.pageFootnotes ? [] : notes.map(htmlOf)
     const of = section.pageFootnotes ? '' : JSON.stringify([decoratedBy, geometry.bodyLeft, geometry.bodyTop, geometry.bodyWidth, geometry.bodyHeight, geometry.pageHeight, textHeight,
-      this.layout.separatorHeight(geometry.bodyWidth), notes.map(note => [note.ordinal, note.from ?? 0, note.to ?? null])])
+      this.layout.separatorHeight(geometry), notes.map(note => [note.ordinal, note.from ?? 0, note.to ?? null])])
     const same = notes.length > 0 && of !== '' ? samePart(before, of, html) : null
     if (same) {
       const shown = notes.filter(note => htmlOf(note) !== undefined)
@@ -2783,7 +2852,7 @@ export class PagedView {
     })
     const separator = this.document.createElement('div')
     separator.className = 'paged-notes-separator' + ((notes[0]?.from ?? 0) > 0 ? ' paged-notes-continued' : '')
-    separator.style.height = `${this.layout.separatorHeight(geometry.bodyWidth)}px`
+    separator.style.height = `${this.layout.separatorHeight(geometry)}px`
     area.appendChild(separator)
     for (const note of notes) {
       const body = this.cache.peek(note.block)?.notes?.filter(n => n.kind === 'footnote')[note.ordinal]

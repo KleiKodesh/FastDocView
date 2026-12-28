@@ -350,7 +350,6 @@ public sealed class OdtStyleCascade
         WordParagraphFormatting formatting = raw.ToFormatting();
         foreach (XElement style in chain) ApplyTextProperties(formatting.RunFormatting, style.Element(Style + "text-properties"), formatting.IsRightToLeft);
         formatting.RunFormatting.IsRightToLeft = formatting.IsRightToLeft;
-        formatting.StyleKey = styleName;
         var resolved = new OdtParagraphStyle(formatting, listStyleName);
         _resolvedParagraphs[key] = resolved;
         return resolved;

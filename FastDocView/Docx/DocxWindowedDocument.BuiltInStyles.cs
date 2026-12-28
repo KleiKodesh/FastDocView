@@ -58,22 +58,60 @@ public sealed partial class DocxWindowedDocument
     {
         XNamespace w = DocxStyleCascade.W;
         DocxNumberingDefinitions numbering = _parts.Numbering;
-        (int maxNum, int maxAbstract) = numbering.MaxIds;
+        (int numId, int abstractId) = FreeListIdsLocked();
         var abstractNum = new XElement(list);
         abstractNum.SetAttributeValue(XNamespace.Xmlns + "w", w.NamespaceName);
-        abstractNum.SetAttributeValue(w + "abstractNumId", maxAbstract + 1);
+        abstractNum.SetAttributeValue(w + "abstractNumId", abstractId);
         abstractNum.Element(w + "lvl")!.Element(w + "pStyle")!.SetAttributeValue(w + "val", styleId);
-        var num = new XElement(w + "num", new XAttribute(XNamespace.Xmlns + "w", w.NamespaceName), new XAttribute(w + "numId", maxNum + 1), new XElement(w + "abstractNumId", new XAttribute(w + "val", maxAbstract + 1)));
+        var num = new XElement(w + "num", new XAttribute(XNamespace.Xmlns + "w", w.NamespaceName), new XAttribute(w + "numId", numId), new XElement(w + "abstractNumId", new XAttribute(w + "val", abstractId)));
         numbering.Add(abstractNum, num);
         _addedLists.Add((abstractNum, num));
-        return maxNum + 1;
+        return numId;
     }
 
-    /// <summary>The id, or with a number behind it when a style has it, or had it in the undo history.</summary>
+    /// <summary>The ids of a new list: free in numbering.xml, and named nowhere in the document (<see cref="DocxNamedIds"/>) nor by a style.</summary>
+    private (int NumId, int AbstractNumId) FreeListIdsLocked()
+    {
+        XNamespace w = DocxStyleCascade.W;
+        return _parts.Numbering.FreeIds(NamedIdsLocked().Lists.Concat(_styles.AllStyles()
+            .Select(style => style.Style.Element(w + "pPr")?.Element(w + "numPr")?.Element(w + "numId") is { } numId ? DocxStyleCascade.TwipsAttribute(numId, "val") ?? 0 : 0)));
+    }
+
+    /// <summary>
+    /// The lists and styles the document names without having them. Those of headers, footers and comments are read here, once (each of these parts
+    /// from its start to its end), at the first list or style an edit makes and at the save of an edited header.
+    /// </summary>
+    private DocxNamedIds NamedIdsLocked()
+    {
+        DocxLiveBody live = _live ?? throw new InvalidOperationException("Only an edit makes lists and styles.");
+        if (live.AreNamedIdsWhole) return live.NamedIds;
+        var scanner = new DocxNamedIds();
+        foreach (string part in _parts.RelatedParts.Values.Where(IsOfOtherText).Select(part => part.PartName).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (_parts.ReadPartBytes(part) is not { } bytes) continue;
+            var ofPart = new DocxNotesPartScanner();
+            ofPart.Feed(bytes, bytes.Length);
+            scanner.Add(ofPart.Named);
+        }
+        live.NamedIds.Add(scanner.Without(_styles, _parts.Numbering));
+        live.AreNamedIdsWhole = true;
+        return live.NamedIds;
+
+        static bool IsOfOtherText((string Type, string PartName) part) =>
+            part.Type.EndsWith("/header", StringComparison.OrdinalIgnoreCase) || part.Type.EndsWith("/footer", StringComparison.OrdinalIgnoreCase)
+            || part.Type.EndsWith("/comments", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The id, or with a number behind it when a style has it, or had it in the undo history, or the document or a style of it names it (<see cref="DocxNamedIds"/>).</summary>
     private string FreeStyleIdLocked(string wanted)
     {
+        XNamespace w = DocxStyleCascade.W;
+        HashSet<string> named = NamedIdsLocked().Styles;
+        // (not those being made: what they name is made with them)
+        var byStyles = new HashSet<string?>(_styles.AllStyles().Where(style => !_addedStyles.Contains(style.Style))
+            .SelectMany(style => style.Style.Elements().Where(child => child.Name == w + "basedOn" || child.Name == w + "link" || child.Name == w + "next")).Select(child => (string?)child.Attribute(w + "val")));
         string id = wanted;
-        for (int number = 2; _styles.StyleTypeOf(id) is not null || _live?.Styles.ContainsKey(id) == true; number++) id = wanted + "n" + number.ToString(CultureInfo.InvariantCulture);
+        for (int number = 2; _styles.StyleTypeOf(id) is not null || named.Contains(id) || byStyles.Contains(id) || _live!.Styles.ContainsKey(id); number++) id = wanted + "n" + number.ToString(CultureInfo.InvariantCulture);
         return id;
     }
 

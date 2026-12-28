@@ -17,7 +17,8 @@ public sealed partial class DocxWindowedDocument
     /// step's own bytes: the piece tree counts the blocks before them (O(log n)) and how many blocks the step added - whatever way
     /// the index follows, and for a step taken over from before a save too.
     /// </summary>
-    private int? UndoOrRedoToldLocked(DocxLiveBody live, DocxLiveBody.Splice? splice, bool undo, Func<int?> apply)
+    /// <param name="tellsCaret">False for one change of a step of several: the step tells the caret once, for all of them.</param>
+    private int? UndoOrRedoToldLocked(DocxLiveBody live, DocxLiveBody.Splice? splice, bool undo, Func<int?> apply, bool tellsCaret = true)
     {
         _undoRedoChange = null;
         _undoRedoChangedBlocks = null;
@@ -34,10 +35,10 @@ public sealed partial class DocxWindowedDocument
             if (now.Length == 0 && step.Start >= tree.Length) first = oldLast = Clamped(countBefore - 1, countBefore);
         }
         Telling telling = BeforeChangeLocked(live, step, now, then, undo, first, oldLast);
-        string? textBefore = NamesPlace(step, undo) ? null : CaretTextLocked(step.CaretBlock);
+        string? textBefore = !tellsCaret || NamesPlace(step, undo) ? null : CaretTextLocked(step.CaretBlock);
         int? result = UndoOrRedoLocked(live, splice, undo, apply);
         if (result is not { } caretBlock) return null;
-        TellCaretLocked(step, undo, () => EndOfChange(caretBlock, textBefore, CaretTextLocked(caretBlock)));
+        if (tellsCaret) TellCaretLocked(step, undo, () => EndOfChange(caretBlock, textBefore, CaretTextLocked(caretBlock)));
         _undoRedoChange = AfterChangeLocked(live, telling, _undoRedoChangedBlocks);
         return result;
 
@@ -51,13 +52,20 @@ public sealed partial class DocxWindowedDocument
     /// What changing the blocks <paramref name="first"/>..<paramref name="last"/> (<paramref name="now"/>, to <paramref name="then"/>) will do outside them: one
     /// answer for an edit, its undo and its redo. The work follows the blocks changed.
     /// </summary>
-    private Telling BeforeChangeLocked(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, bool undo, int first, int last, bool keepsSections = false)
+    private Telling BeforeChangeLocked(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, bool undo, int first, int last)
     {
         int count = live.Tree.BlockCount;
-        Reach reach = ReachWithStylesOf(live, step, now, then, undo, first, last, keepsSections);
-        if (reach.Before && first > 0) first--;
-        if (reach.After) last = DrawnToLocked(Math.Min(last + 1, count - 1));
+        Reach reach = ReachWithStylesOf(live, step, now, then, undo, first, last);
+        if (reach.Before && BesideLocked(first, -1) is >= 0 and var above) first = above;
+        if (reach.After) last = DrawnToLocked(BesideLocked(last, 1) is var below && below < count ? below : last);
         return new Telling(reach, count, first, last, OpenFieldsAfter(last), CountersAfter(last), step.Texts is not null, step.Texts is { Recounted: { Length: > 0 } recounted } ? recounted[0] : null);
+    }
+
+    /// <summary>The block drawn above (-1) or below (1) a block: a bookmark or other markup between the two draws nothing. -1 or the block count: none.</summary>
+    private int BesideLocked(int block, int direction)
+    {
+        do block += direction; while (block >= 0 && block < _blocks.BlockCount && _blocks.BlockKindOf(block) == WordDocumentBlockKind.Other);
+        return block;
     }
 
     /// <summary>
@@ -144,7 +152,7 @@ public sealed partial class DocxWindowedDocument
         if (before.Reach.IsWhole) return new DocxBlocksChange(0, Math.Max(0, before.CountBefore - 1), Math.Max(0, count - 1)) { IsWhole = true };
         // blocks taken out reach the ones beside them (ReachOf), so the range holds one on both sides, unless the document is empty now
         int newLast = Math.Max(before.First, before.OldLast + count - before.CountBefore), next = newLast + 1;
-        var change = new DocxBlocksChange(before.First, before.OldLast, newLast) { IsReadElsewhere = before.Reach.ReadElsewhere };
+        var change = new DocxBlocksChange(before.First, before.OldLast, newLast) { IsReadElsewhere = before.Reach.ReadElsewhere, HasOtherHeaders = before.Reach.Headers };
         if (before.IsTextsOnly) change = change with { ChangedBlocks = changedBlocks };
         // texts alone: from the first block that counts otherwise on, the ones between it and the last changed too
         if (before.Recounted is { } recounted && recounted + 1 < count) return change with { Renumbered = [new DocxListRenumbered(null, DocxHtml.DocxListRun.AllLevels, recounted + 1, count)] };
@@ -187,7 +195,7 @@ public sealed partial class DocxWindowedDocument
     {
         if (_told is null) return null;
         DocxPieceRun removed = live.Slice(start, end), put = inserted ?? DocxPieceRun.OfBytes(Encoding.UTF8.GetBytes(bytes!));
-        return BeforeChangeLocked(live, new DocxLiveBody.Splice(start, removed, put, first, 0, Texts: texts), removed, put, undo: false, first, last, keepsSections);
+        return BeforeChangeLocked(live, new DocxLiveBody.Splice(start, removed, put, first, 0, Texts: texts, KeepsSections: keepsSections), removed, put, undo: false, first, last);
     }
 
     private void TellAfterLocked(DocxLiveBody live, Telling? telling, int[]? changedBlocks = null)
@@ -285,7 +293,7 @@ public sealed partial class DocxWindowedDocument
     /// <see cref="ReachOf"/> with the styles the step brings: one a redo makes again is not in the document yet, and the blocks that name it are scanned here (its list, its frame).
     /// Known for the scan only: the step sets them itself.
     /// </summary>
-    private Reach ReachWithStylesOf(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, bool undo, int first, int last, bool keepsSections)
+    private Reach ReachWithStylesOf(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, bool undo, int first, int last)
     {
         DocxLiveBody.StyleChange[] made = undo || step.Styles is not { } styles || ChangesOthers(styles) ? [] : styles;
         try
@@ -295,49 +303,52 @@ public sealed partial class DocxWindowedDocument
                 if (FailScanStyleForTest == style.Id) throw new System.Xml.XmlException("Test: this style does not parse.");
                 SetCascadeStyle(style.Id, style.After);
             }
-            return ReachOf(live, step, now, then, first, last, keepsSections);
+            return ReachOf(live, step, now, then, first, last);
         }
         finally { foreach (DocxLiveBody.StyleChange style in made) SetCascadeStyle(style.Id, style.Before); }
     }
 
     /// <summary>What a change of blocks does outside them (<see cref="ReachOf"/>).</summary>
-    /// <param name="IsWhole">A style others are in changed or went (a new or renamed one: none is), or a w:sectPr did - it holds for all the blocks before it back
+    /// <param name="IsWhole">A style others are in changed or went (a new or renamed one: none is), or a w:sectPr did (more of it than <paramref name="Headers"/> tells) - it holds for all the blocks before it back
     /// to the last one (ECMA-376 17.6.17), so blocks before the range change too.</param>
     /// <param name="Lists">The lists that count otherwise after them, by what the old and the new blocks do to their lists.</param>
     /// <param name="AnyList">Not read for that: any list may.</param>
     /// <param name="Notes">Another number of numbered notes in them.</param>
     /// <param name="ReadElsewhere">What a field elsewhere may read of them differs (<see cref="DocxBlocksChange.IsReadElsewhere"/>).</param>
     /// <param name="Before">The block before the range draws otherwise too (<see cref="BesideFactsOf"/>), <paramref name="After"/>: the one after it.</param>
-    private readonly record struct Reach(bool IsWhole = false, List<DocxHtml.DocxListRun.Difference>? Lists = null, bool AnyList = false, bool Notes = false, bool Before = false, bool After = false, bool ReadElsewhere = false);
+    /// <param name="Headers">A w:sectPr has other header or footer references, or another w:titlePg (<see cref="DocxBlocksChange.HasOtherHeaders"/>).</param>
+    private readonly record struct Reach(bool IsWhole = false, List<DocxHtml.DocxListRun.Difference>? Lists = null, bool AnyList = false, bool Notes = false, bool Before = false, bool After = false, bool ReadElsewhere = false, bool Headers = false);
 
     /// <summary>
     /// What changing the blocks <paramref name="now"/> to <paramref name="then"/> does outside them. Fields counted (SEQ) are compared by their state after the
-    /// range, by the caller; <paramref name="keepsSections"/>: the caller knows that the section breaks are the same. A note's text does nothing there, texts alone (Replace All) as they say themselves (<see cref="DocxTextOnlyChanges.Recounted"/>).
+    /// range, by the caller. A note's text does nothing there, texts alone (Replace All) as they say themselves (<see cref="DocxTextOnlyChanges.Recounted"/>).
     /// </summary>
-    private Reach ReachOf(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, int first, int last, bool keepsSections)
+    private Reach ReachOf(DocxLiveBody live, DocxLiveBody.Splice step, DocxPieceRun now, DocxPieceRun then, int first, int last)
     {
         if (step.Styles is { } styles && ChangesOthers(styles)) return new Reach(IsWhole: true);
         if (step.Texts is { } texts) return new Reach(After: DrawsInNextLocked(last), ReadElsewhere: texts.Headings.Length > 0 || texts.Recounted.Length > 0);
-        if (step.IsNoteOnly || (now.Length == 0 && then.Length == 0)) return default;
-        if (keepsSections && now.Length + then.Length > ReachScanBytes) return NotRead;      // nothing to look for in all of it
+        if (step.ChangesNoBlocks || (now.Length == 0 && then.Length == 0)) return default;
         if (ReachOfMany(step, now, then, first, last) is { } known) return known;
-        if (!SameSections(now, then)) return new Reach(IsWhole: true);
+        bool headers = false;
+        if (!step.KeepsSections && !SameSections(now, then, out headers)) return new Reach(IsWhole: true);
+        if (step.KeepsSections && VerifiesTreeBounds && (!SameSections(now, then, out bool others) || others)) throw new InvalidOperationException("An edit said that its section breaks stay as they are, and they do not.");
         if (now.Length + then.Length > ReachScanBytes || ScanRunAlone(now, 0) is not { } before || ScanRunAlone(then, 0) is not { } after)
-            return NotRead;
+            return NotRead with { Headers = headers };
         (bool reachesBefore, bool reachesAfter) = BesideReach(now, before, then, after);
         return new Reach(Lists: DocxHtml.DocxListRun.Differences(before.ListLabels.RunOf(0, before.ListLabels.End), after.ListLabels.RunOf(0, after.ListLabels.End)),
                          Notes: Counted(before, WordDocumentNoteKind.Footnote) != Counted(after, WordDocumentNoteKind.Footnote) || Counted(before, WordDocumentNoteKind.Endnote) != Counted(after, WordDocumentNoteKind.Endnote),
-                         Before: reachesBefore, After: reachesAfter, ReadElsewhere: !ReadElsewhereAlike(before, after));
+                         Before: reachesBefore, After: reachesAfter, ReadElsewhere: !ReadElsewhereAlike(before, after), Headers: headers);
     }
 
     /// <summary>A step too big to be read for it: it may do anything but to the sections.</summary>
     private static readonly Reach NotRead = new(AnyList: true, Notes: true, Before: true, After: true, ReadElsewhere: true);
 
-    private static bool ReadElsewhereAlike(DocxBodyBlockScanner one, DocxBodyBlockScanner other)
+    /// <param name="isListsToo">False: how their items count is compared by the caller.</param>
+    private static bool ReadElsewhereAlike(DocxBodyBlockScanner one, DocxBodyBlockScanner other, bool isListsToo = true)
     {
         return one.BlockStartOffsets.Count == other.BlockStartOffsets.Count && one.BookmarkNames.SequenceEqual(other.BookmarkNames) && one.BookmarkBlocks.SequenceEqual(other.BookmarkBlocks)
                && one.Headings.SequenceEqual(other.Headings) && one.IndexEntries.SequenceEqual(other.IndexEntries) && one.NoteReferences.SequenceEqual(other.NoteReferences)
-               && one.ListLabels.CountsAs(other.ListLabels) && one.BlockListLabelIds.SequenceEqual(other.BlockListLabelIds) && Styles(one).SequenceEqual(Styles(other));
+               && (!isListsToo || one.ListLabels.CountsAs(other.ListLabels) && one.BlockListStarts.SequenceEqual(other.BlockListStarts)) && Styles(one).SequenceEqual(Styles(other));
 
         static IEnumerable<string?> Styles(DocxBodyBlockScanner scanned) => scanned.BlockStyleIds.Select(id => id >= 0 ? scanned.StyleIdTable[id] : null);
     }
@@ -355,7 +366,7 @@ public sealed partial class DocxWindowedDocument
         if (_blocks.BlockStartOffset(first) != step.Start || _blocks.BlockEndOffset(last) != step.Start + now.Length) return null;
         SideFacts? before = now.Length <= FewBytes ? Few(now) : null, after = null;
         if (then.Length <= FewBytes) after = Few(then);
-        else if (step.Taken is { } taken && taken.IsOf(records) && taken.Bytes == then.Length)
+        else if (step.Run is null && step.Taken is { } taken && taken.IsOf(records) && taken.Bytes == then.Length)
         {
             (long firstLength, long lastLength) = records.EndLengthsOf(taken);
             after = new SideFacts(taken.Blocks, taken.ListItems, taken.Footnotes, taken.Endnotes, OfBlock(then.Read(0, checked((int)firstLength))), OfBlock(then.Read(then.Length - lastLength, checked((int)lastLength))));
@@ -408,15 +419,30 @@ public sealed partial class DocxWindowedDocument
     private (string Facts, bool DrawsInNext) FactsOfBlock(DocxPieceRun run, DocxBodyBlockScanner scanned, int block)
     {
         long start = scanned.BlockStartOffsets[block], end = block + 1 < scanned.BlockStartOffsets.Count ? scanned.BlockStartOffsets[block + 1] : run.Length;
-        string? style = scanned.BlockStyleIds[block] is var id and >= 0 ? scanned.StyleIdTable[id] : null;       // a content control's or table's too: contextual spacing asks it
-        if (scanned.BlockKinds[block] != WordDocumentBlockKind.Paragraph) return ("block:" + style, false);
-        (string facts, bool drawsInNext) = BesideFactsOf(System.Text.Encoding.UTF8.GetString(run.Read(start, checked((int)(end - start)))), style);
+        WordDocumentBlockKind kind = scanned.BlockKinds[block];
+        if (kind is not (WordDocumentBlockKind.Paragraph or WordDocumentBlockKind.ContentControl)) return ("block:" + kind, false);
+        if (kind == WordDocumentBlockKind.ContentControl) return ($"block:{EdgeFactsOf(run, start, end, ofLast: false)}/{EdgeFactsOf(run, start, end, ofLast: true)}", false);
+        string xml = System.Text.Encoding.UTF8.GetString(run.Read(start, checked((int)(end - start))));
+        string? style = scanned.BlockStyleIds[block] is var id and >= 0 ? scanned.StyleIdTable[id] : null;
+        (string facts, bool drawsInNext) = BesideFactsOf(xml, style);
         return ("p:" + style + facts, drawsInNext);
     }
 
     /// <summary>
+    /// The style of a content control's first or last paragraph and what the paragraph beside it draws by, the contextual spacing setting among it
+    /// (<see cref="Html.WordParagraphFormatting.ResolveContextualSpacing"/>); a table at that edge has none. The rest of the control is not read.
+    /// </summary>
+    private string EdgeFactsOf(DocxPieceRun run, long start, long end, bool ofLast)
+    {
+        if (DocxContentControlEdge.Read((from, count) => run.Read(start + from, count), end - start, ofLast) is not { } edge) return "none";
+        string paragraph = System.Text.Encoding.UTF8.GetString(edge);
+        string? style = DocxParagraphStyles.StyleIdOf(paragraph);
+        return "p:" + style + BesideFactsOf(paragraph, style).Facts;
+    }
+
+    /// <summary>
     /// What the drawing of the paragraphs beside this one may ask of it: its paragraph properties without those that stay its own
-    /// (<see cref="OwnParagraphProperties"/>) - borders join by border and indents, automatic spacing by the list, contextual spacing by
+    /// (<see cref="OwnParagraphProperties"/>) - borders join by border and indents, frames by w:framePr, automatic spacing by the list, contextual spacing by
     /// the style. DrawsInNext: its text is drawn in the paragraph after it (its mark a tracked deletion, or it is a drop cap's frame).
     /// </summary>
     private (string Facts, bool DrawsInNext) BesideFactsOf(string paragraph, string? styleId)
@@ -444,46 +470,54 @@ public sealed partial class DocxWindowedDocument
     private static readonly string[] OwnParagraphProperties =
         ["jc", "tabs", "keepNext", "keepLines", "pageBreakBefore", "widowControl", "suppressLineNumbers", "suppressAutoHyphens", "outlineLvl", "textAlignment", "sectPr", "pPrChange"];
 
-    /// <summary>Whether two runs hold the same w:sectPr elements, byte for byte, in the same order.</summary>
-    private static bool SameSections(DocxPieceRun one, DocxPieceRun other)
+    /// <summary>
+    /// Whether two runs hold the same w:sectPr elements in the same order, their header and footer references and w:titlePg aside
+    /// (<paramref name="headers"/>: those differ).
+    /// </summary>
+    private static bool SameSections(DocxPieceRun one, DocxPieceRun other, out bool headers)
     {
-        long at = NextSection(one, 0, out byte[]? a), otherAt = NextSection(other, 0, out byte[]? b);
-        while (at >= 0 && otherAt >= 0)
+        headers = false;
+        long at = 0, otherAt = 0;
+        while (true)
         {
-            if (a is null || b is null || !a.AsSpan().SequenceEqual(b)) return false;
-            at = NextSection(one, at + 1, out a);
-            otherAt = NextSection(other, otherAt + 1, out b);
+            byte[]? a = NextSection(one, ref at), b = NextSection(other, ref otherAt);
+            if (at < 0 || otherAt < 0) return at < 0 && otherAt < 0;
+            if (a is null || b is null) return false;
+            if (a.AsSpan().SequenceEqual(b)) continue;
+            if (DocxSectionReferenceXml.Without(Encoding.UTF8.GetString(a)) != DocxSectionReferenceXml.Without(Encoding.UTF8.GetString(b))) return false;
+            headers = true;
         }
-        return at < 0 && otherAt < 0;
 
-        // where the next one starts (-1: none), and its bytes (null: no end found)
-        static long NextSection(DocxPieceRun run, long from, out byte[]? bytes)
+        // the next element's bytes (null: no end found), and where to look on (-1: there is none)
+        static byte[]? NextSection(DocxPieceRun run, ref long from)
         {
-            bytes = null;
-            long start = run.IndexOf("sectPr"u8, from);
-            while (start >= 0 && !OpensTag(run, start)) start = run.IndexOf("sectPr"u8, start + 1);
-            if (start < 0) return -1;
-            long tagEnd = run.IndexOf(">"u8, start);
-            if (tagEnd < 0) return start;
-            // up to the next closing tag of the name (of the one inside a w:sectPrChange, which comes last: the properties are before it)
-            long end = tagEnd;
-            if (run.Read(tagEnd - 1, 1)[0] != (byte)'/')
+            long start = -1;
+            int depth = 0;      // one inside a w:sectPrChange is part of it
+            for (long name = run.IndexOf("sectPr"u8, from); name >= 0; name = run.IndexOf("sectPr"u8, name + 1))
             {
-                end = run.IndexOf("sectPr"u8, tagEnd);
-                while (end >= 0 && OpensTag(run, end)) end = run.IndexOf("sectPr"u8, end + 1);
+                if (run.Read(name + 6, 1)[0] is not ((byte)' ' or (byte)'>' or (byte)'/' or (byte)'\t' or (byte)'\r' or (byte)'\n') || TagStart(run, name, out bool isClosing) is not (>= 0 and var tag)) continue;
+                long tagEnd = run.IndexOf(">"u8, name);
+                if (tagEnd < 0) break;
+                if (start < 0) start = tag;
+                if (isClosing) depth--;
+                else if (run.Read(tagEnd - 1, 1)[0] != (byte)'/') depth++;
+                if (depth > 0) continue;
+                from = tagEnd + 1;
+                return run.Read(start, checked((int)(from - start)));
             }
-            if (end >= 0) bytes = run.Read(start, checked((int)(end - start)));
-            return start;
+            from = start < 0 ? -1 : from;
+            return null;
         }
 
-        // whether the name found there is an opening tag's ("<w:sectPr", any prefix), not a closing one's or a text's
-        static bool OpensTag(DocxPieceRun run, long name)
+        // where the tag of this name starts ("<w:sectPr", "</w:sectPr", any prefix); -1: a text's or an attribute's
+        static long TagStart(DocxPieceRun run, long name, out bool isClosing)
         {
             long from = Math.Max(0, name - 32);
             byte[] before = run.Read(from, (int)(name - from));
             int at = before.Length - 1;
             if (at >= 0 && before[at] == (byte)':') for (at--; at >= 0 && before[at] is not ((byte)'<' or (byte)'/' or (byte)'>' or (byte)' ' or (byte)'"'); at--) { }
-            return at >= 0 && before[at] == (byte)'<';
+            isClosing = at > 0 && before[at] == (byte)'/' && before[at - 1] == (byte)'<';
+            return isClosing ? from + at - 1 : at >= 0 && before[at] == (byte)'<' ? from + at : -1;
         }
     }
 }

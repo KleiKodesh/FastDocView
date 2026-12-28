@@ -83,6 +83,15 @@ for (int i = 0; i < args.Length; i++)
         case "--find-replace": DocxFindReplaceTest.Run(); skipSynthetic = true; break;   // find and replace only (seconds)
         case "--find-expression": DocxExpressionFindTest.Run(); skipSynthetic = true; break;   // the part of it for expressions
         case "--replace-line-ends": DocxExpressionFindTest.RunLineEndChecks(); skipSynthetic = true; break;   // the part of that over paragraphs' ends (seconds)
+        case "--replaced-run":
+        {
+            // the index after a Replace All that joins and splits paragraphs (seconds); [documents [seed]]
+            var runArgs = new List<int>();
+            while (i + 1 < args.Length && int.TryParse(args[i + 1], out int value)) { runArgs.Add(value); i++; }
+            DocxReplacedRunTest.Run(runArgs.Count > 0 ? runArgs[0] : 24, runArgs.Count > 1 ? runArgs[1] : 1);
+            skipSynthetic = true;
+            break;
+        }
         case "--field-counters": DocxFieldCountersTest.Run(); skipSynthetic = true; break;   // counted fields (SEQ, AUTONUM, LISTNUM) through edits (seconds)
         case "--note-edit": DocxNoteEditTest.Run(); skipSynthetic = true; break;   // footnote editing only (seconds)
         case "--built-in-styles": DocxBuiltInStylesTest.Run(); skipSynthetic = true; break;   // Word's built-in styles made with their first use
@@ -90,20 +99,31 @@ for (int i = 0; i < args.Length; i++)
         case "--swap-crash": DocxSwapCrashTest.Run(); skipSynthetic = true; break;   // the program ending inside a save's swap without File.Replace (seconds)
         case "--swap-crash-child": DocxSwapCrashTest.RunChild(args[i + 1], args[i + 2], args[i + 3]); return 1;   // ends itself inside the swap (child of --swap-crash)
         case "--paragraph-marks": DocxParagraphMarkTest.Run(); skipSynthetic = true; break;   // marks and properties at format, Enter, join
-        case "--editing": DocxEmptiedRunsTest.Run(); DocxFieldCountersTest.Run(); DocxSectionMarkNumberTest.Run(); DocxParagraphMarkTest.Run(); DocxBuiltInStylesTest.Run(); DocxRangeDeleteTest.Run(); DocxPackageSaveTest.Run(); DocxRunEditTest.Run(); DocxEditJournalTest.RunKeepOriginal(); DocxEditJournalTest.Run(); DocxParagraphEditTest.Run(); DocxFormatEditTest.Run(); DocxLinkEditTest.Run(); DocxParagraphFormatEditTest.Run(); DocxTableEditTest.Run(); DocxFindReplaceTest.Run(); DocxNoteEditTest.Run(); DocxFieldTypingTest.Run(); DocxIndexAfterSaveTest.Run(); DocxOverwriteTest.Run(); DocxUndoAcrossSaveTest.Run(); DocxUndoRangeTest.Run(); skipSynthetic = true; break;   // editing: package save (replaced document.xml, raw copy of the rest, safe swap) + run edits, undo / redo, save, reopen + edit journal (seconds)
+        case "--editing": DocxEmptiedRunsTest.Run(); DocxFieldCountersTest.Run(); DocxSectionMarkNumberTest.Run(); DocxParagraphMarkTest.Run(); DocxBuiltInStylesTest.Run(); DocxRangeDeleteTest.Run(); DocxPackageSaveTest.Run(); DocxRunEditTest.Run(); DocxEditJournalTest.RunKeepOriginal(); DocxEditJournalTest.Run(); DocxParagraphEditTest.Run(); DocxFormatEditTest.Run(); DocxPartStepsTest.Run(); DocxHeaderFooterEditTest.Run(); DocxLinkEditTest.Run(); DocxParagraphFormatEditTest.Run(); DocxTableEditTest.Run(); DocxFindReplaceTest.Run(); DocxNoteEditTest.Run(); DocxFieldTypingTest.Run(); DocxIndexAfterSaveTest.Run(); DocxOverwriteTest.Run(); DocxUndoAcrossSaveTest.Run(); DocxUndoRangeTest.Run(); skipSynthetic = true; break;   // editing: package save (replaced document.xml, raw copy of the rest, safe swap) + run edits, undo / redo, save, reopen + edit journal (seconds)
         case "--font-lookup-first": FontLookupTest.RunFirst(); skipSynthetic = true; break;   // the first look-up of a process, alone (Windows)
         case "--font-lookup": FontLookupTest.Run(); skipSynthetic = true; break;   // what finding a font file costs, first thing in a process (seconds; Windows)
         case "--keep-original": DocxEditJournalTest.RunKeepOriginal(); skipSynthetic = true; break;   // the original copied while the disk waits, beside edits, saves and closes (seconds)
+        case "--part-steps-child": DocxPartStepsTest.RunChild(args[i + 1], args[i + 2], args[i + 3], long.Parse(args[i + 4])); return 1;   // ends itself in the middle of a step (child of --part-steps)
+        case "--part-steps": DocxPartStepsTest.Run(); skipSynthetic = true; break;   // undo steps over several places and parts (seconds)
+        case "--header-edit": DocxHeaderFooterEditTest.Run(); skipSynthetic = true; break;   // headers and footers edited: text, undo, crash, save (seconds)
         case "--undo-across-save": DocxUndoAcrossSaveTest.Run(); skipSynthetic = true; break;   // undo / redo past saves of a big document (seconds)
-        case "--piece-tree": { var pieceTreeArgs = new List<int>(); while (i + 1 < args.Length && int.TryParse(args[i + 1], out int value)) { pieceTreeArgs.Add(value); i++; } DocxPieceTreeRandomEditTest.RunLiveBodyInserts(); DocxPieceTreeRandomEditTest.RunFailureThenAppend(); DocxPieceTreeRandomEditTest.RunRunBuilder(); DocxPieceTreeRandomEditTest.RunChunkedBlockStarts(); DocxBlockRecordTreeRandomEditTest.Run(pieceTreeArgs.Count > 0 ? pieceTreeArgs[0] : 5000, pieceTreeArgs.Count > 1 ? pieceTreeArgs[1] : 20261213); DocxPieceTreeRandomEditTest.Run(pieceTreeArgs.Count > 0 ? pieceTreeArgs[0] : 5000, pieceTreeArgs.Count > 1 ? pieceTreeArgs[1] : 20261213, pieceTreeArgs.Count > 2 ? pieceTreeArgs[2] : 400); } skipSynthetic = true; break;   // [edits] [seed] [large-insert-every]: piece tree vs a byte-array model: random inserts / deletes, metadata and invariants after each (seconds)
+        case "--piece-tree": { var pieceTreeArgs = new List<int>(); while (i + 1 < args.Length && int.TryParse(args[i + 1], out int value)) { pieceTreeArgs.Add(value); i++; } DocxPieceTreeRandomEditTest.RunLiveBodyInserts(); DocxPieceTreeRandomEditTest.RunFailureThenAppend(); DocxPieceTreeRandomEditTest.RunFreedBuffers(); DocxPieceTreeRandomEditTest.RunRunBuilder(); DocxPieceTreeRandomEditTest.RunChunkedBlockStarts(); DocxBlockRecordTreeRandomEditTest.Run(pieceTreeArgs.Count > 0 ? pieceTreeArgs[0] : 5000, pieceTreeArgs.Count > 1 ? pieceTreeArgs[1] : 20261213); DocxPieceTreeRandomEditTest.Run(pieceTreeArgs.Count > 0 ? pieceTreeArgs[0] : 5000, pieceTreeArgs.Count > 1 ? pieceTreeArgs[1] : 20261213, pieceTreeArgs.Count > 2 ? pieceTreeArgs[2] : 400); } skipSynthetic = true; break;   // [edits] [seed] [large-insert-every]: piece tree vs a byte-array model: random inserts / deletes, metadata and invariants after each (seconds)
         case "--list-edits": { var listArgs = new List<int>(); while (i + 1 < args.Length && int.TryParse(args[i + 1], out int value)) { listArgs.Add(value); i++; } DocxListEditStressTest.Run(listArgs.Count > 0 ? listArgs[0] : 8000, listArgs.Count > 1 ? listArgs[1] : 300, listArgs.Count > 2 ? listArgs[2] : 20261213); } skipSynthetic = true; break;   // [paragraphs] [edits] [seed]: list / note numbering through local edits, a fresh scan after each
+        case "--cell-lists": DocxCellListsTest.Run(); skipSynthetic = true; break;   // list items in table cells and content controls: counted, labelled, edited (seconds)
+        case "--named-ids": DocxNamedIdsTest.Run(); skipSynthetic = true; break;   // lists and styles named without a definition: no new one takes the id (seconds)
         case "--section-mark-number": DocxSectionMarkNumberTest.Run(); skipSynthetic = true; break;   // a list paragraph that ends a section, empty or not, numbered as Word does (seconds)
         case "--list-function": DocxListFunctionTest.Run(paragraphs: i + 1 < args.Length && int.TryParse(args[i + 1], out int numberedItems) ? numberedItems : 50000); skipSynthetic = true; break;   // the law of the list functions, and the numbers far after an edit (args: items)
         case "--replace-expression-time": DocxExpressionFindTest.RunTimes(args[i + 1], args[(i + 2)..]); i = args.Length; skipSynthetic = true; break;   // find and Replace All by expressions, timed on a big document
+        case "--typing-time": DocxExpressionFindTest.RunTypingTimes(args[++i]); skipSynthetic = true; break;   // letters and Enters in a big document, timed
         case "--replace-direction-time": DocxTextDirectionTest.RunReplaceTimes(); skipSynthetic = true; break;   // Replace All over text of two directions, timed
         case "--replace-each-time": DocxFindReplaceTest.RunReplaceEachTime(args[i + 1], args[i + 2]); i += 2; skipSynthetic = true; break;   // many changes at known places, timed on a big document
         case "--sidecar-edits": DocxSidecarEditTest.Run(i + 1 < args.Length && int.TryParse(args[i + 1], out int sidecarParagraphs) ? sidecarParagraphs : 90000, i + 2 < args.Length && int.TryParse(args[i + 2], out int sidecarEdits) ? sidecarEdits : 400, i + 3 < args.Length && int.TryParse(args[i + 3], out int sidecarSeed) ? sidecarSeed : 5); skipSynthetic = true; break;   // a body over 8 MB (sidecar): random typing / Enter / join / undo / redo against a model, save, reopen
+        case "--typing-cost": DocxTypingCostTest.Run(i + 1 < args.Length && int.TryParse(args[i + 1], out int typedIn) ? typedIn : 50000); skipSynthetic = true; break;   // what a key reads and makes, in 1,000 and in 50,000 paragraphs (args: paragraphs)
+        case "--paragraph-end": DocxParagraphEndTest.Run(); skipSynthetic = true; break;   // new text at a paragraph's end, by what stands last in it (seconds)
         case "--told-edits": DocxToldEditTest.Run(i + 1 < args.Length && int.TryParse(args[i + 1], out int toldItems) ? toldItems : 50000); skipSynthetic = true; break;   // what an edit tells, against a cache that keeps every other block; one Enter in 1,000 and in 50,000 items (args: items)
+        case "--contextual-spacing": ContextualSpacingTest.Run(); ContextualSpacingCostTest.RunEdges(); ContextualSpacingCostTest.RunWhileBuilding(); ContextualSpacingCostTest.RunBesideControl(); ContextualSpacingCostTest.RunWindowTime(); LineSpacingTest.Run(); skipSynthetic = true; break;   // contextual spacing and the space limits (seconds)
+        case "--whole-words": WordWholeWordsTest.Run(); skipSynthetic = true; break;   // words beside an object: the marked paragraphs, edits, cost (seconds)
+        case "--frames": ParagraphFramesTest.Run(); skipSynthetic = true; break;   // framed paragraphs in headers and footers: their boxes (seconds)
         case "--undo-range": DocxUndoRangeTest.Run(); skipSynthetic = true; break;   // the blocks an undo / redo tells it changed, against every block drawn before and after (seconds)
         case "--edit-stress": DocxEditStressTest.Run(i + 1 < args.Length && int.TryParse(args[i + 1], out int stressParagraphs) ? stressParagraphs : 50000); skipSynthetic = true; break;   // editing cost on a big held body: typing, Enter, join, undo / redo, paste, select-all bold / delete, save, journal (seconds)
         case "--edit-stress-file": DocxEditStressTest.RunFile(args[++i]); skipSynthetic = true; break;   // a real .docx as the app opens it: typing / undo / Enter / save times
@@ -287,6 +307,8 @@ if (!skipSynthetic)
     DocBinaryListLayoutTest.Run();
     ListLabelFormatsTest.Run();
     LineSpacingTest.Run();
+    ContextualSpacingTest.Run();
+    WordWholeWordsTest.Run();
     MalformedXmlRecoveryTest.Run();
     WordXmlFormatsTest.Run();
     DocumentPropertiesTest.Run([], 0);

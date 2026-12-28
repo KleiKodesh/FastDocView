@@ -720,6 +720,40 @@ internal sealed class RtfParser
 
     // ── control words ────────────────────────────────────────────────────────────────
 
+    private static short FrameLength(int twips) => (short)Math.Max(-short.MaxValue, Math.Min(twips, short.MaxValue));
+
+    /// <summary>What a word of a frame without a number says, and the part it replaces (\wrapdefault: nothing said, no frame by itself: RTFFrame::hasProperties, tdf#153178).</summary>
+    private static (RtfFrameFlags Part, RtfFrameFlags Value) FrameFlag(ReadOnlySpan<byte> name)
+    {
+        if (name.SequenceEqual("phmrg"u8)) return (RtfFrameFlags.AcrossMask, RtfFrameFlags.AcrossMargin);
+        if (name.SequenceEqual("phpg"u8)) return (RtfFrameFlags.AcrossMask, RtfFrameFlags.AcrossPage);
+        if (name.SequenceEqual("phcol"u8)) return (RtfFrameFlags.AcrossMask, RtfFrameFlags.AcrossText);
+        if (name.SequenceEqual("pvmrg"u8)) return (RtfFrameFlags.DownMask, RtfFrameFlags.DownMargin);
+        if (name.SequenceEqual("pvpg"u8)) return (RtfFrameFlags.DownMask, RtfFrameFlags.DownPage);
+        if (name.SequenceEqual("pvpara"u8)) return (RtfFrameFlags.DownMask, RtfFrameFlags.DownText);
+        if (name.SequenceEqual("posxl"u8)) return (RtfFrameFlags.AlignXMask, RtfFrameFlags.Left);
+        if (name.SequenceEqual("posxc"u8)) return (RtfFrameFlags.AlignXMask, RtfFrameFlags.Center);
+        if (name.SequenceEqual("posxr"u8)) return (RtfFrameFlags.AlignXMask, RtfFrameFlags.Right);
+        if (name.SequenceEqual("posxi"u8)) return (RtfFrameFlags.AlignXMask, RtfFrameFlags.Inside);
+        if (name.SequenceEqual("posxo"u8)) return (RtfFrameFlags.AlignXMask, RtfFrameFlags.Outside);
+        if (name.SequenceEqual("posyt"u8)) return (RtfFrameFlags.AlignYMask, RtfFrameFlags.Top);
+        if (name.SequenceEqual("posyc"u8)) return (RtfFrameFlags.AlignYMask, RtfFrameFlags.Middle);
+        if (name.SequenceEqual("posyb"u8)) return (RtfFrameFlags.AlignYMask, RtfFrameFlags.Bottom);
+        if (name.SequenceEqual("posyin"u8)) return (RtfFrameFlags.AlignYMask, RtfFrameFlags.InsideDown);
+        if (name.SequenceEqual("posyout"u8)) return (RtfFrameFlags.AlignYMask, RtfFrameFlags.OutsideDown);
+        if (name.SequenceEqual("posyil"u8)) return (RtfFrameFlags.AlignYMask, RtfFrameFlags.InLine);
+        if (name.SequenceEqual("nowrap"u8)) return (RtfFrameFlags.WrapMask, RtfFrameFlags.NotBeside);
+        if (name.SequenceEqual("overlay"u8)) return (RtfFrameFlags.WrapMask, RtfFrameFlags.NoWrap);
+        if (name.SequenceEqual("wraparound"u8)) return (RtfFrameFlags.WrapMask, RtfFrameFlags.Around);
+        if (name.SequenceEqual("wrapthrough"u8)) return (RtfFrameFlags.WrapMask, RtfFrameFlags.Through);
+        if (name.SequenceEqual("wraptight"u8)) return (RtfFrameFlags.WrapMask, RtfFrameFlags.Tight);
+        if (name.SequenceEqual("frmtxtbrl"u8)) return (RtfFrameFlags.TextMask, RtfFrameFlags.Down);
+        if (name.SequenceEqual("frmtxbtlr"u8)) return (RtfFrameFlags.TextMask, RtfFrameFlags.Up);
+        if (name.SequenceEqual("frmtxtbrlv"u8)) return (RtfFrameFlags.TextMask, RtfFrameFlags.DownTurned);
+        if (name.StartsWith("frmtx"u8)) return (RtfFrameFlags.TextMask, 0);
+        return (RtfFrameFlags.WrapMask, 0);
+    }
+
     private void Dispatch(RtfWord word, ReadOnlySpan<byte> name, bool hasParameter, int parameter)
     {
         if (_depth < 0)
@@ -1226,7 +1260,18 @@ internal sealed class RtfParser
             // lists LN_CT_FramePr_dropCap in RTFFrame::getSprms but no keyword sets it), so Word is the reference.
             case RtfWord.DropCapLines: state.DropCapLines = (byte)Math.Max(0, Math.Min(hasParameter ? parameter : 0, 255)); return;
             case RtfWord.DropCapType: state.Set(RtfStateFlags.DropCapInMargin, hasParameter && parameter == 2); return;
-            case RtfWord.FrameHorizontalDistance: state.FrameHorizontalDistance = (short)Math.Max(0, Math.Min(hasParameter ? parameter : 0, short.MaxValue)); return;   // LibreOffice rtfdispatchvalue.cxx:1515-1525 -> FramePr hSpace
+            // a frame (LibreOffice rtfdispatchvalue.cxx:360-396, 1525-1540, rtfdispatchflag.cxx:977-1046, 1256-1279)
+            case RtfWord.FrameDistance: state.FrameHorizontalDistance = state.FrameVerticalDistance = FrameLength(Math.Max(0, parameter)); return;
+            case RtfWord.FrameHorizontalDistance: state.FrameHorizontalDistance = FrameLength(Math.Max(0, parameter)); return;
+            case RtfWord.FrameVerticalDistance: state.FrameVerticalDistance = FrameLength(Math.Max(0, parameter)); return;
+            case RtfWord.FrameX: state.FrameX = FrameLength(parameter); state.Frame = state.Frame & ~RtfFrameFlags.AlignXMask | RtfFrameFlags.HasX; return;
+            case RtfWord.FrameY: state.FrameY = FrameLength(parameter); state.Frame = state.Frame & ~RtfFrameFlags.AlignYMask | RtfFrameFlags.HasY; return;
+            case RtfWord.FrameWidth: state.FrameWidth = FrameLength(Math.Max(0, parameter)); return;
+            case RtfWord.FrameHeight: state.FrameHeight = FrameLength(parameter); return;
+            case RtfWord.FrameFlag:
+                (RtfFrameFlags part, RtfFrameFlags value) = FrameFlag(name);
+                state.Frame = state.Frame & ~part | value;
+                return;
             case RtfWord.ParagraphHyphenation: state.Set(RtfStateFlags.NoAutoHyphenation, hasParameter && parameter == 0); return;
             case RtfWord.Language: if (hasParameter) state.Language = (ushort)parameter; return;   // LibreOffice rtfdispatchvalue.cxx:223
             case RtfWord.NestingLevel: state.NestingLevel = (byte)Math.Max(0, Math.Min(64, hasParameter ? parameter : 1)); return;   // default 1 (LibreOffice table)

@@ -140,6 +140,18 @@ internal struct RtfBorder
     public byte IsShadowed;
 }
 
+/// <summary>A framed paragraph's words (\phmrg, \posxc, \wraparound ...): a value of each part, 0 = not said.</summary>
+[Flags]
+internal enum RtfFrameFlags : ushort
+{
+    AcrossMargin = 1, AcrossPage = 2, AcrossText = 3, AcrossMask = 3,
+    DownMargin = 1 << 2, DownPage = 2 << 2, DownText = 3 << 2, DownMask = 3 << 2,
+    Left = 1 << 4, Center = 2 << 4, Right = 3 << 4, Inside = 4 << 4, Outside = 5 << 4, HasX = 6 << 4, AlignXMask = 7 << 4,
+    Top = 1 << 7, Middle = 2 << 7, Bottom = 3 << 7, InsideDown = 4 << 7, OutsideDown = 5 << 7, HasY = 6 << 7, InLine = 7 << 7, AlignYMask = 7 << 7,
+    NotBeside = 1 << 10, NoWrap = 2 << 10, Around = 3 << 10, Through = 4 << 10, Tight = 5 << 10, WrapMask = 7 << 10,
+    Down = 1 << 13, Up = 2 << 13, DownTurned = 3 << 13, TextMask = 7 << 13,
+}
+
 /// <summary>
 /// The state of one RTF group (RTF 1.5 spec "Conventions of an RTF reader": destination, character, paragraph
 /// properties live in the group state; '{' saves it, '}' restores it). Plain unmanaged data so the index can
@@ -179,6 +191,9 @@ internal struct RtfGroupState
     public short ParagraphBackgroundColor, ParagraphPatternColor;       // \cbpat (the fill), \cfpat (the pattern colour)
     public short ParagraphShading;         // \shading, hundredths of a percent (a \bg* pattern = 3333)
     public short FrameHorizontalDistance;  // \dxfrtext / \dfrmtxtx twips: a frame's gap to the text (a drop cap's distance)
+    public short FrameVerticalDistance;    // \dxfrtext / \dfrmtxty twips
+    public short FrameX, FrameY, FrameWidth, FrameHeight;   // \posx, \posy, \absw, \absh (negative: exactly) twips
+    public RtfFrameFlags Frame;            // where the frame is placed against, aligned and wrapped
     public byte DropCapLines;              // \dropcapliN: the paragraph is a drop-cap frame dropping N lines (0 = none)
     public ushort Language;                // \langN (LCID), 0 = the document default (\deflang)
     public short EastAsianFont;            // \dbch\afN (or \dbch\fN): the face East Asian characters draw in (-1 = the document's \stshfdbch)
@@ -221,7 +236,7 @@ internal struct RtfGroupState
         LeftIndent = RightIndent = StartIndent = EndIndent = FirstLineIndent = SpaceBefore = SpaceAfter = LineSpacing = 0;
         BorderTop = BorderLeft = BorderBottom = BorderRight = BorderBetween = default;
         ParagraphBackgroundColor = ParagraphPatternColor = ParagraphShading = 0;
-        DropCapLines = 0; FrameHorizontalDistance = 0; Keep = RtfParagraphKeep.None;
+        DropCapLines = 0; FrameHorizontalDistance = FrameVerticalDistance = FrameX = FrameY = FrameWidth = FrameHeight = 0; Frame = 0; Keep = RtfParagraphKeep.None;
         if (BorderTarget != RtfBorderTarget.Character) BorderTarget = RtfBorderTarget.None;
     }
 

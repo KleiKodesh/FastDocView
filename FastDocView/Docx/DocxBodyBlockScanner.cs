@@ -19,7 +19,7 @@ internal sealed class DocxBodyBlockScanner
 
     private enum KnownTag : byte { Other, Body, Paragraph, Table, ContentControl, Text, ParagraphProperties, ParagraphStyle, NumberingId, NumberingLevel, FootnoteReference, EndnoteReference, FieldCharacter, FieldInstruction, SimpleField, DeletedContent, SectionProperties, PageSize, PageMargins, RightToLeftGutter, BookmarkStart, FootnoteProperties, EndnoteProperties, NoteNumberFormat, NoteNumberStart, NoteNumberRestart,
                                   SectionColumns, SectionColumn, SectionType, SectionRightToLeft, SectionTitlePage, SectionVerticalAlignment, PageBorders, PageBorderSide, PageNumberType, LastRenderedPageBreak, TextBoxContent,
-                                  HeaderReference, FooterReference, AlternativeChoice, AlternativeFallback, TableRow, TableRowProperties }
+                                  HeaderReference, FooterReference, AlternativeChoice, AlternativeFallback, TableRow, TableRowProperties, TableCell, VerticalMerge }
 
     private const int MaxRootTagBytes = 1 << 16;
     private const int MaxHeadingTextBytes = 600;
@@ -145,10 +145,22 @@ internal sealed class DocxBodyBlockScanner
     public List<int> BlockTextLengths { get; } = new();
     public List<short> BlockStyleIds { get; } = new();           // index into StyleIdTable, -1 = none
     public List<string> StyleIdTable { get; } = new();
-    public List<int> BlockListLabelIds { get; } = new();         // the label's id in ListLabels, -1 = not a list item
+    /// <summary>Every list a w:numId of the body names, in text boxes and tracked changes of properties too (0, "no list", not).</summary>
+    public HashSet<int> NamedLists { get; } = new();
+    private int _lastNamedList;
+    /// <summary>Where each block's list items start in <see cref="ListLabels"/>: they are the ones up to the next block's start (<see cref="ListItemsEnd"/>).</summary>
+    public List<int> BlockListStarts { get; } = new();
+    internal int ListItemsEnd(int block) => block + 1 < BlockListStarts.Count ? BlockListStarts[block + 1] : ListLabels.End;
     public DocxListLabelTable ListLabels { get; }
     public List<WordDocumentHeading> Headings { get; } = new();
     public List<DocxNoteReference> NoteReferences { get; } = new();
+    /// <summary><see cref="IDocxBlockTable.ListContextBefore"/> where this scan began at the body's start.</summary>
+    internal string? ListContextBefore(int item, int? itemParagraph, int block, int? paragraph)
+    {
+        int end = ListItemsEnd(item), id = ListLabels.IdAt(BlockListStarts[item], end, itemParagraph ?? 0);
+        return id == end ? null : ListLabels.ContextBefore(ListLabels, id, 0, ListLabels.IdAt(BlockListStarts[block], ListItemsEnd(block), paragraph ?? 0), before: null);
+    }
+
     /// <summary>Bookmarks (w:bookmarkStart w:name) and the block each one is in - links, TOC entries and REF fields jump by them.</summary>
     public List<string> BookmarkNames { get; } = new();
     public List<int> BookmarkBlocks { get; } = new();
@@ -173,6 +185,30 @@ internal sealed class DocxBodyBlockScanner
         _headingLevelOfStyle = headingLevelOfStyle;
     }
 
+    /// <summary>A w:tr of a body-level table itself: where it starts, how many paragraphs of its block and what of <see cref="ListLabels"/> stand before it.</summary>
+    internal readonly record struct RowMark(long Offset, int Paragraph, int ListItem);
+
+    /// <summary>The rows of the body-level tables scanned; null: not kept.</summary>
+    internal List<RowMark>? RowMarks { get; init; }
+
+    /// <summary>How many paragraphs of the last block were scanned (<see cref="DocxBlockListLabel.Paragraph"/>).</summary>
+    internal int ParagraphsInBlock => _paragraphInBlock + 1;
+
+    /// <summary>
+    /// The table or content control that starts where this scan stands, between blocks, is not fed: what it holds is told. All that is asked of a scan it is passed in (a span's,
+    /// <see cref="DocxCompactBlockTable"/>) and all that goes on after it: the block, its kind, its length of text, no style, and what it does to the lists.
+    /// Nothing else of a block outlives it here but fields left open, which a span's scan does not know from before it either, and is not asked for.
+    /// </summary>
+    internal void PassTable(WordDocumentBlockKind kind, long length, int textLength, byte[] listRun)
+    {
+        if (_state != State.Text || _depth != _bodyDepth) throw new InvalidOperationException("A table or a control is passed where a block starts.");
+        (_tag, _tagStartOffset, _closedChoiceDepth) = (kind == WordDocumentBlockKind.Table ? KnownTag.Table : KnownTag.ContentControl, _offset, -1);
+        OnBodyChildStarted();
+        BlockTextLengths[BlockTextLengths.Count - 1] = textLength;
+        _listLabeller?.Pass(listRun);
+        _offset += length;
+    }
+
     /// <summary>Raised when a body child starts: its index in <see cref="BlockStartOffsets"/> and its offset (before its own content is seen).</summary>
     public event Action<int, long>? BlockStarted;
 
@@ -189,6 +225,16 @@ internal sealed class DocxBodyBlockScanner
         _bodyDepth = 1;
         _isRootTagDone = true;
         _state = State.Text;
+    }
+
+    /// <summary>The stories known before this pass: a story's id is its place in <see cref="HeaderFooterParts"/>, and stays while the document is open.</summary>
+    public void SeedStories(IEnumerable<string> parts)
+    {
+        foreach (string part in parts)
+        {
+            HeaderFooterParts.Add(part);
+            _headerFooterStoryLookup[part] = HeaderFooterParts.Count;
+        }
     }
 
     /// <summary>Call once after the last chunk: closes the last block's heading.</summary>
@@ -420,12 +466,13 @@ internal sealed class DocxBodyBlockScanner
         if (_tag == KnownTag.Other && _sectionDepth >= 0) _tag = ClassifySectionChild(_tagName.AsSpan(0, _tagNameLength));
         if (_isClosingTag || _bodyDepth < 0) return;
         if (_isCountPutOff && _depth > _bodyDepth) LookForContent(_tagName.AsSpan(0, _tagNameLength));
-        // A body-level paragraph's pPr children: <w:pStyle> (depth body+2) and <w:numPr>'s
-        // <w:numId>/<w:ilvl> (depth body+3); and note references anywhere inside the body.
+        // The open paragraph's own pPr children: <w:pStyle> and <w:numPr>'s <w:numId>/<w:ilvl> (those of a w:pPrChange
+        // stand deeper); and note references anywhere inside the body.
         _isCapturingAttributes = _tag switch
         {
-            KnownTag.ParagraphStyle => _depth == _bodyDepth + 2,
-            KnownTag.NumberingId or KnownTag.NumberingLevel => _depth == _bodyDepth + 3,
+            KnownTag.ParagraphStyle or KnownTag.NumberingId => _depth > _bodyDepth,      // all are named (DocxNamedIds); the paragraph's own count
+            KnownTag.NumberingLevel => _paragraphDepth >= 0 && _depth == _paragraphDepth + 3,
+            KnownTag.VerticalMerge => _cellDepth >= 0 && _depth == _cellDepth + 2 && _mergedAwayDepth < 0,
             KnownTag.FootnoteReference or KnownTag.EndnoteReference or KnownTag.FieldCharacter or KnownTag.SimpleField => _depth > _bodyDepth,
             KnownTag.Text => _isCountPutOff && _depth > _bodyDepth,      // its xml:space (DocxTextContent)
             KnownTag.Other => _isInPutOffDeletedText,
@@ -451,7 +498,7 @@ internal sealed class DocxBodyBlockScanner
         switch (name.Length)
         {
             case 3: return name[2] == (byte)'p' ? KnownTag.Paragraph : name[2] == (byte)'t' ? KnownTag.Text : KnownTag.Other;
-            case 4: return name.SequenceEqual("w:tr"u8) ? KnownTag.TableRow : KnownTag.Other;
+            case 4: return name.SequenceEqual("w:tr"u8) ? KnownTag.TableRow : name.SequenceEqual("w:tc"u8) ? KnownTag.TableCell : KnownTag.Other;
             case 5:
                 if (name.SequenceEqual("w:pPr"u8)) return KnownTag.ParagraphProperties;
                 if (name.SequenceEqual("w:tbl"u8)) return KnownTag.Table;
@@ -472,6 +519,7 @@ internal sealed class DocxBodyBlockScanner
                 if (name.SequenceEqual("w:pStyle"u8)) return KnownTag.ParagraphStyle;
                 if (name.SequenceEqual("w:sectPr"u8)) return KnownTag.SectionProperties;
                 if (name.SequenceEqual("w:numFmt"u8)) return KnownTag.NoteNumberFormat;
+                if (name.SequenceEqual("w:vMerge"u8)) return KnownTag.VerticalMerge;
                 return KnownTag.Other;
             case 9: return name.SequenceEqual("w:fldChar"u8) ? KnownTag.FieldCharacter : KnownTag.Other;
             case 10: return name.SequenceEqual("w:moveFrom"u8) ? KnownTag.DeletedContent : name.SequenceEqual("w:numStart"u8) ? KnownTag.NoteNumberStart : KnownTag.Other;
@@ -521,13 +569,15 @@ internal sealed class DocxBodyBlockScanner
             if (_depth == _putOffRunDepth) _putOffRunDepth = -1;
             if (_tag == KnownTag.AlternativeChoice) _closedChoiceDepth = _depth;
             if (_tag == KnownTag.Body && _bodyDepth >= 0) { CloseHeading(); BodyEndOffset = _tagStartOffset; _bodyDepth = -1; }
-            else if (_tag == KnownTag.ParagraphProperties && _bodyDepth >= 0 && _depth == _bodyDepth + 1)
+            else if (_tag == KnownTag.ParagraphProperties && _paragraphDepth >= 0 && _depth == _paragraphDepth + 1)
             {
                 // a heading counts before its own fields, a deleted one not at all (Word 16, word-automation-probe run 51491980241, cases
                 // seq-in-heading and seq-after-deleted-heading)
-                if (_currentHeadingLevel > 0 && !_isMarkDeleted) AddCount(Fields.WordFieldCount.OfHeading(_currentHeadingLevel));
+                if (_depth == _bodyDepth + 1 && _currentHeadingLevel > 0 && !_isMarkDeleted) AddCount(Fields.WordFieldCount.OfHeading(_currentHeadingLevel));
                 OnParagraphPropertiesClosed();
             }
+            else if (_tag == KnownTag.Paragraph && _depth == _paragraphDepth) { _paragraphDepth = -1; _isCountPutOff = false; }
+            else if (_tag == KnownTag.TableCell && _depth == _mergedAwayDepth) _mergedAwayDepth = -1;
             else if (_tag == KnownTag.TableRowProperties && _depth == _rowPropertiesDepth) _rowPropertiesDepth = -1;
             else if (_tag == KnownTag.TableRow && _depth == _deletedRowDepth) { _deletedRowDepth = -1; _deletedContentDepth--; }
             else if (_tag == KnownTag.SectionProperties && _sectionDepth >= 0 && _depth == _sectionDepth) OnSectionPropertiesClosed();
@@ -555,11 +605,17 @@ internal sealed class DocxBodyBlockScanner
         // w:sectPr as the body's own child (the last section) or in a paragraph's pPr outside tables - a
         // body-level paragraph or one in a body-level content control (sdt > sdtContent > p > pPr).
         // A w:sectPrChange's older w:sectPr is not a pPr child and is not read.
+        if (_tag == KnownTag.Paragraph && _bodyDepth >= 0 && _paragraphDepth < 0 && _textBoxContentDepth == 0 && _fallbackDepth == 0) OnParagraphStarted(isSelfClosing);
         if (_bodyDepth >= 0 && !isSelfClosing)
         {
             if (_tag == KnownTag.ParagraphProperties) _openParagraphPropertiesDepth = _depth;
             else if (_tag == KnownTag.Table) _openTables++;
-            else if (_tag == KnownTag.TableRow) _rowDepth = _depth;
+            else if (_tag == KnownTag.TableRow)
+            {
+                _rowDepth = _depth;
+                if (RowMarks is { } marks && _depth == _bodyDepth + 1) marks.Add(new RowMark(_tagStartOffset, ParagraphsInBlock, ListLabels.End));
+            }
+            else if (_tag == KnownTag.TableCell && _textBoxContentDepth == 0) _cellDepth = _depth;
             else if (_tag == KnownTag.TableRowProperties && _depth == _rowDepth + 1) _rowPropertiesDepth = _depth;
         }
         if (_tag == KnownTag.DeletedContent && _bodyDepth >= 0)
@@ -621,14 +677,13 @@ internal sealed class DocxBodyBlockScanner
         });
         BlockTextLengths.Add(0);
         BlockStyleIds.Add(-1);
-        BlockListLabelIds.Add(-1);
+        BlockListStarts.Add(ListLabels.End);
         BlockOpenFieldIds.Add(OpenFieldStackId());
         _currentHeadingLevel = 0;
         _isMarkDeleted = false;
-        _currentStyleId = null;
-        _currentNumId = -1;
-        _currentLevel = 0;
-        _isCountPutOff = false;
+        _paragraphInBlock = -1;
+        _paragraphDepth = _cellDepth = _mergedAwayDepth = -1;
+        ForgetListPlace();
         BlockStarted?.Invoke(BlockStartOffsets.Count - 1, _tagStartOffset);
     }
 
@@ -646,16 +701,25 @@ internal sealed class DocxBodyBlockScanner
             {
                 if (BlockStyleIds.Count == 0 || !TryAttributeValue(attributes, "w:val="u8, out ReadOnlySpan<byte> value)) return;
                 short tableIndex = InternStyleId(value);
+                if (_paragraphDepth < 0 || _depth != _paragraphDepth + 2) return;
                 _currentStyleId = StyleIdTable[tableIndex];
+                if (_depth != _bodyDepth + 2) return;            // in a cell or a control: the block has no style of its own
                 _currentHeadingLevel = _headingLevelOfStyle?.Invoke(_currentStyleId) ?? 0;
                 BlockStyleIds[BlockStyleIds.Count - 1] = tableIndex;
                 return;
             }
             case KnownTag.NumberingId:
-                if (BlockStyleIds.Count > 0 && TryAttributeValue(attributes, "w:val="u8, out ReadOnlySpan<byte> numIdText) && TryParseInteger(numIdText, out int numId)) _currentNumId = numId;
+                if (BlockStyleIds.Count > 0 && TryAttributeValue(attributes, "w:val="u8, out ReadOnlySpan<byte> numIdText) && TryParseInteger(numIdText, out int numId))
+                {
+                    if (numId > 0 && numId != _lastNamedList) NamedLists.Add(_lastNamedList = numId);
+                    if (_paragraphDepth >= 0 && _depth == _paragraphDepth + 3) _currentNumId = numId;
+                }
                 return;
             case KnownTag.NumberingLevel:
                 if (BlockStyleIds.Count > 0 && TryAttributeValue(attributes, "w:val="u8, out ReadOnlySpan<byte> levelText) && TryParseInteger(levelText, out int level)) _currentLevel = level;
+                return;
+            case KnownTag.VerticalMerge:
+                if (!TryAttributeValue(attributes, "w:val="u8, out ReadOnlySpan<byte> merge) || merge.SequenceEqual("continue"u8)) _mergedAwayDepth = _cellDepth;
                 return;
             case KnownTag.Text or KnownTag.Other:
                 _putOffText = new DocxTextContent(attributes);
@@ -667,7 +731,7 @@ internal sealed class DocxBodyBlockScanner
     }
 
     /// <summary>The value bytes of an attribute (up to the closing quote); false when absent or unterminated.</summary>
-    private static bool TryAttributeValue(ReadOnlySpan<byte> attributes, ReadOnlySpan<byte> attributeWithEquals, out ReadOnlySpan<byte> value)
+    internal static bool TryAttributeValue(ReadOnlySpan<byte> attributes, ReadOnlySpan<byte> attributeWithEquals, out ReadOnlySpan<byte> value)
     {
         value = default;
         int valueStart = attributes.IndexOf(attributeWithEquals);
@@ -681,7 +745,7 @@ internal sealed class DocxBodyBlockScanner
     }
 
     /// <summary>int.TryParse (NumberStyles.Integer) over ASCII bytes: surrounding white space and a leading sign allowed, nothing else.</summary>
-    private static bool TryParseInteger(ReadOnlySpan<byte> text, out int value)
+    internal static bool TryParseInteger(ReadOnlySpan<byte> text, out int value)
     {
         value = 0;
         int start = 0, end = text.Length;
@@ -1045,11 +1109,36 @@ internal sealed class DocxBodyBlockScanner
     /// </summary>
     internal (int NumId, int Level) LastListPlace => (_currentNumId, _currentLevel);
 
+    // Every paragraph of the body counts in its list where it stands, in cells and content controls too, in one count through the document
+    // (Word: scripts/word-cell-lists-probe.ps1; LibreOffice: SwNodeNum.cxx SwNodeNum::LessThan, by the place in the nodes array). Not those in
+    // a text box: a story of its own in Word. Not those in a cell merged away (w:vMerge without "restart"): LibreOffice takes them out of the
+    // count on import (unotbl.cxx SwXCell::setPropertyValue "VerticalMerge" -> SwTextNode::SetCountedInList(false)); Word counts the ones with text.
+    private int _paragraphDepth = -1;       // the open paragraph's w:p
+    private int _paragraphInBlock = -1;     // which of its block's paragraphs it is
+    private bool _endsSection;              // its pPr holds a w:sectPr
+    private int _cellDepth = -1;            // the innermost w:tc begun last
+    private int _mergedAwayDepth = -1;      // the outermost open w:tc that is merged away
+
+    private void OnParagraphStarted(bool isSelfClosing)
+    {
+        _paragraphInBlock++;
+        ForgetListPlace();
+        if (!isSelfClosing) _paragraphDepth = _depth;
+    }
+
+    private void ForgetListPlace()
+    {
+        _currentStyleId = null;
+        _currentNumId = -1;
+        _currentLevel = 0;
+        _isCountPutOff = false;
+        _endsSection = false;
+    }
+
     private void OnParagraphPropertiesClosed()
     {
-        if (_listLabeller is null || BlockListLabelIds.Count == 0) return;
-        bool endsSection = SectionLastBlocks.Count > 0 && SectionLastBlocks[SectionLastBlocks.Count - 1] == BlockStartOffsets.Count - 1;
-        if (endsSection) { _isCountPutOff = true; _putOffRunDepth = -1; }
+        if (_listLabeller is null || _mergedAwayDepth >= 0) return;
+        if (_endsSection) { _isCountPutOff = true; _putOffRunDepth = -1; }
         else CountOpenParagraph();
     }
 
@@ -1079,7 +1168,7 @@ internal sealed class DocxBodyBlockScanner
         _isCountPutOff = false;
         int numId = _currentNumId, level = _currentLevel;
         if (_listLabeller.Count(_currentStyleId, ref numId, ref level) is { } counters)
-            BlockListLabelIds[BlockListLabelIds.Count - 1] = ListLabels.Add(numId, level, counters);
+            ListLabels.Add(numId, level, counters, _paragraphInBlock);
     }
 
     /// <summary>Sizes the per-block lists for <paramref name="blocks"/> blocks (a span's count is known): no growth copies.</summary>
@@ -1093,7 +1182,7 @@ internal sealed class DocxBodyBlockScanner
         BlockKinds.Capacity = Math.Max(BlockKinds.Capacity, blocks);
         BlockTextLengths.Capacity = Math.Max(BlockTextLengths.Capacity, blocks);
         BlockStyleIds.Capacity = Math.Max(BlockStyleIds.Capacity, blocks);
-        BlockListLabelIds.Capacity = Math.Max(BlockListLabelIds.Capacity, blocks);
+        BlockListStarts.Capacity = Math.Max(BlockListStarts.Capacity, blocks);
         BlockOpenFieldIds.Capacity = Math.Max(BlockOpenFieldIds.Capacity, blocks);
     }
 
@@ -1156,6 +1245,7 @@ internal sealed class DocxBodyBlockScanner
     private void OnSectionPropertiesClosed()
     {
         bool isBodyLevel = _sectionDepth == _bodyDepth;
+        _endsSection = !isBodyLevel;
         _sectionDepth = -1;
         if (BlockStartOffsets.Count == 0) return;
         var gutter = WordDocumentPageSetup.GutterPlacement(_sectionGutter ?? 0, _sectionRightToLeftGutter, _isGutterAtTop);

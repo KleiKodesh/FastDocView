@@ -332,7 +332,7 @@ public sealed class DocxStyleCascade
         if (numberingParagraphProperties is not null) ApplyNumberingLevel(formatting, styleId, numberingParagraphProperties, directParagraphProperties);
         ApplyParagraphProperties(formatting, directParagraphProperties, _theme);
         ResolveToggles(formatting.RunFormatting);
-        formatting.StyleKey = styleId ?? _defaultParagraphStyleId ?? "";
+        formatting.StyleKey = StyleKeyOf(styleId);
         return formatting;
     }
 
@@ -536,6 +536,9 @@ public sealed class DocxStyleCascade
         return built;
     }
 
+    /// <summary>What <see cref="WordParagraphFormatting.StyleKey"/> is for a paragraph of this style: one that names none has the default style.</summary>
+    public string StyleKeyOf(string? styleId) => styleId ?? _defaultParagraphStyleId ?? "";
+
     /// <summary>Whether the paragraph style or a style it is based on has w:framePr (a drop cap can come from a style).</summary>
     public bool HasDropCapStyle(string? styleId) => ResolveParagraphStyle(styleId).DropCapLines > 0;
 
@@ -623,7 +626,9 @@ public sealed class DocxStyleCascade
                 formatting.DropCapDistanceTwips = Math.Max(0, TwipsAttribute(frame, "hSpace") ?? 0);
             }
             else formatting.DropCapLines = 0;                  // a framePr without a drop cap replaces an inherited one
+            formatting.Frame = formatting.DropCapLines > 0 ? null : FrameOf(frame, formatting.Frame);
         }
+        if (pPr.Element(W + "textDirection") is { } textDirection) formatting.FrameTextDirection = (string?)textDirection.Attribute(W + "val");
         // w:suppressAutoHyphens (§17.3.1.34): LibreOffice DomainMapper.cxx LN_CT_PPrBase_suppressAutoHyphens → ParaIsHyphenation = !val.
         if (pPr.Element(W + "suppressAutoHyphens") is { } suppressHyphens) formatting.IsAutoHyphenationSuppressed = IsOn(suppressHyphens.Attribute(W + "val"));
         if (pPr.Element(W + "contextualSpacing") is { } contextual) formatting.IsContextualSpacing = IsOn(contextual.Attribute(W + "val"));
@@ -654,6 +659,30 @@ public sealed class DocxStyleCascade
         }
         // pPr/rPr formats the paragraph mark only (§17.3.1.29), not the paragraph's runs: the renderer uses it for the list
         // label and the height of an empty paragraph (DocxBlockHtmlRenderer.RenderParagraph).
+    }
+
+    /// <summary>
+    /// A w:framePr over the one of the styles below it: what it does not say comes from them (LibreOffice DomainMapper_Impl.cxx MakeFrameProperties). A place and an
+    /// alignment on one axis are one value: the layer above that gives either replaces both.
+    /// </summary>
+    private static Html.WordParagraphFrame FrameOf(XElement frame, Html.WordParagraphFrame? below)
+    {
+        below ??= new();
+        string? Text(string name) => (string?)frame.Attribute(W + name);
+        // 0x8000 and more is no place (DomainMapper.cxx LN_CT_FramePr_x)
+        int? Place(string name) => TwipsAttribute(frame, name) is { } twips ? twips >= 0x8000 ? 0 : twips : null;
+        bool placesX = Text("x") is not null || Text("xAlign") is not null, placesY = Text("y") is not null || Text("yAlign") is not null;
+        return new()
+        {
+            Width = Math.Max(0, TwipsAttribute(frame, "w") ?? below.Width),
+            Height = Math.Max(0, TwipsAttribute(frame, "h") ?? below.Height),
+            IsHeightExact = Text("hRule") is { } rule ? rule == "exact" : below.IsHeightExact,
+            X = placesX ? Place("x") : below.X, AlignX = placesX ? Text("xAlign") : below.AlignX,
+            Y = placesY ? Place("y") : below.Y, AlignY = placesY ? Text("yAlign") : below.AlignY,
+            OriginX = Text("hAnchor") ?? below.OriginX, OriginY = Text("vAnchor") ?? below.OriginY,
+            Wrap = Text("wrap") ?? below.Wrap,
+            SpaceX = Math.Max(0, TwipsAttribute(frame, "hSpace") ?? below.SpaceX), SpaceY = Math.Max(0, TwipsAttribute(frame, "vSpace") ?? below.SpaceY),
+        };
     }
 
     /// <param name="layer">Where <paramref name="rPr"/> sits in the style hierarchy: toggle properties combine per layer (<see cref="WordToggleLayers"/>);

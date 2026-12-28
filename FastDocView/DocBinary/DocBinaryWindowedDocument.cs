@@ -307,7 +307,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         _renderer.FloatingPictures = new DocBinaryFloatingPictures(_tableStream, _wordDocument, _dataStream, FileInformationBlock);
         HeaderDrawings = new DocBinaryFloatingPictures(_tableStream, _wordDocument, _dataStream, FileInformationBlock, isHeader: true);
         HasMirrorMargins = DocBinarySectionTable.IsMirrorMargins(_tableStream, FileInformationBlock.DocumentProperties);
-        UsesLargerParagraphSpacing = DocBinarySectionTable.UsesLargerParagraphSpacing(_tableStream, FileInformationBlock.DocumentProperties);
+        _renderer.UsesLargerParagraphSpacing = UsesLargerParagraphSpacing = DocBinarySectionTable.UsesLargerParagraphSpacing(_tableStream, FileInformationBlock.DocumentProperties);
         _headerStories = DocBinaryHeaderStories.Read(_tableStream, FileInformationBlock);     // Plcfhdd: a few CPs per section, and the Dop's first word
 
         int[] sectionStartCps = DocBinarySectionTable.ReadStartCps(_tableStream, FileInformationBlock.SectionDescriptors, FileInformationBlock.IsWord2);
@@ -351,8 +351,12 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         // the document default in the set its (mostly right-to-left) text draws in: sprmPFBiDi no longer makes runs complex
         WordRunFormatting defaultRun = _styles.ResolveParagraphStyle(0).RunFormatting;
         if (IsRightToLeft && !defaultRun.IsRightToLeft) { defaultRun = defaultRun.Clone(); defaultRun.IsRightToLeft = true; }
+        _documentRun = defaultRun;
         Stylesheet = WordDocumentHtmlStylesheet.Build(WordDocumentHtmlStylesheet.WithWordShaping(defaultRun), IsRightToLeft);
     }
+
+    /// <summary>The look the stylesheet gives text that states none.</summary>
+    private readonly WordRunFormatting _documentRun;
 
     /// <summary>
     /// Word 6/95: each character run's code page as LibreOffice picks it (ww8par.cxx GetCurrentCharSet for bVer67): the run's
@@ -454,8 +458,8 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
             BookmarkText = BookmarkText,
             BookmarkBlock = KnownBookmark,
             IsBookmarkListComplete = () => _builder is null,
-            ListLabelOfBlock = block => block >= 0 && block < _index.BlockCount ? _table.ListLabelOf(block) : null,
-            ListContextOfBlock = block => block >= 0 && block < _index.BlockCount ? _table.ListContextOf(block) : null,
+            ListLabelOfBlock = (block, _) => block >= 0 && block < _index.BlockCount ? _table.ListLabelOf(block) : null,
+            ListContextOfBlock = (block, _) => block >= 0 && block < _index.BlockCount ? _table.ListContextOf(block) : null,
             NoteMarkOfBookmark = NoteMarkOfBookmark,
             StyledParagraph = StyledParagraph,
             Headings = () => _index is null ? [] : Headings,
@@ -727,7 +731,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         _renderer.ColumnLeftPt = layout.ColumnLeftTwips >= 0 ? layout.ColumnLeftTwips / 20.0 : -1;
         _renderer.PageBox = Html.WordPageBox.Of(layout);
         if (context is not null) context.CurrentBlock = layout.FirstBlockIndex;     // fields that look at "the block before" look at the section's start
-        try { return Html.WordParagraphFloats.Hoist(_renderer.RenderStory(start, end)); }
+        try { return Html.WordParagraphFloats.Finish(_renderer.RenderStory(start, end), layout.TextWidthTwips / 20.0, _documentRun); }
         finally
         {
             _renderer.FloatingPictures = bodyDrawings;
@@ -893,23 +897,21 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
             {
                 (int start, int end)? dropCap = IsDropCapJoiningNext(blockIndex - 1)
                     ? (_table.BlockStartCp(blockIndex - 1), _table.BlockEndCp(blockIndex - 1)) : null;
-                html = _renderer.Render(start, end, PreviousStyleKey(blockIndex), listLabel: _table.ListLabelOf(blockIndex), dropCapParagraph: dropCap);
+                html = _renderer.Render(start, end, WordDocumentPageSetup.StartsOnSamePage(Sections, blockIndex) ? null : ParagraphAt(blockIndex - 1),
+                                        WordDocumentPageSetup.StartsOnSamePage(Sections, blockIndex + 1) ? null : ParagraphAt(blockIndex + 1), listLabel: _table.ListLabelOf(blockIndex), dropCapParagraph: dropCap);
                 notes = dropCap is { } initial ? [.. RenderNotesIn(initial.start, initial.end), .. RenderNotesIn(start, end)] : RenderNotesIn(start, end);
             }
             // the last known block of a partial index: the block after it (a following row's merged cells, the table's end) is not known yet
             bool isAwaitingNext = _builder is not null && blockIndex == known - 1;
-            result.Add(new WordDocumentBlockHtml(blockIndex, kind, Html.WordParagraphFloats.Hoist(html), notes,
+            result.Add(new WordDocumentBlockHtml(blockIndex, kind, Html.WordParagraphFloats.Finish(html, WordDocumentPageSetup.OneColumnWidthPointsAt(Sections, blockIndex), _documentRun), notes,
                                                  _renderer.FieldContext?.UsedIncompleteIndex == true || isAwaitingNext));
         }
         return result;
     }
 
-    /// <summary>The style of the paragraph before a block, for contextual spacing (one cached PAPX lookup).</summary>
-    private string? PreviousStyleKey(int blockIndex)
-    {
-        if (blockIndex == 0 || _table.BlockKindOf(blockIndex - 1) != WordDocumentBlockKind.Paragraph) return null;
-        return _renderer.ResolveParagraph(_table.BlockStartCp(blockIndex - 1), _table.BlockEndCp(blockIndex - 1)).formatting.StyleKey;
-    }
+    /// <summary>Where a paragraph block's text is, null for a table row or none: the paragraph beside one with contextual spacing.</summary>
+    private (int start, int end)? ParagraphAt(int blockIndex)
+        => blockIndex >= 0 && blockIndex < _index.BlockCount && _table.BlockKindOf(blockIndex) == WordDocumentBlockKind.Paragraph ? (_table.BlockStartCp(blockIndex), _table.BlockEndCp(blockIndex)) : null;
 
     /// <summary>
     /// A drop-cap frame paragraph followed by an ordinary paragraph: Word keeps the initial in a paragraph of its own, drawn

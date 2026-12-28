@@ -64,6 +64,15 @@ public sealed class WordFieldContext
     public int? CurrentBlock { get; set; }
 
     /// <summary>
+    /// Which paragraph of <see cref="CurrentBlock"/> the field stands in, asked for when a field needs it: in a table or a content control its list number is that paragraph's
+    /// (LibreOffice reffld.cxx MakeRefNumStr: the field's text node). Null, or giving null: the block is a paragraph, or it is not known.
+    /// </summary>
+    public Func<int?>? CurrentParagraph { get; set; }
+
+    /// <summary>Which paragraph of its block a bookmark starts in; null when the block is a paragraph.</summary>
+    public Func<string, int?>? BookmarkParagraph { get; init; }
+
+    /// <summary>
     /// False while the bookmark list is still being built (an index scanning on): a bookmark not found yet is then unknown,
     /// not missing - the field shows nothing rather than an error, and nothing scans the rest of the document mid-render.
     /// </summary>
@@ -87,14 +96,20 @@ public sealed class WordFieldContext
     /// <summary>The block a bookmark starts in; null when it is not known (yet).</summary>
     public Func<string, int?>? BookmarkBlock { get; init; }
 
-    /// <summary>A block's list label as shown ("2.a.", "ג."); null when the block is not a list item (REF / STYLEREF \n \r \w).</summary>
-    public Func<int, string?>? ListLabelOfBlock { get; init; }
+    /// <summary>The list label as shown ("2.a.", "ג.") of a block (null) or of one of its paragraphs; null when it is not a list item (REF / STYLEREF \n \r \w).</summary>
+    public Func<int, int?, string?>? ListLabelOfBlock { get; init; }
 
     /// <summary>
     /// A block's list number in full context: the list's id ("#3") then each level's own label from the top, joined by
     /// U+0001 (REF / STYLEREF \w and \r); null when the format keeps none for the block.
     /// </summary>
-    public Func<int, string?>? ListContextOfBlock { get; init; }
+    public Func<int, int?, string?>? ListContextOfBlock { get; init; }
+
+    /// <summary>
+    /// The number (as <see cref="ListContextOfBlock"/>) a list item (block, paragraph) would show with its list's counters as they stand before a place (block, paragraph); null: no item of
+    /// its list is before it. Not set: the format does not tell it, and \r from outside the list shows the item's own level.
+    /// </summary>
+    public Func<int, int?, int, int?, string?>? ListContextBefore { get; init; }
 
     /// <summary>
     /// Whether the text the fields stand in is right-to-left (Hebrew): REF / NOTEREF / STYLEREF \p write "מעל" / "מתחת"

@@ -6,6 +6,7 @@
 //   STATS <i> status=... pages=... firstPageMs=... layoutMs=... measureMs=... passes=... perPage=... kinds=a/b/c/d/e/f
 //   GOLDEN <i> <status> <starts>            (--record: also written to the file, one line per document)
 //   LETTERS <i> seen=<n> lost=<n> twice=<n>   (--letters: letters drawn on no page / on more than one, over the first pages;
+//                          PLACE <i> block=<n> letters=<from>-<to> count=<n> on=<pages>: where they are;
 //                          --check-letters: a run with more of either than the file has fails: LETTERS-WORSE <i>)
 //   KEPT <i> compared=<n> different=<n> ...   (--kept: laid out twice more, from its second and its third block on, with the heights kept from the
 //                          first layout: every page shifted; each flow compared with the whole one, a difference fails)
@@ -104,7 +105,14 @@ async function letters(page, starts, i) {
   // the pages after the last one looked at hold the rest of its blocks
   const end = last < starts.length ? starts[last - 1].block : Infinity
   const isCounted = letter => Number(letter.split(':')[0]) < end
-  return { seen: pagesOf.size, lost: [...all].filter(letter => !pagesOf.has(letter) && isCounted(letter)).length, twice: [...pagesOf].filter(([letter, on]) => on.size > 1 && isCounted(letter)).length }
+  const lost = [...all].filter(letter => !pagesOf.has(letter) && isCounted(letter)), twice = [...pagesOf].filter(([letter, on]) => on.size > 1 && isCounted(letter))
+  const places = new Map()                                           // where they are: block, first to last letter, the pages
+  for (const [letter, on] of [...lost.map(letter => [letter, 'no page']), ...twice.map(([letter, on]) => [letter, [...on].join(' + ')])]) {
+    const [block, offset] = letter.split(':').map(Number), key = `${block} ${on}`, place = places.get(key)
+    if (place) { place.from = Math.min(place.from, offset); place.to = Math.max(place.to, offset); place.count++ } else places.set(key, { block, on, from: offset, to: offset, count: 1 })
+  }
+  for (const { block, on, from, to, count } of [...places.values()].slice(0, 12)) console.log(`PLACE ${i} block=${block} letters=${from}-${to} count=${count} on=${on}`)
+  return { seen: pagesOf.size, lost: lost.length, twice: twice.length }
 }
 
 const corpus = fs.readFileSync(listFile, 'utf8').split(/\r?\n/).map((line, i) => ({ i: i + 1, file: line.trim() })).filter(e => e.file)
@@ -183,7 +191,8 @@ try {
     // a request that got no answer (the page sees only "Failed to fetch"): which one, and the browser's reason
     page.on('requestfailed', async request => {
       const why = request.failure()?.errorText, at = Date.now() - began, count = asked
-      if (why === 'net::ERR_ABORTED') return
+      // (an embedded font's address, fdv-font:, is the host's to resolve: the app does, the demo does not)
+      if (why === 'net::ERR_ABORTED' || !request.url().startsWith('http')) return
       if (/CONNECTION/.test(why ?? '')) isUnanswered = true
       console.log(`REQUEST-FAILED ${i} ${request.method()} ${new URL(request.url()).host}${new URL(request.url()).pathname} ${why} at ${at} ms, request ${count}; the service ${await isUp() ? 'answers' : 'does not answer'}`)
     })
@@ -207,7 +216,8 @@ try {
         const asked = await within(page.evaluate(() => window.__pagedViewTest.state()), remaining())
         if (!asked) { status = 'timeout'; break }
         state = asked.value
-        if (state?.isComplete) break
+        // (blocks read again once the index was whole are laid out by then too)
+        if (state?.isComplete && !state.dirtyBlocks && !state.editsPending) break
         if (state?.isStalled || state?.lastError) { status = state.lastError ? 'error' : 'stalled'; reason = state.lastError ?? ''; break }
         if (Date.now() - began > limitSeconds * 1000) { status = 'timeout'; break }
         await page.waitForTimeout(50)

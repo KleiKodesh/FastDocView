@@ -496,11 +496,13 @@ internal static class DocxDrawingStripper
         }
         foreach (string name in new[] { "style", "fillcolor", "filled", "strokecolor", "stroked", "strokeweight", "arcsize", "from", "to", "type", "adj", "wrapcoords" }) Copy(name, shapeTag, name);
         Copy("spt", shapeTag, "o:spt");
-        // WordArt: v:textpath string and style, the attributes LibreOffice reads (vmlshapecontext.cxx:510-514)
+        // WordArt: v:textpath string, style and trim, the attributes LibreOffice reads (vmlshapecontext.cxx:510-514), and fitshape, which Word goes by
         if (IndexOfOpenTag(body, 0, "v:textpath") is var textPath and >= 0)
         {
             Copy("textpathString", OpenTagAt(body, textPath), "string");
             Copy("textpathStyle", OpenTagAt(body, textPath), "style");
+            Copy("textpathTrim", OpenTagAt(body, textPath), "trim");
+            Copy("textpathFitshape", OpenTagAt(body, textPath), "fitshape");
         }
         if (IndexOfOpenTag(body, 0, "v:fill") is var fill and >= 0) { Copy("fillOn", OpenTagAt(body, fill), "on"); Copy("fillColor2", OpenTagAt(body, fill), "color"); }
         if (IndexOfOpenTag(body, 0, "v:stroke") is var stroke and >= 0)

@@ -131,6 +131,7 @@ try {
       doc.viewport = viewport
       // (the layout behind an edit goes on at once: the checks wait for it)
       doc.view = new PagedView(host, documentSource, { viewport, quietMs: 0, ...options })
+      options.prepare?.(doc.view)                                    // before anything is drawn
       await doc.view.ready
       return Object.assign(doc, { dispose: () => { doc.view.dispose(); viewport.dispose() },
         /** Blocks [first, oldLast] become `added`; the edit that takes it back is returned. `keep`: the page typed into. */
@@ -243,7 +244,7 @@ try {
   }
   // what one Enter costs follows the pages shown, not the document: the blocks laid out before its page is drawn, and those read again
   // (a table, a footnote and a section of two columns on the page: the blocks of the columns are all laid out, their balance is one)
-  if (only.test('an Enter costs the pages shown')) for (const [kind, limit] of [['plain', 50], ['a page that ends before a picture\'s line', 150], ['a table', 50], ['a footnote', 120], ['two columns', 150]]) {
+  if (only.test('an Enter costs the pages shown')) for (const [kind, limit] of [['plain', 50], ['a page that ends before a picture\'s line', 150], ['a table', 50], ['a footnote', 120], ['two columns', 150], ['a picture in two columns', 150]]) {
     const costs = []
     for (const count of [1000, 50000]) costs.push(await page.evaluate(async ([count, kind]) => {
       // (a pass's pages are fitted to the time the last one took: fixed here, the counts are the edit's alone)
@@ -251,8 +252,10 @@ try {
       if (kind === 'a table') blocks[12] = { table: 8 }
       if (kind === 'a page that ends before a picture\'s line') blocks[12] = { html: beforePicture(40) }
       if (kind === 'a footnote') blocks[12] = { html: '<p style="margin:0 0 8px;font:16px/20px Arial">lorem<sup class="note-reference" data-note-kind="footnote">1</sup></p>', note: 2 }
+      const inColumns = kind.includes('two columns')
+      if (kind.startsWith('a picture in two')) blocks[14] = { html: beforePicture(160) }
       const columns = { ...plainSection, columnCount: 2, textWidthTwips: 4153, start: 'Continuous', firstBlockIndex: 12 }
-      const doc = await openText(blocks, kind === 'two columns' ? [plainSection, columns, { ...plainSection, start: 'Continuous', firstBlockIndex: 40 }] : [plainSection], { pagesPerPass: 6 })
+      const doc = await openText(blocks, inColumns ? [plainSection, columns, { ...plainSection, start: 'Continuous', firstBlockIndex: 40 }] : [plainSection], { pagesPerPass: 6 })
       await settled(doc.view)
       await doc.viewport.showRow(0, 0)
       await new Promise(resolve => setTimeout(resolve, 100))
@@ -917,9 +920,33 @@ try {
         const setups = [{}, { headers }, { headers, hasTitlePage: true, hasEvenAndOddHeaders: true }, larger, { verticalAlignment: 'Center' }, { verticalAlignment: 'Justified' }, { columnLeftTwips: 2200, textWidthTwips: 7000 }, { columnLeftTwips: 2200, textWidthTwips: 7000, headers }, { columnCount: 2, textWidthTwips: 4153 }, { hasMirrorMargins: true, columnLeftTwips: 2000 }, { pageFootnotes: { start: 1, format: 'decimal' } },
           { pageBorders: { display: 'AllPages', isFromPageEdge: true, top: { style: 'single', widthEighths: 8, color: null, spacePoints: 24 } } }]
         // as tab stops are: by the text's width
-        const decorate = root => { const width = root.closest('.paged-page')?.querySelector('.paged-page-body')?.style.width; for (const one of root.querySelectorAll('.paged-block > *, .paged-note > *')) one.setAttribute('data-decorated', (one.getAttribute('data-decorated') ?? '') + `${width} `) }
+        // and counted: a paragraph is decorated once for each time it is drawn, and once more only where the text of a page field changed since: its own field, or with
+        // fields in several paragraphs every one of that part of the page, its text or its notes (one layout for all: PagedView.decorateFilled)
+        const PARTS = '.paged-block > *, .paged-note > *', times = new WeakMap(), allowed = new WeakMap(), texts = new WeakMap(), needless = []
+        const decorate = root => {
+          const width = root.closest('.paged-page')?.querySelector('.paged-page-body')?.style.width
+          for (const one of root.querySelectorAll(PARTS)) {
+            one.setAttribute('data-decorated', `${width}`)
+            if (!one.closest('.paged-page')) continue
+            times.set(one, (times.get(one) ?? 0) + 1)
+            if (times.get(one) > 1 + (allowed.get(one) ?? 0)) needless.push({ times: times.get(one), allowed: 1 + (allowed.get(one) ?? 0), html: one.outerHTML.slice(0, 160) })
+          }
+        }
+        const countFilled = view => {
+          const { decorateFilled } = view
+          view.decorateFilled = (element, fields) => {
+            // (by the text itself, not by what the view says changed)
+            const changed = fields.filter(field => texts.get(field) !== field.textContent)
+            for (const field of element.querySelectorAll('.field-page-placeholder')) texts.set(field, field.textContent)
+            for (const part of element.children) {
+              const own = new Set(changed.filter(field => part.contains(field)).map(field => field.closest(PARTS)).filter(one => one !== null))
+              for (const one of own.size > 1 ? part.querySelectorAll(PARTS) : own) allowed.set(one, (allowed.get(one) ?? 0) + 1)
+            }
+            decorateFilled.call(view, element, fields)
+          }
+        }
         const doc = await openText(many(count), [{ ...plainSection, ...of(...setups) }, { ...plainSection, ...of(...setups), firstBlockIndex: third, start: of('NextPage', 'Continuous') }, { ...plainSection, ...of(...setups), firstBlockIndex: 2 * third }],
-          { decorate, source: { findBookmark: async () => 40, renderHeaderFooter: async id => `<p style="margin:0">story ${id} page ${field('PAGE')} of ${field('NUMPAGES')}</p>` } })
+          { decorate, prepare: countFilled, source: { findBookmark: async () => 40, renderHeaderFooter: async id => `<p style="margin:0">story ${id} page ${field('PAGE')} of ${field('NUMPAGES')}</p>` } })
         await settled(doc.view)
         const log = [], undos = [], { view } = doc, wrong = []
         let pages = 0
@@ -942,7 +969,7 @@ try {
           }
           beside.remove()
         }
-        for (let step = 0; step < 14 && wrong.length === 0; step++) {
+        for (let step = 0; step < 14 && wrong.length === 0 && needless.length === 0; step++) {
           if (next() < 0.3) { await doc.viewport.showRow(Math.floor(next() * view.rowCount), 0); await new Promise(resolve => setTimeout(resolve, 30)) }
           const shown = [...doc.viewport.box.querySelectorAll('.paged-block[data-block]')].map(element => Number(element.dataset.block))
           const at = Math.min(doc.blocks.length - 2, shown.length > 0 ? shown[Math.floor(next() * shown.length)] : 0), kind = next(), isEnd = doc.sections.some(section => section.firstBlockIndex === at + 1)
@@ -957,10 +984,10 @@ try {
         }
         const { made, kept } = view.blocksDrawn
         doc.dispose()
-        return { pages, made, kept, wrong, log }
+        return { pages, made, kept, wrong, needless: needless.slice(0, 3), log }
       }, firstSeed + round)
       for (const key of Object.keys(sum)) sum[key] += result[key]
-      if (result.wrong.length > 0) bad.push({ seed: firstSeed + round, ...result })
+      if (result.wrong.length > 0 || result.needless.length > 0) bad.push({ seed: firstSeed + round, ...result })
     }
     tell(`drawn pages after random edits, each as a new drawing of it: ${JSON.stringify(sum)}`, bad.length === 0 && sum.pages > 10 * rounds && sum.kept > sum.made / 2 ? null : { count: bad.length, first: bad.slice(0, 3) })
   }
@@ -979,6 +1006,78 @@ try {
       return left
     })
     tell(`drawn pages, told meanwhile: ${JSON.stringify(seen)}`, JSON.stringify(seen) === '[[4,5],[6,7],[7,8]]' ? null : seen)
+  }
+  // notes the last text's page has no room for: on pages of their own after it, or on the first page of the section after it; and gone when an edit there shortens them
+  if (only.test('notes past the end of the text')) {
+    const wrong = await page.evaluate(async () => {
+      const wrong = [], p = words => ({ words }), noted = note => ({ html: '<p style="margin:0 0 8px;font:16px/20px Arial">lorem<sup class="note-reference" data-note-kind="footnote">1</sup></p>', note })
+      /** What is wrong with the notes: each shown from its first line to its last, each part where the one before ended. */
+      const notesOf = doc => {
+        const seen = new Map()
+        for (const { run } of doc.view.layout.regions) for (let i = 0; i < run.pages.length; i++) for (const note of run.pages.notesAt(i)) {
+          if ((seen.get(note.block) ?? 0) !== (note.from ?? 0)) return `note of ${note.block}: from ${note.from} after ${seen.get(note.block)}`
+          seen.set(note.block, note.to ?? 'end')
+        }
+        const missing = doc.blocks.findIndex((block, i) => block.note && seen.get(i) !== 'end')
+        return missing < 0 ? null : `note of ${missing}: ${seen.get(missing)}`
+      }
+      /** The lines of the notes that a page draws in part. */
+      const halvesOf = async doc => {
+        const halves = new Set(), range = document.createRange(), sheet = document.body.appendChild(document.createElement('div'))
+        let parts = 0
+        for (let k = 1; k <= doc.view.pageInfo().total; k++) {
+          sheet.textContent = ''
+          await doc.view.drawThumbnail(k, sheet, 700)
+          for (const part of sheet.querySelectorAll('.paged-note-part')) {
+            const box = part.getBoundingClientRect(), walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT)
+            parts++
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              range.selectNodeContents(node)
+              for (const line of range.getClientRects()) for (const edge of [box.top, box.bottom]) if (line.top < edge - 1.5 && line.bottom > edge + 1.5) halves.add(`page ${k}: ${(edge - line.top).toFixed(1)} of ${line.height.toFixed(1)}`)
+            }
+          }
+        }
+        sheet.remove()
+        if (parts === 0 && doc.blocks.some(block => block.note >= 90)) return 'no part of a note drawn'
+        return halves.size > 0 ? [...halves].slice(0, 3) : null
+      }
+      const two = at => [plainSection, { ...plainSection, firstBlockIndex: at, start: 'NextPage' }]
+      for (const [name, blocks, sections, least] of [['the document\'s end', [p(40), p(40), noted(200)], [plainSection], 4], ['two notes at the end', [p(40), noted(60), noted(60)], [plainSection], 3],
+        ['the text ends a page', [p(700), noted(90)], [plainSection], 3], ['a table last', [noted(120), { table: 20 }], [plainSection], 3], ['a section after it', [p(40), noted(120), p(30), p(30)], two(2), 3]]) {
+        const last = blocks.length - 1
+        for (const [what, edit] of [['as opened', null], ['a paragraph after', d => d.edit(last, last, [d.blocks[last], p(5)])], ['many after', d => d.edit(last, last, [d.blocks[last], ...Array.from({ length: 30 }, () => p(60))])],
+          ['one before', d => d.edit(0, 0, [p(3), d.blocks[0]])], ['the note shortened', d => { const at = d.blocks.findLastIndex(block => block.note); return d.edit(at, at, [noted(2)]) }],
+          ['the last taken out', d => d.edit(last - 1, last, [d.blocks[last - 1]])]]) {
+          const doc = await openText(blocks, sections)
+          await settled(doc.view)
+          await goTo(doc, last)
+          if (edit) { await edit(doc); await settled(doc.view) }
+          const pages = doc.view.pageInfo().total, notes = notesOf(doc), halves = await halvesOf(doc), other = await compare(doc)
+          if (notes || other || halves || (!edit && pages < least)) wrong.push({ name, what, pages, notes, other, halves })
+        }
+      }
+      return wrong
+    })
+    tell('notes past the end of the text: every line of them on one page, whole, after edits too', wrong.length === 0 ? null : { count: wrong.length, first: wrong.slice(0, 4) })
+  }
+  // the line of a note that has no room goes to the next page, and only it: the lines above it stay (LibreOffice txtftn.cxx SwTextFormatter::NewFootnotePortion, SetStop)
+  if (only.test('notes, a line moved on')) {
+    const wrong = await page.evaluate(async () => {
+      const wrong = [], noted = { html: `<p style="margin:0;font:16px/20px Arial">${[1, 2, 3, 4, 5, 6].map(k => `line${k}${k === 4 ? '<sup class="note-reference" data-note-kind="footnote" style="line-height:0">1</sup>' : ''}`).join('<br>')}</p>`, note: 12 }
+      let moved = 0
+      for (let above = 1; above < 60; above++) {
+        const doc = await openText([...Array.from({ length: above }, () => ({ html: '<p style="margin:0;font:16px/20px Arial">word</p>' })), noted, { words: 5 }], [plainSection])
+        await settled(doc.view)
+        const { pages } = doc.view.layout.regions[0].run, room = Math.floor((pages.geometryAt(0).bodyHeight + 0.5) / 20) - above
+        const start = pages.length > 1 ? pages.startAt(1) : null
+        // (its text: 5 letters a line, the mark after the fourth)
+        const lines = start === null || start.block > above ? 6 : start.block < above ? 0 : Math.round((start.offset - (start.offset > 20 ? 1 : 0)) / 5)
+        if (room > 0 && room < 8 && lines < 4) { moved++; if (lines !== (room === 1 ? 0 : Math.min(room, 3))) wrong.push({ above, room, lines }) }
+        doc.dispose()
+      }
+      return moved < 3 ? [{ moved }] : wrong
+    })
+    tell('notes, a line moved on: the lines above it stay', wrong.length === 0 ? null : wrong.slice(0, 5))
   }
   // a face that came since a page was drawn: what its decoration set by the face before (tab stops) is set anew in all of it, with its notes, when an edit draws the page again
   if (only.test('drawn pages, late face')) {

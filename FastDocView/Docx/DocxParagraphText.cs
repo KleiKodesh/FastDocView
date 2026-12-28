@@ -54,8 +54,14 @@ internal static class DocxParagraphText
     /// </summary>
     /// <param name="pieces">Receives where each piece of the text stands in the bytes, for <see cref="TryReplaceEach(ReadOnlySpan{byte}, char[], Pieces, ReadOnlySpan{DocxTextChange}, DocxDirectionCutter, DocxByteWriter, out int)"/>.</param>
     /// <param name="marks">As <see cref="TryRead"/>'s.</param>
-    public static bool TryReadChars(byte[] bytes, int start, int count, ref char[] chars, out int length, out int[]? marks, Pieces? pieces = null)
+    public static bool TryReadChars(byte[] bytes, int start, int count, ref char[] chars, out int length, out int[]? marks, Pieces? pieces = null) =>
+        TryReadChars(bytes, start, count, ref chars, out length, out marks, out _, pieces);
+
+    /// <param name="textBytes">The bytes between its w:t tags, as the index counts them (<see cref="DocxBodyBlockScanner.BlockTextLengths"/>), -1: not told (<see cref="TextBytesOf"/> tells).</param>
+    public static bool TryReadChars(byte[] bytes, int start, int count, ref char[] chars, out int length, out int[]? marks, out int textBytes, Pieces? pieces = null)
     {
+        int texts = 0;
+        textBytes = -1;
         length = -1;
         marks = null;
         pieces?.Clear();
@@ -72,6 +78,7 @@ internal static class DocxParagraphText
                 case Part.End:
                     length = written;
                     marks = breaks?.ToArray();
+                    if (!reader.HasOthers) textBytes = texts;
                     return true;
                 case Part.Tab:
                     pieces?.Add(new Piece(-1, 0, 0, written, 1, reader.RunStart, reader.IsRightToLeft));
@@ -86,6 +93,7 @@ internal static class DocxParagraphText
                     int before = written;
                     if (reader.TextLength == 0) { pieces?.Add(new Piece(reader.TagStart, reader.TextStart, 0, before, 0, reader.RunStart, reader.IsRightToLeft)); continue; }
                     ReadOnlySpan<byte> raw = xml.Slice(reader.TextStart, reader.TextLength);
+                    texts += raw.Length;
                     if (raw.IndexOf((byte)'&') >= 0)
                     {
                         string piece = DocxEditXmlText.Unescape(TextOf(raw));
@@ -102,6 +110,28 @@ internal static class DocxParagraphText
                     break;
             }
         }
+    }
+
+    /// <summary>The bytes between all w:t tags of a block, whatever it is, as the index counts them (<see cref="DocxBodyBlockScanner.BlockTextLengths"/>); -1: written in a way only its scan tells.</summary>
+    public static int TextBytesOf(ReadOnlySpan<byte> xml)
+    {
+        if (xml.IndexOf("<!"u8) >= 0) return -1;
+        int bytes = 0;
+        for (int found; (found = xml.IndexOf("<w:t"u8)) >= 0;)
+        {
+            xml = xml.Slice(found);
+            if (xml.Length < 5 || xml[4] is not ((byte)'>' or (byte)' ' or (byte)'/')) { xml = xml.Slice(4); continue; }
+            int tag = TagEnd(xml, 0);
+            if (tag < 0) return -1;
+            bool isEmpty = xml[tag - 1] == '/';
+            xml = xml.Slice(tag + 1);
+            if (isEmpty) continue;
+            int end = xml.IndexOf((byte)'<');
+            if (end < 0 || !xml.Slice(end).StartsWith("</w:t>"u8)) return -1;
+            bytes += end;
+            xml = xml.Slice(end);
+        }
+        return bytes;
     }
 
     private static void Put(ref char[] chars, ref int written, char c)
@@ -144,7 +174,18 @@ internal static class DocxParagraphText
         finally { System.Buffers.ArrayPool<char>.Shared.Return(chars); }
     }
 
-    /// <summary>The paragraph may hold what stands in its text without a place there (a note's mark, a tracked insertion or deletion, a content control): new text at the text's end goes behind it (DocxParagraphEditor.RunAtEnd).</summary>
+    /// <summary>The paragraph's last run ends in letters: new text at its end goes on in it. Any other end: DocxParagraphEditor.RunAtEnd says where.</summary>
+    public static bool EndsInText(ReadOnlySpan<byte> xml)
+    {
+        while (xml.Length > 0 && xml[xml.Length - 1] is (byte)' ' or (byte)'\n' or (byte)'\r' or (byte)'\t') xml = xml.Slice(0, xml.Length - 1);
+        if (!xml.EndsWith("</w:p>"u8)) return false;
+        xml = xml.Slice(0, xml.Length - "</w:p>".Length);
+        // (a spelling check's mark: Word leaves one behind many a last word)
+        while (xml.EndsWith("/>"u8) && xml.LastIndexOf((byte)'<') is >= 0 and int mark && xml.Slice(mark).StartsWith("<w:proofErr "u8)) xml = xml.Slice(0, mark);
+        return xml.EndsWith("</w:t></w:r>"u8) && xml[xml.Length - "</w:t></w:r>".Length - 1] != '>';
+    }
+
+    /// <summary>The paragraph may hold what stands in its text without a place there: a note's mark, a tracked insertion or deletion, a content control.</summary>
     public static bool MayHoldUnplaced(ReadOnlySpan<byte> xml) =>
         xml.IndexOf("noteReference"u8) >= 0 || xml.IndexOf(":ins "u8) >= 0 || xml.IndexOf(":del "u8) >= 0 || xml.IndexOf(":move"u8) >= 0 || xml.IndexOf(":sdt"u8) >= 0;
 
@@ -291,6 +332,8 @@ internal static class DocxParagraphText
         /// <summary>Where the run it stands in starts, and whether that run's own w:rPr makes it right-to-left; null: it does not say.</summary>
         public int RunStart { get; private set; } = 0;
         public bool? IsRightToLeft { get; private set; } = null;
+        /// <summary>An element with something in it was gone through whose text, if it has any, is not the paragraph's own (a tracked insertion, a drawing).</summary>
+        public bool HasOthers { get; private set; } = false;
 
         public Part Next()
         {
@@ -347,7 +390,8 @@ internal static class DocxParagraphText
                             case Part.End: _links++; break;
                         }
                     }
-                    else if (isOwn && name.SequenceEqual("fldSimple"u8)) return Part.Unknown;      // a link, or a field: DocxNoteFields decides
+                    else if (!isEmpty && !_isInRun && !name.SequenceEqual("pPr"u8)) HasOthers = true;
+                    if (isOwn && name.SequenceEqual("fldSimple"u8)) return Part.Unknown;      // a link, or a field: DocxNoteFields decides
                 }
                 else if (_depth == 2 + _links && _isInRun)
                 {
@@ -378,6 +422,7 @@ internal static class DocxParagraphText
                     }
                     else if (name.SequenceEqual("fldChar"u8) || name.SequenceEqual("instrText"u8)) return Part.Unknown;
                     else if (name.SequenceEqual("delText"u8) || name.SequenceEqual("delInstrText"u8)) return Part.NotModelled;
+                    else if (!isEmpty) HasOthers = true;
                 }
                 else if (_isInLook && _depth == 3 + _links && name.SequenceEqual("rtl"u8) && tag.Slice(0, colon + 1).SequenceEqual(_prefix))
                 {

@@ -67,7 +67,8 @@ separate paged view, which is not built yet.
 | Alignment (justified with manual-break rule) | yes | yes | yes | yes | n.a. | yes (2) |
 | Direction (RTL / LTR) | yes | yes | yes | yes | yes | yes |
 | Indents (start, end, first line, hanging) | yes | yes | yes | yes | n.a. | yes (2) |
-| Spacing before / after, contextual spacing | yes | yes | yes | yes | n.a. | yes (2) |
+| Spacing before / after | yes | yes | yes | yes | n.a. | yes (2) |
+| Contextual spacing (no space between paragraphs of one style) | yes | yes | no | no | n.a. | not checked |
 | Line spacing (auto, exact, at least) | yes | yes | yes | yes | n.a. | yes (2) |
 | Paragraph borders | yes | yes | yes (5) | yes | n.a. | yes (2) |
 | Paragraph shading | yes | yes | yes | yes | n.a. | yes (2) |
@@ -94,7 +95,9 @@ separate paged view, which is not built yet.
 7. ODT: the initial is the paragraph's first `style:length` characters (or its first word) wherever they run, across
    text nodes and spans, each piece in its span's look; a tab, a line break or a note ends it, as LibreOffice does.
 8. Torat Emet markup gives headings; plain .txt has none.
-9. Drop-cap frames are drawn; other frames flow as ordinary paragraphs (no positioning).
+9. Drop-cap frames are drawn. Other frames in headers and footers stand at their place, turned text too; the text goes round those at the left
+   or right in a .docx of compatibility mode 15 and runs under them in every other file, as in Word (NOTES.md "Framed paragraphs"). A frame in
+   the body is a paragraph in the text with the frame's width and side, no text beside it.
 
 ## Lists
 
@@ -112,6 +115,8 @@ separate paged view, which is not built yet.
 | Bullets, symbol bullets (Symbol / Wingdings mapped to Unicode; ODT style:font-name resolved through the font-face declarations) | yes | yes | yes | yes | yes (12) | yes (10) |
 | Picture bullets | yes | yes | yes | yes | n.a. | n.a. |
 | Bullet colour and size | yes | yes | yes (13) | yes (13) | n.a. | n.a. |
+| List items in table cells (also a table in a cell) and in content controls: numbered with the body's, in document order; made, changed and removed there (.docx: NOTES.md "Lists in table cells and content controls", `--cell-lists`; the others not checked) | yes | not checked | not checked | not checked | n.a. | not checked |
+| Paragraph naming a list or a style the document has not: no number, the default look, its id kept; a new list or style never takes the id (Word shows "1."; NOTES.md "Lists and styles named but not there", `--named-ids`) | yes | not checked | not checked | not checked | n.a. | not checked |
 | List paragraph that only ends a section, nothing in it: no number, not counted (as Word) | yes | yes | yes | n.a. | n.a. | n.a. |
 | Legacy numbering (Word 6 levels, \pn, w:legacy) | yes | yes | yes | n.a. | n.a. | n.a. |
 
@@ -167,6 +172,8 @@ T4. ODT: style:writing-mode / loext:writing-mode on the cell (tb-rl, bt-lr, tb-r
 | Editing (.docx): the text of a note that holds fields - PAGE, REF, NOTEREF and the like as one character, HYPERLINK and unknown fields (ADDIN) as text, each kept with its code (NOTES.md "Fields in an edited note"; harness `--note-edit`) | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): the text of a body or cell paragraph that holds fields, a caption with its number too; Backspace right after a field that is text, or Delete right before it, takes the field and leaves the text (NOTES.md "Fields in an edited paragraph"; harness `--field-typing`) | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): insert an endnote; the Footnote and Endnote dialog (location, number format incl. hebrew1 / hebrew2, start at, numbering) saved to every w:sectPr and settings.xml (NOTES.md "Editing endnotes and note properties") | yes | - | - | - | n.a. | n.a. |
+| Editing (.docx): the text of a header or footer that is there (default, first, even), also in its tables and content controls: typing, Enter, joins, character and paragraph format, a style of the document, lists, text over several cells or over a content control's edge, fields (page number, number of pages, date, time) put in; not in the page yet (NOTES.md "The text of headers and footers edited", `--header-edit`) | yes | - | - | - | n.a. | n.a. |
+| Editing (.docx): a header or footer put on or taken out, different first page, different odd and even pages, linked to the previous section or not, in one section or all; what the other sections show stays; one undo step; not in the page yet (NOTES.md "Headers and footers on and off", `--header-edit`) | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): Home > Paragraph - alignment, direction, indents (+ Increase / Decrease; character units such as w:leftChars, which would win in Word, taken or turned off), line and paragraph spacing, shading, borders, bullets / numbering (incl. hebrew1 / hebrew2) / multilevel lists (also from a marker typed as text: `DeleteTextStart`, "new=N:"), sort (NOTES.md "Editing paragraph properties") | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): Home > Styles - the Quick Style gallery (w:qFormat paragraph styles, not hidden, by w:uiPriority, each in its look), the paragraph's style, apply over the selection (NOTES.md "Home > Styles") | yes | - | - | - | n.a. | n.a. |
 | Pages view footnotes area: every note's lines and space after, the last note's included, as in Word (NOTES.md 2026-12-03 correction) | yes | yes | yes | yes | n.a. | n.a. |
@@ -320,6 +327,7 @@ not indexed yet shows nothing and the block is fetched again once the index is c
 | Floating pictures: square, tight, top-and-bottom wrap, offsets | yes | yes | yes | yes | n.a. | n.a. |
 | Contour wrap from the wrap polygon | yes | yes | yes | yes | n.a. | n.a. |
 | Two-sided wrap (floats flush to its nearer edge; contour as shape-outside) | yes (18) | yes (18) | yes (18) | yes (18) | n.a. | n.a. |
+| A word wider than the gap beside an object goes below it, whole (one longer than the line, and in a table cell: cut in the gap) | yes | yes | yes | yes | n.a. | n.a. |
 | Vertical offset from the anchor's paragraph or line, alignment to the anchor's line (top / centre / bottom) | yes (18a) | yes (18a) | yes (18a) | no | n.a. | n.a. |
 | Cropping, negative crop (padding) included (19) | yes | yes | yes | yes | n.a. | n.a. |
 | Picture effects: grey, black and white, brightness / contrast (washout) (19a, 19d) | yes | yes (19d) | yes (19d) | n.a. | n.a. | yes (19b) |
@@ -341,7 +349,7 @@ not indexed yet shows nothing and the block is fetched again once the index is c
 | VML shapes | yes | n.a. | n.a. | n.a. | n.a. | yes (19c) |
 | Groups, drawing canvas | yes | yes (20) | yes (20) | yes | n.a. | n.a. |
 | Text boxes (linked chains shown in the first box) | yes | yes (21) | yes (21) | yes | n.a. | n.a. |
-| WordArt / Fontwork (text on outlines) | yes | yes | yes | yes | n.a. | n.a. |
+| WordArt / Fontwork (text on outlines, its line round the letters; trimmed, not trimmed and not stretched as Word) | yes | yes | yes | yes | n.a. | n.a. |
 | Connectors | partial (22) | partial (22) | partial (22) | yes | n.a. | n.a. |
 | 3-D extrusion | yes (23a) | yes (23b) | yes (23b) | yes (23) | n.a. | n.a. |
 
@@ -467,6 +475,7 @@ Read only when asked, from the small property part (never the body). Absent = no
 | Paragraph style (Normal, headings) | `w:pStyle` first in `w:pPr`; a missing style that comes with a definition is added to styles.xml by the save | §17.3.1.27 |
 | A style updated to match the selection, renamed, deleted (the last two: the user's own, w:customStyle) | `DocxParagraphUpdateStyle` / `DocxRenameStyle` / `DocxDeleteStyle`: the definition on its undo step with the body change, journal records 41-43; the save writes it over the styles part's | Word's style menu (rules from memory) |
 | Paragraph marks and properties at Enter, joins and formats, as Word | Text typed in an empty line has the mark's look; Enter gives the new mark the look of the place and, at a heading's end, the style's next one; a range from a paragraph's start leaves the last one's properties; a mark is formatted with its paragraph's text. Compared with real Word's own edits: `docs/EDIT-FIDELITY.md` |
+| One undo step over several places and the parts beside the body (settings, headers, comments): ready for the commands that need it, none uses it yet | `DocxWindowedDocument.PartSteps.cs`: undone, redone, saved over and recovered from the journal as one; a part no step touched stays byte for byte | LibreOffice docundo.cxx `StartUndo` / `EndUndo`, undo.cxx `SfxListUndoAction` |
 | Rich paste (Keep Source / Merge Formatting) | `DocxParagraphReplaceRangeFormatted`: the lines as a plain paste, then each run's format (as above) and each pasted paragraph mark's style, one change / one undo step / journal record 14 | Word's paste options (rule from memory: the last pasted paragraph keeps the destination's mark); VS Code postEditWidget.ts applyEditAndShowIfNeeded (an option switch = undo + the other edit) |
 
 Tables (NOTES.md "Editing tables"; harness `--table-edit`, in `--editing`):

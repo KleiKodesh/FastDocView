@@ -467,6 +467,24 @@ public static class DocxParagraphFormatEditTest
         Border(0, 1, 5, "bottom;bottom;", "two cells, the second has none: on both");
         Border(1, 1, 0, "bottom;bottom;bottom", "the table and the paragraph after it, which has none: on all");
         Border(1, 5, 0, "bottom;;", "from the second cell on, all have it: off, the first cell keeps its own");
+        // every paragraph of the range is looked at, in cells and content controls too (LibreOffice ednumber.cxx SwEditShell::SelectionHasBullet)
+        string item(string text) => $"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>";
+        using DocxWindowedDocument mixed = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("toggle-list-places-v1.docx", "",
+            $"<w:tbl><w:tr>{cell("one", "")}{cell("two", "")}</w:tr></w:tbl><w:sdt><w:sdtContent>{item("three")}{item("four")}</w:sdtContent></w:sdt>{item("five")}"), policy);
+        mixed.ScanAhead(int.MaxValue);
+        string Items() => string.Join(" ", Enumerable.Range(0, 3).Select(i => System.Text.RegularExpressions.Regex.Matches(mixed.BlockXml(i), "<w:numId w:val=\"[1-9]").Count));
+        void Bullets(int first, int lastBlock, int from, int to, string wanted, string what)
+        {
+            mixed.ApplyParagraphEdit(first, new DocxParagraphSetFormat(lastBlock, new DocxParagraphFormat { List = "bullet:\u2022", Toggle = "bullet" }, from, to));
+            TestReport.Check(Items() == wanted, $"bullets, {what}: items in the table, the control, the paragraph: {Items()} (wanted {wanted})");
+        }
+        Bullets(0, 0, 1, 1, "1 0 0", "one cell: on");
+        Bullets(0, 0, 1, 5, "2 0 0", "two cells, the second is none: on both");
+        Bullets(0, 0, 1, 5, "0 0 0", "two cells, both are: off");
+        Bullets(1, 1, 0, 0, "0 1 0", "a control's first paragraph: on");
+        Bullets(1, 2, 0, 0, "0 2 1", "the control and the paragraph after it, not all are: on all");
+        Bullets(0, 2, 0, 0, "2 2 1", "the table's are none: on all");
+        Bullets(0, 2, 0, 0, "0 0 0", "all are: off");
         foreach (DocxParagraphFormat wrong in new[] { new DocxParagraphFormat { Toggle = "bullet" }, new DocxParagraphFormat { List = "none", Toggle = "list" }, new DocxParagraphFormat { Borders = "top+", Toggle = "other" } })
         {
             bool isRefused = false;
@@ -677,8 +695,9 @@ public static class DocxParagraphFormatEditTest
             ("SL", "leftChars=0 left=100", "number:decimal:%1.", [1], "left=460 leftChars=0", "leftChars=0", 1440, -360, "leftChars=0"),
             ("SF", "", "number:decimal:%1.", [1], "left=840 hangingChars=0", "hangingChars=0", 1440, -360, "hangingChars=0"),
         ];
+        // (text between them: over an empty paragraph a new list goes on with the one above, LibreOffice docnum.cxx SwDoc::SearchNumRule)
         string path = DocxFormatEditTest.WritePackage("paragraph-level-indents-v1.docx", styles, string.Concat(cases.Select((c, i) =>
-            $"<w:p><w:pPr>{(c.Style.Length > 0 ? $"<w:pStyle w:val=\"{c.Style}\"/>" : "")}{Ind(c.Held)}</w:pPr><w:r><w:t>left {c.Left} right {(c.Held.Contains("right") ? 300 : 0)} first {c.First}</w:t></w:r></w:p><w:p/>")));
+            $"<w:p><w:pPr>{(c.Style.Length > 0 ? $"<w:pStyle w:val=\"{c.Style}\"/>" : "")}{Ind(c.Held)}</w:pPr><w:r><w:t>left {c.Left} right {(c.Held.Contains("right") ? 300 : 0)} first {c.First}</w:t></w:r></w:p><w:p><w:r><w:t>text</w:t></w:r></w:p>")));
         using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
         document.ScanAhead(int.MaxValue);
         string Held(int block) => string.Join(" ", System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Match(document.BlockXml(block), "<w:ind[^>]*/>").Value, "<w:ind |/>|w:|\"", "")

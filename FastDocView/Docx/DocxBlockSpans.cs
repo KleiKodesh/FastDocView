@@ -4,19 +4,21 @@ namespace FastDocView.Docx;
 
 /// <summary>
 /// Where the blocks of a raw piece of the body start and end, for a find that goes through the whole document: only each block's own
-/// start and end tags are looked for, no style, list or field is read. It answers for a body of paragraphs, tables and bookmarks;
+/// start and end tags are looked for, no style, list or field is read. It answers for a body of paragraphs, tables, bookmarks and the section's own settings, which end it;
 /// with anything else in it, or another number of blocks than the index has, it does not (null) and the index is asked.
 /// </summary>
 internal static class DocxBlockSpans
 {
-    /// <param name="isWhole">The bytes end where block <paramref name="first"/> + <paramref name="count"/> starts; else they may go on past it.</param>
-    public static List<(int blockIndex, int start, int length)>? Find(ReadOnlySpan<byte> bytes, int first, int count, bool isWhole, out WordDocumentBlockKind[] kinds)
+    /// <param name="inBytes">The blocks the index has in the bytes, <paramref name="count"/> or more: they end where the one after them starts, and are gone through to there. Tags that do not match are paired here
+    /// by their names, in the index by their depth: without that look, a block's text would be told for another one (ofz9934-1.docx).</param>
+    public static List<(int blockIndex, int start, int length)>? Find(ReadOnlySpan<byte> bytes, int first, int count, int inBytes, out WordDocumentBlockKind[] kinds)
     {
         kinds = new WordDocumentBlockKind[count];
         if (bytes.IndexOf("<!"u8) >= 0 || bytes.IndexOf("<?"u8) >= 0) return null;
         var blocks = new List<(int, int, int)>(count);
         int at = 0;
-        while (blocks.Count < count)
+        bool hasSection = false;
+        for (int i = 0; i < inBytes; i++)
         {
             int open = bytes.Slice(at).IndexOf((byte)'<');
             if (open < 0) return null;
@@ -31,17 +33,40 @@ internal static class DocxBlockSpans
             if (local.SequenceEqual("p"u8)) kind = WordDocumentBlockKind.Paragraph;
             else if (local.SequenceEqual("tbl"u8)) kind = WordDocumentBlockKind.Table;
             else if (local.SequenceEqual("sdt"u8)) kind = WordDocumentBlockKind.ContentControl;
-            else if (local.SequenceEqual("bookmarkStart"u8) || local.SequenceEqual("bookmarkEnd"u8)) kind = WordDocumentBlockKind.Other;
+            else if (local.SequenceEqual("bookmarkStart"u8) || local.SequenceEqual("bookmarkEnd"u8) || (hasSection = local.SequenceEqual("sectPr"u8))) kind = WordDocumentBlockKind.Other;
             else return null;
             at = end + 1;
             if (tag[tag.Length - 1] != '/' && (at = ElementEnd(bytes, at, name)) < 0) return null;
-            kinds[blocks.Count] = kind;
+            if (i >= count) continue;
+            kinds[i] = kind;
             blocks.Add((first + blocks.Count, start, at - start));
         }
+        // the body's end: a small document is all in here, and the number of blocks alone says little there
+        if (hasSection && !AreSameByDepth(bytes.Slice(0, at), blocks, inBytes)) return null;
         // the piece's last bytes: nothing more, or the body's own section
-        if (!isWhole) return blocks;
         int rest = bytes.Slice(at).IndexOf((byte)'<');
         return rest < 0 || bytes.Slice(at + rest + 1).IndexOf("sectPr"u8) is >= 0 and < 12 ? blocks : null;
+    }
+
+    /// <summary>Whether the blocks begin where the index has them, which pairs the tags by their depth: tags that do not match may give as many blocks, cut elsewhere.</summary>
+    private static bool AreSameByDepth(ReadOnlySpan<byte> bytes, List<(int blockIndex, int start, int length)> blocks, int inBytes)
+    {
+        int count = 0, depth = 0;
+        for (int at = 0; ;)
+        {
+            int open = bytes.Slice(at).IndexOf((byte)'<');
+            if (open < 0) return depth == 0 && count == inBytes;
+            int start = at + open, end = DocxParagraphText.TagEnd(bytes, start + 1);
+            if (end < 0) return false;
+            at = end + 1;
+            if (bytes[start + 1] == '/')
+            {
+                if (--depth < 0) return false;
+                continue;
+            }
+            if (depth == 0 && count++ is var block && block < blocks.Count && blocks[block].start != start) return false;
+            if (bytes[end - 1] != '/') depth++;
+        }
     }
 
     /// <summary>The end of the element whose start tag (<paramref name="opening"/>: "&lt;w:p") ended before <paramref name="at"/>; its like nested in it (a text box's paragraphs, a cell's table) passed over. -1: not closed, or its end tag is not written plainly ("&lt;/w:p &gt;").</summary>

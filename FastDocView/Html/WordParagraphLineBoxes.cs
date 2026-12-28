@@ -154,7 +154,7 @@ internal sealed class WordParagraphLineBoxes
         bool isUniform = _runs.All(run => (run.Points <= 0 || Math.Abs(run.Points - basePoints) < 0.01)
                                           && string.Equals(run.Face, baseRun.EffectiveFontName, StringComparison.OrdinalIgnoreCase));
         // (raised by its points the text would make an exact line higher: LibreOffice itrform2.cxx SwTextFormatter::CalcRealHeight, Fix)
-        if ((!isUniform || baseRun.PositionHalfPoints != 0) && !formatting.HasAutoLineHeight && formatting.IsLineSpacingExact && formatting.LineSpacingTwipsOrAuto > 0)
+        if ((!isUniform || baseRun.PositionHalfPoints != 0) && formatting.HasExactLines)
         {
             // the paragraph keeps its exact line (the strut) and every run none, white space too: each line is exactly that high
             var edits = _runs.Select(run => (run.At, run.End)).Concat(_spaceStyles.Select(at => (At: at, End: -1)))

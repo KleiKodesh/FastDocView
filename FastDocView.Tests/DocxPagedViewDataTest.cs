@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
+using FastDocView.Docx;
 
 namespace FastDocView.Tests;
 
@@ -285,9 +286,44 @@ public static class DocxPagedViewDataTest
         string OpenTag(int block) => html.Count > block ? html[block].Substring(0, Math.Max(0, html[block].IndexOf('>'))) : "";
         TestReport.Check(!OpenTag(0).Contains("data-enter-") && OpenTag(1).Contains("data-enter-read=\"end\"") && OpenTag(4).Contains("data-enter-read=\"always\"") && OpenTag(5).Contains("data-enter-read=\"always\""),
                          $"docx data-enter-read: a style with a next one at its end, a box and automatic spacing always ({OpenTag(1)} {OpenTag(4)} {OpenTag(5)})");
-        // the second of two is drawn as the first says its second half would be
-        TestReport.Check(OpenTag(2).Contains("data-enter-space=\"-8pt\"") && OpenTag(3).Contains("margin-top:-8pt") && !OpenTag(3).Contains("data-enter-"),
-                         $"docx data-enter-space: contextual spacing between the halves ({OpenTag(2)} {OpenTag(3)})");
+        TestReport.Check(OpenTag(2).Contains("data-enter-space=\"none\"") && OpenTag(3).Contains("data-enter-space=\"none\""), $"docx data-enter-space: contextual spacing between the halves ({OpenTag(2)} {OpenTag(3)})");
+        foreach (bool isAddedUp in new[] { false, true }) SpaceAfterEnter(isAddedUp);
+    }
+
+    // The halves a host draws by data-enter-space, against the file's own after the Enter: at the start, inside and at the end of a paragraph, beside others of its style and not
+    private static void SpaceAfterEnter(bool isAddedUp)
+    {
+        const string spacing = "<w:pPr><w:spacing w:before=\"200\" w:after=\"160\"/><w:contextualSpacing/></w:pPr></w:style>";
+        const string styles = "<w:style w:type=\"paragraph\" w:styleId=\"Close\"><w:name w:val=\"Close\"/>" + spacing + "<w:style w:type=\"paragraph\" w:styleId=\"Title\"><w:name w:val=\"Title\"/><w:next w:val=\"Normal\"/>" + spacing;
+        const string close = "<w:pStyle w:val=\"Close\"/>", title = "<w:pStyle w:val=\"Title\"/>";
+        string[] properties =
+        [
+            "", close, close, close, "",                                                                       // 1-3: the first, one between and the last of its style
+            close + "<w:spacing w:before=\"0\"/>", "", close + "<w:spacing w:after=\"0\"/>", "",             // 5, 7: one of the two spaces
+            close + "<w:contextualSpacing w:val=\"0\"/>", close, "",                                          // 9, 10: the one above has not the setting
+            title, "",                                                                                         // 12: at its end the style's next one
+            close + "<w:pBdr><w:top w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/></w:pBdr>",   // 14: a box
+        ];
+        string path = WritePackage("enter-space-" + isAddedUp, string.Concat(properties.Select(one => P("abc", one))), styles, settings: isAddedUp ? "<w:compat><w:doNotUseHTMLParagraphAutoSpacing/></w:compat>" : "");
+        static string Without(string html, string margin) => System.Text.RegularExpressions.Regex.Replace(html, "(?<=^<[^>]*)" + margin + ":[^;]*;", "");
+        var wrong = new List<string>();
+        int drawn = 0, read = 0;
+        for (int block = 0; block < properties.Length; block++)
+            foreach (int offset in new[] { 0, 1, 3 })
+            {
+                using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-paged-docx"), ForcedMode = WordIndexMode.InMemory });
+                string before = document.RenderBlocks(block, 1)[0].Html;
+                string tag = before.Substring(0, before.IndexOf('>'));
+                bool isRead = tag.Contains("data-enter-read=\"always\"") || offset == 3 && tag.Contains("data-enter-read=\"end\"");
+                document.ApplyParagraphEdit(block, new DocxParagraphSplit(0, offset));
+                string[] halves = document.RenderBlocks(block, 2).Select(one => one.Html).ToArray();
+                string[] tags = halves.Select(half => half.Substring(0, half.IndexOf('>'))).ToArray();
+                (string first, string second) = tag.Contains("data-enter-space=\"none\"") ? (Without(tag, "margin-bottom"), Without(tag, "margin-top")) : (tag, tag);
+                if (isRead) { read++; continue; }
+                drawn++;
+                if (tags[0] != first || tags[1] != second) wrong.Add($"{block} at {offset}: {string.Join(" ", tags)} not {first} {second}");
+            }
+        TestReport.Check(wrong.Count == 0 && drawn == 41 && read == 4, $"docx data-enter-space{(isAddedUp ? ", spaces added up" : "")}: {drawn} pairs of halves as the file draws them, {read} left to the file {string.Join(" | ", wrong)}");
     }
 
     private static void RealDocument(string path)
