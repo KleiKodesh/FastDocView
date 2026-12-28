@@ -7502,6 +7502,10 @@ What is left is mostly the new paragraphs' own bytes, which the step keeps, a st
 
 A batch is searched again when a match of the one before ended in it: `(.)\n(.)` 140 of 157 batches, `\n+` 12 to 26. That costs little: the search ends at the first match both found, which was the very first each time.
 
+The body's own section (`w:sectPr`) is its last block, and `DocxBlockSpans.Find` did not know it: the last batches of every find, and all of a small document's, were asked of the index, which after an edit first reads again the
+spans whose list items it changed (`ReadListRunsBefore`). In the book, `\n+` after an undo: 106 to 155 ms of the 560 to 750 it took (Linux). Now the bytes tell; there, where the number of blocks alone would let through tags that do
+not match, the places are held against the pairing by depth (`AreSameByDepth`, the last batch only). Test: `--replace-line-ends` counts the blocks asked of the index (12,016 before, 0 now).
+
 A picture that is a paragraph's last is a character, so new text for the paragraph's end stands behind it (`DocxParagraphEditor.RunAtEnd`, "A paragraph's end" below): where the end stayed, it was put before it, and the journal, replayed, put it behind.
 A match over a section's end is left also where a content control stands before it and a bookmark after it (was: neither made nor counted).
 
