@@ -144,8 +144,17 @@ internal static class DocxExpressionFindTest
     public static void RunTimes(string path, string[] cases)
     {
         DocxWindowedDocument.VerifiesTreeBoundsForTest = false;      // as in the app: the checks read every block again
-        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "replace-each-time") });
-        document.ScanAhead(int.MaxValue);
+        // as a book just opened: opened again for each round
+        bool isFresh = Environment.GetEnvironmentVariable("KH_REPLACE_FRESH") == "1";
+        // what each command allocates, what is held after it, and how often the whole body was scanned for the index (its times are then not the commands' own)
+        bool tellsMemory = Environment.GetEnvironmentVariable("KH_REPLACE_MEMORY") == "1";
+        DocxWindowedDocument document = Open();
+        DocxWindowedDocument Open()
+        {
+            DocxWindowedDocument opened = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "replace-each-time") });
+            opened.ScanAhead(int.MaxValue);
+            return opened;
+        }
         for (int i = 0; i + 1 < cases.Length; i += 2)
         {
             var find = new DocxExpressionFind(cases[i], true, false);
@@ -153,6 +162,10 @@ internal static class DocxExpressionFindTest
             int found = 0, replaced = 0;
             for (int round = 0; round < 6; round++)
             {
+                if (isFresh) { document.Dispose(); document = Open(); }
+                long allocated = 0, held = 0;
+                int scans = 0;
+                Tell("-");
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 found = document.FindPlain(find, 0, 0, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue).Places.Length / 2;
                 double finding = watch.Elapsed.TotalMilliseconds;
@@ -160,16 +173,29 @@ internal static class DocxExpressionFindTest
                 replaced = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, find, new DocxReplaceText(cases[i + 1], true, false))).Replaced;
                 double replacing = watch.Elapsed.TotalMilliseconds;
                 if (Environment.GetEnvironmentVariable("KH_EDIT_TIMINGS") == "1") Console.WriteLine($"      {document.LastEditStages}");
+                Tell("find and Replace All");
                 watch.Restart();
                 document.Undo();
                 double undoing = watch.Elapsed.TotalMilliseconds;
+                Tell("undo");
                 watch.Restart();
                 document.Redo();
                 times.Add($"{finding:0}/{replacing:0}/{undoing:0}/{watch.Elapsed.TotalMilliseconds:0}");
+                Tell("redo");
                 document.Undo();
+
+                void Tell(string? what)
+                {
+                    if (!tellsMemory) return;
+                    long made = GC.GetTotalAllocatedBytes(true) - allocated;
+                    long now = GC.GetTotalMemory(true);
+                    if (what is not null) Console.WriteLine($"      {what}: {made / 1048576.0:0.0} MB allocated, {(now - held) / 1048576.0:+0.0;-0.0} MB held (now {now / 1048576.0:0.0}), {DocxWindowedDocument.WholeRescansForTest - scans} scans of the body");
+                    (allocated, held, scans) = (GC.GetTotalAllocatedBytes(true), now, DocxWindowedDocument.WholeRescansForTest);
+                }
             }
             Console.WriteLine($"   /{cases[i]}/ -> {cases[i + 1]}: {found} found, {replaced} replaced; find/Replace All/undo/redo ms: {string.Join(" ", times)}");
         }
+        document.Dispose();
     }
 
     /// <summary>Where places are in the whole text, its blocks joined with line ends, once the changes are made in it: one character after the other, nothing known of blocks.</summary>
