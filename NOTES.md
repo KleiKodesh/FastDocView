@@ -7674,6 +7674,20 @@ was: 2ef6e723 takes 67 for the same replacement where the file has the three run
 - Drawn otherwise since then: 71 of the 1,581 files in test-data that hold such a size (before / after HTML of both builds compared); most by 1 to 2 pt, where the size saved was of another page much more.
 - Tests: `--relative-size` (Word's answers, LibreOffice's PDFs).
 
+### The layout beside an index still building (2026-12-28)
+
+- **It stopped for good.** Golden run 52257367549: the .doc book ended "stalled" after 808 of 3,704 pages, twice. A pass that reached the last settled block asked the index to go on once; no
+  settled block more, no page: `planExtend` gave null and the view's loop stalls on that. The settled count of a .doc stands while its known count grows (the partial index is made again every
+  half second, `DocBinaryWindowedDocument.IsRefreshDue`), so it hung on the machine's speed. Since 8a11ba74. Now `PagedLayout.isSettledPast` waits until blocks past the pass are settled, the
+  index is complete, or it did not grow while it was asked; the view then asks again (one frame apart, the app's own wait is 2 s) and stalls only on a complete index or an error.
+- **It kept what a part of the index said.** A block drawn while the index builds can be provisional (`WordDocumentBlockHtml.IsProvisional`: a .doc's table of contents holds the headings found so
+  far). The flow view reads it again once the index is complete; the Pages view has a cache of its own and was never told, here and in the app. The book had 3,939 or 3,942 pages, by the machine.
+  Now `PagedBlock.provisional` says it, `PagedBlockCache.takeProvisional` keeps which were read, and the view reads those again (`provisionalRefetched`, as dirty blocks) before the last pass is in.
+  Work: the provisional blocks read, once, when the index completes.
+- LibreOffice has neither case (it reads the whole file before the layout); its field update at the end of a load is the nearest. Not opened for this.
+- `state().editsPending`: blocks taken from the dirty ones and not in the pages yet; the golden waits for it and for `dirtyBlocks`.
+- Check: `playwright/growingIndexCheck.mjs` (page-checks.yml): the pages are those of the document opened with its index whole; before, both failed.
+
 ## The browsers the Pages view is checked in (2026-12-26)
 
 Chromium breaks the pages, so a page's start is a fact of one browser. The one place for the versions is `.github/actions/paged-chromium`; each run's log has the browser's version (BROWSER).
@@ -7980,6 +7994,10 @@ What is left is mostly the new paragraphs' own bytes, which the step keeps, a st
 (textModel.ts `getValueInRange`, findModel.ts `_largeReplaceAll`).
 
 A batch is searched again when a match of the one before ended in it: `(.)\n(.)` 140 of 157 batches, `\n+` 12 to 26. That costs little: the search ends at the first match both found, which was the very first each time.
+
+The body's own section (`w:sectPr`) is its last block, and `DocxBlockSpans.Find` did not know it: the last batches of every find, and all of a small document's, were asked of the index, which after an edit first reads again the
+spans whose list items it changed (`ReadListRunsBefore`). In the book, `\n+` after an undo: 106 to 155 ms of the 560 to 750 it took (Linux). Now the bytes tell; there, where the number of blocks alone would let through tags that do
+not match, the places are held against the pairing by depth (`AreSameByDepth`, the last batch only). Test: `--replace-line-ends` counts the blocks asked of the index (12,016 before, 0 now).
 
 A picture that is a paragraph's last is a character, so new text for the paragraph's end stands behind it (`DocxParagraphEditor.RunAtEnd`, "A paragraph's end" below): where the end stayed, it was put before it, and the journal, replayed, put it behind.
 A match over a section's end is left also where a content control stands before it and a bookmark after it (was: neither made nor counted).

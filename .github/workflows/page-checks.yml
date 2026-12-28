@@ -50,6 +50,10 @@ jobs:
       - name: A layout pass overtaken by a change
         if: ${{ !cancelled() }}
         run: node playwright/overtakenPassCheck.mjs
+      # an index still building: the layout waits for it, and reads again what it drew from a part of it
+      - name: The index grows while the pages are laid out
+        if: ${{ !cancelled() }}
+        run: node playwright/growingIndexCheck.mjs
       # a small edit keeps the page rows after it, draws the shown pages only, and ends with the pages of a fresh layout
       - name: Rows and pages an edit keeps
         if: ${{ !cancelled() }}

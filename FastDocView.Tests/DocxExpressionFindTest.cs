@@ -101,11 +101,35 @@ internal static class DocxExpressionFindTest
     }
 
     /// <summary>
+    /// A find and a Replace All, also after one was taken back, read the body's bytes and ask the index about no block: an answer from it has all parts of the body scanned first whose list items an edit
+    /// changed. (The body's section, its last block, was asked about each time: a book's second Replace All took up to a third longer than the first.)
+    /// </summary>
+    private static void RunAskedOfIndexCheck()
+    {
+        string body = string.Concat(Enumerable.Range(0, 3000).Select(i => $"<w:p><w:r><w:t>words of paragraph {i}</w:t></w:r></w:p><w:p/>{(i % 500 == 7 ? "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>words</w:t></w:r></w:p></w:tc></w:tr></w:tbl>" : "")}"))
+            + "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:sectPrChange w:id=\"1\" w:author=\"A\"><w:sectPr/></w:sectPrChange></w:sectPr>";
+        string path = DocxFormatEditTest.WritePackage("asked-of-index.docx", "", body);
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "asked-of-index") });
+        document.ScanAhead(int.MaxValue);
+        var asked = new List<int>();
+        foreach (var (find, with) in new[] { (@"\n+", @"x\n"), (@"\n+", @"x\n"), ("words", "letters"), ("words", "letters") })
+        {
+            int before = DocxWindowedDocument.AskedOfIndexForTest;
+            document.FindPlain(new DocxExpressionFind(find, true, false), 0, 0, document.BlockCount - 1, int.MaxValue, int.MaxValue, int.MaxValue);
+            document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxExpressionFind(find, true, false), new DocxReplaceText(with, true, false)));
+            asked.Add(DocxWindowedDocument.AskedOfIndexForTest - before);
+            document.Undo();
+        }
+        TestReport.Check(asked.Max() == 0, $"Find and Replace All, the second time after an undo: the index is asked about no block (blocks asked about, each time: {string.Join(", ", asked)}, of {document.BlockCount})");
+    }
+
+    /// <summary>
     /// Matches from each paragraph into the next, in batches of ten: the next batch is made again only up to where the matches are the same as from its own start. The matches and the bytes are those of
     /// one batch over all. In between, paragraphs of one letter, where the matches from the two starts differ for a while.
     /// </summary>
     private static void RunSearchedOnceCheck(string folder)
     {
+        RunAskedOfIndexCheck();
         string path = Path.Combine(folder, "searched-once.docx");
         DocxFindReplaceTest.WritePackage(path, string.Concat(Enumerable.Range(0, 400).Select(i => $"<w:p><w:r><w:t>{(i % 10 is 9 or 0 or 1 && i % 40 > 20 ? "a" : $"text {i}")}</w:t></w:r></w:p>")));
         foreach ((string source, string with, bool keepsCase, int most) in new[]
