@@ -408,18 +408,18 @@ public sealed class DocBinaryParagraphHtmlRenderer
             attributes = attributes is null ? pagination : attributes + " " + pagination;
         int tagStart = html.Length;
         WordParagraphLineBoxes? outerLineBoxes = _lineBoxes;           // a paragraph inside this one (a text box) keeps its own
-        _lineBoxes = new WordParagraphLineBoxes(formatting.RunFormatting,
-            markOf: () =>
-            {
-                // in a right-to-left paragraph the mark is drawn in the complex-script set: Word's empty para 2 of hon-yosef.doc (right
-                // to left, David the complex-script font of a Calibri mark) is 14.7 pt high, David's line; the left-to-right separator
-                // story's empty paragraph is Calibri's 18.25 pt (word-pdf.yml paragraphInfo and PDF)
-                WordRunFormatting mark = ParagraphMarkFormatting(cpEnd, formatting.RunFormatting, _styles.ResolveParagraphStyle(styleIndex).RunFormatting);
-                if (!formatting.IsRightToLeft || mark.UsesComplexScriptProperties) return mark;
-                mark = mark.Clone();
-                mark.IsRightToLeft = true;
-                return mark;
-            });
+        WordRunFormatting MarkLine()
+        {
+            // in a right-to-left paragraph the mark is drawn in the complex-script set: Word's empty para 2 of hon-yosef.doc (right
+            // to left, David the complex-script font of a Calibri mark) is 14.7 pt high, David's line; the left-to-right separator
+            // story's empty paragraph is Calibri's 18.25 pt (word-pdf.yml paragraphInfo and PDF)
+            WordRunFormatting mark = ParagraphMarkFormatting(cpEnd, formatting.RunFormatting, _styles.ResolveParagraphStyle(styleIndex).RunFormatting);
+            if (!formatting.IsRightToLeft || mark.UsesComplexScriptProperties) return mark;
+            mark = mark.Clone();
+            mark.IsRightToLeft = true;
+            return mark;
+        }
+        _lineBoxes = new WordParagraphLineBoxes(formatting.RunFormatting, markOf: MarkLine);
         WordHtmlText.AppendOpenTag(html, tag, formatting.ToCss(previousStyleKey) + (_textBoxDepth > 0 ? "display:block;" : ""),
                                    _textBoxDepth > 0 ? "text-box-paragraph" : null, formatting.IsRightToLeft, attributes);
         _isParagraphRightToLeft = formatting.IsRightToLeft;
@@ -433,9 +433,11 @@ public sealed class DocBinaryParagraphHtmlRenderer
         DocBinaryFieldReader fields = _fields ??= NewFieldReader(cpStart, restore: _textBoxDepth == 0);
         _baselineShift = 0;
         if (fields.ReopenLink() is { } openLink) html.Append(openLink);   // a link field that runs on from the paragraph before
+        int contentStart = html.Length;
         foreach ((WordRunFormatting runFormatting, string text, bool isSpecial, int runCp, uint? picture) in CharacterRuns(cpStart, cpEnd, formatting.RunFormatting, styleBase))
             AppendRunHtml(html, runFormatting, formatting.RunFormatting, text, isSpecial, runCp, fields, noteLabel, picture);
         if (fields.CloseLinkAtParagraphEnd()) html.Append("</a>");    // a link field that goes on past the paragraph
+        if (WordLastLineHtml.EndsWithBreak(html, contentStart, out _)) _lineBoxes.NoteLastLine(html, MarkLine(), formatting.RunFormatting);
         // auto line spacing: a multiple of the largest single line of the text's faces (the mark's when it has none)
         _lineBoxes.Apply(html, tagStart, formatting);
         _lineBoxes = outerLineBoxes;

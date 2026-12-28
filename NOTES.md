@@ -1362,8 +1362,14 @@ writerfilter/dmapper and Word 16 (COM / PDF export of synthetic files). Regressi
   `data-ptab`; the page's tab pass lays them out (see "Tab layout" below).
 - **A justified paragraph's manual breaks**: its lines up to the last one stand in a block of their own (`justified-lines`, stretched), the rest in
   `after-justified-lines`. The last break is a `<br>` at the first block's end, as every other: a reader of the page counts the paragraph's text by it (the app's
-  editor: without it the page's text was one letter short of the file's, and no key typed in such a paragraph was taken). With nothing after the break there is no
-  second block: it would have no line, and the browser takes a caret there as the next paragraph's.
+  editor: without it the page's text was one letter short of the file's, and no key typed in such a paragraph was taken). With nothing after the break the second
+  block holds the empty last line (next point).
+- **The empty line after a manual break that ends a paragraph** (`Html/WordLastLineHtml.cs`; .docx, .doc, .rtf, .odt): the text has a line after the break, and
+  the caret stands in it (LibreOffice: frmform.cxx `SwTextFrame::Format_`, itrform2.cxx CH_BREAK). It is a filler `<br class="last-line">`, no character of the
+  text. Its height is the paragraph mark's (LibreOffice porlay.cxx `SwLineLayout::CalcLine`, itratr.cxx `SwAttrIter::SeekToEnd`; the flag is set for .docx, .rtf and
+  .doc; .odt: the paragraph's own look). It stands in the break's run when the mark's line is as high, so letters typed there take that run's look as in the file; else in a
+  span `mark-line` of its own. The span is needed: in Chromium a `<br>`'s own line-height does nothing in standards mode (159 and 131, measured).
+  Not drawn: after a break followed only by a floating shape or a blank (a line of blanks is as the drawing makes it), and in DrawingML shape text.
 - **Compatibility** (settings.xml w:compat, `DocxCompatibilitySettings`, read like LibreOffice SettingsTable):
   compatibilityMode (highest valid, absent = 12), doNotExpandShiftReturn (default: lines ending in a manual break
   of a justified paragraph are stretched), autospacing (280 / 100 twips + LibreOffice's first / last / same-list
