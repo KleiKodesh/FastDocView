@@ -1,0 +1,11 @@
+left: tables 1, text x/ab/head|top right||tall|one/two|z|||low|||cd/y/
+  known table style : in the file Table Grid; pasted Table Normal
+  68 facts
+hebrew: tables 1, text x/ab/head|ראש הטבלה||tall|one/two|z|||שורה|||cd/y/
+  known table style : in the file Table Grid; pasted Table Normal
+  68 facts
+lines, left: 16 paragraphs in the file, 17 pasted
+  OTHER paragraph 10 : in the file order 1 alignment 3 left 0 right 0 first 0 line 0 12 before 12 after 3 label ''; pasted order 1 alignment 3 left 10 right 0 first 0 line 5 15 before 12 after 3 label ''
+lines, hebrew: 16 paragraphs in the file, 17 pasted
+  OTHER paragraph 10 : in the file order 0 alignment 3 left 0 right 0 first 0 line 0 12 before 12 after 3 label ''; pasted order 0 alignment 3 left 10 right 0 first 0 line 5 15 before 12 after 3 label ''
+2 other than in the file
