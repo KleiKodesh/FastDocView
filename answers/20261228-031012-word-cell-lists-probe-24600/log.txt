@@ -1,0 +1,5 @@
+ParserError: D:\a\_temp\word-open\work\20261228-031012-word-cell-lists-probe-24600\scripts\word-cell-lists-probe.ps1:12
+Line |
+  12 |  … $text) { "<w:r><w:t xml:space=`"preserve`">$text</w:t></w:r>" })</w:p …
+     |                                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Unexpected token 'preserve`">$text</w:t></w:r>"' in expression or statement.
