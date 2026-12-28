@@ -96,8 +96,9 @@ public sealed class DocxListLabelTable
         used >>= 1;
     }
 
-    /// <summary>The labels of the paragraphs with ids [<paramref name="from"/>, <paramref name="end"/>), one block's, each with which of its paragraphs it is.</summary>
-    internal DocxBlockListLabel[] LabelsOf(int from, int end)
+    /// <summary>The labels of the paragraphs with ids [<paramref name="from"/>, <paramref name="end"/>), one block's, each with which of its paragraphs it is: those from
+    /// <paramref name="firstParagraph"/> to before <paramref name="endParagraph"/>, no label made for the others.</summary>
+    internal DocxBlockListLabel[] LabelsOf(int from, int end, int firstParagraph = 0, int endParagraph = int.MaxValue)
     {
         if (from == end) return [];
         var labels = new List<DocxBlockListLabel>();
@@ -105,7 +106,8 @@ public sealed class DocxListLabelTable
         {
             int position = id;
             ReadHead(ref position, out _, out _, out _, out int paragraph);
-            labels.Add(new DocxBlockListLabel(paragraph, this[id]));
+            if (paragraph >= endParagraph) break;
+            if (paragraph >= firstParagraph) labels.Add(new DocxBlockListLabel(paragraph, this[id]));
         }
         return labels.ToArray();
     }

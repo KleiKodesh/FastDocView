@@ -7025,8 +7025,7 @@ drawn block carries what in it stands on other blocks, an edit tells what it mov
   (DocumentTimerManager.cxx `GetNextIdleJob`, `DoIdleJobs`); a letter marks nothing in ndtxt.cxx, thints.cxx or DocumentContentOperationsManager.cxx (no `SetFieldsDirty`
   there; other callers not looked for). STYLEREF alone also with the page fields (`UpdatePageFields` -> `UpdateStyleReferences`).
 - A page that is not shown is not laid out again because a number in it got wider, only read again when drawn.
-- List items in table cells show no number and are not counted: the scan reads w:numPr of a body paragraph only (DocxBodyBlockScanner.cs `OnTagNameComplete`), so the
-  items of the same list after the table are numbered as if the cells were not there. LibreOffice and Word: not looked up here.
+- List items in cells and content controls: "Lists in table cells and content controls" below.
 
 Notes, headers and footers as drawn, and the note list, stay through an edit too (every key threw them away, and a key in a paragraph with a note told the host its list anew):
 
@@ -7583,7 +7582,7 @@ the notes' editors (`NoteStepLocked`), one undo step of a changed part (`StepLoc
 | Typing, Enter, joins, character and paragraph format, styles | the functions of the body, the nodes being the same kind | the body's paragraph editors, on the part's paragraphs, those in tables and content controls too | - |
 | Text over cells, out of or into a table | eddel.cxx `SwEditShell::DeleteSel`: with an end in a table, each box's text goes and the boxes stay; from outside, all is one range (`DeleteAndJoin`). Measured (24.2.7, UNO): the cells touched are emptied whole, a range from a paragraph into a table takes the table whole and joins | the body's rule ("Editing tables"): only the covered text goes, the cells stay, new text goes into the first; a table covered whole goes, text and table are never joined | named, as in the body: LibreOffice and Word empty the whole cells. Word puts typed text into the first cell, LibreOffice into the last |
 | Text over an end of a content control | measured: the paragraphs are joined, the control's rest inline. Its import keeps a control over several paragraphs in the first only | the control stays with its rest, not joined; new text goes where the range starts | named; as Word: a paragraph cannot be half in a block's control. Word puts typed text beside the control in a paragraph of its own when the range runs into it |
-| A new list, `DocxParagraphFormat.List` | ednumber.cxx `SwEditShell::SetCurNumRule`: `SwDoc::SetNumRule` on the whole range | the header's own paragraphs of the range, in the list of the item above when it is of the same kind; those in cells and controls left, refused when there are no others | named, as in the body (no label is drawn in them): LibreOffice and Word number those too |
+| A new list, `DocxParagraphFormat.List` | ednumber.cxx `SwEditShell::SetCurNumRule`: `SwDoc::SetNumRule` on the whole range | every paragraph of the range, those in cells and controls too, in the list of the item above when it is of the same kind | - |
 | A new note in a header | textsh1.cxx `GetState` FN_INSERT_FOOTNOTE: off in `FrameTypeFlags::HEADER` / `FOOTER` | refused | - |
 | Sections that share a header | sections of one page style show one header; others hold copies | data as Word's file: the edit is made in the part shown, so every section that refers to it or inherits it shows it | named: Word's file has one part there |
 
@@ -7641,6 +7640,42 @@ from run 51456381298.
 - Not yet: the page itself.
 - `--header-edit` writes files and what each page must show (TestOutput/headers-word); scripts/word-headers-check.ps1 opens them in real Word and in LibreOffice:
   run 52205771908 (2026-12-28, Word 16.0.17932), 15 of 15 cases (no repair, no schema error, every page's header and footer as expected; three sections with A and B on their even pages; ranges
-  over cells and a control with a new list).
+  over cells and a control with a new list, then without the cells: its expected text changed with "Lists in table cells and content controls", to be run again).
 Check: `--header-edit` (also in `--editing`): 20 switches, small and big: before, after, the index against a fresh scan, undone, redone, after a crash, saved; a copy with a link, a
 picture, a VML text box, a bookmark and a content control; linked and not; fields; page breaks in a header.
+
+## Lists in table cells and content controls (2026-12-28; docx, index version 37, journal version 17)
+
+A list item in a cell showed no number, was not counted, and could not be made there. One count now runs through the document, as in LibreOffice and Word (both asked:
+scripts/word-cell-lists-probe.ps1, and LibreOffice 24.2 by UNO).
+
+| | LibreOffice | Here | Word |
+|---|---|---|---|
+| Order | the nodes' order: cells row by row, a table in a cell, controls | the same (`DocxBodyBlockScanner`, a paragraph counts at its w:pPr's end) | the same |
+| Empty items; deleted rows (tracked) | counted | counted | counted |
+| Cells merged away (w:vMerge without restart) | none counted: unotbl.cxx `SwXCell::setPropertyValue` "VerticalMerge" -> ndtxt.cxx `SetCountedInList(false)`, set from unotext.cxx `lcl_ApplyCellProperties` / `lcl_MergeCells` | none | DIFFERENT: counts those with text |
+| Text boxes | a text of its own | not counted with the body, no label, as before | a story of its own |
+| The list command | every paragraph of the range: ednumber.cxx `SetCurNumRule` | the same; every other paragraph format reaches cells and controls the same way | the same |
+| Which list a new item joins | docnum.cxx `SwDoc::SearchNumRule`: back over every paragraph, whatever its cell, past empty ones, to the first item (joined when of the same kind) or the first with text | the same (`DocxParagraphsBefore`); it also passes over covered cells and deleted rows, as LibreOffice does | not asked |
+| A content-locked control | pam.cxx `HasReadonlySel`: only a checkbox, picture or drop-down control at the selection's start is read-only | paragraph formats do not look at the lock | not asked |
+
+- An .odt written by LibreOffice has empty covered cells, and our .odt renderer skips covered cells: numbers in cells of .odt, .rtf and .doc were not checked here.
+- The rule that an item that only ends a section counts with text in it only is unchanged. When a control or a table holds that paragraph, its other text says nothing about it: both forms
+  are scanned (`DocxTextOnlyChanges.MayChangeSectionEndItem`).
+- A label carries `data-paragraph` (which of the block's paragraphs) in tables and controls. `DocxWindowedDocument.ListNumbers(block, first, end)` gives the numbers of those paragraphs alone, for the rows a page
+  shows; labels are made only for them (20 of 1,000 rows: 0.03 ms; the whole table drawn: 31 ms). What an edit tells (`DocxBlocksChange`: list, levels, up to which block) says which
+  kept tables have old numbers; the page asks when it shows a row, and measures the row again when a number's text got longer. The page's part is not written yet.
+- The search back for a list reads the body in pieces from the place up. Nothing bounds a run of empty paragraphs but its own length, as in LibreOffice: below 20,000 of them the command took 25 ms, below 100 33 ms
+  (one run each on Linux: no difference to see).
+- A saved index of version 36 is not read; the book opens as one never opened: the first blocks at once, the rest as it is read on (`WordIndexPolicy.IndexesOnDemand`). First index of 1,000 tables of 100 rows
+  with 101,000 items (Linux, 3 x 9 runs side by side): 209-219 ms before, 243-262 ms after: about 36 ms for 100,000 items that were not counted before.
+- The corpus, all 2,132 .docx of test-data, numbers before and after: 29 files changed, all by labels in tables and controls, and the items after them. Compared with LibreOffice: 28 give the same numbers in the
+  same order (it tells no text for bullets, so of those only that they are drawn); tdf38575_fullWidthLine.docx (bullets only) did not open in the LibreOffice here.
+- Rows edited stay local, items or not: the rows read are 1 for a letter, Enter and list off, 2 for list on, in 100 and in 20,000 rows. NOT yet so: after an edit that changes items, the table's
+  bytes are scanned once for its items, 30 ms at 20,000 rows (0.5 ms at 100). A letter does not (0.1 ms). LibreOffice tells each numbered paragraph after the change (SwNumberTree.cxx `NotifyInvalidChildren`, `Notify`): that grows with the items too, over nodes it holds. A bug to fix with the next piece.
+- Told more than needed: a table with items of several lists is drawn again when any list with the same level changes; an item of a list not used before the table tells that list to the document's end.
+- Not considered: paragraph tags inside XML comments. Notes draw no list labels, as before.
+
+Next piece: the table drawn whole after a key. The rows are read alone, the page draws them all again; with it each row keeps what it does to its lists, so that the scan above goes.
+
+Check: `--cell-lists`: 17 bodies in compatibility modes none, 12, 14 and 15; 17 commands with undo and redo; 4 x 400 random edits, what is told against a fresh drawing and a fresh scan; `ListNumbers`; the rows read.

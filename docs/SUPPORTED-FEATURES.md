@@ -112,6 +112,7 @@ separate paged view, which is not built yet.
 | Bullets, symbol bullets (Symbol / Wingdings mapped to Unicode; ODT style:font-name resolved through the font-face declarations) | yes | yes | yes | yes | yes (12) | yes (10) |
 | Picture bullets | yes | yes | yes | yes | n.a. | n.a. |
 | Bullet colour and size | yes | yes | yes (13) | yes (13) | n.a. | n.a. |
+| List items in table cells (also a table in a cell) and in content controls: numbered with the body's, in document order; made, changed and removed there (.docx: NOTES.md "Lists in table cells and content controls", `--cell-lists`; the others not checked) | yes | not checked | not checked | not checked | n.a. | not checked |
 | List paragraph that only ends a section, nothing in it: no number, not counted (as Word) | yes | yes | yes | n.a. | n.a. | n.a. |
 | Legacy numbering (Word 6 levels, \pn, w:legacy) | yes | yes | yes | n.a. | n.a. | n.a. |
 

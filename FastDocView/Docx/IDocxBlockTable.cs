@@ -17,7 +17,8 @@ internal interface IDocxBlockTable
     int BlockTextLengthOf(int blockIndex);
     string? StyleIdOf(int blockIndex);
     /// <summary>The labels of the block's list items: its own, a table's or content control's those in it.</summary>
-    DocxBlockListLabel[] ListLabelsOf(int blockIndex);
+    /// <param name="firstParagraph">Only those from this paragraph of the block to before <paramref name="endParagraph"/>.</param>
+    DocxBlockListLabel[] ListLabelsOf(int blockIndex, int firstParagraph = 0, int endParagraph = int.MaxValue);
     /// <summary>The complex fields open where the block starts (a link that runs across paragraphs), or null.</summary>
     string? OpenFieldsAt(int blockIndex);
     ReadOnlySpan<DocxNoteReference> NoteReferencesInBlocks(int firstBlockIndex, int lastBlockIndex);

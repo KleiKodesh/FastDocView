@@ -344,10 +344,10 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         return styleIndex >= 0 ? span.Scanner.StyleIdTable[styleIndex] : null;
     }
 
-    public DocxBlockListLabel[] ListLabelsOf(int blockIndex)
+    public DocxBlockListLabel[] ListLabelsOf(int blockIndex, int firstParagraph = 0, int endParagraph = int.MaxValue)
     {
         Span span = EnsureFinished(blockIndex, out int local);
-        return span.Scanner.ListLabels.LabelsOf(span.Scanner.BlockListStarts[local], span.Scanner.ListItemsEnd(local));
+        return span.Scanner.ListLabels.LabelsOf(span.Scanner.BlockListStarts[local], span.Scanner.ListItemsEnd(local), firstParagraph, endParagraph);
     }
 
     public string? OpenFieldsAt(int blockIndex) => _index.OpenFieldsAt(blockIndex);

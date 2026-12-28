@@ -324,7 +324,7 @@ public static class DocxPieceTreeRandomEditTest
         public WordDocumentBlockKind BlockKindOf(int blockIndex) => throw new NotSupportedException();
         public int BlockTextLengthOf(int blockIndex) => throw new NotSupportedException();
         public string? StyleIdOf(int blockIndex) => throw new NotSupportedException();
-        public DocxBlockListLabel[] ListLabelsOf(int blockIndex) => throw new NotSupportedException();
+        public DocxBlockListLabel[] ListLabelsOf(int blockIndex, int firstParagraph, int endParagraph) => throw new NotSupportedException();
         public string? OpenFieldsAt(int blockIndex) => throw new NotSupportedException();
         public ReadOnlySpan<DocxNoteReference> NoteReferencesInBlocks(int firstBlockIndex, int lastBlockIndex) => throw new NotSupportedException();
         public byte[] ReadBlockBytes(Stream view, int firstBlockIndex, int lastBlockIndex) => throw new NotSupportedException();
@@ -364,7 +364,7 @@ public static class DocxPieceTreeRandomEditTest
         public WordDocumentBlockKind BlockKindOf(int blockIndex) => throw new NotSupportedException();
         public int BlockTextLengthOf(int blockIndex) => throw new NotSupportedException();
         public string? StyleIdOf(int blockIndex) => throw new NotSupportedException();
-        public DocxBlockListLabel[] ListLabelsOf(int blockIndex) => throw new NotSupportedException();
+        public DocxBlockListLabel[] ListLabelsOf(int blockIndex, int firstParagraph, int endParagraph) => throw new NotSupportedException();
         public string? OpenFieldsAt(int blockIndex) => throw new NotSupportedException();
         public ReadOnlySpan<DocxNoteReference> NoteReferencesInBlocks(int firstBlockIndex, int lastBlockIndex) => throw new NotSupportedException();
         public byte[] ReadBlockBytes(Stream view, int firstBlockIndex, int lastBlockIndex) => throw new NotSupportedException();

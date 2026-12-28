@@ -214,7 +214,7 @@ internal sealed class DocxIncrementalIndexBuilder : IDocxBlockTable
 
     public string? OpenFieldsAt(int blockIndex) => _scanner.OpenFieldsAt(blockIndex);
 
-    public DocxBlockListLabel[] ListLabelsOf(int blockIndex) => _scanner.ListLabels.LabelsOf(_scanner.BlockListStarts[blockIndex], _scanner.ListItemsEnd(blockIndex));
+    public DocxBlockListLabel[] ListLabelsOf(int blockIndex, int firstParagraph = 0, int endParagraph = int.MaxValue) => _scanner.ListLabels.LabelsOf(_scanner.BlockListStarts[blockIndex], _scanner.ListItemsEnd(blockIndex), firstParagraph, endParagraph);
 
     public ReadOnlySpan<DocxNoteReference> NoteReferencesInBlocks(int firstBlockIndex, int lastBlockIndex)
     {

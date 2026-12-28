@@ -30,22 +30,26 @@ public readonly record struct WordListLabelLegacy(int SpaceTwips, int IndentTwip
 /// </summary>
 public static class WordListLabelHtml
 {
+    /// <summary>In a table or a content control: which of the block's paragraphs the label is of, so its number alone can be put anew.</summary>
+    public const string ParagraphAttribute = "data-paragraph";
     public const int DefaultTabStopTwips = 720;
     /// <summary>The least room a tab suffix leaves after a label that reaches past its stop (a quarter em, about a space).</summary>
     public const string MinimumTabGapEm = "0.25";   // [MS-DOC] Dop dxaTab / ECMA-376 17.15.1.25 defaultTabStop when absent
 
     public static void Append(StringBuilder html, string label, string? labelCss, WordListLabelSuffix suffix,
                               WordParagraphFormatting paragraph, int defaultTabStopTwips,
-                              WordListLabelAlignment alignment = WordListLabelAlignment.Start, bool isLabelHtml = false, WordListLabelLegacy? legacy = null)
+                              WordListLabelAlignment alignment = WordListLabelAlignment.Start, bool isLabelHtml = false, WordListLabelLegacy? legacy = null, int? paragraphInBlock = null)
     {
         html.Append("<span class=\"list-marker\"");
+        // after the style: who puts a line-height in looks for it right after the class (WordParagraphLineBoxes.NoteListLabel)
+        string place = paragraphInBlock is { } paragraphAt ? " " + ParagraphAttribute + "=\"" + paragraphAt.ToString(CultureInfo.InvariantCulture) + "\"" : "";
         string css = labelCss ?? "";
         if (legacy is { } word6)
         {
             int hanging = word6.Hangs ? Math.Max(0, -paragraph.FirstLineIndentTwips) : 0;
             int reach = Math.Max(hanging, word6.IndentTwips);
             if (reach > 0) css += "min-width:" + WordParagraphFormatting.TwipsToPt(reach) + "pt;";
-            html.Append(" style=\"").Append(css).Append("\"><span");
+            html.Append(" style=\"").Append(css).Append('"').Append(place).Append("><span");
             if (word6.SpaceTwips > 0) html.Append(" style=\"padding-inline-end:").Append(WordParagraphFormatting.TwipsToPt(word6.SpaceTwips)).Append("pt\"");
             html.Append('>');
             if (PictureOf(label) is { } legacyPicture) AppendPicture(html, legacyPicture);
@@ -56,7 +60,7 @@ public static class WordListLabelHtml
         if (suffix == WordListLabelSuffix.Tab && TabGapTwips(paragraph, defaultTabStopTwips) is var gap && gap > 0)
             css += "min-width:" + WordParagraphFormatting.TwipsToPt(gap) + "pt;";
         if (css.Length > 0) html.Append(" style=\"").Append(css).Append('"');
-        html.Append('>');
+        html.Append(place).Append('>');
         // An end / centre aligned label: a zero-width flex box whose content overflows towards the start side (flex-end)
         // or both sides (center) - the label ends at / is centred on its position whatever its width.
         if (alignment != WordListLabelAlignment.Start)

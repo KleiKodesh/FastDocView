@@ -368,6 +368,23 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         }
     }
 
+    /// <summary>
+    /// The list numbers of a block's paragraphs [<paramref name="firstParagraph"/>, <paramref name="endParagraph"/>) as they are now, for a page that keeps the block drawn when only the
+    /// numbers before it changed: a table's rows ask for theirs when they are shown, no row is drawn again. Each is the text of the "list-marker" span with that
+    /// <see cref="Html.WordListLabelHtml.ParagraphAttribute"/>. LibreOffice does: a number is told to each text node (SwNumberTree.cxx SwNumberTreeNode::NotifyInvalidChildren),
+    /// its text made when the frame that shows it is formatted (ndtxt.cxx SwTextNode::GetNumString). A picture bullet is left out: it is the same at every number.
+    /// </summary>
+    public IReadOnlyList<(int Paragraph, string Text)> ListNumbers(int blockIndex, int firstParagraph, int endParagraph)
+    {
+        lock (_readLock)
+        {
+            if (_index is null || blockIndex < 0 || blockIndex >= _blocks.BlockCount) return [];
+            if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
+            try { return _blocks.ListLabelsOf(blockIndex, firstParagraph, endParagraph).Where(one => Html.WordListLabelHtml.PictureOf(one.Label.Text) is null).Select(one => (one.Paragraph, one.Label.Text)).ToArray(); }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
     public IReadOnlyList<WordDocumentBlockHtml> RenderBlocks(int firstBlockIndex, int count)
     {
         lock (_readLock)

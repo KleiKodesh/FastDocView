@@ -38,6 +38,8 @@ public static class DocxCellListsTest
         RunCounted();
         RunCommands();
         foreach (int seed in new[] { 1, 2, 3, 4 }) RunKept(seed, 400);
+        RunNumbers(1000);
+        RunCost();
     }
 
     /// <summary>The paragraphs as drawn, each its label and its text.</summary>
@@ -48,6 +50,9 @@ public static class DocxCellListsTest
     private static string Plain(string html) => Regex.Replace(html, "<[^>]*>|\\s", "");
 
     private static string Shown(DocxWindowedDocument document) => Shown(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html));
+
+    private static readonly string?[] Modes = [null, "12", "14", "15"];
+    private static string? Mode(string? mode) => mode is null ? null : $"<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{mode}\"/></w:compat>";
 
     private static void RunCounted()
     {
@@ -73,9 +78,10 @@ public static class DocxCellListsTest
             ("a section ended in a control", Control(L("a") + $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr><w:sectPr/></w:pPr></w:p>" + L("b")) + L("q"), "1.a 2.b 3.q"),
         ];
         var wrong = new List<string>();
-        foreach ((string name, string body, string expected) in cases)
+        string? settings = null;
+        foreach ((string name, string body, string expected) in Modes.SelectMany(mode => cases.Select(one => ($"{one.Case} (mode {mode ?? "none"})", one.Body, one.Shown, mode))).Select(one => { settings = Mode(one.mode); return (one.Item1, one.Body, one.Shown); }))
         {
-            string path = DocxFormatEditTest.WritePackage("cell-lists.docx", Styles, body, List);
+            string path = DocxFormatEditTest.WritePackage("cell-lists.docx", Styles, body, List, settings);
             using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
             string whileIndexing = Shown(document);
             document.ScanAhead(int.MaxValue);
@@ -91,7 +97,7 @@ public static class DocxCellListsTest
             string labels = string.Join(" ", document.RenderBlocks(0, document.BlockCount).SelectMany(block => Regex.Matches(block.Html, "<span class=\"list-marker\"[^>]*>(.*?)</span>").Cast<Match>()).Select(marker => Plain(marker.Value)));
             if (labels != "1. 2. 3. 4.") wrong.Add($"text boxes: {labels}");
         }
-        TestReport.Check(wrong.Count == 0, $"{cases.Length + 1} bodies with lists in cells and controls numbered{string.Concat(wrong.Select(one => "\n      " + one))}");
+        TestReport.Check(wrong.Count == 0, $"{cases.Length + 1} bodies with lists in cells and controls numbered, in documents of modes none, 12, 14 and 15{string.Concat(wrong.Select(one => "\n      " + one))}");
     }
 
     private static string Scanned(DocxWindowedDocument document, byte[] xml, int chunk)
@@ -130,6 +136,8 @@ public static class DocxCellListsTest
             ("a level down in a cell", L("p") + Table(Row(Cell(L("a") + L("b")), Cell(L("c")))) + L("q"), 1, new DocxParagraphSetFormat(1, new DocxParagraphFormat { IndentSteps = 1, ListItemsOnly = true }) { Offset = 2, EndOffset = 2 }, "1.p 2.a 2.1.b 3.c 4.q"),
             ("a row put in", L("p") + Table(Row(Cell(L("a")), Cell(L("b")))) + L("q"), 1, new DocxTableEdit(0, 0, DocxTableCommand.InsertRowBelow), "1.p 2.a 3.b 4. 5. 6.q"),
             ("a row deleted", L("p") + Table(Row(Cell(L("a")), Cell(L("b"))), Row(Cell(P("c")), Cell(L("d")))) + L("q"), 1, new DocxTableEdit(0, 0, DocxTableCommand.DeleteRows), "1.p c 2.d 3.q"),
+            ("the text of an item that ends a section in a control replaced by none", L("p") + Control(P("keep") + $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr><w:sectPr/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>") + L("q"), 0,
+                new DocxParagraphReplacePlain(0, 2, 1, new DocxPlainFind("x", false, false), new DocxReplaceText("", false, false)), "1.p keep 2.q"),
             ("Enter in a cell", L("p") + Table(Row(Cell(L("ab")), Cell(L("c"))), Row(Cell(P("d")), Cell(L("e")))) + L("q"), 1, new DocxParagraphReplaceRange(1, 1, 1, ["", ""]), "1.p 2.a 3.b 4.c d 5.e 6.q"),
         ];
         var wrong = new List<string>();
@@ -209,5 +217,74 @@ public static class DocxCellListsTest
         }
         rescans = DocxWindowedDocument.WholeRescansForTest - rescans;
         TestReport.Check(wrong is null && done > steps / 3 && rescans == 0, $"seed {seed}: {done} edits, undos and redos ({refused} refused) in cells and controls of items, {rescans} whole rescans {wrong}");
+    }
+
+    /// <summary>A table of many items after an item that is put in: the numbers of the rows a page shows, asked for alone, are the ones a drawing of the whole table gives.</summary>
+    private static void RunNumbers(int rows)
+    {
+        string body = L("p") + Table(Enumerable.Range(0, rows).Select(row => Row(Cell(L($"a{row}")), Cell(P("b") + L($"c{row}", 1)))).ToArray()) + L("q");
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("cell-lists-numbers.docx", Styles, body, List), InMemory);
+        document.ScanAhead(int.MaxValue);
+        static (int, string)[] Drawn(DocxWindowedDocument of, int block) => Regex.Matches(of.RenderBlocks(block, 1).Single().Html, "<span class=\"list-marker\"[^>]* data-paragraph=\"(\\d+)\"[^>]*>(.*?)</span>")
+            .Cast<Match>().Select(one => (int.Parse(one.Groups[1].Value), Plain(one.Groups[2].Value))).ToArray();
+        (int, string)[] before = Drawn(document, 1);
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(1, 0, 1, ["", ""]));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        (int, string)[] shown = document.ListNumbers(2, 1500, 1560).ToArray();
+        double first = watch.Elapsed.TotalMilliseconds;
+        watch.Restart();
+        for (int i = 0; i < 100; i++) document.ListNumbers(2, 1500, 1560);
+        double asked = watch.Elapsed.TotalMilliseconds / 100;
+        watch.Restart();
+        (int, string)[] whole = Drawn(document, 2);
+        double drawn = watch.Elapsed.TotalMilliseconds;
+        string[] twice = Regex.Matches(document.RenderBlocks(0, document.BlockCount).Aggregate("", (all, one) => all + one.Html), "<span class=\"list-marker\"[^>]*>").Cast<Match>().Select(one => one.Value)
+            .Where(tag => Regex.Matches(tag, " style=").Count != 1).Take(3).ToArray();
+        TestReport.Check(twice.Length == 0, $"each label's tag has one style {string.Join(" ", twice)}");
+        TestReport.Check(before.Length == 2 * rows && whole.Length == 2 * rows && shown.SequenceEqual(whole.Where(one => one.Item1 is >= 1500 and < 1560)) && shown[0].Item2 != before.First(one => one.Item1 == 1500).Item2,
+            $"the numbers of 20 of {rows} rows asked for alone after an Enter before the table ({shown[0]}): {first:F2} ms the first time, {asked:F3} ms again; the whole table drawn {drawn:F1} ms");
+    }
+
+    /// <summary>What an edit of items in a table's row costs, in a small and in a big table: the rows read do not grow; the numbers after them are counted over the table's bytes again.</summary>
+    private static void RunCost()
+    {
+        var read = new List<string>();
+        var told = new StringBuilder();
+        foreach (int rows in new[] { 100, 20000 })
+        {
+            string body = L("p") + Table(Enumerable.Range(0, rows).Select(row => Row(Cell(L($"a{row}")), Cell(P("b") + L($"c{row}", 1)))).ToArray()) + L("q");
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"cell-lists-cost-{rows}.docx", Styles, body, List), InMemory);
+            document.ScanAhead(int.MaxValue);
+            int place = document.ParagraphText(1)!.IndexOf($"a{rows / 2}", StringComparison.Ordinal);
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(place, 0, "t"));      // the edited body made
+            var counts = new List<int>();
+            var times = new List<string>();
+            foreach (DocxParagraphEdit edit in new DocxParagraphEdit[] { new DocxParagraphReplaceText(place, 0, "t"), new DocxParagraphReplaceRange(place + 1, 1, place + 1, ["", ""]), ListFrom(1, "none", place, place), ListFrom(1, Decimal, place, place) })
+            {
+                int before = document.TableRowsReadForTest;
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                document.ApplyParagraphEdit(1, edit);
+                times.Add($"{watch.Elapsed.TotalMilliseconds:F1}");
+                counts.Add(document.TableRowsReadForTest - before);
+            }
+            if (!document.LiveIndexMatchesFreshScan(out string problem)) counts.Add(-1);
+            read.Add(string.Join(" ", counts));
+            told.Append($"; {rows} rows: a letter, Enter, list off, list on {string.Join(" / ", times)} ms {problem}");
+        }
+        // LibreOffice looks back over every empty paragraph (docnum.cxx SwDoc::SearchNumRule); here they are read in pieces
+        var looked = new StringBuilder();
+        foreach (int empty in new[] { 100, 20000 })
+        {
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"cell-lists-empty-{empty}.docx", Styles, L("p") + string.Concat(Enumerable.Repeat("<w:p/>", empty)) + P("q"), List), InMemory);
+            document.ScanAhead(int.MaxValue);
+            document.ApplyParagraphEdit(empty + 1, new DocxParagraphReplaceText(0, 0, "t"));
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            document.ApplyParagraphEdit(empty + 1, ListFrom(empty + 1, Decimal));
+            looked.Append($"; a list below {empty} empty paragraphs {watch.Elapsed.TotalMilliseconds:F1} ms");
+            string joined = Shown(document.RenderBlocks(empty + 1, 1).Select(block => block.Html));
+            if (joined != "2.tq") read[1] += $" (below {empty} empty paragraphs: {joined}, not 2.tq)";
+        }
+        told.Append(looked);
+        TestReport.Check(read[0] == read[1], $"rows read for a letter, Enter, list off and on in a cell, in 100 and in 20,000 rows: {read[0]} | {read[1]}{told}");
     }
 }

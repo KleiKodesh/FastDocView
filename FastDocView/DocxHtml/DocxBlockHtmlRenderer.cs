@@ -26,7 +26,7 @@ public sealed class DocxBlockHtmlRenderer
 
     private readonly DocxStyleCascade _styles;
     private readonly NoteLabelResolver? _noteLabels;
-    private readonly Dictionary<XElement, DocxListLabel> _listLabels = new();    // the index-time labels of the block being rendered, by its paragraphs
+    private readonly Dictionary<XElement, DocxBlockListLabel> _listLabels = new();    // the index-time labels of the block being rendered, by its paragraphs
     private string? _previousStyleKey;    // the style of the paragraph rendered just before (contextual spacing)
     private string? _currentNoteLabel;    // inside a note body: the label its w:footnoteRef/w:endnoteRef shows
     private WordDocumentNoteKind _currentNoteKind;
@@ -119,7 +119,7 @@ public sealed class DocxBlockHtmlRenderer
         int paragraph = 0, next = 0;
         foreach ((XElement element, _) in DocxBlockParagraphs.In(block))
         {
-            if (labels[next].Paragraph == paragraph++) _listLabels[element] = labels[next++].Label;
+            if (labels[next].Paragraph == paragraph++) _listLabels[element] = labels[next++];
             if (next == labels.Count) return;
         }
     }
@@ -297,7 +297,7 @@ public sealed class DocxBlockHtmlRenderer
     {
         XElement? pPr = paragraph.Element(W + "pPr");
         string? styleId = (string?)pPr?.Element(W + "pStyle")?.Attribute(W + "val");
-        DocxListLabel? listLabel = _listLabels.TryGetValue(paragraph, out DocxListLabel counted) ? counted : null;
+        DocxListLabel? listLabel = _listLabels.TryGetValue(paragraph, out DocxBlockListLabel counted) ? counted.Label : null;
         XElement? levelProperties = listLabel is { } listed ? LevelParagraphProperties(listed.LevelParagraphXml) : null;
         WordParagraphFormatting formatting = _styles.ResolveParagraph(styleId, pPr, _tableStyleId, _tableConditions, levelProperties);
         DocxBlockNeighbours neighbours = _blockNeighbours;
@@ -383,7 +383,8 @@ public sealed class DocxBlockHtmlRenderer
                 }
             }
             WordListLabelSuffix suffix = label.Suffix switch { DocxListLabelSuffix.Space => WordListLabelSuffix.Space, DocxListLabelSuffix.Nothing => WordListLabelSuffix.Nothing, _ => WordListLabelSuffix.Tab };
-            WordListLabelHtml.Append(html, label.Text, labelCss.Length > 0 ? labelCss : null, suffix, formatting, _styles.Compatibility.DefaultTabStopTwips, label.Alignment, legacy: label.Legacy);
+            WordListLabelHtml.Append(html, label.Text, labelCss.Length > 0 ? labelCss : null, suffix, formatting, _styles.Compatibility.DefaultTabStopTwips, label.Alignment, legacy: label.Legacy,
+                                     paragraphInBlock: ReferenceEquals(paragraph, _drawnBlock) ? null : counted.Paragraph);
         }
         if (dropCapParagraph is not null)
         {
