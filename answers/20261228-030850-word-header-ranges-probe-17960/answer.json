@@ -1,0 +1,16 @@
+{
+  "id": "20261228-030850-word-header-ranges-probe-17960",
+  "script": "scripts/word-header-ranges-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 18.7,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52205771908",
+  "at": "2026-12-28T03:09:02Z",
+  "args": [],
+  "commit": "95a7016fb32442f96d8abb49699b227e881f5b93",
+  "scriptSeconds": 18.3,
+  "files": [
+    "probe-out/part.docx"
+  ],
+  "leftOut": []
+}
