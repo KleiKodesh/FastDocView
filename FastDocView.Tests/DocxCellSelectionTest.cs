@@ -190,8 +190,8 @@ public static class DocxCellSelectionTest
             int start = At(document, from), end = At(document, to) + 1;
             bool all = new DocxParagraphEdit[] { new DocxParagraphReplaceRange(start, 0, end, [""]), new DocxParagraphReplaceText(start, end - start, "x"), new DocxParagraphFormatRange(start, 0, end, new DocxRunFormat(Bold: true)),
                 new DocxParagraphSetFormat(0, new DocxParagraphFormat { Alignment = "center" }, start, end), new DocxTableEdit(start, end, DocxTableCommand.DeleteRows) }.All(edit => Refused(() => document.ApplyParagraphEdit(0, edit)))
-                && Refused(() => _ = document.SelectionText(0, start, 0, end)) && Refused(() => _ = document.SelectionHtml(0, start, 0, end));
-            TestReport.Check(all && document.BlockXmlForTest(0) == before && !document.CanUndo, $"from {from} to {to}, places in two tables: every command and a copy refused, nothing changed");
+                && document.SelectionText(0, start, 0, end) is var copied && copied.StartsWith(from) && copied.EndsWith(to) && document.SelectionHtml(0, start, 0, end).Contains($">{to}<");
+            TestReport.Check(all && document.BlockXmlForTest(0) == before && !document.CanUndo, $"from {from} to {to}, places in two tables: every command refused, nothing changed, and a copy is their text");
         }
     }
 
@@ -207,10 +207,34 @@ public static class DocxCellSelectionTest
             document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "x"));
         }
         TestReport.Check(!document.SelectionHtml(0, At(document, "b"), 0, At(document, "b") + 1).Contains("<table"), "a text in one cell is copied as text");
+        string alone = document.SelectionHtml(0, At(document, "b"), 0, At(document, "b") + 1, isCell: true);
+        TestReport.Check(Regex.Matches(alone, "<tr>").Count == 1 && Regex.Matches(alone, "<td").Count == 1 && alone.Contains(">b<") && document.SelectionText(0, At(document, "b"), 0, At(document, "b") + 1, isCell: true) == "b",
+            "one cell selected as a cell is copied as a table of it");
+        // all cells: whichever way round and by whichever corners, also of a table in a cell; a cut then takes the table
+        bool Whole(DocxWindowedDocument of, string from, string to, bool isCell = false) => of.IsWholeTable(0, At(of, from), At(of, to) + (from == to ? 1 : 0), isCell);
+        TestReport.Check(Whole(document, "a", "i") && Whole(document, "c", "g") && !Whole(document, "a", "h") && !Whole(document, "b", "i") && !Whole(document, "a", "f") && !Whole(document, "d", "i") && !Whole(document, "a", "a", isCell: true),
+            "the whole table is selected with its first and last cell");
+        using DocxWindowedDocument single = Open(Table(Row(Cell(P("only")))) + P("z"));
+        TestReport.Check(Whole(single, "only", "only", isCell: true) && !Whole(single, "only", "only") && !single.IsWholeTable(1, 0, 1), "a table of one cell: when it is selected as a cell");
+        using DocxWindowedDocument outer = Open(Table(Row(Cell(P("a") + Table(Row(Cell(P("x")), Cell(P("y")))) + P("q")), Cell(P("b"))), Row(Cell(P("c")), Cell(P("d")))) + P("z"));
+        TestReport.Check(Whole(outer, "x", "y") && !Whole(outer, "a", "b") && Whole(outer, "a", "d"), "a table in a cell is one of its own");
+        // the cut of it, taken back: the cells are selected again, the way round they were
+        foreach (bool isBackwards in new[] { false, true })
+            foreach ((string from, string to) in new[] { ("x", "y"), ("a", "d") })
+            {
+                (int start, int end) = (At(outer, from), At(outer, to));
+                outer.ApplyParagraphEdit(0, new DocxTableEdit(start, end, DocxTableCommand.DeleteTable) { OfSelection = true, PointIsStart = isBackwards });
+                outer.Undo(out DocxUndoneChange? undone);
+                TestReport.Check(undone is { } back && back.Caret == new DocxCaret(0, isBackwards ? start : end) && back.SelectedFrom == new DocxCaret(0, isBackwards ? end : start), $"a cut table ({from} to {to}{(isBackwards ? ", backwards" : "")}) taken back is selected again");
+            }
         // uneven: the wide cell counts as two, the merged one as two rows, and where a row has none of them an empty one
         using DocxWindowedDocument uneven = Open(Table(Row(Cell(P("a"), Restart), Cell(P("b"), "<w:gridSpan w:val=\"2\"/>")), Row(Cell(P("hid"), Away), Cell(P("e")), Cell(P("f"))), Row(Cell(P("g"), "<w:gridSpan w:val=\"3\"/>"))) + P("z"));
         string copied = uneven.SelectionHtml(0, 0, 0, At(uneven, "f") + 1);
         TestReport.Check(copied.Contains("rowspan=\"2\"") && copied.Contains("colspan=\"2\"") && !copied.Contains("hid") && Regex.Matches(copied, "<td").Count == 4, "a merged and a wide cell keep their size");
+        // the grid row of e has no cell first: its room is marked, so a paste knows it is no cell
+        using DocxWindowedDocument shorter = Open(Table(Row(Cell(P("a")), Cell(P("b"))), "<w:tr><w:trPr><w:gridBefore w:val=\"1\"/></w:trPr>" + Cell(P("d")) + "</w:tr>") + P("z"));
+        string withRoom = shorter.SelectionHtml(0, 0, 0, At(shorter, "d") + 1);
+        TestReport.Check(Regex.Matches(withRoom, "mso-cell-special:placeholder").Count == 1 && Regex.Matches(withRoom, "<td").Count == 4, $"the room before a shorter row is marked ({withRoom})");
     }
 
     private static void RunJournal()

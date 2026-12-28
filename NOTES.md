@@ -8611,7 +8611,8 @@ of both ends. With lo and hi those edges, mid = (lo + hi) / 2 in whole twips, L 
 the row after R >= hi. The two end cells always. `DocxTableEditor.CellsBetween`, the only place in the service. Widths: `w:tblGrid`. Against LibreOffice (test-data/cell-selection: fourteen tables, every two
 cells of each, what Delete emptied): the same in 1,102 of 1,116 pairs; in the other 14 an edge lies exactly on the line and LibreOffice's import rounds it its own way.
 The row and column commands take the same rows and columns as before (`RangeOf`), on uneven tables too; merging still grows to whole cells (`WholeCells`): in r1 = |a|bb| (b two columns wide), r2 = |cc|d| (c two wide),
-from a to c the cells are a, bb, cc and Merge takes a, bb, cc and d. The service refuses two places in two tables of which one is in the other's cell, or both in cells of a third, for the commands too.
+from a to c the cells are a, bb, cc and Merge takes a, bb, cc and d. The service refuses two places in two tables of which one is in the other's cell, or both in cells of a third, for the commands too;
+a copy of such a selection (LibreOffice cannot make one, the page's keys and mouse neither: only code sets one) is the text between them.
 
 **Where P may stand** (`SwCursor::IsSelOvr`, swcrsr.cxx), one function for keys, mouse and touch handles, in the notebook only:
 
@@ -8639,7 +8640,8 @@ Word differs: an end outside takes whole rows, and Delete then removes them.
 | Enter | all emptied, then a new paragraph in P's cell, both with its first paragraph's properties (`SplitNode`; run) | only the first cell |
 | Paste text | all emptied, the text into EVERY one (`SwFEShell::Paste` goes over the cursors, one in each cell; run) | the same (tabs in plain text spread over the cells) |
 | Paste cells | below | a table of its own in each cell; one copied cell replaces each |
-| Copy, cut | a table of the selected cells (`CopySelToDoc`), an empty cell where a row has none of them between others; as plain text a line for each paragraph, no tabs (both run). Ours has no borders yet; the page has to take this table when it is pasted back | the same (one column asked) |
+| Copy | a table of the selected cells (`CopySelToDoc`), an empty cell where a row has none of them between others, marked as Word marks that room (`mso-cell-special:placeholder`); as plain text a line for each paragraph, no tabs (both run). One cell selected as a cell: a table of it (the host says `isCell`). Ours has no borders yet | the same (one column asked) |
+| Cut | every cell of the table: the TABLE goes, one undo step, a table in a cell too (swdtflvr.cxx `SwTransferable::DeleteSelection`: `HasWholeTabSelection`, `DeleteTable`; run, both ways round); fewer: emptied as by Delete, which never takes the table. The test is LibreOffice's: the first and the last cell are selected, so in an uneven table cells outside the rectangle go too (read) | not asked |
 | Text and paragraph formats, lists | the selected cells whole, no others; the cells merged away in them too (run: bold, centred) | not asked |
 | Ctrl+Shift+Home / End | the start / end of that cell's text, a table in it included (run) | not asked |
 | Tab | not over several cells, as now | |
@@ -8669,7 +8671,8 @@ The keys: 57 cases in test-data/cell-selection/libreoffice-cell-keys.txt, asked 
 - Then the caret is at the start of its cell, or the same cells are selected. One undo step, back to the selection. A locked content control (w:lock) in a cell to be filled refuses all of it, and pasted text too.
 - Work: the rows from the first to the last one filled, and the copied cells; the last row too when rows are added; every row only when the table style's conditions are written on the cells and rows are added.
 - Word 16 (`Selection.Paste`, run): a table of its own at the caret and in every selected cell, also for the same number of cells. The user may choose; ours is LibreOffice's.
-- The line that tells the user cells were left out is ours, not LibreOffice's: `InsNewTable` drops them without a word (read).
+- What follows the table on the clipboard is not pasted there, as in LibreOffice (`SwFEShell::Paste` takes the node the clipboard begins with; read). In the body all of it goes in, as paragraphs.
+- The two lines that tell the user (cells left out; only the table was pasted) are ours: `InsNewTable` and `Paste` drop both without a word (read). One line for a paste, the cells first.
 - Our choice: a table from any program goes by these rules. LibreOffice runs an HTML table's text together in the cell (run); nearest: its spreadsheets, cell by cell (tdf#37223).
 - Differences: a copied cell that is merged into the one above holds nothing here, LibreOffice puts its hidden text in. An empty paragraph stands between a table put into a cell and one before it: Word reads two with
   nothing between as one. A table put into a cell has a new table's look (Table Grid), without the copied shading and widths. Pasted paragraphs keep the alignment of the paragraph replaced: ours are not copied with it.
@@ -8694,6 +8697,12 @@ The library writes on the table its column widths (`data-grid`, twips, `DocxTabl
 - Reading view: the browser's own selection, not touched, no function of ours gives a cell. Its copy is the text between the two places in the table's order, as a table: from A2 to A4 also B2 and B3, the
   end cells in part (continuous: the browser's copy; Pages: `selectedDrawing`, `cutAround`; read, not run).
 
+- Pasting (`fastDocViewPasteHtml.ts pasteTableOf`): the HTML's first table by HTML's own grid (colspan, rowspan as cells merged into the one above); room marked `mso-cell-special:placeholder` is no cell. Sent only where a
+  table is (`pasteCells`); its lines and paragraphs go with it for every other place. The user's text alone (Ctrl+Shift+V, the paste options) has no table: into every selected cell. Work: the clipboard's size, once.
+- Another paste option: undo, then the other paste over the places the first one was put over, selected text and cells included (VS Code postEditWidget.ts does the edit anew over its own ranges).
+- A table of one cell: Ctrl+A twice selects it as a cell, as LibreOffice; a third time goes on outward.
+- Known: a format given to one cell selected as a cell draws it anew, and the selection is then that cell's text.
+
 **Service.** The edits keep their form (`OfSelection`, two places); `PointIsStart` says that P is the first of the two. `ReplaceTextInTableLocked`, `ReplaceRangeLocked`, `ReplaceParagraphsLocked`, `SelectionText` and `SelectionHtml`
 take the cells in place of the paragraphs between the places when both are in different cells of one table (`RowsOfSelectionLocked`), headers and footers, the tables in their content controls too, the same (`CellsBetween`; a control's text in the body is not edited). A range from the body into
 a table, and Replace All, stay by text.
@@ -8714,7 +8723,7 @@ stored: the places give it. The journal has the new field, and an old record wou
 A column of a table of 20,000 rows is 20,000 cells changed: its size is what the user selected. Local, one run each, not on the same runner: ours emptied 1.1 s (reading the rows 0.3, the cells 0.6), undo 0.2 s;
 LibreOffice 15 to 17 s, undo 6.5 to 35 s.
 **Checks.** Library `--cell-selection`: the cells against LibreOffice's list, each command in modes none, 12, 14 and 15, undo and redo with the selection both ways round, merged and inner tables, places in two tables, copy, journal, random
-edits from the rows and from the whole table, 4 rows read for the same four actions on two cells in 100 and in 20,000 rows (6 more for two pastes and an undo); pasted cells against LibreOffice's 40 cases; the saved file in Word: scripts/word-cell-selection-check.ps1. App, live scenario `cell-selection` (e2e-hosted, on Linux: `run-linux-rig.mjs cell-selection`): LibreOffice's 57 key cases in the continuous and in the Pages view, every fifth in a second window; 11 drags, Shift+click and a triple click in all
+edits from the rows and from the whole table, 4 rows read for the same four actions on two cells in 100 and in 20,000 rows (6 more for two pastes and an undo); pasted cells against LibreOffice's 40 cases; the saved file in Word: scripts/word-cell-selection-check.ps1. App, live scenario `cell-selection` (e2e-hosted, on Linux: `run-linux-rig.mjs cell-selection`): LibreOffice's 57 key cases in the continuous and in the Pages view, every fifth in a second window; 12 pastes (copied here, as Word and a spreadsheet write HTML, plain text, another option) and the cuts of a whole table, taken back and made again, in all three; 11 drags, Shift+click and a triple click in all
 three; keys with no wait between them; a table the browser made wider than its grid; a cell over two pages; the rows gone over for a key or a drag step, the same 2 to 3 on 20 and on 20,000 rows, at the table's start and end.
 A drag over a page's edge too. Not there yet: a finger's handles.
 Measured on this path (Chromium, 20,000 rows, one local run, only to find where the time goes): choosing and drawing the cells 39 ms, 38 of them the browser's own `extend`; but every change of ANY selection in such a table, one letter in one cell

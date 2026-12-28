@@ -29,6 +29,21 @@ internal static partial class DocxTableEditor
     /// <summary>The cells selected from one place of the table's text to another; null: both are in the same cell, so the selection is text.</summary>
     public static SelectedCells? CellsOf(DocxTableText table, int offset, int endOffset) => endOffset <= offset ? null : CellsBetween(table, table.ParagraphAt(offset), table.ParagraphAt(endOffset));
 
+    /// <summary>The one cell a place is in, selected as a cell: the places alone do not tell it from its text (crsrsh.cxx SwCursorShell::UpdateCursor stays in table mode once other cells were selected).</summary>
+    public static SelectedCells CellAt(DocxTableText table, int offset)
+    {
+        DocxTableText.Cell cell = table.Paragraphs[table.ParagraphAt(offset)].Cell;
+        CellRange range = RangeOf(cell, cell);
+        return new SelectedCells(range with { LastRow = range.FirstRow }, [cell], cell, cell);
+    }
+
+    /// <summary>Whether a table is selected whole (fetab.cxx SwFEShell::HasWholeTabSelection): its first and its last cell are. Its rows are all read.</summary>
+    public static bool IsWholeTable(SelectedCells cells)
+    {
+        List<DocxTableText.Row> rows = cells.Range.Table.Rows;
+        return cells.Cells.Count > 0 && ReferenceEquals(cells.Cells[0], rows[0].Cells.FirstOrDefault()) && ReferenceEquals(cells.Cells[cells.Cells.Count - 1], rows[rows.Count - 1].Cells.LastOrDefault());
+    }
+
     /// <summary>
     /// The same from a paragraph to a later one. In a content control, a header or a footer also null when they are not in one table there: the range is one of the body then.
     /// Refused: places in two tables of which one is in a cell of the other's, or both in cells of a third: such a selection is not made (swcrsr.cxx SwCursor::IsSelOvr).

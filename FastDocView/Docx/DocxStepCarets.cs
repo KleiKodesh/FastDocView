@@ -28,7 +28,7 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
     private static DocxStepCarets Selected(int block, DocxParagraphEdit edit, DocxStepCarets places) =>
         !edit.OfSelection || SelectionStartOf(block, edit) is not { } from ? places
         // what took the selected text out leaves nothing selected when it is made again
-        : (edit is DocxParagraphReplaceText or DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted, edit.PointIsStart) switch
+        : (edit is DocxParagraphReplaceText or DocxParagraphReplaceRange or DocxParagraphReplaceRangeFormatted or DocxTableEdit, edit.PointIsStart) switch
         {
             (true, false) => places with { SelectedFrom = from },
             (true, true) => places with { Undone = from, SelectedFrom = places.Undone },
@@ -71,6 +71,8 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
         DocxParagraphCreateStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset),
         DocxParagraphUpdateStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset),
         DocxParagraphSetFormat format => StartOf(block, format.Offset, format.EndBlock, format.EndOffset),
+        // a cut of all its cells
+        DocxTableEdit { Command: DocxTableCommand.DeleteTable } table => StartOf(block, table.Offset, block, table.EndOffset),
         _ => null,
     };
 

@@ -146,18 +146,19 @@ internal sealed class DocxClipboardHtml
         {
             _html.Append("<tr>");
             int at = edges.Count > 0 ? edges[0] : 0;
-            void Open(int to, int down)
+            // `isGap`: the row has no selected cell there, marked as Word marks the room beside a shorter row
+            void Open(int to, int down, bool isGap = false)
             {
                 int across = edges.IndexOf(to) - edges.IndexOf(at);
                 _html.Append("<td");
                 if (across > 1) _html.Append(" colspan=\"").Append(across).Append('"');
                 if (down > 1) _html.Append(" rowspan=\"").Append(down).Append('"');
-                _html.Append(" style=\"vertical-align:top;width:").Append((grid.Skip(at).Take(to - at).Sum() / 20.0).ToString("0.#", CultureInfo.InvariantCulture)).Append("pt;\">");
+                _html.Append(" style=\"").Append(isGap ? "mso-cell-special:placeholder;border:none;" : "").Append("vertical-align:top;width:").Append((grid.Skip(at).Take(to - at).Sum() / 20.0).ToString("0.#", CultureInfo.InvariantCulture)).Append("pt;\">");
                 at = to;
             }
             foreach (DocxTableText.Cell cell in shown[row].Cells)
             {
-                if (cell.Column > at) { Open(cell.Column, 1); _html.Append("</td>"); }
+                if (cell.Column > at) { Open(cell.Column, 1, isGap: true); _html.Append("</td>"); }
                 bool Goes(int down) => row + down < shown.Count && shown[row + down].Cells.Exists(below => below.Column == cell.Column && below.VerticalMerge == "continue");
                 if (cell.VerticalMerge == "continue" && row > 0 && shown[row - 1].Cells.Exists(above => above.Column == cell.Column && above.VerticalMerge.Length > 0)) { at = cell.Column + cell.Span; continue; }
                 int rowsDown = 1;
@@ -166,7 +167,7 @@ internal sealed class DocxClipboardHtml
                 AddCellContent(text, cell);
                 _html.Append("</td>");
             }
-            if (edges.Count > 0 && at < edges[edges.Count - 1]) { Open(edges[edges.Count - 1], 1); _html.Append("</td>"); }
+            if (edges.Count > 0 && at < edges[edges.Count - 1]) { Open(edges[edges.Count - 1], 1, isGap: true); _html.Append("</td>"); }
             _html.Append("</tr>");
         }
         _html.Append("</table>");

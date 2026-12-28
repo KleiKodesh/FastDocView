@@ -421,12 +421,13 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     /// <param name="startsPastNested">At <paramref name="offset"/> stands content the offsets do not count (a link holding a field's code), and the selection starts after it.</param>
     /// <param name="endsPastNested">Whether the selection takes such content at <paramref name="endOffset"/>; null: not told, taken at the paragraph's end only.</param>
-    public string SelectionText(int block, int offset, int endBlock, int endOffset, bool startsPastNested = false, bool? endsPastNested = null)
+    /// <param name="isCell">The range is one cell of a table, selected as a cell and not as its text.</param>
+    public string SelectionText(int block, int offset, int endBlock, int endOffset, bool startsPastNested = false, bool? endsPastNested = null, bool isCell = false)
     {
         const int BlocksPerRead = 64;
         var text = new StringBuilder();
         if (block < 0) { block = 0; offset = 0; }
-        if (CopiedCells(block, offset, endBlock, endOffset) is var (table, cells)) return string.Join("\n", CellLines(table, cells)).TrimEnd('\n');
+        if (CopiedCells(block, offset, endBlock, endOffset, isCell) is var (table, cells)) return string.Join("\n", CellLines(table, cells)).TrimEnd('\n');
         // a collapsed selection takes nothing (not even a link or text box anchored at the caret)
         if (block == endBlock && (offset > endOffset || offset == endOffset && (startsPastNested || endsPastNested != true))) return "";
         for (int first = block; ; first += BlocksPerRead)
@@ -478,7 +479,7 @@ public sealed partial class DocxWindowedDocument
     /// The cells a copy takes, when they are what is selected (LibreOffice fecopy.cxx SwFEShell::Copy -> CopySelToDoc: the selected boxes alone), and the rows they are in; null: the
     /// selection is text. Before the document's first change, and with a field in those rows whose text is drawn anew, the table is read whole.
     /// </summary>
-    private (DocxTableText Table, DocxTableEditor.SelectedCells Cells)? CopiedCells(int block, int offset, int endBlock, int endOffset)
+    private (DocxTableText Table, DocxTableEditor.SelectedCells Cells)? CopiedCells(int block, int offset, int endBlock, int endOffset, bool isCell)
     {
         lock (_readLock)
         {
@@ -489,14 +490,22 @@ public sealed partial class DocxWindowedDocument
             {
                 if (_live is { } live && RowsOfSelectionLocked(live, block, offset, (int)Math.Min(endOffset, TableRowsLocked(live, block).TextTotal - 1), keepsCodes: false, out DocxTableEditor.SelectedCells? cells) is { } read
                     && !DocxNoteFields.MayHold(read.Table.Xml))
-                    return cells is null ? null : (read.Table, cells);
+                    return cells is not null ? (read.Table, cells) : isCell ? (read.Table, DocxTableEditor.CellAt(read.Table, offset - read.TextStart)) : null;
                 DocxTableText table = DocxTableText.Read(WithShownFieldsLocked(block, CurrentBlockXmlLocked(block)));
-                return DocxTableEditor.CellsOf(table, offset, Math.Min(endOffset, table.Text.Length)) is { } whole ? (table, whole) : null;
+                return DocxTableEditor.CellsOf(table, offset, Math.Min(endOffset, table.Text.Length)) is { } whole ? (table, whole) : isCell ? (table, DocxTableEditor.CellAt(table, offset)) : null;
             }
-            catch (DocxEditRefusedException refused) when (refused.Reason != DocxEditRefusal.TwoTables) { return null; }      // not edited: copied as its paragraphs' plain text
+            catch (DocxEditRefusedException) { return null; }      // not edited, or places in two tables, which LibreOffice cannot select: copied as its paragraphs' plain text
             finally { _releasableFile?.Release(); }
         }
     }
+
+    /// <summary>
+    /// Whether the places in table <paramref name="block"/> select every cell of the innermost table: a cut then takes the table (LibreOffice swdtflvr.cxx SwTransferable::DeleteSelection:
+    /// HasWholeTabSelection, DeleteTable; run), as <see cref="DocxTableCommand.DeleteTable"/>.
+    /// </summary>
+    /// <param name="isCell">One cell is selected, as a cell.</param>
+    public bool IsWholeTable(int block, int offset, int endOffset, bool isCell = false) =>
+        CopiedCells(block, offset, block, endOffset, isCell) is var (_, cells) && cells.Range.Table is { RowsBefore: 0, RowsAfter: 0 } && DocxTableEditor.IsWholeTable(cells);
 
     /// <summary>
     /// A block to copy, its fields that are one character with the text the page shows for each, which may not be the saved result (a caption's number counted anew): LibreOffice copies the shown
@@ -526,7 +535,7 @@ public sealed partial class DocxWindowedDocument
     /// read the same way (batches of blocks, one lock and one file read each), each paragraph's own runs clipped at the range's
     /// ends; a block the editor does not model gives its paragraphs' plain text. Only the result is built.
     /// </summary>
-    public string SelectionHtml(int block, int offset, int endBlock, int endOffset, bool startsPastNested = false, bool? endsPastNested = null)
+    public string SelectionHtml(int block, int offset, int endBlock, int endOffset, bool startsPastNested = false, bool? endsPastNested = null, bool isCell = false)
     {
         const int BlocksPerRead = 64;
         if (block < 0) { block = 0; offset = 0; }
@@ -534,7 +543,7 @@ public sealed partial class DocxWindowedDocument
         string? title, subtitle;
         lock (_readLock) (title, subtitle) = (_styles.ParagraphStyleIdByName("Title"), _styles.ParagraphStyleIdByName("Subtitle"));
         var html = new DocxClipboardHtml(_styles.HeadingLevelOf, ListOfLocked, styleId => _styles.ResolveParagraphStyle(styleId).IsRightToLeft, title, subtitle, StyleCssLocked);
-        if (CopiedCells(block, offset, endBlock, endOffset) is var (copied, cells))
+        if (CopiedCells(block, offset, endBlock, endOffset, isCell) is var (copied, cells))
             lock (_readLock) { html.AddCells(copied, cells); return html.ToString(); }
         for (int first = block; ; first += BlocksPerRead)
         {
