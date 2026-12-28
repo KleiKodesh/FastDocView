@@ -8623,6 +8623,9 @@ From the block with an object that text goes round on, the blocks of its flow ar
 
 Checked: `playwright/besideCheck.mjs`: 32 documents (test-data/paged-float/beside) line by line beside LibreOffice 24.2.7, 21 the same, 11 with a named reason (beside-lines.json); on all of them and on
 test-data/paged-float: clicks, arrows, selections, copied text, find marks. `playwright/keptPagesCheck.mjs`, "beside objects, random edits": edits that make, move and remove objects, against the page drawn new.
+Of the 931 documents of layout-corpus.txt 14 begin a page elsewhere than without it (Chromium 147, one machine, both trees): 60316.docx (15 pages, now 1), tdf122607_leerzeile.odt and
+tdf135595_HFtableWrap_c12.docx (2, now 1) have LibreOffice's number now, tdf133437.rtf 7, not 24 (LibreOffice 3), TCI-TN65GP-DDRHDLL-partial.rtf 2, not 4 (1), testWORD_2006ml.doc 9, not 10 (7); no letter more is lost.
+One is further: Bug61268.doc 125, not 126 (138): a drawing we show as "[image]" stands beside the object before it, in LibreOffice the drawing itself is too wide for that and goes to the next page.
 Of 86 test files with such an object 65 have LibreOffice's number of pages as before, 5 came to it, 4 nearer, 12 as far as before, none further (Chromium 147).
 
 Named differences:
