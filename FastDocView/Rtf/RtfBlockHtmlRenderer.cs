@@ -149,6 +149,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         IncomingDropCap = null;
         _blockIndex = -1;
         _storyId = id;
+        _storyParagraphs = [];
         _pictureOrdinal = 0; _hasDrawnListTextBullet = false;
         _bodyFlow = new Flow();
         _flow = _bodyFlow;
@@ -176,13 +177,17 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             FlushRun();
             if (_flow.HasInline) EmitParagraph(_parser.Current, isSectionEnd: false);
             CloseOpenTables();
+            AppendStoryFrames(_bodyFlow.Output);
             return _bodyFlow.Output.ToString();
         }
-        finally { _storyId = 0; }
+        finally { _storyId = 0; _storyParagraphs = null; }
     }
 
     /// <summary>The story being rendered by <see cref="RenderStory"/> (0 = a body block): its pictures' ids name it.</summary>
     private int _storyId;
+
+    /// <summary>The paragraphs of that story, tables' left out: where each stands in its HTML.</summary>
+    private List<(int Start, int End, WordParagraphFormatting Formatting, bool HasText)>? _storyParagraphs;
 
     /// <summary>The picture id prefix of a header / footer story's pictures.</summary>
     public const string StoryPicturePrefix = "hf";
@@ -509,6 +514,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             html.Append(_flow.Inline);
         }
         html.Append("</").Append(tag).Append('>');
+        if (isTopLevel) _storyParagraphs?.Add((_flow.Output.Length, _flow.Output.Length + html.Length, formatting, System.Text.RegularExpressions.Regex.IsMatch(_flow.Inline.ToString(), "(^|>)[^<]")));
         if (isSectionEnd && isTopLevel) html.Append("<hr class=\"section-break\">");
         _flow.Inline.Clear();
         _flow.LineBoxes.Clear();
@@ -633,6 +639,42 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         return null;
     }
 
+    /// <summary>The paragraph's frame; distances to the text alone make none (rtfdocumentimpl.cxx RTFFrame::hasProperties).</summary>
+    private static WordParagraphFrame? FrameOf(in RtfGroupState state)
+    {
+        RtfFrameFlags across = state.Frame & RtfFrameFlags.AlignXMask, down = state.Frame & RtfFrameFlags.AlignYMask;
+        if (state.DropCapLines > 0 || state.FrameX == 0 && state.FrameY == 0 && state.FrameWidth == 0 && state.FrameHeight == 0
+            && (state.Frame & (RtfFrameFlags.AcrossMask | RtfFrameFlags.DownMask | RtfFrameFlags.WrapMask)) is 0 or RtfFrameFlags.AcrossText or RtfFrameFlags.DownMargin
+            && across is 0 or RtfFrameFlags.Left or RtfFrameFlags.HasX && down is 0 or RtfFrameFlags.InLine or RtfFrameFlags.HasY) return null;
+        return new()
+        {
+            Width = state.FrameWidth, Height = Math.Abs((int)state.FrameHeight), IsHeightExact = state.FrameHeight < 0,
+            X = across == RtfFrameFlags.HasX ? state.FrameX : null, Y = down == RtfFrameFlags.HasY ? state.FrameY : null,
+            AlignX = across switch { RtfFrameFlags.Left => "left", RtfFrameFlags.Center => "center", RtfFrameFlags.Right => "right", RtfFrameFlags.Inside => "inside", RtfFrameFlags.Outside => "outside", _ => null },
+            AlignY = down switch { RtfFrameFlags.Top => "top", RtfFrameFlags.Middle => "center", RtfFrameFlags.Bottom => "bottom", RtfFrameFlags.InsideDown => "inside", RtfFrameFlags.OutsideDown => "outside", RtfFrameFlags.InLine => "inline", _ => null },
+            OriginX = (state.Frame & RtfFrameFlags.AcrossMask) switch { RtfFrameFlags.AcrossMargin => "margin", RtfFrameFlags.AcrossPage => "page", _ => "text" },
+            OriginY = (state.Frame & RtfFrameFlags.DownMask) switch { RtfFrameFlags.DownPage => "page", RtfFrameFlags.DownText => "text", _ => "margin" },
+            Wrap = (state.Frame & RtfFrameFlags.WrapMask) switch { RtfFrameFlags.NotBeside => "notBeside", RtfFrameFlags.NoWrap => "none", RtfFrameFlags.Around => "around", RtfFrameFlags.Through => "through", RtfFrameFlags.Tight => "tight", _ => "auto" },
+            SpaceX = state.FrameHorizontalDistance, SpaceY = state.FrameVerticalDistance,
+        };
+    }
+
+    /// <summary>Puts a story's framed paragraphs in their frames: what opens and closes them is written into its HTML, the last frame first.</summary>
+    private void AppendStoryFrames(StringBuilder html)
+    {
+        List<(int Start, int End, WordParagraphFormatting? Formatting, bool HasText)> parts = [];      // no formatting: what stands between paragraphs, a table
+        int at = 0;
+        foreach ((int start, int end, WordParagraphFormatting formatting, bool hasText) in _storyParagraphs!)
+        {
+            if (start > at) parts.Add((at, start, null, true));
+            parts.Add((start, end, formatting, hasText));
+            at = end;
+        }
+        if (at < html.Length) parts.Add((at, html.Length, null, true));
+        foreach ((int first, int last, string open) in WordParagraphFrame.OfStory(parts.ConvertAll(part => (part.Formatting, part.HasText)), ColumnWidthPt, PageBox.TextTopPt, textGoesRound: false).Reverse())
+            html.Insert(parts[last].End, WordParagraphFrame.Close).Insert(parts[first].Start, open);
+    }
+
     private WordParagraphFormatting ParagraphFormatting(in RtfGroupState state)
     {
         bool rtl = state.Has(RtfStateFlags.RightToLeftParagraph);
@@ -668,6 +710,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             DropCapLines = state.DropCapLines,
             IsDropCapInMargin = state.Has(RtfStateFlags.DropCapInMargin),
             DropCapDistanceTwips = state.FrameHorizontalDistance,
+            Frame = FrameOf(state),
+            FrameTextDirection = (state.Frame & RtfFrameFlags.TextMask) switch { RtfFrameFlags.Down => "tbRl", RtfFrameFlags.Up => "btLr", RtfFrameFlags.DownTurned => "tbRlV", _ => null },
             IsAutoHyphenationSuppressed = state.Has(RtfStateFlags.NoAutoHyphenation),
         };
         formatting.IsHyphenated = _tables.IsAutoHyphenation && !formatting.IsAutoHyphenationSuppressed;

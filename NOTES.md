@@ -7859,3 +7859,70 @@ in each, 0.9 of 5.1 ms; with no object 0.04 of 4.3 ms (one machine, one run).
 Checks: `--whole-words` (samples, rules, 400 random edits, cost); paged-view/playwright/wholeWordsCheck.mjs (random paragraphs: no marked one has a word wider than its line).
 Marked too seldom: of 3,600 random paragraphs beside an object 3,308 had no mark, 2,499 of them rightly (a word wider than the line); of the other 809, 384 had their width taken too large, 275 held
 scaled text, 81 a list label, 69 framed letters. The random words are far longer than real ones: in the test files 3 of 385 had none.
+
+## Why more pages than Word (2026-12-28, measured; nothing changed)
+
+samples/dor-hamelaktim-shabbat.docx: 4,242 pages in the golden record, 2,973 in the file's app.xml. That number is no measure: Word's own page marks (`w:lastRenderedPageBreak`)
+stop at block 89,026 of 123,007, where Word had laid out when it saved. Real Word 16 lays out the whole document in **4,084 pages** (word-page-starts-probe.ps1), so we have 158 more, 3.9 %.
+Both sides there are Windows runners. Word's has Times New Roman, Arial, Calibri and SimSun of the document's fonts, not David, FrankRuehl, Guttman Rashi and HadasaNewLight; the golden runner
+installs Hebrew fonts, so part of these 158 can be fonts. Everything below has one font on all sides, Liberation Serif embedded in the file (make-page-count-slices.py).
+
+The whole document in one font: Word 4,340, ours 4,515 (+175). What it is made of, each measured by taking the cause away:
+
+| Cause | Pages | How measured | Word / LibreOffice |
+|---|---|---|---|
+| A framed paragraph in the header (`w:framePr`, the page number: 989 of 991 headers, 4,239 of the golden record's 4,242 pages) takes a line of its own; the body starts 13.8 pt lower | 86-87 | the frame taken out of the headers: 4,515 -> 4,429 (4,509 -> 4,422 with tabs) | both put the text beside it: body text begins at 45.75 pt in Word, 46.1 in LibreOffice 24.2.7, 59.4 with us |
+| Word squeezes the spaces of a justified line when one more word fits so | 59 in Word | Word on the document with no paragraph justified: 4,399 against 4,340 | 37 of 115 lines measured were wider than their paragraph, by up to 22.6 % of a space. Only from compatibility mode 15 (a slice of 3,000 paragraphs: 106 pages, 107 in mode 14). LibreOffice master has it: DomainMapper_Impl.cxx sets `JustifyLinesWithShrinking` from mode 15 on ("typesets the same text with less lines and pages"), portxt.cxx `SwTextPortion::Format_` shrinks to 75 % of a space |
+| Pages left nearly empty by footnotes | about 19 | 20 pages with a body under 300 px, in a part of the document with 209 of its 234 notes: 17 more than Word there. Slice 118686:1800: Word 61, LibreOffice 60, ours 77 | see below |
+| Right tabs in columns (the index: name, dots, page number) put the number on a line of its own | 6-7, **only in the demo** | the app's `layoutTabs` given to the demo: 4,515 -> 4,509; slice 60558:1150: 31 -> 27, as Word and LibreOffice | the app lays tabs out, the demo does not, and the golden record is made with the demo: its page starts are not the app's where tabs matter |
+| Left over | about 4 | 4,515 - 4,340 less the above | not looked for |
+
+Not a cause: page size, margins, line height (13.79 pt with us; 13.5 and 14.25 in Word, which rounds what it tells), lines a page once the frame is out.
+
+The footnotes: `footnoteFixpoint` (pagedLayout.ts) lays the page out at the full height, 1,019 px, and takes off the notes of every reference it finds there; many short paragraphs with a note each
+need 882 px of notes, so it tries 137. There one note is left, needing 37, so it tries 983, finds the 882 again, and a height tried before ends the search: the page stays 137 px high (block 1437
+of that slice; pages of 64 to 79 px after it, some without any note). The heights between the two are never tried.
+
+Ways to ask again: `scripts/make-page-count-slices.py <docx> <folder> first:count ...`; `node paged-view/playwright/pageLines.mjs <docx>...` (ours); `scripts/ask-word.sh scripts/word-page-count-probe.ps1
+--file <folder>/slices` (every line, for short documents) and `scripts/word-page-starts-probe.ps1` (page starts, long ones). Not checked: LibreOffice on the whole document (no result after 20 minutes),
+the other documents, the app itself on this one, what each cause makes of the 158 pages with the document's own fonts.
+
+## Framed paragraphs in headers and footers (2026-12-28; .docx, .doc, .rtf)
+
+A paragraph with `w:framePr` and no drop cap (a page number, mostly) took a line of its own, and every page's body began that much lower: 86-87 pages of the 4,515 above. Now it stands at its place.
+`WordParagraphFrame` holds what the frame says (.docx `DocxStyleCascade.FrameOf`; .doc `DocBinaryPropertyModifiers.ApplyParagraphSprms`; .rtf `RtfBlockHtmlRenderer.FrameOf`, from the parser's
+state) and `OfStory` tells for all three which paragraphs stand in one frame and what opens it. Nothing new in the Pages view: a header's floats and `placeStoryObjects` were there.
+
+| | Word 16 (scripts/make-frame-cases.py; word-frame-probe.ps1, word-frame-formats-probe.ps1) | LibreOffice, read | ours |
+|---|---|---|---|
+| Text beside it in a header | goes round it in compatibility mode 15 only; in modes 14, 12, 11, none, .doc and .rtf it keeps its whole width and runs under the frame | the same: txtfly.cxx `SwTextFly::InitAnchoredObjList`, `bWordCompatibility` (there: the paragraph it is anchored to alone) | as Word |
+| Height of the header | its paragraphs; a frame counts for nothing | the same: hffrm.cxx `SwHeadFootFrame::FormatSize` | the same, but for a frame that hangs lower than the text (below) |
+| A frame that is the story's last block | keeps its place, no empty line after it | - | as Word |
+| No width said | as wide as its text; the column with two paragraphs or more | the same: fly.cxx `lcl_CalcAutoWidth` | the same |
+| Paragraphs one after another | one frame when all their properties are the same | the same: DomainMapper_Impl.cxx `finishParagraph` | the same |
+| A place and an alignment on one axis | the place | OTHERWISE: the later one (DomainMapper.cxx `LN_CT_FramePr_x`, `_xAlign`) | the place: it is what the file says, so Word's |
+| No origin across the page's height | mode 15: the margin; older files: the text when no place is given, else the margin | OTHERWISE: the text, when no place or 0 is said (DomainMapper_Impl.cxx `MakeFrameProperties`); .doc as Word (ww8par6.cxx `WW8FlyPara::Read`) | data again, so Word's |
+| At the right of the page | beside the text, in the margin | .doc: the same (ww8par6.cxx `WW8SwFlyPara`); .docx: at the paper's edge | as Word |
+| `inside`, `outside` | change sides on every even page, mirrored margins or not | not checked | as Word where text does not go round the frame; else below |
+| Lines at its sides | hang out of it, its text at its place; text beside it 1.5 pt from the line | inside its width | as Word |
+| Text running down or up (`w:textDirection`, sprmPFrameTextFlow, \frmtxtbrl ...) | in a frame only | .docx: DomainMapper.cxx `LN_CT_PPrBase_textDirection`; .doc: not read (ww8par6.cxx, `PFrameTextFlow` without a function) | as Word in all three |
+| `inline`; a frame in a table cell | an ordinary paragraph (a frame in a table's first cell: Word moves the whole table there) | an ordinary paragraph: DomainMapper_Impl.cxx `CheckUnregisteredFrameConversion` | an ordinary paragraph |
+| A style's frame | counts; the paragraph's own values go over it | read so; 24.2.7 as run: at the left on a line of its own | as Word |
+
+Not as Word, told one by one in paged-view/playwright/frames-differ.json (42 of 208 .docx cases, 6 of 82 .doc and of .rtf; the others stand within 0.8 pt, the body too):
+- Mode 15, a frame centred or inside the line, or placed on the page over the text: CSS has text at one side of an object only, so it takes no room and long text runs under it.
+- A frame that hangs below the header's text: Word lets the body begin beside it, here the body begins under it. The same place when the frame is as wide as the column.
+- Mode 15, `inside` / `outside` with text beside: a float keeps the side of odd pages (the Pages view would have to change it per page).
+- Turned text without a height: Word makes the frame about 25 pt high, breaks its words and cuts them off; here it is as long as its text. Upward text needs Chromium 132 (`sideways-lr`, as in table cells).
+
+Text over text in real files (a search for its words and sprms found 234 test files with a frame's properties; 206 open; first 5 pages, in the demo page): 47 draw a frame in a header or footer, and
+text reaches it in two. testOuterShdw.docx: the frame holds a blank only, as in Word's print. forcepoint50-rows-1.doc: turned text in the right margin; on odd pages it stands at a right tab stop,
+which the demo page does not lay out, so its lines are twice as many and reach the table (in Word they stand at the frame's lower end); on even pages it is as in Word.
+Golden page starts (made without the page's tab layout) differ from the app where tabs matter.
+
+Cost: a story is drawn whole and once; finding its frames looks at each of its paragraphs once more. The .rtf index holds 12 bytes more for each different state (FormatVersion 37).
+Checks: `--frames` (the boxes, modes none, 12, 14, 15); paged-view/playwright/framesCheck.mjs (the places against Word's, and a page number that grows; `Pages view checks`, floats job): all .docx
+cases, and 15 of the files Word saved as .doc and .rtf (test-data/word-frames).
+Open: frames in the body (they stay ordinary paragraphs; beside them the next block must not be a formatting context of its own), tracked changes in a frame, tab stops in turned text (the app's
+tab layout was not checked with it).
+

@@ -278,6 +278,7 @@ public static class WordPictureHtml
     /// margins, border, fill and rotation. The caller renders the box's own paragraphs and then <see cref="CloseTextBox"/>.
     /// </summary>
     /// <param name="className">The box's class ("text-box"; drawn shapes add "word-shape": a positioned box their SVG fills).</param>
+    /// <param name="isFrame">A <see cref="WordParagraphFrame"/>: without a width it is as wide as its text, the column at most.</param>
     public static void OpenTextBox(StringBuilder html, WordPictureLayout layout, WordTextBoxStyle style, string className = "text-box")
     {
         var css = new StringBuilder("box-sizing:border-box;overflow-wrap:break-word;");

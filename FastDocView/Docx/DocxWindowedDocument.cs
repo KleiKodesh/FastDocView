@@ -1117,6 +1117,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         try
         {
             XElement[] blocks = root.Elements().ToArray();
+            renderer.FindStoryFrames(blocks);
             DocxDocumentParts.DocxListLabeller labeller = _parts.CreateListLabeller();     // a story's lists count within the story
             XNamespace w = DocxStyleCascade.W;
             XElement? ParagraphAt(int index) => index >= 0 && index < blocks.Length && blocks[index].Name == w + "p" ? blocks[index] : null;

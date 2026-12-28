@@ -302,9 +302,44 @@ public sealed class DocxBlockHtmlRenderer
         return _styles.ResolveParagraph((string?)pPr?.Element(W + "pStyle")?.Attribute(W + "val"), pPr, _tableStyleId, _tableConditions).BorderGroupKey;
     }
 
+    private Dictionary<XElement, string>? _storyFrames;    // a header's or footer's: the first paragraph of each frame, and what opens it
+    private readonly HashSet<XElement> _frameEnds = [];
+
+    /// <summary>
+    /// The frames of a header or footer that is about to be rendered: which paragraphs begin and end one. Those in content controls count (their text is the story's), those in
+    /// tables do not (LibreOffice DomainMapper_Impl.cxx CheckUnregisteredFrameConversion). A story is short and drawn whole; the body's blocks, drawn one by one, stay in the text.
+    /// </summary>
+    public void FindStoryFrames(IEnumerable<XElement> blocks)
+    {
+        _storyFrames = null;
+        _frameEnds.Clear();
+        List<XElement> drawn = [];
+        void Collect(IEnumerable<XElement> elements)
+        {
+            foreach (XElement element in elements)
+                if (element.Name == W + "sdt") Collect(element.Element(W + "sdtContent")?.Elements() ?? []);
+                else if (element.Name == W + "tbl" || element.Name == W + "p" && !HasDeletedParagraphMark(element)) drawn.Add(element);   // (that one is drawn in the next)
+        }
+        Collect(blocks);
+        foreach ((int first, int last, string open) in WordParagraphFrame.OfStory(drawn.ConvertAll(block => (block.Name == W + "p" ? StoryFormatting(block) : null, block.Descendants(W + "t").Any())),
+                                                                                  ColumnWidthPt, PageBox.TextTopPt, textGoesRound: _styles.Compatibility.CompatibilityMode >= 15))
+        {
+            (_storyFrames ??= [])[drawn[first]] = open;
+            _frameEnds.Add(drawn[last]);
+        }
+    }
+
+    private WordParagraphFormatting StoryFormatting(XElement paragraph)
+        => _styles.ResolveParagraph((string?)paragraph.Element(W + "pPr")?.Element(W + "pStyle")?.Attribute(W + "val"), paragraph.Element(W + "pPr"), null, default);
+
     private IEnumerable<RenderStep> RenderBlock(XElement block, StringBuilder html)
     {
-        if (block.Name == W + "p") yield return new(RenderParagraph(block, html));
+        if (block.Name == W + "p")
+        {
+            if (_storyFrames?.TryGetValue(block, out string? open) == true) html.Append(open);
+            yield return new(RenderParagraph(block, html));
+            if (_frameEnds.Contains(block)) html.Append(WordParagraphFrame.Close);
+        }
         else if (block.Name == W + "tbl") yield return new(RenderTable(block, html));
         else if (block.Name == W + "sdt")
         {

@@ -178,6 +178,11 @@ public sealed class WordParagraphFormatting
     /// on the text paragraph itself (its first <see cref="DropCapCharacterCount"/> characters).
     /// </summary>
     public int DropCapLines;
+    /// <summary>The frame the paragraph stands in, null when it is in the text (a drop cap is told above).</summary>
+    public Html.WordParagraphFrame? Frame;
+
+    /// <summary>How the text of the paragraph's frame runs, a w:textDirection name (tbRl, btLr ...); without a frame it says nothing (Word, v-no-frame of scripts/make-frame-cases.py).</summary>
+    public string? FrameTextDirection;
     /// <summary>The initial sits in the margin, not in the text (.docx dropCap="margin", .doc fdct 2, RTF \dropcapt2).</summary>
     public bool IsDropCapInMargin;
     /// <summary>The gap between the initial and the text, twips (.docx hSpace, .doc sprmPDxaFromText, ODT style:distance).</summary>

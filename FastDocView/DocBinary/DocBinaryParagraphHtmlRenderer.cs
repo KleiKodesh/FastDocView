@@ -1219,14 +1219,37 @@ public sealed class DocBinaryParagraphHtmlRenderer
         var html = new StringBuilder(256);
         DocBinaryFieldReader? outer = _fields;
         _fields = NewFieldReader(cpStart, restore: false);
-        try { AppendStoryText(html, (cpStart, cpEnd)); }
+        try { AppendStoryText(html, (cpStart, cpEnd), hasFrames: true); }
         finally { _fields = outer; }
         return html.ToString();
     }
 
-    private void AppendStoryText(StringBuilder html, (int start, int end) range)
+    /// <param name="hasFrames">A header or footer: its framed paragraphs stand in their frames.</param>
+    private void AppendStoryText(StringBuilder html, (int start, int end) range, bool hasFrames = false)
     {
         string text = _pieces.ReadText(range.start, range.end);
+        Dictionary<int, string>? frames = null;                    // by a frame's first paragraph, what opens it
+        HashSet<int> frameEnds = [];
+        if (hasFrames)
+        {
+            List<(int Start, WordParagraphFormatting? Formatting, bool HasText)> paragraphs = [];
+            for (int i = 0, from = 0; i < text.Length; i++)
+            {
+                if (text[i] is not ('\r' or CellOrRowMark) && i != text.Length - 1) continue;
+                (int start, int end) = (range.start + from, range.start + i + 1);
+                WordParagraphFormatting? formatting = ReadTableInfo(start, end).IsInTable ? null : ResolveParagraph(start, end).formatting;
+                // sprmPWr or sprmPPc makes a frame (ww8par.hxx ApoTestResults::HasFrame), and one that says nothing else is none (ww8par6.cxx WW8FlyPara::IsEmpty)
+                if (formatting is { Frame: { Wrap: null, OriginY: null } or { Wrap: null or "auto" or "around", OriginX: "text", OriginY: null or "margin", X: null, AlignX: null or "left", Y: null, AlignY: null, Width: 0, Height: 0, SpaceX: 0, SpaceY: 0 } }
+                    or { DropCapLines: > 0 }) formatting.Frame = null;
+                paragraphs.Add((start, formatting, i > from));
+                from = i + 1;
+            }
+            foreach ((int first, int last, string open) in WordParagraphFrame.OfStory(paragraphs.ConvertAll(paragraph => (paragraph.Formatting, paragraph.HasText)), ColumnWidthPt, PageBox.TextTopPt, textGoesRound: false))
+            {
+                (frames ??= [])[paragraphs[first].Start] = open;
+                frameEnds.Add(paragraphs[last].Start);
+            }
+        }
         int paragraphStart = range.start;
         (int start, int end)? above = null;
         int? rowStart = null;                     // a table row of the story: its paragraphs up to the row-end mark, drawn as the body draws rows
@@ -1244,17 +1267,19 @@ public sealed class DocBinaryParagraphHtmlRenderer
                 }
                 else
                 {
-                    if (rowStart is { } open) { html.Append(RenderRow(open, paragraphStart)); rowStart = null; }
+                    if (rowStart is { } openRow) { html.Append(RenderRow(openRow, paragraphStart)); rowStart = null; }
                     int next = i + 1 < text.Length ? text.IndexOf('\r', i + 1) : -1;     // a cell's mark in between: a table row's paragraph
                     (int start, int end)? below = i + 1 < text.Length ? (end, next < 0 ? range.end : range.start + next + 1) : null;
                     if (below is { } following && (text.IndexOf(CellOrRowMark, i + 1, following.end - following.start) >= 0 || ReadTableInfo(following.start, following.end).IsInTable)) below = null;
+                    if (frames?.TryGetValue(paragraphStart, out string? open) == true) html.Append(open);
                     AppendParagraph(html, paragraphStart, end, above, below, null);
+                    if (frameEnds.Contains(paragraphStart)) html.Append(WordParagraphFrame.Close);
                     above = (paragraphStart, end);
                 }
             }
             paragraphStart = end;
         }
-        if (rowStart is { } last) html.Append(RenderRow(last, range.end));
+        if (rowStart is { } lastRow) html.Append(RenderRow(lastRow, range.end));
     }
 
     /// <summary>The Data stream's pictures (inline 0x01 pictures); none for a document without a Data stream.</summary>
