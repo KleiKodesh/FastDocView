@@ -273,9 +273,10 @@ public sealed partial class OdtBlockHtmlRenderer
             hasLabel = true;
         }
         _dropCapTarget = html;
-        _dropCapInsertAt = html.Length;                       // the initial goes here, before any span the paragraph opens
+        int contentStart = _dropCapInsertAt = html.Length;                       // the initial goes here, before any span the paragraph opens
         RenderInline(paragraph, html, styleName, formatting.RunFormatting, formatting.RunFormatting, hasLabel);
         FinishDropCap();                                      // a paragraph shorter than the drop cap: what there is
+        if (WordLastLineHtml.EndsWithBreak(html, contentStart, out _)) html.Append(WordLastLineHtml.Apart(""));      // the line after it: the paragraph's own height
         _dropCapRemaining = outerDropCap;
         _dropCapFormat = outerDropCapFormat;
         (_dropCapTarget, _dropCapInsertAt, _dropCapCaptured) = outerDropCapCapture;
@@ -976,7 +977,7 @@ public sealed partial class OdtBlockHtmlRenderer
         var box = new StringBuilder();
         WordPictureHtml.OpenTextBox(box, layout,
                                     new WordTextBoxStyle(Padding(frame, "left"), Padding(frame, "top"), Padding(frame, "right"), Padding(frame, "bottom"),
-                                                         borderColor, borderWidth, borderDash, FillCss(frame, isTextBox: true), 0, null, grows),
+                                                         borderColor, borderWidth, borderDash, FillCss(frame, isTextBox: true), 0, null, grows, GrowsInWidth: minWidth is not null),
                                     // a frame that goes on on the next page (a floating table's): the paged view cuts it, no other, and none that stands at the foot of the text
                                     // (LibreOffice fly.cxx SwFlyFrame::IsFlySplitAllowed; nor one in columns: pagedFlow.ts)
                                     (string?)frame.Attribute(LibreOfficeNs + "may-break-between-pages") is "true"

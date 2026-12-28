@@ -12,9 +12,22 @@ public static partial class DocxFidelityTest
         string justified = "<w:p><w:pPr><w:jc w:val=\"both\"/><w:ind w:firstLine=\"360\"/></w:pPr><w:r><w:t>one</w:t><w:br/><w:t>two</w:t></w:r></w:p>";
         string stretched = RenderAll("compat-justify", justified)[0];
         string plain = RenderAll("compat-justify-off", justified, settings: "<w:compat><w:doNotExpandShiftReturn/></w:compat>")[0];
-        TestReport.Check(stretched.Contains("<span class=\"justified-lines\" style=\"display:block;text-align-last:justify\">one</span><span class=\"after-justified-lines\" style=\"display:block;text-indent:0\">two</span>"),
+        TestReport.Check(stretched.Contains("<span class=\"justified-lines\" style=\"display:block;text-align-last:justify\">one<br></span><span class=\"after-justified-lines\" style=\"display:block;text-indent:0\">two</span>"),
                          "justified paragraph: the line before a manual break is stretched, the last line is not");
         TestReport.Check(!plain.Contains("justified-lines") && plain.Contains("one<br>two"), "doNotExpandShiftReturn: a plain break");
+
+        string ending = RenderAll("compat-justify-end", justified.Replace("<w:t>two</w:t>", ""))[0];
+        TestReport.Check(ending.Contains("text-align-last:justify\">one<br></span><span class=\"after-justified-lines\" style=\"display:block;text-indent:0\"><br class=\"last-line\"></span></p>"), "justified paragraph that ends with a manual break: the empty line stands in the box after it");
+
+        // a paragraph that ends with a manual break has an empty line after it, as high as its mark (WordLastLineHtml), in the break's run where that is as high
+        string last = RenderAll("compat-last-line", "<w:p><w:r><w:t>one</w:t><w:br/></w:r></w:p>" + "<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>one</w:t><w:br/></w:r></w:p>"
+            + "<w:p><w:pPr><w:rPr><w:sz w:val=\"60\"/></w:rPr></w:pPr><w:r><w:t>one</w:t><w:br/></w:r></w:p>" + "<w:p><w:r><w:t>one</w:t><w:br/></w:r><w:r><w:t>two</w:t></w:r></w:p>"
+            + "<w:p><w:r><w:t>one</w:t><w:br/></w:r><w:del w:id=\"1\" w:author=\"a\"><w:r><w:delText>gone</w:delText></w:r></w:del></w:p>")
+            .Aggregate((one, two) => one + "\n" + two);
+        string[] lines = last.Split('\n');
+        TestReport.Check(lines[0].Contains("one<br><br class=\"last-line\"></p>") && lines[1].Contains("one<br><br class=\"last-line\"></span></p>"), "a manual break that ends the paragraph: an empty line in its run (" + lines[1] + ")");
+        TestReport.Check(System.Text.RegularExpressions.Regex.IsMatch(lines[2], "<br></span><span class=\"mark-line\" style=\"line-height:[^\"]*font-size:30pt;\"><br class=\"last-line\"></span></p>"), "the empty line of a mark of another size: outside the run, as high as the mark (" + lines[2] + ")");
+        TestReport.Check(!lines[3].Contains("last-line") && lines[4].Contains("last-line"), "text after the break: no line more; deleted text after it is none");
 
         // 3. autospacing: 280 twips (14pt), 100 (5pt) with doNotUseHTMLParagraphAutoSpacing; none before the document's first paragraph
         string auto = "<w:p><w:pPr><w:spacing w:before=\"0\" w:beforeAutospacing=\"1\" w:after=\"0\" w:afterAutospacing=\"1\"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>";

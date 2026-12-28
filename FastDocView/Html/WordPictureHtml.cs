@@ -19,10 +19,10 @@ public enum WordPictureWrap : byte
 /// <summary>Where a floating picture sits across the column - physical sides, as DrawingML wp:align and ODF style:horizontal-pos.</summary>
 public enum WordPictureSide : byte { Left, Center, Right }
 
-/// <summary>A text box's own look: inner margins (points), border / fill as CSS colours (null = none), rotation, writing-mode CSS (null = horizontal), auto-grow height.</summary>
+/// <summary>A text box's own look: inner margins (points), border / fill as CSS colours (null = none), rotation, writing-mode CSS (null = horizontal), auto-grow height and width.</summary>
 public readonly record struct WordTextBoxStyle(double LeftInsetPt, double TopInsetPt, double RightInsetPt, double BottomInsetPt,
                                                string? BorderColor, double BorderWidthPt, bool BorderDash, string? FillColor,
-                                               double RotationDegrees, string? WritingMode, bool GrowsWithText);
+                                               double RotationDegrees, string? WritingMode, bool GrowsWithText, bool GrowsInWidth = false);
 
 /// <summary>
 /// Which sides of a <see cref="WordPictureWrap.Square"/> object the text may use: both (.docx wrapText bothSides / largest, VML
@@ -283,7 +283,8 @@ public static class WordPictureHtml
     {
         var css = new StringBuilder("box-sizing:border-box;overflow-wrap:break-word;");
         if (layout.Wrap == WordPictureWrap.Inline) css.Append("display:inline-block;vertical-align:bottom;");
-        if (layout.WidthPt > 0) css.Append("width:").Append(Points(layout.WidthPt)).Append("pt;");
+        // (as wide as its text, at most the width it stands in: LibreOffice fly.cxx SwFlyFrame::Format, lcl_CalcAutoWidth)
+        if (layout.WidthPt > 0) css.Append(style.GrowsInWidth ? "width:fit-content;max-width:100%;min-width:" : "width:").Append(Points(layout.WidthPt)).Append("pt;");
         if (layout.HeightPt > 0) css.Append(style.GrowsWithText ? "min-height:" : "height:").Append(Points(layout.HeightPt)).Append("pt;");
         if (!style.GrowsWithText && layout.HeightPt > 0) css.Append("overflow:hidden;");
         AppendPlacement(css, layout);

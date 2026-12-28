@@ -82,6 +82,20 @@ internal sealed class WordParagraphLineBoxes
         if (styleAt >= 0 && !hasOwnLineHeight) { _trailingSpaceStyles.Add(styleAt); _spaceStyles.Add(styleAt); }
     }
 
+    /// <summary>
+    /// The paragraph's html, written up to here, ends with a manual break: writes the empty line after it (<see cref="WordLastLineHtml"/>), a run of its own in the
+    /// paragraph mark's formatting.
+    /// </summary>
+    public void NoteLastLine(StringBuilder html, WordRunFormatting mark, WordRunFormatting paragraphRun)
+    {
+        int at = html.Length + WordLastLineHtml.ApartOpen.Length;
+        html.Append(WordLastLineHtml.Apart(WordLastLineHtml.MarkCss(mark, paragraphRun)));
+        double faceEm = WordParagraphFormatting.SingleLineHeightEmOf(mark.EffectiveFontName);
+        bool hasStyle = html[at] == ' ';
+        _trailingSpaceStyles.Clear();
+        _runs.Add((hasStyle ? at + " style=\"".Length : at, hasStyle ? -1 : -2, faceEm, PointsOf(mark), mark.EffectiveFontName));
+    }
+
     /// <summary>Forgets what was noted (a paragraph's runs moved elsewhere, e.g. into a drop-cap span).</summary>
     public void Clear()
     {

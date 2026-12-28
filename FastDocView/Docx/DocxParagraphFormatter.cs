@@ -187,6 +187,8 @@ public readonly record struct DocxEditOutcome(bool Changed, int UnformattedRuns 
     public bool HasNoMatchLeft { get; init; }
     /// <summary>Replace: matches left as they were, in content controls whose text is not the user's to change (locked, bound to data, a prompt, a list).</summary>
     public int LeftOutMatches { get; init; }
+    /// <summary>Replace All: where the places it was given (<see cref="DocxParagraphReplacePlain.Keep"/>) are now, one inside a match after its new text.</summary>
+    public int[]? Kept { get; init; }
     /// <summary>The most [first, last] pairs <see cref="ChangedBlocks"/> carries.</summary>
     public const int MaxChangedBlockRanges = 4096;
 }

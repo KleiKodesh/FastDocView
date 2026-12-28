@@ -478,6 +478,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         var html = new StringBuilder(_flow.Inline.Length + 64);
         int tagStart = html.Length;
         AppendParagraphTag(html, tag, formatting, _flow.IsTextBox, isTopLevel ? PaginationAttributes(state) : null);
+        if (WordLastLineHtml.EndsWithBreak(_flow.Inline, 0, out _))
+            _flow.LineBoxes.NoteLastLine(_flow.Inline, RunFormatting(state, state.Has(RtfStateFlags.RightToLeftParagraph)), _documentRun);
         // auto line spacing: a multiple of the largest single line of the text's faces (the paragraph's own when it has none)
         // (each run its own line when they differ: WordParagraphLineBoxes)
         double lineEm = _flow.LineBoxes.ApplyRuns(_flow.Inline, formatting, _documentRun);   // runs are written against the document run
@@ -740,6 +742,10 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         // without columns (LibreOffice rtfdispatchsymbol.cxx:520-540 sends a page break then)
         else if (word == RtfWord.Column) target.Append("<span class=\"column-break\"></span>");
         else if (word == RtfWord.Line)
+        {
+            // a line that holds nothing but its break has the break's height (LibreOffice porlay.cxx SwLineLayout::CalcLine: a break counts where nothing else does)
+            WordParagraphLineBoxes? lines = target == _flow.Inline && WordLastLineHtml.IsAtLineStart(target, 0) ? _flow.LineBoxes : null;
+            int start = target.Length;
             target.Append((state.Flags & RtfStateFlags.LineBreakClearMask) switch
             {
                 RtfStateFlags.LineBreakClearLeft => "<br style=\"clear:left\">",
@@ -747,6 +753,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                 RtfStateFlags.LineBreakClearMask => "<br style=\"clear:both\">",
                 _ => "<br>",
             });
+            lines?.Note(RunFormatting(state, isComplex: false), -1, start, target.Length, hasOwnLineHeight: false);
+        }
         _flow.HasInline = true;
     }
 

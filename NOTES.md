@@ -1360,6 +1360,16 @@ writerfilter/dmapper and Word 16 (COM / PDF export of synthetic files). Regressi
   its pPr) work across blocks; inside cells / text boxes the siblings are used.
 - **Tabs**: stops merge across layers ("clear" removes); the paragraph writes them as `data-tabs` and a ptab as
   `data-ptab`; the page's tab pass lays them out (see "Tab layout" below).
+- **A justified paragraph's manual breaks**: its lines up to the last one stand in a block of their own (`justified-lines`, stretched), the rest in
+  `after-justified-lines`. The last break is a `<br>` at the first block's end, as every other: a reader of the page counts the paragraph's text by it (the app's
+  editor: without it the page's text was one letter short of the file's, and no key typed in such a paragraph was taken). With nothing after the break the second
+  block holds the empty last line (next point).
+- **The empty line after a manual break that ends a paragraph** (`Html/WordLastLineHtml.cs`; .docx, .doc, .rtf, .odt): the text has a line after the break, and
+  the caret stands in it (LibreOffice: frmform.cxx `SwTextFrame::Format_`, itrform2.cxx CH_BREAK). It is a filler `<br class="last-line">`, no character of the
+  text. Its height is the paragraph mark's (LibreOffice porlay.cxx `SwLineLayout::CalcLine`, itratr.cxx `SwAttrIter::SeekToEnd`; the flag is set for .docx, .rtf and
+  .doc; .odt: the paragraph's own look). It stands in the break's run when the mark's line is as high, so letters typed there take that run's look as in the file; else in a
+  span `mark-line` of its own. The span is needed: in Chromium a `<br>`'s own line-height does nothing in standards mode (159 and 131, measured).
+  Not drawn: after a break followed only by a floating shape or a blank (a line of blanks is as the drawing makes it), and in DrawingML shape text.
 - **Compatibility** (settings.xml w:compat, `DocxCompatibilitySettings`, read like LibreOffice SettingsTable):
   compatibilityMode (highest valid, absent = 12), doNotExpandShiftReturn (default: lines ending in a manual break
   of a justified paragraph are stretched), autospacing (280 / 100 twips + LibreOffice's first / last / same-list
@@ -3897,8 +3907,8 @@ page placeholders that show the saved text in the flow view ("Headers, footers a
 
 ## Tab layout (2026-11-17)
 
-Tabs are laid out in the page, per paragraph, after its block renders (app: `features/fast-doc-view/fastDocViewTabs.ts`,
-the `v-fast-doc-view-tabs` directive on the block and note bodies). The library only writes data, so the windowed model
+Tabs are laid out in the page, per paragraph, after its block renders (`paged-view/src/tabs.ts` `placeTabs`, for the Read view too; the app runs it:
+`features/fast-doc-view/fastDocViewTabs.ts`, the `v-fast-doc-view-tabs` directive on the block and note bodies). The library only writes data, so the windowed model
 holds: no whole-document layout, the HTML of a block is the same as before plus one attribute.
 
 - `WordParagraphFormatting.TabStopsAttribute`: `data-tabs="D S F R;pos a l;..."` (pt) - default interval (.docx
@@ -3916,10 +3926,24 @@ holds: no whole-document layout, the HTML of a block is the same as before plus 
   sets each width as end padding. Stop choice and widths follow txttab.cxx NewTabPortion / PreFormat / PostFormat (see
   SUPPORTED-FEATURES note 6). Widths are pt in the paragraph's own coordinates: a zoom needs no new pass; a width change
   re-runs it in the next frame (ResizeObserver; inside the callback a row height change would be an observer loop).
+- Turned text (2026-12-28; a cell, frame or text box with a turned writing-mode): the same rules along the line, as txttab.cxx NewTabPortion does after `SwitchHorizontalToVertical`; boxes are read
+  along and across the line (`flowOf`, `boxOf`). Before, they were read as level ones: a right stop's tab was nearly as wide as nothing. Leaders, underlines and bar stops use the line's sides too.
+  Not covered: text turned by a CSS transform (a rotated box), and a paragraph's left and right borders in turned text, written as the page's left and right (`WordParagraphFormatting`).
+- Two faults in level text found by the same check: a bar stop's line was taken for text, so a right, centre or decimal stop in its paragraph missed its place; under a zoom a paragraph's
+  border and its space were not scaled (at 150 % the text after a tab was up to 5 pt off).
+- Check: `paged-view/playwright/tabsCheck.mjs` (page-checks.yml): 15 paragraphs, both directions, two zooms: each stop holds its text, and the three turned modes give what level text gives.
 - Verified: test-data/tab-stops/tab-stops-v2 (.docx generated, .doc / .rtf by Word, .odt by LibreOffice), the text after
   every tab within 2 pt of Word's PDF (.docx / .doc / .rtf) and LibreOffice's (.odt): `vue-demo/playwright/tabStopsCheck.mjs`.
 - Cost (87 MB .docx sample, 81 of 99 rendered paragraphs carry tabs): about 0.2 ms per tabbed paragraph (one extra layout
   of those paragraphs), measured over all rendered blocks at once 2-18 ms; .doc sample 1 ms.
+- Speed (2026-12-28, Linux, Chromium). Rounds = about half the lines that a tab moved text on, each a layout of the paragraph. For every right, centre or decimal tab the
+  whole paragraph was walked for the decimal point; now only for a decimal stop, from its tab to the next (`decimalRange`). One paragraph of n tabs, right stops: 400 tabs 351 -> 100 ms, 1,600 tabs
+  26.4 -> 1.5 s; left stops as before (1.5 s for 1,600). Real documents (the corpus, 2,923 of them with tabs, 4,782 paragraphs): 4,216 take one round, 490 two, 47 three, 29 four to
+  fourteen; the slowest paragraph 3.6 -> 3.2 ms. Above 16 ms only three big tables (45 KB to 2.5 MB of HTML, 17-37 ms, 1-3 rounds): not the rounds, their size. The same place for every tab
+  and line, before and after: the corpus at three widths (22,362 tabs) and 6,000 random blocks (77,101 tabs; rtl, all alignments, w:ptab, text boxes, notes, fields).
+- Not built, since no real document needs it: lines placed once, as LibreOffice does (txttab.cxx `SwTabPortion::PreFormat` / `PostFormat`, as the line is formed). The browser breaks our lines, so it would be
+  today's rounds on a hidden copy of about eight lines at a time, their widths kept, the next piece from the first line that is not final, all widths written at once; a paragraph of up to eight lines
+  its own piece; beside a float, whose line widths a copy does not see, the whole paragraph as today.
 ### Picture effects follow-up: soft edges, duotone clipping, perspective cameras (2026-11-17)
 
 - Fixture effects-3d-v1.docx (make_3d.py; Word's PDF effects-3d-v1.pdf): soft edges 5 / 10 / 20 pt and 10 pt on a half-size
@@ -5846,6 +5870,34 @@ The line's box is read halfway between its letters and the next line's (`PagedMe
 pages with notes are laid out twice at most (51 layouts, were 185, up to 7 a page). Word's PDFs of paged-notes: the lines of each note on each page are Word's. The seven `lines-*-v1.docx` are LibreOffice's answers
 (make-note-line-fixtures.py). hon-yosef.doc 172 pages without the document's fonts (was 174). `notePagesCheck.mjs`. Not checked: real Word on `lines-3` (a mark's line that stays without its note).
 
+## Every page takes something (2026-12-28)
+
+A page whose notes left the text no line, or whose separator filled the page, took nothing: the same page began again without end (31 of 100 random documents, `noteLinesCheck.mjs`; tdf143793_noBodyWrapping.odt
+ended by luck). There is no counter: `footnoteFixpoint` (`firstLine`) gives the page the first line of its text whatever the notes from the page before take, and else a line of its first note.
+
+- A page's first note that comes from the page before has no orphans or keep (LibreOffice widorp.cxx `WidowsAndOrphans`, bResetFlags); a line of it higher than its room is cut through (ours; LibreOffice leaves it out).
+- The separator takes at most half the page (ours).
+- The text above a line that goes on with its note went too (widow control, a row that may not split), and the page was empty: then that line stays.
+- In columns of one height, a line with a note in a later column went on when the columns before it did not fit above the whole note (forcepoint-swfootnoteframe-1.rtf: two pages of 168 and 148 px without a note):
+  the columns keep their height and the note is cut (`columnsBottom`). 5 pages, LibreOffice 5.
+- The line kept with a note's line ("keeps its next line", below) was read half a pixel short and went on.
+- A page may still be more than two thirds empty where a line and its note go on: no line of the note fits, a note already waits, or widow control moves the line. LibreOffice does the same (five .fodt, page for page).
+- Not repaired: a text line with a picture higher than the body the notes leave is cut at the page's foot (Chromium 131; in columns 147 too).
+
+Real Word, asked where page 2 begins (`scripts/word-note-pages-probe.ps1`, compatibility mode 12): lines-1, -2, -4 and c as LibreOffice and we. Different, and we follow LibreOffice: lines-3 P004 (P006), lines-5 P004 (P005),
+lines-6 P003 (P007), lines-7 P004 (P005), e P003 (P004), m1 P013 (P012). Which page holds which part of a note Word's API does not say (`Information` gives a whole note its mark's page).
+
+## A page after one that begins at a whole row under repeated header rows (2026-12-28)
+
+The probe that finds how far down its table a page begins copied the rows the pass had hidden, so the page after stood too high by them and showed them again (forcepoint-xstor-1.odt: 792 letters twice). It lays the table out
+with all its rows (`PagedMeasurer.probeBlock`).
+
+## An .odt text box as wide as its text (2026-12-28)
+
+`fo:min-width` was the box's width: tdf135035.odt, 0.041 cm, a letter a line, and 26 of 75 letters below the page. LibreOffice (fly.cxx `SwFlyFrame::Format`, `lcl_CalcAutoWidth`) takes the widest paragraph, at least the
+minimum, at most the width it stands in: `width:fit-content` with both limits. Difference: with more than one paragraph LibreOffice takes the whole width in documents from Word (FRAME_AUTOWIDTH_WITH_MORE_PARA); we do not.
+A box higher than its page that may not split is cut at the page's foot, its text below on no page: LibreOffice does so too (flylay.cxx `CheckClip`; 40 lines in a 360 pt page: 29 shown).
+
 ## A cut note's reference line that orphan control would move keeps its next line (2026-12-05, PAGED_LAYOUT_VERSION 20)
 
 - Word's PDFs of test-data/paged-notes/fill-on-{a,b,c}-v1.docx (one-line paragraphs, word-pdf.yml): with a note cut or
@@ -6703,7 +6755,7 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   start (`markBreaksWithoutText`), else it was named by a later line, or by the break itself.
 - A note's reference is a page's only when it stands on it: its line's bottom is read from the next line's text, which stands lower beside a picture.
 - An empty page has no entry of its own in a pass, so the notes are kept by the page's place in the list, not by its column: a note on the page after
-  an empty one was on no page. A justified paragraph's line break is no `<br>` (`DocxBlockHtmlRenderer` after-justified-lines): it counts as one here.
+  an empty one was on no page. A justified paragraph's last line break ends the box `justified-lines` (`DocxBlockHtmlRenderer`), as a `<br>` in it.
 - A break stands beside its run's span on the page, never inside it (`liftBreak`): Chromium 131 breaks before the line the outermost inline
   element begins on, or nowhere, when the break is inside one, which is where every .docx run puts it; 159 breaks at the break either way. In
   131 `breakEndCheck.mjs` was wrong on 13 of 16 .docx files (run locally, as the counts below); the runners use 131 (Playwright 1.49.1), readers whatever WebView2 has updated to
@@ -7692,7 +7744,7 @@ undo step, one journal record of places and new texts. Changes at known places (
 | A numbered note's mark | - | one character of the text; ndtxt.cxx `SwTextNode::ReplaceText` deletes the note with the replaced text | the same; one undo brings mark and note back |
 | A field that is one character here (a number, a date, a reference, a contents list) | - | `lcl_CleanStr`: one character, 0x7F | one character no letter matches (`FieldMark`): `.*` takes it, `ab` does not match over it, the replace takes the field, undo brings it back |
 | Look of the new text | - | each character keeps what stood at its place (`SwTextNode::ReplaceText`) | the first replaced character's look: OPEN, a commit of its own |
-| After an edit | findModel.ts `research`: all again, 100 ms later | - | only the changed paragraphs; an expression across paragraphs: all again |
+| After an edit | findModel.ts `research`: all again, 100 ms later | - | only the changed paragraphs; an expression with a line end: all again, as VS Code, in steps that give way to whatever else is asked |
 | Where it runs, and for how long | findModel.ts `research` -> textModel.ts `findMatches`, Replace All `_largeReplaceAll`: on the window's own thread, no worker, no time limit | the main thread; ICU's limit is set for each call that looks for the next match, 23,000 of its steps (textsearch.cxx `RESrchPrepare`, `setTimeLimit`), then: no match, not told | the service, no limit on a match or a search (user, 2026-12-26), as VS Code; there an expression that never ends holds the window for good, here it is stopped (below). A slow one that ends gives its result. Typing and drawing of paragraphs not yet read wait for a Replace All, as in VS Code: 3,075,000 matches took 19.2 s on a cloud machine, a book's some tenths of a second. What the page searches itself has no limit for a match, as VS Code: JavaScript cannot be stopped inside one |
 | What makes a search with an expression fast | V8 makes machine code of the expression | ICU reads it step by step | .NET reads it step by step too (the service is compiled ahead, so it makes no code at run time). So what every match must hold is looked for first (`DocxScriptExpression.Landmark`), when it is not at the expression's start: a line without it is passed over, and a match is tried only at the places from which it can be reached. `([\u05D0-\u05EA]*)word([\u05D0-\u05EA]*)` on the sample book's 15.75 million characters, one thread, on one loaded machine: 4,501 ms before, 192 ms after; `(\w+)word` 5,257 and 135. An expression without such a text (`\w+`) is as before. The matches are the same: random expressions with and without it (DocxExpressionFindTest `RunLandmarkCheck`) |
 
@@ -7702,7 +7754,7 @@ at a time (`Searcher.NextHere`), and a match that begins there is looked for for
 place the looks cut short, together less than twice the last (measured: 5.2 s for a match of 2.2 s in a line looked at twice, once to find it and once in the look cut short); V8 and ICU look once.
 Who asked does not wait for a look's end: the search runs on other threads, over bytes copied out of the document, and is left behind (`WaitFor`, `HeldFind.Stop`). What is left
 behind ends at the next place of the line; when one place takes for ever, at the end of its look, so it works on for about as long as the match took so far, 2 s at least, and holds its
-batch's bytes (about 0.75 MB) until then, also when the document is closed meanwhile. Long looks are taken one at a time in a search (`_longLooks`): one thread at most is left at one, others leave within
+batch's bytes (about 0.75 MB) until then, also when the document is closed meanwhile (not the document). Long looks are taken one at a time in a search (`_longLooks`): one thread at most is left at one, others leave within
 their first 2 s. Each search has its own: several stopped one after the other can be left behind together.
 A thread left behind holds only what nobody else can get before it ends. A Replace All that fails leaves its threads behind the same way.
 A Replace All is stopped with nothing changed (`DocxParagraphReplacePlain.Stop`, within milliseconds).
@@ -7710,7 +7762,7 @@ A find is asked for in steps, and a step never waits for a match: it ends when e
 document (looked at every 20 ms). It answers with the matches up to the block it was at. The search it leaves goes on by itself (`HeldFind`), and the next step takes it up where it stands. So
 whoever types or scrolls meanwhile waits for neither step nor match (in VS Code he waits for the match), and the match is found however often the document is asked for something else, also when
 two windows look for something slow at once: each has a search of its own (`finder`). It is stopped when its finder asks for something else or from elsewhere, or the text is another one, which is seen at
-the next step, when the document is closed, and 2 s after the last step (the find bar closed). Up to there it holds its batch, as above.
+the next step, by an edit, when the document is closed, and 2 s after the last step (the find bar closed). Up to there it holds its batch, as above.
 What was stopped works on below the normal priority (`DocxSearchThreads.LowOnceStopped`), so what is left behind gives way to the rest; Windows only, .NET sets no priority on Linux.
 Searches have threads of their own (`DocxSearchThreads`): on the pool, 8 slow paragraphs at once on 4 processors kept everything else there waiting for up to a second.
 A thread that reads paragraphs keeps its characters in an object of its own (`SearchWorker`): reading may swap the array for a longer one of the pool, and a stop leaves by an exception. Without that
@@ -7741,7 +7793,7 @@ Two engines stand, because some of JavaScript's expressions have no equal in .NE
 
 | The expression holds | Why .NET cannot be made to read it alike |
 | --- | --- |
-| a line end (`\n`, `\r`) | it matches across paragraphs, and the service searches one at a time; the page then joins the texts, so it holds them all |
+| a line end, and a repeat without a limit that takes letters over it (`a\n[\s\S]*b`) | a match may go over the whole document: all its texts would have to be joined, as VS Code does; the page does (`DocxScriptExpression.LineReach`) |
 | a repeated part that can match nothing (`(a*)*`), a group inside a repeated part (`((a)b)+`) | JavaScript drops the empty round and clears the groups at each round, .NET does neither |
 | a reference in a lookbehind | the two read it from opposite sides: `(?<=(a)\1)b` finds the b of aab in JavaScript only |
 | a group in a lookbehind or in a negative lookahead | the few tried read alike; not shown for every pattern, so left to the page |
@@ -7752,7 +7804,161 @@ Two engines stand, because some of JavaScript's expressions have no equal in .NE
 What the page's route costs, Replace All on the sample book (123,007 blocks, 52,936 matches), ms until the new text is shown, app run 52019751176, ours / Monaco in the same job:
 `(?:(\u05E9)\u05D1\u05EA)+` 2,724-3,464 / 553-602, an expression with a line end 2,791-3,119 / 575-590. In the service's route: 428-584 / 523-784, with `\p{Script=Hebrew}` 500-566 / 862-1,189.
 The page's route carries the texts to the page and, after the edit, all of them once more to search again, about 62 steps of 430 KB while the pages are drawn (seen in the log of run
-52013261308; how much of the time that costs is not known). Line ends are to go to the service too.
+52013261308; how much of the time that costs is not known). An expression with a line end goes to the service since 2026-12-27 (below).
+
+### A line end in the expression: over paragraphs (2026-12-27)
+
+| | VS Code | LibreOffice | Word | Ours |
+| --- | --- | --- | --- | --- |
+| What is searched | all lines of the range joined into one string (textModelSearch.ts `_doFindMatchesMultiline`, `_largeReplaceAll` on `getValue()`) | a paragraph at a time, no match over its end (findtxt.cxx `DoSearch`) | `^p` anywhere in the text | a batch of paragraphs joined at a time, with as many on each side as a match can see (`LineReach`, `JoinedSearch`), on several threads; the matches are the whole text's |
+| Find next | from the line's start on (`_doFindNextMatchMultiline`): a lookbehind does not see the line before | - | - | sees the range before it, as the list does: a match in the list can be stepped to and replaced |
+| Find previous | all matches up to the place, the last one of the first 9,990 (`_doFindPreviousMatchMultiline`) | - | - | all up to the place, the last one |
+| A new paragraph's end | text | - | the properties of the paragraph the match begins in; what comes after the match stays in its own paragraph, with its own | Word's |
+| Paragraphs that become one | text | the first one's properties; the last one's when the match begins at the first one's start and ends before the last one's end, whatever the new text is (docedt.cxx `sw_GetJoinFlags`, `sw_JoinText`) | the last one's (its mark is what is left) | LibreOffice's (the table in "What goes with the join") |
+| The end of a section | - | joined without a word (`CanJoinNext`) | no `^p` finds it; `two^p` before a break alone in its paragraph is replaced, the break stays | Word's: such a match is left as it is and counted, the page tells how many |
+| The document's last end | none | - | found too | none, as VS Code |
+
+Word was asked by scripts/word-section-replace-probe.ps1 and word-replace-paragraph-ends-probe.ps1; its answers are cases in `DocxExpressionFindTest.RunSectionBreakChecks` and `RunParagraphEndChecks`.
+
+What Replace All costs over paragraphs' ends: each paragraph is read and written by itself, several at once, and those that become one are joined in one go (`ReplaceInParagraphs`), so a cost by the
+size of what is changed. Made one after the other, as before, each join read and wrote again what was joined so far: 50,250 paragraphs, `\n` to a space, did not end within a minute; now 0.75 s, and
+`\n+` to `\n` 0.36 s (cloud machine, 4 processors, find and edit, nothing drawn). Paragraphs a set takes whole, as `\n+` does blank ones, are gone over once however many batches they fill
+(`GrownRuns`), and the batches in such a run are searched as one, its text held while it is: 100,000 blank paragraphs, `\n+` 43 ms (1,300 before), `\n+x` 50 ms (V8 3,305).
+The same inside one block, a table's cells or a content control (`ReplaceInTable`): the block is read once and written once, the paragraphs changes run over joined by `ReplaceInParagraphs`. Before, each
+match over a paragraph's end read and wrote the whole block: `\n` to a space over 2,000 paragraphs in one content control 22-29 s, now 0.03-0.15 s; over a table of 500 rows of two cells of two paragraphs
+10-12 s, of 2,000 rows now 0.07-0.46 s (cloud machine, 4 processors, find and edit). What lies between two joined paragraphs (`w:bookmarkStart`, `w:commentRangeEnd` ...) goes inside the paragraph made, where
+the end was, as LibreOffice's bookmarks, places in the text, move with a join (ndtxt.cxx `SwTextNode::JoinNext`): put behind the paragraph, as before, a bookmark could end before it began. A match over the
+end of a section in a content control is left and counted, as in the body. Which matches over a control's edge are made is decided once, for the whole block (`CellChanges.Of`); what is then made in a control
+(`ReplaceOverControls`) decides nothing again and refuses nothing. A control need have neither `w:sdtPr` nor a paragraph (ECMA-376 `CT_SdtBlock`): before, one without `w:sdtPr`, or with an empty one in it,
+made a match over its edge refuse the whole Replace All. One around an empty control is not one in a text: a match over its edge is left and counted. What a cell's end, a table and a content control do to a match: the next section.
+While paragraphs are being made, the batches after them are searched and their own begun (16 batches at most wait, 32 MB of paragraphs in the making), so sections that are one paragraph each no longer wait
+for one another; white space put at a text's end adds `xml:space` in the bytes, and a paragraph's properties are read without the rest of it. The sample book (123,007 blocks), `\n` to ` abc `: 4.7 s before, 3.0 s
+now (cloud machine, 4 processors, find and edit, nothing drawn; the timing run, `--replace-expression-time`, tells undo and redo too: 0.6 s and 0.5 s).
+Not as fast: an edit that adds or removes paragraphs in a document with many lists reads the lists of all it changed twice, before and after (`BeforeChangeLocked`): 1.5 s of the 2.7 s on a document of
+92 MB XML and 123,000 paragraphs.
+
+Where the selection is after a Replace All the service tells (`Keep`, `Kept`): it knows which matches were left, where a table's cells stayed, and how many paragraphs came or went.
+
+### What a match over paragraphs' ends meets: cells, tables, markup, content controls (2026-12-27)
+
+A block's text says at each of its two ends what stands there (`DocxFindEdges`: the end of a paragraph, markup alone, how many texts), and the batches joined are cut by it (`DocxJoinedText`; the page: vsCodeFindPlaces.ts
+`JoinedBlocks`): each stretch between two cuts is a text of its own, with its own `^`, `$` and lookarounds. The same cases run through both (find-joined-cases.txt).
+
+| What stands there | LibreOffice | Word (asked) | Ours |
+| --- | --- | --- | --- |
+| A cell's end; the end of the paragraph right before a table | no match: `$` alone is a paragraph's end only when the next node in the body is the next index (findtxt.cxx `DoSearch`) | no `^p` finds it | no match (was: matched, and a table's cells left) |
+| A bookmark's or a comment range's end between two paragraphs | a place in the text, no node: nothing stands between them | joins, `one^ptwo` over the bookmark's and `^p` over both | joins; the markup goes into the paragraph made, where the end was. `one\ntwo` over the comment range's end is found too: Word does not find it |
+| A block content control beside the end | comes in as a control in the text, one a paragraph (DomainMapper.cxx `createPlainTextControl`), so the paragraphs join as any do | `^p`: joins, the control one in the text; `one^ptwo` is not found over its edge | joins the same way, and `one\ntwo` is found (VS Code's rule: the text is what is searched). Its whole text matched together with what is outside: it goes with the text |
+| A control of several paragraphs, not all of which become one | joins (a control a paragraph) | the text goes, the end stays | the file has no control around a paragraph and a half: left as it is and counted as left, as a section's end is |
+| A control that keeps its text (`w:lock`), at its edge | - | joins at `^p` | joins at `\n`; only a change of its text is left |
+
+Each kind of block between two paragraphs, asked of LibreOffice 24.2.7 itself (its search for `$`, by UNO; tools RevKinds.cs and rev-kinds.py on wip/replace-review), and why: findtxt.cxx `DoSearch` moves one place on
+from the paragraph's end and takes it for a match only when that leads to the next node (`SwNodeOffset(1) == abs(...)`), so whatever has nodes of its own in between ends a text.
+
+| Between or beside | LibreOffice finds the end | Ours |
+| --- | --- | --- |
+| Table, nested table | not before it, not at a cell's last paragraph, not at the last one before a nested table; between a cell's own paragraphs yes | the same |
+| Content control of paragraphs | at all its paragraphs' ends, and the one before it | the same; not where a table stands at the control's edge (there LibreOffice neither) |
+| Bookmark's or comment range's end | yes | the same |
+| Paragraph of a picture, or of a formula, alone | before it and after it: it is a paragraph | the same |
+| Page break before (a property), section of another page | yes | the same; the section's end is found, and left when it would go |
+| Continuous section with columns | not at its last paragraph (a section node) | found, and left, as any section's end |
+| Page break or column break in the text | the paragraph is two there: an end for `$`; `\n` finds a line break only | passed over: no match takes it, `\n` finds line breaks and paragraphs' ends (below) |
+| Paragraphs a field goes over, `w:customXml` around paragraphs | at most of them | no text here (as all of the search): a text ends there |
+
+Page and column breaks (w:br with w:type page or column; textWrapping, or none, is a line break, and so is w:cr). Each is one line end in the text, as before, and a mark (`DocxParagraphFind.BreakMark`): a match that takes one is
+passed over, as one over a part of a custom note mark (`SpansMark`; the page: vsCodeFindPlaces.ts `spansMark`), in find, steps, count and Replace All. Only an expression, or a text, with a line end in it can meet one: `\s`, `\W`
+and `[^a]` alone stay in their line. (Was: `\n` found it as a line break and a replace took it out. On master, 3bd3d219, the page's search does so too: `\n` to `_` there deletes the page break.)
+
+| `one`, line break, `two`, page break, `three`, column break, `four`, end, `five` | makes |
+| --- | --- |
+| Word, `^p` to `_` | `one`/`two`(page)`three`(column)`four_five` |
+| Word, `^l` (or `^11`) to `_` | the line break alone; `^m` finds the page break, nothing asked finds the column break |
+| LibreOffice | the import ends the paragraph there and gives the next one a break before it (DomainMapper.cxx `lcl_text`, `lcl_utext`: `m_bIsSplitPara`, PROP_BREAK_TYPE); in a table (DomainMapper_Impl.cxx `deferBreak`) and a note (`lcl_text`) the break is dropped |
+| Ours, `\n` to `_` | `one_two`(page)`three`(column)`four_five` |
+
+A difference from LibreOffice: a longer match that could stop before the break is not cut there. In `a`(page)`b` the expression `\n?b` finds nothing, the match is the break with `b`; for LibreOffice (read, not run) `b` begins a paragraph and is
+found. `^` and `$` stand at a break on both sides, as at a paragraph's end there.
+
+The quick reader (`DocxParagraphText`) tells the break's kind from the tag it is at, which only a w:br with the word page or column in it costs: 50,000 paragraphs, 1,000 of them with a page break, Linux, before and now: `שלום` to `x`
+31 and 31 ms, `\n` to `x` 349-357 and 330-365 ms; without page breaks the same within the spread of one version's runs.
+
+`a`, blank, table (`one`, blank \| `three` \|\| blank \| `four`), blank, `end`: three ends. After `a`, after `one` in its cell, after the blank paragraph behind the table; LibreOffice finds the same three. Not the blank one's
+before the table, nor any cell's last.
+
+What an expression sees at the edge of a text (`a`, table (`x`, `y` \| `z`), `b`, `c`): each edge is the start or the end of a text, as the document's own first and last places are.
+
+| Expression | Before | Now |
+| --- | --- | --- |
+| Without a line end (`^a`, `b$`, `^$`, `^.*$`, `\w+$`, `\bab\b`, `(?<!a)b`...) | matched on each line by itself | the same |
+| `\n`, `\w\n\b`, `(.*)\n` | after `x`, `y`, `b` | after `x`, `b` |
+| `(?<=\n)\w` | x, y, z, b, c | y, c |
+| `(?<!\n)\w`, `(?<!\n)^\w` | a | a, x, z, b |
+| `\w(?!\n)`, `\w$(?!\n)` | none | a, y, z, c |
+| `\w\n?$` | a, x, y, z, b | a, x, y, z, b, c |
+
+Checked on 4,000 random documents (tables in tables, controls, notes, fields, tracked changes; RevPlaces.cs), 46 expressions: the 16 without a line end find the same 591,235 places as before; the page's engine finds the
+service's 1,435,546 places, all of them, and steps from each to the next; Replace All and the replace of the listed places make the same document, one alone (150,492) is made or left. Only `a?` steps to places its list
+has not: the empty one behind a match that ends its line, as in VS Code (textModelSearch.ts `Searcher.next`: a match up to the line's end is the line's last; a step begins anew).
+
+Time (57,500 paragraphs, 5,000 cells in 500 tables or in one; Linux, 7 runs each, the middle one): `\n`, `\n\n`, `b\n(?=a)`, `ab$`, `ab`: 31-87 ms to find, 34-466 ms to replace, before and now within the spread of one
+version's own runs.
+
+What goes with the join. LibreOffice joins by docedt.cxx `sw_GetJoinFlags` (the next paragraph's properties stay only when the match takes the first from its start and not the last to its end), `sw_JoinText`, and ndtxt.cxx
+`SwTextNode::JoinNext`, where `ContentIdxStore` moves the bookmarks. Word was asked by scripts/word-replace-over-ends-probe.ps1; its answers, with ours beside them where they differ, are the cases of
+`DocxExpressionFindTest.RunOverEndsChecks` (both kinds of index, undo and redo).
+
+| | LibreOffice | Word | Ours |
+| --- | --- | --- | --- |
+| Properties (indent, style), list | the first one's or the last one's: the table below | the last one's, for `one^ptwo` to X and for `^p` to a space | LibreOffice's: what a command does goes by it |
+| Look of the new text | the text before it, in the paragraph being made, goes on; with none before it, its own paragraph's | not asked | LibreOffice's (was: an empty paragraph's new text looked as the text after it) |
+| Picture in the line, last in the paragraph | a character: the new text for the end stands behind it | not asked | the same (was: before it, where a text stood before the picture) |
+| `w:pPrChange` | with the properties | with the properties | with the properties, so the first one's where Word has the second one's |
+| The paragraph's end inserted, deleted, moved in tracked changes | the redline lies over the end itself (DomainMapper_Impl.cxx `CheckParaMarkerRedline`), and goes with it | the last one's | the last one's (`DocxParagraphEditor.WithMarkOf`) (was: the first one's) |
+| Bookmark in the match | places in the text: DocumentContentOperationsManager.cxx `ReplaceRangeImpl` takes no bookmark out, a join moves them (`ContentIdxStore`) | goes when all of it is in the match; `^p` leaves it where it was | LibreOffice's: stays, around the new text or beside it |
+| Comment over the match | an anchor and a mark, in the text | stays; for X: `X` before the range's start | stays, around the new text: X stands where the match began, in the range |
+| Field over both | - | replaced | not found, not counted: a block that a field over paragraphs goes through has no text here (as all of the search) |
+| Link in the match | an attribute of the text | `one^ptwo` over its edge is not found; `^p` joins and the link stays | found and replaced, as with no line end in the match: the text is what is searched; `\n` the same as Word |
+| Note, control in the text, at the first one's end | a character in the text: no match over it | no match over it; new text for `^p` stands behind it | the same (`RunAtEnd`; was: before it). Also where the new text is put in at `$`, or begins with a line's text |
+| Tracked insertion at the first one's end | text as any | found | its text is not in the text searched (as all of the search): `one\ntwo` is not found; `\n` as Word |
+| Tracked deletion at the second one's start | - | not found over it | found: what is deleted is no text here |
+
+Whose properties a match over `one`, `two` leaves (LibreOffice 24.2 run through its API, 2026-12-28; ours the same in all 36 cases, of two and of three paragraphs: `DocxExpressionFindTest.RunAsLibreOfficeChecks`):
+
+| The match begins | ends at the last one's start | inside it | at its end |
+| --- | --- | --- | --- |
+| at the first one's start, new text or none | the last one's | the last one's | the first one's |
+| later in the first one | the first one's | the first one's | the first one's |
+
+Word gives the last one's in all six, with new text and without (`word-replace-over-ends-probe.ps1 -PropertiesOnly`, 2026-12-28; the cases "whose properties"). In the first two of the first row that is LibreOffice's too; in the
+other four ours is LibreOffice's, not Word's. `sw_GetJoinFlags` is asked before the new text goes in
+(DocumentContentOperationsManager.cxx `ReplaceRangeImpl`), so the new text changes nothing. A page break before the paragraph stays the first one's in both (`sw_JoinText`: RES_BREAK, RES_PAGEDESC).
+A Replace All is one match after the other, from the first: ``, ``, `b` with the ends to `X` is `XXb` with the first one's properties (the first match ends at the end of an empty paragraph, the second no longer begins at
+the start), with the ends to nothing it is `b` with the last one's.
+
+The places a selection is at (`Keep`, `Kept`) do not count the text of a control that became one in a paragraph: it is in no text then. One change after the other gives the same document, but where a control joins: made alone, a
+match over the edge of a control of several paragraphs is left, and the text of one already joined is gone for the next match's offsets.
+
+A match that cannot be made is left and told, the others are made ("a locked control among others": 5 found, 2 made, 3 left). The refusals in `ReplaceOverControls` and `InText` stand behind `CellChanges.Of`, which leaves
+such matches out before: none came in 900 random documents with locked controls and 2,100 without.
+
+Many controls joined: 20,000 paragraphs, a third of them each in a control, `\n` to `x`: 1.3 s before, 0.34 s now (each of parts, changes and controls is gone through once).
+
+A match over two paragraphs' texts is VS Code's, not LibreOffice's (its search ends with the paragraph): that is why the last rows go by what the text here is, and not by it.
+
+A line end in the new text parts what is joined: a control ends before it (`ReplaceOverControls` `UpToLineEnd`), and the paragraph's own end, with its tracked mark, is the last one's.
+
+A random check (branch wip/replace-review, RevCheck.cs, not to be landed) makes documents of paragraphs, tables, controls, notes, fields, links, tracked changes, bookmarks and comments, replaces, and compares the text with a model
+that reads the XML by itself; the index with a fresh scan; undo, redo and the journal with the document; the file with the schema: 15,000 documents, 69,659 matches replaced, no difference; 4,000 more with page and column breaks
+among them (17,228 matches), no break lost and no difference in the text; 2,800 with controls that have no properties, or nothing in them (12,520 matches), no difference; none refused. 2,370 of them (a line end put in
+at a control's edge) are not in the model: of these only the rest was checked.
+
+### Threads of a search (2026-12-27)
+
+An edit, an undo and a redo stop the searches that go on for a find (`EndHeldFinds`): their text is about to be another one, and their threads have a lower priority from then on. So has every
+search that is stopped, the look at a replaced block's text too. The threads work without the document (`BlockSearch`): what a closed one leaves behind is a batch's bytes, not the document.
+There are at most four a processor, 16 at least (`DocxSearchThreads.Most`): with a query typed on over an expression without an end they added up to 129, and an edit then took up to 1.6 s where
+they had the lower priority, 0.24 s where they had not (4 processors; what held it up is not known). Past that number a search waits for a thread whose look is over, 2 s as a rule.
 
 The tables of letters are fixed, not the engine's: the 35 letters and marks of the first plane that Unicode 17 has and .NET 10 has not are written out on both sides
 (`DocxScriptExpression.NewLetters`, `NewMarks`; vsCodeFindWords.ts), and so are the case pairs of Unicode 16 and 17 (`DocxReplaceText.NewPairs`; vsCodeFind.ts
@@ -7762,7 +7968,7 @@ Open, for when the Layout view lands: an edit wholly above the shown pages shoul
 editsCheck.mjs; LibreOffice layact.cxx `SwLayAction::InternalAction` starts at the first visible page). Not in this change.
 
 Checks: `--find-replace`. FastDocView.Tests/find-cases.txt is one file of over 1,400 cases (expressions, plain texts, marks, fields, soft hyphens, new texts) run by the service's
-engine (`DocxExpressionFindTest.RunCaseFile`; find-property-cases.txt: 900 more with properties and characters beyond the first plane) and by the page's (the app's vsCodeFindCases.test.ts); whole-words.txt likewise.
+engine (`DocxExpressionFindTest.RunCaseFile`; find-joined-cases.txt: the ones with a line end, over paragraphs; find-property-cases.txt: 900 more with properties and characters beyond the first plane) and by the page's (the app's vsCodeFindCases.test.ts); whole-words.txt likewise.
 
 ## Contextual spacing: each paragraph drops its own space (2026-12-27)
 
@@ -7934,6 +8140,112 @@ Open: text beside frames in the body and their place down the page (beside them 
 turned text there, tracked changes in a frame, tab stops in turned text (the app's
 tab layout was not checked with it).
 
+## One undo step over several places and the parts beside the body (2026-12-28)
+
+`DocxWindowedDocument.PartSteps.cs`, `DocxHeldParts.cs`, `DocxPartElements.cs`: for the commands that change more than one place or a part beside
+document.xml (headers and footers, comments, section settings, tracking). `StepLocked` takes block ranges and a `DocxStepParts` (settings, elements of a
+part, a part's text, a part made or taken out) and makes one undo step of them.
+
+LibreOffice (sw/source/core and svl/source/undo at 519be9d0), read for it:
+
+| | LibreOffice | Ours | Difference |
+| --- | --- | --- | --- |
+| Several changes, one step | docundo.cxx `UndoManager::StartUndo` -> `EnterListAction`, `EndUndo` -> `LeaveListAction`; undo.cxx `ImplLeaveListAction`: an empty list action is deleted and redo stays, else redo is cleared | `BeginStep` / `EndStep`: the changes carry one group id on the stack; a step that changes nothing is none, redo stays | a step of one change is that change |
+| Undo and redo | docundo.cxx `impl_DoUndoRedo` -> undo.cxx `SfxListUndoAction::UndoWithContext`: the actions last to first; `RedoWithContext`: first to last | `UndoOrRedoStepLocked`: the same (made from the last place to the first, so undone from the first place on) | - |
+| An undo that fails | undo.cxx `ImplUndo`: the whole undo stack is cleared | `TakeBackHalfStep`: the changes made of it are taken back, the history stays | no history is lost over one failure |
+| A switch without undo | DocumentRedlineManager.cxx `DocumentRedlineManager::SetRedlineFlags`: `SetModified`, no undo object made there | `SetSettingOutsideUndoLocked`: the document has edits, undo goes past it | logged for the crash journal |
+
+- What is told: every place by itself (`DocxUndoneChange.Blocks`) and the parts (`Parts`), the step made, undone and redone
+  alike; the caret goes to the first place changed, or where the change that names a place says. Told whole only when the index could not follow.
+  The list is taken in its order: a change's First and OldLast count in the document as the changes before it in the list left it, its NewLast as it is once this one is
+  made too. Case (`RunToldInOrder`): block 5 made three and block 100 another in one step. Its undo tells 5-7>5, then 100-100>100 (not 102: the two more are gone
+  by then); its redo, made from the last place on, 100-100>100, then 5-5>7. A host may drop and shift for all of them, then draw what is missing from the document as it is.
+- The index follows a changed `w:sectPr` in its note properties, header and footer references and w:titlePg (below); for anything else in it the body is scanned
+  once, as for any page setup command.
+- What is held: a part or element only from its first change on, its text once and each step's changed range; never the package. A save writes the held ones
+  over the file's own bytes (`HeldPartsForSaveLocked`), so what no step touched stays as it is; refused when the file changed outside at that place.
+  A part that comes or goes has the content types and the document's relationships written anew (the same entries, other white space), as for the notes parts.
+- A part's name and relationship id are never given out twice in a history (`AddPartLocked`): an undone header can come back by redo.
+- A settings part a step makes follows its settings: there as long as one of them is, so tracking set outside undo stays when the step is undone.
+- Work, by the step: its block ranges (O(log n) each, their own bytes; one scan of the body only when the index cannot follow, as for any edit), its parts'
+  texts, and one read of each part it touches for the first time (all its elements in that read; up to the last of them). Undo and redo: the same changes,
+  no copy of the body or the history. Save: two reads of each changed part, a lookup an element. An index of a big part's elements (comments) goes in
+  `ReadHeldPartsLocked`.
+- UTF-8 parts in the transitional namespaces only; any other is refused.
+- Journal, format 15: kinds 11 (a step of n changes), 12 (a change of parts), 13 (a setting outside undo),
+  14 (before the first record: names, ids and settings part that a history taken over a save holds and the file does not tell). A step is replayed whole or not at all, also when its
+  records are torn. Its head says made, undone or redone: after a crash a redo step is kept only when no undone step from before the save lies under it
+  (that one is lost, and the redo would hit the wrong text). A command logs its own record; 11 and 12 log an undo or redo past a save, whose steps the journal does not know.
+- Not in a step: notes. Styles an edit brings are a change of the step, its first (`PushStyles`).
+- Measured (`RunCost`: a step of three places, a setting and a header, near each other or as far apart as the document goes): made, undone and redone each scan 12 blocks, tell 4 and
+  read no part again, in 1,000 paragraphs and in 50,000. Finding where the blocks begin reads on from the index's anchor before them, at most a span (256 KB) a place, as for every edit.
+- The program really killed inside the journal's write of a step, every 41 bytes, a step made or one undone past a save (`RunKilled`): the step is there whole or not at all.
+Check: `--part-steps` (also in `--editing`), small and big documents.
+
+## The text of headers and footers edited (2026-12-28)
+
+`DocxWindowedDocument.HeaderFooterEditing.cs`: `HeaderFooterForEditing(id)` gives a part's HTML and its paragraphs' texts, `DocxEditHeaderFooter` changes them with
+the notes' editors (`NoteStepLocked`), one undo step of a changed part (`StepLocked`). LibreOffice at 519be9d0:
+
+| | LibreOffice | Ours | Difference |
+| --- | --- | --- | --- |
+| Where the text is | DocumentLayoutManager.cxx `MakeLayoutFormat`: `MakeTextSection` with `SwHeaderStartNode` / `SwFooterStartNode`, nodes of the document like the body's | the part's own text, held from its first change | - |
+| Typing, Enter, joins, character and paragraph format, styles | the functions of the body, the nodes being the same kind | the body's paragraph editors, on the part's paragraphs, those in tables and content controls too | refused, open: text over two cells, a new list |
+| A new note in a header | textsh1.cxx `GetState` FN_INSERT_FOOTNOTE: off in `FrameTypeFlags::HEADER` / `FOOTER` | refused | - |
+| Sections that share a header | sections of one page style show one header; others hold copies | data as Word's file: the edit is made in the part shown, so every section that refers to it or inherits it shows it | named: Word's file has one part there |
+
+- Work of an edit: the part's text (a page's header), its paragraphs read once; no block of the body, no index. Only that part is drawn again.
+- Typing joins the last step when it goes on in the same part at the same block. The journal keeps the edit itself (paragraph kind 80).
+- Real Word does the same with a shared header: edited in a section linked to the one before, the text goes into the first section's part and the second
+  keeps no reference (run 51456381298, Word 16.0.17932, case linked-second-edited). It refuses comments and notes in a header (case comment-in-header).
+- A style the document lacks comes with the edit, as in the body (`StylePutLocked`): a change of its own, first in the step (`DocxLiveBody.PushStyles`), so undo,
+  redo, a crash and a save keep it with the text that uses it.
+- Refused so far though LibreOffice does them, a header being ordinary nodes there: text over two cells, a new list.
+- The runs of Word named here and below are of 2026-12-24, on the same commands before they were moved onto the one undo step; only the check of the written files was repeated since (below).
+Check: `--header-edit` (also in `--editing`), small and big documents.
+
+## Headers and footers on and off, different first page, odd and even pages (2026-12-28)
+
+`DocxSwitchHeaderFooter` (one undo step): `DocxHeaderFooterSwitching` decides on the sections' references, `DocxSectionReferences` says which sections share a
+page and what each shows, `DocxSectionReferenceXml` writes them, `DocxWindowedDocument.HeaderFooterSwitch.cs` makes the step. LibreOffice at 519be9d0; Word 16.0.17932
+from run 51456381298.
+
+| Command | LibreOffice | Ours | Difference, and what Word does |
+| --- | --- | --- | --- |
+| On | wrtsh1.cxx `SwWrtShell::ChangeHeaderOrFooter`: a new header in the page style named, or in all; docdesc.cxx `SwDoc::CopyMasterHeader`: the first and left ones not active yet are made, empty (`MakeLayoutFormat`), the first not with `IsWithoutFirstHeader` | an empty part and reference; the first one too with w:titlePg, the even one with w:evenAndOddHeaders | one there already is kept: LibreOffice puts an empty one over it (`SwFormatHeader(bOn)`). w:pgMar stays: LibreOffice adds 5 mm between header and text; Word leaves the margins (run 51417810381) |
+| Off | the same functions; `CopyMasterHeader` with `!rHead.IsActive()`: the first and left ones take the master's, off too | the section's references go, and a part nothing names any more; where it would inherit one, an empty part | LibreOffice's export writes the empty ones after a next-page break only (docxexport.cxx `WriteHeadersFooters`, `nBreakCode == 2`); ours for every break type, as Word (cases second-without-header) |
+| Different first page | docdesc.cxx `SwDoc::ChgPageDesc`: the stashed header is brought back, else `CopyMasterHeader` copies the default; off stashes it | w:titlePg; the part there, own or inherited, is used; else a copy of the default, header and footer; off takes only the flag | Word makes empty ones and leaves the parts when switched off (first-on, first-on-off). Copy or empty is decided in one place, `CopyDefaults` |
+| Different odd and even | the same, for each page style | w:evenAndOddHeaders of the document; each section copies its own default; one that inherits its default goes on following | Word makes empty ones (even-on, even-on-off) |
+| What a copy takes | `CopyMasterHeader`: `GetNodes().Copy_`, `CopyFlyInFlyImpl`, `CopyBookmarks`; names by docbm.cxx `getUniqueMarkName` ("X Copy 1") | the part's text with its relationships (links, pictures); bookmarks X_Copy_1 | Word refuses a space in a bookmark name and takes 40 characters (bookmark-names). Paragraph and control ids left out. Tracked changes stay marked, being Word's data: LibreOffice's node copy does not look at them (nodes.cxx `CopyNodes`) |
+| The sections after | ChangeHeaderOrFooter changes one page style; PropertyMap.cxx `InheritOrFinalizePageStyles`: a section no page style was made for (`CloseSectionGroup`, a continuous one) takes the name of the one before | sections that share the page go along; the first after them gets a reference to what it showed | Word lets the ones after follow (second-linked-third-kept) |
+| Linked to the one before, `DocxLinkHeaderFooter` | no such command: PropertyMap.cxx `CopyLastHeaderFooter` copies at import what a section does not name | off: an own reference to a copy of the part it inherits; on: the reference goes, and a part nothing names any more | data, so Word's (unlinked, unlinked-and-linked, linked-second-edited). The sections after keep what they showed (the row above), Word lets them follow |
+| Ids of a copy's drawings | every drawing written with its own: docxattributeoutput.cxx `CreateDocPrAttrList` (`GetUniqueId`), vmlexport.cxx `GenerateShapeId` | wp:docPr by a number of its own, a VML shape the next free one of its block of 1024, and what names it | saving our file (run 51538536388) Word keeps every wp:docPr id (its own only tell the parts apart: 3, 1641660415, 1641660416) and numbers the shapes anew from _x0000_s1025 |
+| A field in a header, `DocxInsertField` in a `DocxNoteStep` | a field is a character of the text: textfld.cxx `FN_INSERT_FLD_PGNUMBER`, `InsertField` | w:fldChar runs with the look of the text it is typed in (`DocxNoteFields.WithField`); beside, in and over other fields as a typed character | Word writes PAGE the same way, NUMPAGES, DATE and TIME as w:fldSimple (run 51456381298): both are Word's own data |
+| A page break in a header | allowed, starts no page: flowfrm.cxx `SwFlowFrame::IsPageBreak` needs `IsInDocBody` (what its export does with it: not checked) | w:br and w:pageBreakBefore kept by edits and copies; no command puts one in yet | Word keeps one, one page (page-break-in-header); its own command refuses |
+
+- Every section is judged as it was before the command: with A and B as defaults, the even pages show A and B, not A twice.
+- w:titlePg and the references are put where the schema has them; what else w:sectPr holds keeps its bytes.
+- Asking first. LibreOffice asks (yes / no, once for the whole command) only when an active header or footer goes: `ChangeHeaderOrFooter` with bShowWarning.
+  Its callers: HeaderFooterWin.cxx, the header control's menu "delete" (asks) and a click on its "+" (on: nothing to ask); textsh1.cxx
+  FN_INSERT_PAGEHEADER / FN_INSERT_PAGEFOOTER, the menu command (asks, unless a macro calls it). The host asks; the library does as told.
+- An undo keeps the redo here; LibreOffice clears the redo after undoing a page style's change (docdesc.cxx `ChgPageDesc`, tdf#141613).
+- An empty part's paragraph has Word's Header / Footer style, made when the document lacks it (`BuiltInStyleLocked`).
+- What is told: the blocks that end the sections changed, and `DocxBlocksChange.HasOtherHeaders`: the pages change, no block's drawing does, so the host asks for
+  the sections again and keeps its blocks. A w:sectPr changed in anything else is still told whole.
+- Work: one read of each section's w:sectPr, those changed written, a copied part's text and relationships (all header parts read once a command when it holds bookmarks or drawings, never for a key),
+  O(log n) an index change. The stories are followed once a step (`FollowStoriesLocked`), from each changed section to the first that shows what it showed, each
+  section read once; the document's relationships are read once a step. No block of the body is read, no scan again, but for a body without any
+  w:sectPr: scanned whole once, when its first one is written. Undo and redo: the same changes.
+- Measured (`RunCost`, on this Linux machine): typing in a header, header off, first page, odd and even, a header of its own - made, undone, redone each scan 0 to 8
+  blocks, the same in 1,000 paragraphs and in 50,000. `RunManySections`, 2,000 sections: a footer on in ONE of them made 71 ms, undone 13 ms (every section's w:sectPr read once,
+  one changed); in all of them, 2,000 new parts, made 1.6 s, undone 1.0 s (19.4 s and 5.1 s before the stories and relationships were read once a step).
+- The journal keeps the command (paragraph kind 81).
+- Not yet: the page itself.
+- `--header-edit` writes files and what each page must show (TestOutput/headers-word); scripts/word-headers-check.ps1 opens them in real Word and in LibreOffice:
+  run 52205771908 (919e09ae, 2026-12-28, Word 16.0.17932), 13 of 13 cases (no repair, no schema error, every page's header and footer as expected; three sections with A and B on their even pages).
+Check: `--header-edit` (also in `--editing`): 20 switches, small and big: before, after, the index against a fresh scan, undone, redone, after a crash, saved; a copy with a link, a
+picture, a VML text box, a bookmark and a content control; linked and not; fields; page breaks in a header.
+
 ## A run that draws nothing has no element (2026-12-28)
 
 A w:r without text (left by a deletion, or holding only a field's marks and code, an empty w:t, a layout hint) was drawn as an empty span. In the browser that is as high as its own font size,
@@ -7951,6 +8263,7 @@ around a picture or a shape. The file keeps the run as it is; Word takes an empt
 
 Corpus (931 documents, HTML before and after): 34 differ, in empty elements alone. Laid out with 28 more whose headers, footers or notes have such runs, page starts move in samples/dor-hamelaktim-shabbat.docx only
 (28 of 4,428 pages differ), and the body of tdf83309.docx is 9.2 px higher (its header's field marks were of a bigger size). Against LibreOffice's PDF: 56392.docx (two empty paragraphs, 13.8 pt each there; 0 and now 18.39 px),
-fdo76098.docx (block 12: 19.8 pt with its space after; 8 and now 26.39 px). The sample book was not compared with LibreOffice.
+fdo76098.docx (block 12: 19.8 pt with its space after; 8 and now 26.39 px). tdf83309.docx, the lines of its
+header (18 pt, one font each, not the same one): LibreOffice's tops 36.03, 57.83, 79.63 pt, 21.8 apart; here 36, 56.7, 77.39 and the body from 98.09, 20.7 apart, all alike; before, the third was 41.39 pt high and the body began at 118.78. The sample book was not compared with LibreOffice.
 
 Check: `--empty-runs`.

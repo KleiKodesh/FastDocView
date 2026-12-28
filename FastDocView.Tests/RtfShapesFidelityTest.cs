@@ -86,6 +86,24 @@ public static class RtfShapesFidelityTest
             TestReport.Check(lines.Contains("one<br style=\"clear:both\">two<br style=\"clear:left\">three") && lines.Contains("<br>four"), "line break clearing: all, left, reset by \\plain (" + lines + ")");
         }
 
+        TestReport.Step("The empty line after a manual break that ends a paragraph, as high as the paragraph's mark (WordLastLineHtml): .rtf, .odt, .doc");
+        string lastLine = Path.Combine(TestReport.OutputDirectory, "fidelity-v1-rtf-last-line.rtf");
+        File.WriteAllText(lastLine, @"{\rtf1\ansi{\fonttbl{\f0 Arial;}}\pard one\line\par{\fs40 one\line}\par\line\par one\line two\par}");
+        {
+            using IWordWindowedDocument lastDocument = WordWindowedDocumentOpener.Open(lastLine, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            string[] blocks = lastDocument.RenderBlocks(0, lastDocument.BlockCount).Select(b => b.Html).ToArray();
+            const string Line = "<br class=\"last-line\"></span></p>";
+            TestReport.Check(blocks[0].Contains("one<br><span class=\"mark-line\">" + Line) && blocks[2].Contains("><br><span class=\"mark-line\">" + Line) && !blocks[3].Contains("last-line"), ".rtf: a line after the last break, none where text follows (" + blocks[0] + ")");
+            TestReport.Check(System.Text.RegularExpressions.Regex.IsMatch(blocks[1], "<span class=\"mark-line\" style=\"line-height:[^\"]*\">" + Line), ".rtf: large letters over a small mark, a line of the mark's height (" + blocks[1] + ")");
+        }
+        foreach ((string sample, string what) in new[] { ("Bug46220.doc", ".doc"), ("tdf169399.fodt", ".odt") })
+        {
+            string? path = Directory.Exists(TestReport.DataDirectory) ? Directory.EnumerateFiles(TestReport.DataDirectory, sample, SearchOption.AllDirectories).FirstOrDefault() : null;
+            if (path is null) { Console.WriteLine($"   {sample} is not here: not checked"); continue; }
+            using IWordWindowedDocument lastDocument = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
+            TestReport.Check(lastDocument.RenderBlocks(0, lastDocument.BlockCount).Any(b => b.Html.Contains("<br><span class=\"mark-line\"><br class=\"last-line\"></span></p>")), what + ": a line after the last break");
+        }
+
         TestReport.Step("RTF shapes: the .odt shapes fixture saved as .rtf by LibreOffice");
         string fodt = Path.Combine(TestReport.OutputDirectory, "fidelity-v1-odt-shapes.fodt");
         if (!File.Exists(fodt)) OdtShapesFidelityTest.Run();

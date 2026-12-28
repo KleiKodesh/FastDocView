@@ -10,12 +10,15 @@ namespace FastDocView.Docx;
 internal static class DocxParagraphText
 {
     /// <summary>False: not read here. True with a null <paramref name="text"/>: a paragraph the editor does not model (field codes, tracked deletions).</summary>
-    public static bool TryRead(ReadOnlySpan<byte> xml, out string? text)
+    /// <param name="marks">Its page and column breaks, as <see cref="DocxParagraphFind.MarkPlaces"/> gives them; null: none (what else it gives is not read here).</param>
+    public static bool TryRead(ReadOnlySpan<byte> xml, out string? text, out int[]? marks)
     {
         text = null;
+        marks = null;
         if (xml.IndexOf("noteReference"u8) >= 0) return false;
         string? only = null;             // most paragraphs: one piece of text
         StringBuilder? several = null;
+        List<int>? breaks = null;
         for (var reader = new Reader(xml); ;)
         {
             string piece;
@@ -25,9 +28,13 @@ internal static class DocxParagraphText
                 case Part.NotModelled: return true;
                 case Part.End:
                     text = several?.ToString() ?? only ?? "";
+                    marks = breaks?.ToArray();
                     return true;
                 case Part.Tab: piece = "\t"; break;
-                case Part.Break: piece = "\n"; break;
+                case Part.Break:
+                    if (reader.IsPageBreak) (breaks ??= []).AddRange([several?.Length ?? only?.Length ?? 0, DocxParagraphFind.BreakMark]);
+                    piece = "\n";
+                    break;
                 default:
                     ReadOnlySpan<byte> raw = xml.Slice(reader.TextStart, reader.TextLength);
                     if (raw.IsEmpty) continue;
@@ -46,13 +53,16 @@ internal static class DocxParagraphText
     /// editor does not model. The paragraph is <paramref name="count"/> bytes of <paramref name="bytes"/> from <paramref name="start"/>.
     /// </summary>
     /// <param name="pieces">Receives where each piece of the text stands in the bytes, for <see cref="TryReplaceEach(ReadOnlySpan{byte}, char[], Pieces, ReadOnlySpan{DocxTextChange}, DocxDirectionCutter, DocxByteWriter, out int)"/>.</param>
-    public static bool TryReadChars(byte[] bytes, int start, int count, ref char[] chars, out int length, Pieces? pieces = null)
+    /// <param name="marks">As <see cref="TryRead"/>'s.</param>
+    public static bool TryReadChars(byte[] bytes, int start, int count, ref char[] chars, out int length, out int[]? marks, Pieces? pieces = null)
     {
         length = -1;
+        marks = null;
         pieces?.Clear();
         ReadOnlySpan<byte> xml = bytes.AsSpan(start, count);
         if (xml.IndexOf("noteReference"u8) >= 0) return false;
         int written = 0;
+        List<int>? breaks = null;
         for (var reader = new Reader(xml); ;)
         {
             switch (reader.Next())
@@ -61,12 +71,14 @@ internal static class DocxParagraphText
                 case Part.NotModelled: return true;
                 case Part.End:
                     length = written;
+                    marks = breaks?.ToArray();
                     return true;
                 case Part.Tab:
                     pieces?.Add(new Piece(-1, 0, 0, written, 1, reader.RunStart, reader.IsRightToLeft));
                     Put(ref chars, ref written, '\t');
                     break;
                 case Part.Break:
+                    if (reader.IsPageBreak) (breaks ??= []).AddRange([written, DocxParagraphFind.BreakMark]);
                     pieces?.Add(new Piece(-1, 0, 0, written, 1, reader.RunStart, reader.IsRightToLeft));
                     Put(ref chars, ref written, '\n');
                     break;
@@ -127,14 +139,19 @@ internal static class DocxParagraphText
         {
             var pieces = new Pieces();
             textDelta = 0;
-            return TryReadChars(xml, 0, xml.Length, ref chars, out int length, pieces) && length >= 0 && TryReplaceEach(xml, chars, pieces, changes, cutter, made, out textDelta);
+            return TryReadChars(xml, 0, xml.Length, ref chars, out int length, out _, pieces) && length >= 0 && TryReplaceEach(xml, chars, pieces, changes, cutter, made, out textDelta);
         }
         finally { System.Buffers.ArrayPool<char>.Shared.Return(chars); }
     }
 
+    /// <summary>The paragraph may hold what stands in its text without a place there (a note's mark, a tracked insertion or deletion, a content control): new text at the text's end goes behind it (DocxParagraphEditor.RunAtEnd).</summary>
+    public static bool MayHoldUnplaced(ReadOnlySpan<byte> xml) =>
+        xml.IndexOf("noteReference"u8) >= 0 || xml.IndexOf(":ins "u8) >= 0 || xml.IndexOf(":del "u8) >= 0 || xml.IndexOf(":move"u8) >= 0 || xml.IndexOf(":sdt"u8) >= 0;
+
     /// <summary><inheritdoc cref="TryReplaceEach(byte[], ReadOnlySpan{DocxTextChange}, DocxDirectionCutter, DocxByteWriter, out int)"/> The paragraph as
-    /// <see cref="TryReadChars"/> just read it (<paramref name="chars"/>, <paramref name="pieces"/>): its tags are not gone through again.</summary>
-    public static bool TryReplaceEach(ReadOnlySpan<byte> xml, char[] chars, Pieces pieces, ReadOnlySpan<DocxTextChange> changes, DocxDirectionCutter cutter, DocxByteWriter made, out int textDelta)
+    /// <see cref="TryReadChars"/> just read it (<paramref name="chars"/>, <paramref name="pieces"/>): its tags are not gone through again. Without a <paramref name="cutter"/> the directions are left to the caller.</summary>
+    /// <param name="isLastPutIn">The last change is a text put in after the one character it takes, which is the paragraph's own: only what follows it is new text.</param>
+    public static bool TryReplaceEach(ReadOnlySpan<byte> xml, char[] chars, Pieces pieces, ReadOnlySpan<DocxTextChange> changes, DocxDirectionCutter? cutter, DocxByteWriter made, out int textDelta, bool isLastPutIn = false)
     {
         textDelta = 0;
         made.Clear();
@@ -142,7 +159,7 @@ internal static class DocxParagraphText
         int copied = 0, next = 0;      // bytes copied, the next change
         bool? ofStyle = null;      // the direction of the runs that say none
         int moved = 0;
-        cutter.Clear();
+        cutter?.Clear();
         int textLength = pieces.Count == 0 ? 0 : pieces[pieces.Count - 1].CharStart + pieces[pieces.Count - 1].CharCount;
         for (int k = 0; k < pieces.Count && next < changes.Length; k++)      // the pieces after the last change stay as they are
         {
@@ -167,7 +184,9 @@ internal static class DocxParagraphText
                 if (change.Offset >= end) break;      // at the element's end: the next one's first character
                 if (change.Offset < atChar || change.EndOffset <= change.Offset || change.EndOffset > end || !IsPlain(change.Text)) return false;
                 if (DocxRunEditor.SplitsPair(chars.AsSpan(piece.CharStart, piece.CharCount), change.Offset - piece.CharStart) || DocxRunEditor.SplitsPair(chars.AsSpan(piece.CharStart, piece.CharCount), change.EndOffset - piece.CharStart)) return false;      // refused there
-                if (!DocxTextDirection.IsOfRun(chars.AsSpan(0, textLength), piece.CharStart, end, change.Offset, change.EndOffset, change.Text, piece.IsRightToLeft ?? (ofStyle ??= cutter.DirectionOf(xml).AreRunsRightToLeft), cutter.Letters)) cutter.Places.Add((change.Offset + moved, change.Text.Length));
+                int own = isLastPutIn && next == changes.Length - 1 ? 1 : 0;
+                if (cutter is not null && !DocxTextDirection.IsOfRun(chars.AsSpan(0, textLength), piece.CharStart, end, change.Offset + own, change.EndOffset, change.Text.Substring(own), piece.IsRightToLeft ?? (ofStyle ??= cutter.DirectionOf(xml).AreRunsRightToLeft), cutter.Letters))
+                    cutter.Places.Add((change.Offset + own + moved, change.Text.Length - own));
                 moved += change.Text.Length - (change.EndOffset - change.Offset);
                 int from = at + Encoding.UTF8.GetByteCount(chars, atChar, change.Offset - atChar);
                 int to = from + Encoding.UTF8.GetByteCount(chars, change.Offset, change.EndOffset - change.Offset);
@@ -191,13 +210,17 @@ internal static class DocxParagraphText
             ReadOnlySpan<byte> text = made.Written(textStart);
             if (text.IsEmpty) return false;          // an element left empty goes
             textDelta += text.Length - raw.Length;
-            cutter.Touched.Add((k, text.Length - raw.Length));
-            // white space at an end needs xml:space="preserve" (ECMA-376 Part 1 17.3.3.31): the tag changes
-            if ((IsWhiteSpace(FirstCharacter(text)) || IsWhiteSpace(LastCharacter(text))) && xml.Slice(piece.TagStart, piece.TextStart - piece.TagStart).IndexOf("xml:space"u8) < 0) return false;
+            cutter?.Touched.Add((k, text.Length - raw.Length));
+            // white space at an end needs xml:space="preserve" (ECMA-376 Part 1 17.3.3.31): the tag changes (as DocxRunEditor writes it), which with a cutter, and for a change of the text alone, is the full editor's
+            if ((IsWhiteSpace(FirstCharacter(text)) || IsWhiteSpace(LastCharacter(text))) && xml.Slice(piece.TagStart, piece.TextStart - piece.TagStart).IndexOf("xml:space"u8) < 0)
+            {
+                if (cutter is not null) return false;
+                made.Insert(textStart - 1, " xml:space=\"preserve\""u8);
+            }
         }
         if (next < changes.Length) return false;
         made.Write(xml.Slice(copied));
-        return cutter.Places.Count == 0 || cutter.TryCut(made, chars.AsSpan(0, textLength), pieces, changes);
+        return cutter is null || cutter.Places.Count == 0 || cutter.TryCut(made, chars.AsSpan(0, textLength), pieces, changes);
     }
 
     /// <summary>One piece of a paragraph's text: a w:t (its tag, its text's bytes, its characters in the text), or a tab or break (<see cref="TagStart"/> -1). <see cref="RunStart"/>, <see cref="IsRightToLeft"/>:
@@ -209,6 +232,8 @@ internal static class DocxParagraphText
     {
         private Piece[] _items = new Piece[16];
         public int Count { get; private set; }
+        /// <summary>The length of the paragraph's text.</summary>
+        public int TextLength => Count == 0 ? 0 : _items[Count - 1].CharStart + _items[Count - 1].CharCount;
         public Piece this[int index] => _items[index];
         public void Clear() => Count = 0;
         public void Add(in Piece piece)
@@ -261,6 +286,8 @@ internal static class DocxParagraphText
         public int TagStart { get; private set; } = 0;
         public int TextStart { get; private set; } = 0;
         public int TextLength { get; private set; } = 0;
+        /// <summary>The <see cref="Part.Break"/> just read is a page's or a column's (<see cref="DocxParagraphFind.BreakMark"/>).</summary>
+        public bool IsPageBreak { get; private set; } = false;
         /// <summary>Where the run it stands in starts, and whether that run's own w:rPr makes it right-to-left; null: it does not say.</summary>
         public int RunStart { get; private set; } = 0;
         public bool? IsRightToLeft { get; private set; } = null;
@@ -343,7 +370,12 @@ internal static class DocxParagraphText
                         (_hasLook, _isInLook) = (true, !isEmpty);
                     }
                     else if (name.SequenceEqual("tab"u8)) (TagStart, found) = (tagStart, Part.Tab);
-                    else if (name.SequenceEqual("br"u8) || name.SequenceEqual("cr"u8)) (TagStart, found) = (tagStart, Part.Break);
+                    else if (name.SequenceEqual("br"u8) || name.SequenceEqual("cr"u8))
+                    {
+                        // most have no attribute; the others by the full reader's one rule
+                        IsPageBreak = nameEnd >= 0 && (whole.IndexOf("page"u8) >= 0 || whole.IndexOf("column"u8) >= 0) && DocxRunEditor.IsPageBreak("<" + TextOf(whole) + ">");
+                        (TagStart, found) = (tagStart, Part.Break);
+                    }
                     else if (name.SequenceEqual("fldChar"u8) || name.SequenceEqual("instrText"u8)) return Part.Unknown;
                     else if (name.SequenceEqual("delText"u8) || name.SequenceEqual("delInstrText"u8)) return Part.NotModelled;
                 }

@@ -61,9 +61,6 @@ public sealed class DocxPlainFind : DocxTextFind
         asked == found || (IsAsciiLetter(asked) && ((asked ^ found) == 0x20 || (found == 'K' && (asked | 0x20) == 'k') || (found == 'ſ' && (asked | 0x20) == 's')));
 
     /// <summary>The starts of the matches inside [<paramref name="from"/>, <paramref name="to"/>) of a block's text, none overlapping; a match across a note's mark is passed over (<see cref="DocxParagraphFind.SpansMark"/>). Null: none.</summary>
-    public List<int>? StartsIn(string text, int[]? marks, int from, int to) => StartsIn(text.AsSpan(), marks, from, to);
-
-    /// <inheritdoc cref="StartsIn(string, int[], int, int)"/>
     internal List<int>? StartsIn(ReadOnlySpan<char> text, int[]? marks, int from, int to, bool seesLines = false)
     {
         List<int>? starts = null;
@@ -94,11 +91,18 @@ public sealed class DocxPlainFind : DocxTextFind
     }
 }
 
+/// <summary>Where the first step of a find began (<see cref="DocxWindowedDocument.FindPlain"/>), and whether a match ended where this one begins.</summary>
+public readonly record struct DocxFindStart(int Block, int Offset, bool IsGoingOn);
+
 /// <summary>The matches of one bounded step: block and start for each, ascending. <see cref="NextBlock"/>: where the next step goes on; -1 at the end.</summary>
 public sealed record DocxPlainMatches(int[] Places, int NextBlock)
 {
     /// <summary>Each match's length; null: all as long as the plain text looked for (none has a soft hyphen in it).</summary>
     public int[]? Lengths { get; init; }
+    /// <summary>For an expression with a line end in it, where each match ends: block and offset for each (<see cref="Lengths"/> is not told then).</summary>
+    public int[]? Ends { get; init; }
+    /// <summary>For one with a line end: a match ended at this offset of <see cref="NextBlock"/>, the next step begins there; -1: at the block's start.</summary>
+    public int NextOffset { get; init; } = -1;
     /// <summary>What each match becomes, when it was asked and is made from the match.</summary>
     public string[]? Texts { get; init; }
 }
@@ -112,4 +116,6 @@ public sealed record DocxParagraphReplacePlain(int Offset, int EndBlock, int End
 {
     /// <summary>Asked to stop (another thread's), before the new text takes the old one's place: nothing is changed (<see cref="DocxEditRefusal.Stopped"/>). It has no limit of its own.</summary>
     public System.Threading.CancellationToken Stop { get; init; }
+    /// <summary>Places told moved by the edit (<see cref="DocxEditOutcome.Kept"/>): block and offset for each, as the ends of a selection.</summary>
+    public int[]? Keep { get; init; }
 }

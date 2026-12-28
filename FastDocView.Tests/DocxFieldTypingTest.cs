@@ -344,7 +344,7 @@ internal static class DocxFieldTypingTest
         document.ScanAhead(int.MaxValue);
         DocxFindTexts read = document.FindTexts(0, 3);
         TestReport.Check(read.Texts[0] == $"one {Object} one" && read.Texts[1] == $"a{Object}b", "find reads a field as one character");
-        int Found(string query) => new DocxPlainFind(query, matchCase: true, wholeWord: false).StartsIn(read.Texts[1]!, read.Marks[1], 0, int.MaxValue)?.Count ?? 0;
+        int Found(string query) => new DocxPlainFind(query, matchCase: true, wholeWord: false).StartsIn(read.Texts[1].AsSpan(), read.Marks[1], 0, int.MaxValue)?.Count ?? 0;
         TestReport.Check(Found("a") == 1 && Found("b") == 1 && Found($"a{Object}b") == 0 && Found($"{Object}") == 0, "no match takes it");
         string xml = document.BlockXml(0);
         string replaced = DocxParagraphSearch.ReplacePlaces(xml, [0, 3, 6, 3], "two");

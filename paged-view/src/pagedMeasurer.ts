@@ -27,6 +27,8 @@ export interface MeasuredNoteReference {
   lineBottom: number
   /** It stays where it is, its notes on this page or not (txtftn.cxx SwTextFormatter::NewFootnotePortion: IsInTab). */
   isInTable: boolean
+  /** In a later column of its section: how low the section's columns reach on the page (px below its top). */
+  columnsBottom?: number
 }
 
 export interface MeasuredPass {
@@ -264,7 +266,9 @@ export class PagedMeasurer {
         // (nor a reference that itself stands above it: its line's bottom is read from the next line's text, which stands lower
         // than that line's top beside a picture)
         if (c === 0 && start.y0 > 0 && (lineBottom <= 1 || rect.bottom - boxTop <= 1)) return
-        list.push({ block: Number(block.dataset.block), ordinal, lineTop: line.top - boxTop, lineBottom, isInTable: reference.closest('td, th') !== null })
+        const columns = reference.closest<HTMLElement>('.paged-columns'), columnsHere = columns && [...this.rectsOf(columns)].find(part => columnOf(part) === c)
+        list.push({ block: Number(block.dataset.block), ordinal, lineTop: line.top - boxTop, lineBottom, isInTable: reference.closest('td, th') !== null,
+          ...(columnsHere && isInLaterColumn(columns, columnsHere, rect) ? { columnsBottom: Math.min(bodyHeight, columnsHere.bottom - boxTop) } : {}) })
         footnotes.set(page, list)
       })
     }
@@ -346,6 +350,44 @@ export class PagedMeasurer {
       }
     }
     return 0
+  }
+
+  /**
+   * After a measure: the bottoms of the boxes of the page's first `count` lines, px below the column top (a line's letters with their line height, and the pictures in it). Lines the column is too low
+   * for stand in the next ones: read there, one under the other. Empty: no text and no picture is left.
+   */
+  firstLineBottoms(geometry: PageGeometry, count: number): number[] {
+    const box = this.box
+    this.readZoom(box)
+    const top = this.rectOf(box).top, boxLeft = this.columnsLeft(box), pitch = geometry.bodyWidth + COLUMN_GAP
+    const walker = box.ownerDocument.createTreeWalker(box, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT), range = box.ownerDocument.createRange()
+    const bottoms: number[] = []
+    let letters = 0, column = 0, above = 0
+    /** Whether the lines asked for are over. */
+    const isPast = (rect: DOMRect, height: number): boolean => {
+      if (rect.height === 0 || rect.bottom <= top + 1) return false                       // (above the page: the part of its first block the page before shows)
+      const at = this.columnAt(rect, boxLeft, pitch), below = rect.bottom - top
+      const isNext = bottoms.length === 0 || at > column || rect.top - top >= letters - 1
+      if (isNext && bottoms.length === count) return true
+      if (at > column) above = bottoms.at(-1) ?? 0
+      if (isNext) { bottoms.push(0); column = at }
+      letters = isNext ? below : Math.max(letters, below)
+      bottoms.push(Math.ceil(Math.max(bottoms.pop()!, above + below, above + (rect.top + rect.bottom) / 2 - top + height / 2)))
+      return false
+    }
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        if ((node as Element).matches('img, svg') && isPast(this.rectOf(node as Element), 0)) return bottoms
+        continue
+      }
+      const text = node.textContent ?? '', height = text.trim() === '' ? 0 : parseFloat(getComputedStyle(node.parentElement!).lineHeight) || 0
+      for (let i = 0; i < text.length; i++) {
+        if (/\s/.test(text[i]!)) continue
+        range.setStart(node, i); range.setEnd(node, i + 1)
+        if (isPast(this.rectOf(range), height)) return bottoms
+      }
+    }
+    return bottoms
   }
 
   /**
@@ -812,6 +854,8 @@ export class PagedMeasurer {
     if (block.parentElement?.classList.contains('paged-columns')) clone.dir = block.parentElement.dir
     // (whole: with what this pass's own first page hides of it)
     if (from === undefined && clone.querySelector('.paged-goes-on')) for (const name of ['paged-goes-on', 'paged-cut-hidden']) for (const part of clone.querySelectorAll(`.${name}`)) part.classList.remove(name)
+    // (and the rows a pass that begins at a whole row hides, buildFlow: the pages after it stood too high by them, and showed what was shown before)
+    if (from === undefined) for (const row of clone.querySelectorAll('.paged-row-shown-before')) row.classList.remove('paged-row-shown-before')
     if (from !== undefined) { markBreaksDone(clone, from); if (!goOnFrom(clone, from)) return null }
     this.probe.replaceChildren(clone)
     this.probed = from === undefined ? { block, clone } : null
@@ -920,3 +964,8 @@ export function textNodes(root: HTMLElement): TextRun[] {
   return runs
 }
 
+/** Whether a place stands in another column than the first of `columns`, whose part on its page is `part`. */
+function isInLaterColumn(columns: HTMLElement, part: DOMRect, place: DOMRect): boolean {
+  const style = getComputedStyle(columns), count = parseInt(style.columnCount) || 1, width = (part.width - (count - 1) * (parseFloat(style.columnGap) || 0)) / count
+  return style.direction === 'rtl' ? place.right < part.right - width - 1 : place.left > part.left + width + 1
+}
