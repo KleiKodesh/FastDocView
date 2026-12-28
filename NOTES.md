@@ -7786,6 +7786,9 @@ An edit that changed an item in a cell had the table's whole span scanned again 
 - Scanned as before, by an exact test (`DocxTableRowIndex.IsKnownToScan`, `TakeScanned`): a table in which the scan does not find the rows the editor finds, each at the same byte; one with paragraphs before its first
   row (rows in a content control at its top); a namespace prefix other than w.
 - The same edit that changes the rows changes all that is held of them (`DocxTableRowIndex.Replace`), an undo and a redo too. An edit of other blocks keeps them; one of the table as a whole and Replace All let go of them.
+- What a run is made from does not change under it: a w:num or w:abstractNum there is never changed, a new one is only added (`DocxNumberingDefinitions.Add`: FormatListNumIdLocked, PastedListNumIdLocked, AddBuiltInListLocked; "new from" a number
+  is a new list too). A style changed or deleted has the index made anew, which lets go of the rows and the known tables: `ChangeStylesLocked` sets `_stylesChanging` (or tells `StylesChangedLocked` to), `UndoOrRedoLocked` and
+  `ReplayBodyChangeLocked` the same -> `ReindexLiveLocked` -> `UseLiveIndexLocked` without an edit.
 - The start overrides stay open in a run, since what was used before the table can change. A run therefore names each override used in its rows: with a w:num of its own that starts anew in every row, an undo of Enter took 0.9 ms
   at 1,000 rows and 3.3 ms at 5,000. That grows with such nums, as the spans' runs do (`DocxListSpans`); nothing else here grows.
 - Undoing the first list of a document takes back the "List Paragraph" style as well; that read the table whole. A style the step made that names no list is no reason to (`NamesListLocked`).
@@ -7800,4 +7803,4 @@ An edit that changed an item in a cell had the table's whole span scanned again 
 Next piece: the table drawn whole after a key. The rows are read alone, the page draws them all again.
 
 Check: `--cell-lists`: 17 bodies in compatibility modes none, 12, 14 and 15; the references above, drawn and searched; 17 commands with undo and redo; 4 x 400 random edits, what is told against a fresh drawing and a fresh scan; 3 x 300 in one table of 150 rows with
-start overrides, whose held rows are compared with a fresh read after each; `ListNumbers`; the rows read and the bytes scanned. `--list-function`: 9,000 random changes of a table's rows against its rows composed one by one.
+start overrides, whose held rows are compared with a fresh read after each; `ListNumbers`; the rows read and the bytes scanned; the first use of a start override emptied, deleted, moved and taken from its list; a style's list deleted beside a held and a known table. `--list-function`: 9,000 random changes of a table's rows against its rows composed one by one.

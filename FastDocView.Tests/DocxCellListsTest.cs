@@ -39,6 +39,8 @@ public static class DocxCellListsTest
         RunCommands();
         foreach (int seed in new[] { 1, 2, 3, 4 }) RunKept(seed, 400);
         foreach (int seed in new[] { 1, 2, 3 }) RunHeld(seed, 300);
+        RunFirstUse();
+        RunDefinitions();
         RunReferences();
         RunNumbers(1000);
         RunCost();
@@ -309,6 +311,111 @@ public static class DocxCellListsTest
             if (wrong is null && !document.LiveIndexMatchesFreshScan(out string problem)) wrong = $"step {step}, {what}: {problem}";
         }
         TestReport.Check(wrong is null && done > steps / 2 && held > done / 2, $"seed {seed}: {done} edits, undos and redos ({refused} refused) in one table with start overrides, its rows held after {held} of them {wrong}");
+    }
+
+    /// <summary>The numbers of the table's first items, and of the item after it.</summary>
+    private static string Numbers(DocxWindowedDocument document, int table, int items) =>
+        string.Join(" ", document.ListNumbers(table, 0, items).Select(one => Plain(one.Text))) + " | " + Shown(document.RenderBlocks(table + 1, 1).Select(block => block.Html));
+
+    /// <summary>The item that uses a start override first is emptied, deleted, moved, or no item any more: the next item of its w:num takes the override, in a table whose rows are held and beside one known without them.</summary>
+    private static void RunFirstUse()
+    {
+        const string num = "<w:num w:numId=\"3\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"7\"/></w:lvlOverride></w:num>";
+        var told = new StringBuilder();
+        void Expect(DocxWindowedDocument document, string what, string expected)
+        {
+            string shown = Numbers(document, 1, 4), problem = "";
+            if (shown != expected) told.Append($" [{what}: {shown}, not {expected}]");
+            if (!document.LiveIndexMatchesFreshScan(out problem)) told.Append($" [{what}: {problem}]");
+            if (document.HoldsTableRowsForTest && !document.TableRowsMatchFreshRead(1, out _)) told.Append($" [{what}: the rows held are not a fresh read's]");
+        }
+        // before the table 1; in it an item without the override, then the override's three; one after it
+        string Body(string before, int more) => before + Table([Row(Cell(L("a"))), .. new[] { "b", "c", "d" }.Select(text => Row(Cell(L(text, 0, 3)))), .. Enumerable.Range(0, more).Select(i => Row(Cell(P("plain " + i))))]) + L("q", 0, 3);
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("cell-lists-first-use.docx", Styles, Body(L("p"), 0), List + num), InMemory))
+        {
+            document.ScanAhead(int.MaxValue);
+            const string whole = "2. 7. 8. 9. | 10.q";
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "t"));
+            Expect(document, "a letter", whole);
+            int At(string text) => document.ParagraphText(1)!.IndexOf(text, StringComparison.Ordinal);
+            void Changed(string what, DocxParagraphEdit edit, string expected)
+            {
+                document.ApplyParagraphEdit(1, edit);
+                Expect(document, what, expected);
+                if (!document.HoldsTableRowsForTest) told.Append($" [{what}: the rows are not held]");
+                document.Undo();
+                Expect(document, what + ", undone", whole);
+                document.Redo();
+                Expect(document, what + ", done again", expected);
+                document.Undo();
+                Expect(document, what + ", undone again", whole);
+            }
+            Changed("its text deleted", new DocxParagraphReplaceText(At("b"), 1, ""), whole);
+            Changed("no item any more", ListFrom(1, "none", At("b"), At("b")), "2. 7. 8. | 9.q");
+            Changed("its row deleted", new DocxTableEdit(At("b"), At("b"), DocxTableCommand.DeleteRows), "2. 7. 8. | 9.q");
+            Changed("the rows of all but the last deleted", new DocxTableEdit(At("b"), At("c"), DocxTableCommand.DeleteRows), "2. 7. | 8.q");
+            Changed("all of its rows deleted", new DocxTableEdit(At("b"), At("d"), DocxTableCommand.DeleteRows), "2. | 7.q");
+            Changed("an item put before it by Enter", new DocxParagraphReplaceRange(At("b"), 1, At("b"), ["", ""]), "2. 7. 8. 9. | 11.q");
+            Changed("a row before it, an item too", new DocxTableEdit(At("b"), At("b"), DocxTableCommand.InsertRowsAbove), "2. 7. 8. 9. | 11.q");
+            Changed("the text up to the next item's deleted, over the cells", new DocxParagraphReplaceRange(At("b"), 1, At("c"), [""]), whole);
+        }
+        TestReport.Check(told.Length == 0, $"the first use of a start override emptied, deleted, moved and taken from its list, each undone and done again: the next item takes it{told}");
+
+        // the first use stands before the table, whose rows are not held and which is passed over
+        told.Clear();
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("cell-lists-first-use-before.docx", Styles, Body(L("p", 0, 3), 3000), List + num), InMemory))
+        {
+            document.ScanAhead(int.MaxValue);
+            const string whole = "8. 9. 10. 11. | 12.q", without = "1. 7. 8. 9. | 10.q";
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "t"));
+            Expect(document, "a letter", whole);
+            for (int i = 0; i < 2; i++)
+            {
+                document.ApplyParagraphEdit(0, ListFrom(0, "none"));
+                Expect(document, "no item any more", without);
+                document.Undo();
+                Expect(document, "undone", whole);
+                document.Redo();
+                Expect(document, "done again", without);
+                document.Undo();
+            }
+            if (document.HoldsTableRowsForTest || document.KnownTablesForTest.Count != 1) told.Append(" [the table is not known without its rows]");
+        }
+        TestReport.Check(told.Length == 0, $"the first use of a start override before a big table, no item any more and one again: the table's first item takes it{told}");
+    }
+
+    /// <summary>A command given on one paragraph that changes a style's list: what is held of the tables' lists is let go of, and made anew.</summary>
+    private static void RunDefinitions()
+    {
+        static string Styled(string text) => $"<w:p><w:pPr><w:pStyle w:val=\"Counted\"/></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>";
+        foreach (bool isHeld in new[] { true, false })
+        {
+            string body = L("p") + Table([Row(Cell(Styled("a"))), Row(Cell(L("b"))), Row(Cell(Styled("c"))), .. Enumerable.Range(0, 3000).Select(i => Row(Cell(P("plain " + i))))]) + L("q");
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"cell-lists-definitions-{isHeld}.docx", Styles, body, List), InMemory);
+            document.ScanAhead(int.MaxValue);
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "t"));
+            document.ApplyParagraphEdit(0, ListFrom(0, "none"));
+            document.Undo();
+            _ = Numbers(document, 1, 5);
+            if (isHeld) document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "t"));
+            bool isThere = isHeld ? document.HoldsTableRowsForTest : document.KnownTablesForTest.Count == 1;
+            var told = new StringBuilder();
+            void Expect(string what, string expected)
+            {
+                bool isLetGo = !document.HoldsTableRowsForTest && document.KnownTablesForTest.Count == 0;
+                string shown = Numbers(document, 1, 5);
+                if (!isLetGo) told.Append($" [{what}: kept]");
+                if (shown != expected) told.Append($" [{what}: {shown}, not {expected}]");
+                if (!document.LiveIndexMatchesFreshScan(out string problem)) told.Append($" [{what}: {problem}]");
+            }
+            document.ApplyParagraphEdit(0, new DocxDeleteStyle("Counted"));
+            Expect("the style deleted", "2. | 3.q");
+            document.Undo();
+            Expect("undone", "2. 3. 4. | 5.q");
+            document.Redo();
+            Expect("done again", "2. | 3.q");
+            TestReport.Check(isThere && told.Length == 0, $"a style with a list deleted from the paragraph before a table {(isHeld ? "whose rows are held" : "known without its rows")}: its items are counted anew{told}{(isThere ? "" : " (nothing was held)")}");
+        }
     }
 
     /// <summary>What an edit of items in a table's row costs, in a small and in a big table, at its start and at its end: the rows read, and the bytes scanned for the numbers after them and for those shown, do not grow.</summary>
