@@ -10,13 +10,22 @@ public sealed record DocxUndoneChange(DocxBlocksChange[] Blocks, string[] Parts)
     public DocxCaret Caret { get; init; }
     /// <summary>An undone delete of a selection, or a format of one undone or made again: it is selected again, from here to <see cref="Caret"/>; null: a bare caret.</summary>
     public DocxCaret? SelectedFrom { get; init; }
+    /// <summary>
+    /// The body's caret stays where it is: what was undone is beside the body's text - which headers its sections show, or a header's own text. LibreOffice:
+    /// SwUndoPageDesc.cxx UndoImpl gives the undo's cursor no place, and SwEditShell::Undo keeps the one there was. <see cref="Caret"/> then names a block of the
+    /// section the step was made from.
+    /// </summary>
+    public bool KeepsCaret { get; init; }
 
     /// <summary>This one, then <paramref name="next"/> (several steps undone at once).</summary>
     public DocxUndoneChange Then(DocxUndoneChange next)
     {
         var blocks = new List<DocxBlocksChange>(Blocks);
         foreach (DocxBlocksChange change in next.Blocks) DocxBlocksChange.Add(blocks, change);
-        return new DocxUndoneChange(blocks.ToArray(), Parts.Union(next.Parts).ToArray()) { Caret = next.Caret, SelectedFrom = next.SelectedFrom };
+        return new DocxUndoneChange(blocks.ToArray(), Parts.Union(next.Parts).ToArray())
+        {
+            Caret = next.KeepsCaret && !KeepsCaret ? Caret : next.Caret, SelectedFrom = next.KeepsCaret ? SelectedFrom : next.SelectedFrom, KeepsCaret = KeepsCaret && next.KeepsCaret,
+        };
     }
 }
 

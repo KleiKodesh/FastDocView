@@ -1,0 +1,37 @@
+# The packages of paged-view and the Chromium its pages are checked in. The one place for the browsers' versions (NOTES.md, "The browsers the
+# Pages view is checked in"): `current` moves only together with a new recording of test-data/paged-golden.
+name: Chromium for the Pages view
+description: Installs paged-view's packages, Playwright and its Chromium, and prints the browser's version
+inputs:
+  chromium:
+    description: current (the golden file's) or old (what WebView2 125-137 do)
+    default: current
+runs:
+  using: composite
+  steps:
+    - id: version
+      shell: bash
+      run: |
+        case "${{ inputs.chromium }}" in
+          current) playwright=1.59.1 major=147 ;;
+          old) playwright=1.49.1 major=131 ;;
+          *) echo "chromium: ${{ inputs.chromium }}?"; exit 1 ;;
+        esac
+        echo "playwright=$playwright" >> "$GITHUB_OUTPUT"; echo "major=$major" >> "$GITHUB_OUTPUT"
+        echo "PLAYWRIGHT_VERSION=$playwright" >> "$GITHUB_ENV"
+        echo "PLAYWRIGHT_BROWSERS_PATH=${RUNNER_TEMP//\\//}/paged-chromium" >> "$GITHUB_ENV"
+    - uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/paged-chromium
+        key: paged-chromium-${{ runner.os }}-${{ steps.version.outputs.playwright }}
+    - shell: bash
+      working-directory: paged-view
+      run: |
+        npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund "playwright@$PLAYWRIGHT_VERSION"
+        npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+        node --input-type=module -e "
+          import { chromium } from 'playwright'
+          const browser = await chromium.launch(), version = browser.version()
+          await browser.close()
+          console.log('BROWSER Chromium ' + version + ', Playwright ' + process.env.PLAYWRIGHT_VERSION)
+          if (version.split('.')[0] !== '${{ steps.version.outputs.major }}') throw new Error('not the Chromium of this version of Playwright: ${{ steps.version.outputs.major }}')"

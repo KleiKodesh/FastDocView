@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
+using FastDocView.Docx;
 
 namespace FastDocView.Tests;
 
@@ -23,6 +24,7 @@ public static class DocxPagedViewDataTest
         CompatibilitySections();
         PageAnchors();
         Attributes();
+        AfterEnter();
         MirrorMargins();
         ParagraphSpacing();
         VerticalAlignment();
@@ -255,6 +257,9 @@ public static class DocxPagedViewDataTest
         TestReport.Check(!OpenTag(3).Contains("data-widow-control"), $"docx a style turning widow control back on: no attribute ({OpenTag(3)})");
         TestReport.Check(OpenTag(4).Contains("data-keep-next") && OpenTag(4).Contains("data-page-break-before") && !OpenTag(4).Contains("data-widow-control") && !OpenTag(4).Contains("data-keep-lines"),
                          $"docx direct w:keepNext / w:pageBreakBefore / w:widowControl ({OpenTag(4)})");
+        // what an Enter's second half has otherwise (DocxParagraphEditor.Split): what the paragraph says itself stays with the first half, what its style says does not
+        TestReport.Check(OpenTag(4).Contains("data-enter-pagination=\"\"") && OpenTag(2).Contains("data-enter-pagination=\"keep-next keep-lines page-break-before\"")
+                         && !OpenTag(1).Contains("data-enter-") && !OpenTag(0).Contains("data-enter-"), $"docx data-enter-pagination only where a paragraph says it itself ({OpenTag(2)} {OpenTag(4)})");
         string[] styled = rows(5), headed = rows(6);
         TestReport.Check(styled.Length == 2 && styled[0].Contains("data-header-row") && !styled[1].Contains("data-header-row") && styled[1].Contains("data-cant-split") && !styled[0].Contains("data-cant-split"),
                          $"docx table style first-row w:tblHeader (first-row look) → data-header-row; w:cantSplit → data-cant-split ({string.Join(" | ", styled)})");
@@ -266,6 +271,59 @@ public static class DocxPagedViewDataTest
                          $"docx w:br column → span.column-break, page → span.page-break, plain → <br> ({breaks})");
         TestReport.Check(Html.WordDocumentHtmlStylesheet.Build(new Html.WordRunFormatting(), false).Contains(".column-break { display: block; }"),
                          "flow view stylesheet: .column-break ends the line and draws nothing");
+    }
+
+    // What an Enter's second half has otherwise, and that it is so: the halves drawn by the file after the Enter
+    private static void AfterEnter()
+    {
+        const string styles =
+            "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>"
+          + "<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:next w:val=\"Normal\"/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr></w:style>"
+          + "<w:style w:type=\"paragraph\" w:styleId=\"Close\"><w:name w:val=\"Close\"/><w:pPr><w:spacing w:before=\"200\" w:after=\"160\"/><w:contextualSpacing/></w:pPr></w:style>";
+        List<string> html = Render("after-enter",
+            P("plain") + P("heading", "<w:pStyle w:val=\"Heading1\"/>") + P("first", "<w:pStyle w:val=\"Close\"/>") + P("second", "<w:pStyle w:val=\"Close\"/>")
+          + P("boxed", "<w:pBdr><w:top w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/></w:pBdr>") + P("auto", "<w:spacing w:beforeAutospacing=\"1\"/>"), styles, "");
+        string OpenTag(int block) => html.Count > block ? html[block].Substring(0, Math.Max(0, html[block].IndexOf('>'))) : "";
+        TestReport.Check(!OpenTag(0).Contains("data-enter-") && OpenTag(1).Contains("data-enter-read=\"end\"") && OpenTag(4).Contains("data-enter-read=\"always\"") && OpenTag(5).Contains("data-enter-read=\"always\""),
+                         $"docx data-enter-read: a style with a next one at its end, a box and automatic spacing always ({OpenTag(1)} {OpenTag(4)} {OpenTag(5)})");
+        TestReport.Check(OpenTag(2).Contains("data-enter-space=\"none\"") && OpenTag(3).Contains("data-enter-space=\"none\""), $"docx data-enter-space: contextual spacing between the halves ({OpenTag(2)} {OpenTag(3)})");
+        foreach (bool isAddedUp in new[] { false, true }) SpaceAfterEnter(isAddedUp);
+    }
+
+    // The halves a host draws by data-enter-space, against the file's own after the Enter: at the start, inside and at the end of a paragraph, beside others of its style and not
+    private static void SpaceAfterEnter(bool isAddedUp)
+    {
+        const string spacing = "<w:pPr><w:spacing w:before=\"200\" w:after=\"160\"/><w:contextualSpacing/></w:pPr></w:style>";
+        const string styles = "<w:style w:type=\"paragraph\" w:styleId=\"Close\"><w:name w:val=\"Close\"/>" + spacing + "<w:style w:type=\"paragraph\" w:styleId=\"Title\"><w:name w:val=\"Title\"/><w:next w:val=\"Normal\"/>" + spacing;
+        const string close = "<w:pStyle w:val=\"Close\"/>", title = "<w:pStyle w:val=\"Title\"/>";
+        string[] properties =
+        [
+            "", close, close, close, "",                                                                       // 1-3: the first, one between and the last of its style
+            close + "<w:spacing w:before=\"0\"/>", "", close + "<w:spacing w:after=\"0\"/>", "",             // 5, 7: one of the two spaces
+            close + "<w:contextualSpacing w:val=\"0\"/>", close, "",                                          // 9, 10: the one above has not the setting
+            title, "",                                                                                         // 12: at its end the style's next one
+            close + "<w:pBdr><w:top w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/></w:pBdr>",   // 14: a box
+        ];
+        string path = WritePackage("enter-space-" + isAddedUp, string.Concat(properties.Select(one => P("abc", one))), styles, settings: isAddedUp ? "<w:compat><w:doNotUseHTMLParagraphAutoSpacing/></w:compat>" : "");
+        static string Without(string html, string margin) => System.Text.RegularExpressions.Regex.Replace(html, "(?<=^<[^>]*)" + margin + ":[^;]*;", "");
+        var wrong = new List<string>();
+        int drawn = 0, read = 0;
+        for (int block = 0; block < properties.Length; block++)
+            foreach (int offset in new[] { 0, 1, 3 })
+            {
+                using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-paged-docx"), ForcedMode = WordIndexMode.InMemory });
+                string before = document.RenderBlocks(block, 1)[0].Html;
+                string tag = before.Substring(0, before.IndexOf('>'));
+                bool isRead = tag.Contains("data-enter-read=\"always\"") || offset == 3 && tag.Contains("data-enter-read=\"end\"");
+                document.ApplyParagraphEdit(block, new DocxParagraphSplit(0, offset));
+                string[] halves = document.RenderBlocks(block, 2).Select(one => one.Html).ToArray();
+                string[] tags = halves.Select(half => half.Substring(0, half.IndexOf('>'))).ToArray();
+                (string first, string second) = tag.Contains("data-enter-space=\"none\"") ? (Without(tag, "margin-bottom"), Without(tag, "margin-top")) : (tag, tag);
+                if (isRead) { read++; continue; }
+                drawn++;
+                if (tags[0] != first || tags[1] != second) wrong.Add($"{block} at {offset}: {string.Join(" ", tags)} not {first} {second}");
+            }
+        TestReport.Check(wrong.Count == 0 && drawn == 41 && read == 4, $"docx data-enter-space{(isAddedUp ? ", spaces added up" : "")}: {drawn} pairs of halves as the file draws them, {read} left to the file {string.Join(" | ", wrong)}");
     }
 
     private static void RealDocument(string path)

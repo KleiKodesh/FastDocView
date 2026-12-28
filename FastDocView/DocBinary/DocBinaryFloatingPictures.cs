@@ -67,12 +67,12 @@ internal sealed class DocBinaryFloatingPictures
     }
 
     /// <summary>The drawing anchored at <paramref name="cp"/> when it is not a lone picture <see cref="At"/> shows: shapes, groups, text boxes.</summary>
-    public DocBinaryDrawing? Drawing(int cp)
+    public DocBinaryDrawing? Drawing(int cp, in WordPageBox page = default)
     {
         if (Fspa(cp) is not { } fspa) return null;
         if (_pibBySpid is null) ReadDrawing();
         if (!_containerBySpid!.TryGetValue(fspa.spid, out var container)) return null;
-        DocBinaryDrawing drawing = DocBinaryDrawnShapes.Read(_tableStream, container.start, container.end, container.isGroup, LayoutOf(fspa), _stories, this);
+        DocBinaryDrawing drawing = DocBinaryDrawnShapes.Read(_tableStream, container.start, container.end, container.isGroup, LayoutOf(fspa, container, page), _stories, this);
         return drawing with { Layout = WithContour(drawing.Layout, fspa.flags, fspa.xaLeft, fspa.yaTop, container, () => WordShapeHtml.Outlines(drawing.Shapes)) };
     }
 
@@ -103,9 +103,12 @@ internal sealed class DocBinaryFloatingPictures
         }
     }
 
-    private static WordPictureLayout LayoutOf((uint spid, int xaLeft, int yaTop, int xaRight, int yaBottom, int flags) fspa)
+    /// <param name="page">The page it stands on: a size in percent is of it (<see cref="WordRelativeSize"/>).</param>
+    private WordPictureLayout LayoutOf((uint spid, int xaLeft, int yaTop, int xaRight, int yaBottom, int flags) fspa, (long start, long end, bool isGroup)? container, in WordPageBox page)
     {
         double widthPt = Math.Max(1, fspa.xaRight - (double)fspa.xaLeft) / 20, heightPt = Math.Max(1, fspa.yaBottom - (double)fspa.yaTop) / 20;
+        if (container is { } shape && DocBinaryDrawnShapes.Placement(_tableStream, shape.start, shape.end, shape.isGroup) is var placement)
+            (widthPt, heightPt) = placement.Size.On(page, widthPt, heightPt, placement.FitsText, placement.HasVerticalText);
         int bx = (fspa.flags >> 1) & 3, wr = (fspa.flags >> 5) & 0xF, wrk = (fspa.flags >> 9) & 0xF;
         bool pageRelative = bx == 1 || (fspa.flags & 0x2000) != 0;
         WordPictureWrap wrap = wr switch { 1 => WordPictureWrap.TopAndBottom, 3 => WordPictureWrap.None, _ => WordPictureWrap.Square };
@@ -179,14 +182,14 @@ internal sealed class DocBinaryFloatingPictures
     }
 
     /// <summary>The layout and id of the picture anchored at <paramref name="cp"/>; null when there is none we can show.</summary>
-    public (WordPictureLayout layout, string pictureId)? At(int cp)
+    public (WordPictureLayout layout, string pictureId)? At(int cp, in WordPageBox page = default)
     {
         if (Fspa(cp) is not { } fspa) return null;
         if (Locate(fspa.spid) is null) return null;
         bool located = _containerBySpid!.TryGetValue(fspa.spid, out var container);
         if (located && container.isGroup) return null;                                                        // a group is a drawing
         if (_textBoxSpids!.Contains(fspa.spid)) return null;                                                  // a picture with a text box too
-        WordPictureLayout layout = LayoutOf(fspa) with { Crop = _cropBySpid!.TryGetValue(fspa.spid, out WordPictureCrop crop) ? crop : default,
+        WordPictureLayout layout = LayoutOf(fspa, located ? container : null, page) with { Crop = _cropBySpid!.TryGetValue(fspa.spid, out WordPictureCrop crop) ? crop : default,
                                                          Effects = _effectsBySpid!.TryGetValue(fspa.spid, out WordPictureEffects? effects) ? effects : null };
         return (located ? WithContour(layout, fspa.flags, fspa.xaLeft, fspa.yaTop, container, null) : layout, IdPrefix + fspa.spid.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }

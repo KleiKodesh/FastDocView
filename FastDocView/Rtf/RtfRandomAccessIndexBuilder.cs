@@ -399,6 +399,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
             IndexEntries = _indexEntries.ToArray(),      // entries of the block being read too: an INDEX lists them as found so far
             MergedRowBlocks = _mergedRowBlocks.Where(block => block < known).ToArray(),
             MergedRowCells = _mergedRowCells.Where((_, i) => _mergedRowBlocks[i] < known).ToArray(),
+            FrameJoinedBlocks = _frameJoinedBlocks.Where(block => block + 1 < known).ToArray(),
             BorderJoinedBlocks = _borderJoinedBlocks.Where(block => block + 1 < known).ToArray(),
             NoteBlocks = RtfNoteBlockTable.From(_notes.Select(n => n.BlockIndex).Where(block => block < known).Distinct().ToArray(), _starts, _ends, _kinds,
                                                 block => _labelIds[block] >= 0 ? _labels[_labelIds[block]] : null,
@@ -963,6 +964,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
             if (text.Length > 0) _headings.Add(new WordDocumentHeading(_starts.Count, outline + 1, text));
         }
         NoteBorderGroup(state);
+        NoteFrame(state);
         // the counted label is stored even beside Word's flat {\listtext}: Word re-counts from the list table when it opens the file
         // and prints that, not the saved copy (list-overrides-v1.rtf: the saved "2.1.1." prints 2.1.4); the renderer draws it instead
         EndBlock(_parser.Position, listLabel: label, listLevel: hasListParagraph ? state.ListLevel : -1);
@@ -986,6 +988,18 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         if (key is not null && key == _lastBorderKey && _lastBorderKeyBlock == blockIndex - 1) _borderJoinedBlocks.Add(blockIndex - 1);
         _lastBorderKey = key;
         _lastBorderKeyBlock = blockIndex;
+    }
+
+    private Html.WordParagraphFrame? _lastFrame;
+    private int _lastFrameBlock = -1;
+    private readonly List<int> _frameJoinedBlocks = [];
+
+    /// <summary>Framed paragraph blocks one after another with the same frame stand in one: the block before is marked.</summary>
+    private void NoteFrame(in RtfGroupState state)
+    {
+        Html.WordParagraphFrame? frame = RtfBlockHtmlRenderer.FrameOf(state);
+        if (frame is not null && _lastFrameBlock == _starts.Count - 1 && frame.Equals(_lastFrame)) _frameJoinedBlocks.Add(_lastFrameBlock);
+        (_lastFrame, _lastFrameBlock) = (frame, _starts.Count);
     }
 
     private static string? BorderGroupKey(in RtfGroupState state)

@@ -57,11 +57,12 @@ internal static class DocxWordArt
         => (adj ?? "").Split(',').Where(_ => adj is { Length: > 0 }).Select(p => int.TryParse(p.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? (int?)v : null).ToList();
 
     /// <summary>Turns a drawn shape into its WordArt: the preset's outlines at its size, the text laid on them (WordOfficeArtFontwork).</summary>
-    public static void Apply(WordShape shape, int shapeType, IReadOnlyList<int?> adjust, string text, string? font, string? color)
+    public static void Apply(WordShape shape, int shapeType, IReadOnlyList<int?> adjust, string text, string? font, string? color,
+                             WordTextEffectFit fit = WordTextEffectFit.Ink, bool hasShapeLine = false)
     {
         if (WordOfficeArtGeometry.Preset(shapeType, shape.Width, shape.Height, adjust) is not { } paths) return;
         shape.Paths = paths;
-        WordOfficeArtFontwork.Apply(shape, text, font);
+        WordOfficeArtFontwork.Apply(shape, text, font, fit: fit, hasShapeLine: hasShapeLine);
         if (color is not null) shape.TextOnPathColor = color;
     }
 }

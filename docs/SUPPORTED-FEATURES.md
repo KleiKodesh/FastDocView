@@ -67,7 +67,8 @@ separate paged view, which is not built yet.
 | Alignment (justified with manual-break rule) | yes | yes | yes | yes | n.a. | yes (2) |
 | Direction (RTL / LTR) | yes | yes | yes | yes | yes | yes |
 | Indents (start, end, first line, hanging) | yes | yes | yes | yes | n.a. | yes (2) |
-| Spacing before / after, contextual spacing | yes | yes | yes | yes | n.a. | yes (2) |
+| Spacing before / after | yes | yes | yes | yes | n.a. | yes (2) |
+| Contextual spacing (no space between paragraphs of one style) | yes | yes | no | no | n.a. | not checked |
 | Line spacing (auto, exact, at least) | yes | yes | yes | yes | n.a. | yes (2) |
 | Paragraph borders | yes | yes | yes (5) | yes | n.a. | yes (2) |
 | Paragraph shading | yes | yes | yes | yes | n.a. | yes (2) |
@@ -94,7 +95,9 @@ separate paged view, which is not built yet.
 7. ODT: the initial is the paragraph's first `style:length` characters (or its first word) wherever they run, across
    text nodes and spans, each piece in its span's look; a tab, a line break or a note ends it, as LibreOffice does.
 8. Torat Emet markup gives headings; plain .txt has none.
-9. Drop-cap frames are drawn; other frames flow as ordinary paragraphs (no positioning).
+9. Drop-cap frames are drawn. Other frames in headers and footers stand at their place, turned text too; the text goes round those at the left
+   or right in a .docx of compatibility mode 15 and runs under them in every other file, as in Word (NOTES.md "Framed paragraphs"). A frame in
+   the body is a paragraph in the text with the frame's width and side, no text beside it.
 
 ## Lists
 
@@ -163,14 +166,14 @@ T4. ODT: style:writing-mode / loext:writing-mode on the cell (tb-rl, bt-lr, tb-r
 | Page-number fields as a `#` placeholder | yes | yes | yes | partial (15) | n.a. | n.a. |
 | Paged-view data (16): mirrored margins (settings w:mirrorMargins: even pages swap left / right); vertical alignment (w:vAlign center / bottom); each section's paper size, columns, break type, direction, title page, header / footer distance, page-number start; saved page breaks; keep / widow / page-break-before / header-row / can't-split attributes; column-break marker | yes | planned | planned | planned | n.a. | n.a. |
 | Paged-view section data: page size, columns (count, spacing, line between), break type, direction, title page, header / footer distance, page-number restart | - | - | yes (P1) | - | n.a. | n.a. |
-| Paged-view headers / footers (17): story ids per section (default / first / even, linked to previous resolved), even-and-odd setting, page-number format; each story rendered on its own (`RenderHeaderFooter`) with page fields as placeholders and pictures through the story's own relationships | yes | - | - | - | n.a. | n.a. |
+| Paged-view headers / footers (17): story ids per section (default / first / even, linked to previous resolved), even-and-odd setting, page-number format; each story rendered on its own (`RenderHeaderFooter`) with page fields as placeholders and pictures through the story's own relationships; first, odd and even pages each hold the text their own header and footer leave room for | yes | - | - | - | n.a. | n.a. |
 | Pages view: a footnote that does not fit below its reference's line is cut (at least its first two lines on the page) or moved whole, the line staying, as in Word (NOTES.md 2026-12-03) | yes | yes | yes | yes | n.a. | n.a. |
 | Editing (small .docx): insert a footnote, edit its text (plain lines), delete it with its reference; numbers counted again locally; saved into footnotes.xml (NOTES.md "Editing footnotes") | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): the text of a note that holds fields - PAGE, REF, NOTEREF and the like as one character, HYPERLINK and unknown fields (ADDIN) as text, each kept with its code (NOTES.md "Fields in an edited note"; harness `--note-edit`) | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): the text of a body or cell paragraph that holds fields, a caption with its number too; Backspace right after a field that is text, or Delete right before it, takes the field and leaves the text (NOTES.md "Fields in an edited paragraph"; harness `--field-typing`) | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): insert an endnote; the Footnote and Endnote dialog (location, number format incl. hebrew1 / hebrew2, start at, numbering) saved to every w:sectPr and settings.xml (NOTES.md "Editing endnotes and note properties") | yes | - | - | - | n.a. | n.a. |
-| Editing (.docx): the text of a header or footer that is there (default, first, even), also in its tables and content controls: typing, Enter, joins, character and paragraph format, a style of the document, lists, text over several cells or over a content control's edge, fields (page number, number of pages, date, time) put in; not in the page yet (NOTES.md "The text of headers and footers edited", `--header-edit`) | yes | - | - | - | n.a. | n.a. |
-| Editing (.docx): a header or footer put on or taken out, different first page, different odd and even pages, linked to the previous section or not, in one section or all; what the other sections show stays; one undo step; not in the page yet (NOTES.md "Headers and footers on and off", `--header-edit`) | yes | - | - | - | n.a. | n.a. |
+| Editing (.docx): the text of a header or footer that is there (default, first, even), also in its tables and content controls: typing, Enter, joins, character and paragraph format, a style of the document, lists, text over several cells or over a content control's edge, fields (page number, number of pages, date, time) put in (NOTES.md "The text of headers and footers edited", `--header-edit`) | yes | - | - | - | n.a. | n.a. |
+| Editing (.docx): a header or footer put on or taken out, different first page, different odd and even pages, linked to the previous section or not, in one section or all; what the other sections show stays; one undo step; the Pages view draws it (`PagedView.headersChanged`) (NOTES.md "Headers and footers on and off", `--header-edit`) | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): Home > Paragraph - alignment, direction, indents (+ Increase / Decrease; character units such as w:leftChars, which would win in Word, taken or turned off), line and paragraph spacing, shading, borders, bullets / numbering (incl. hebrew1 / hebrew2) / multilevel lists (also from a marker typed as text: `DeleteTextStart`, "new=N:"), sort (NOTES.md "Editing paragraph properties") | yes | - | - | - | n.a. | n.a. |
 | Editing (.docx): Home > Styles - the Quick Style gallery (w:qFormat paragraph styles, not hidden, by w:uiPriority, each in its look), the paragraph's style, apply over the selection (NOTES.md "Home > Styles") | yes | - | - | - | n.a. | n.a. |
 | Pages view footnotes area: every note's lines and space after, the last note's included, as in Word (NOTES.md 2026-12-03 correction) | yes | yes | yes | yes | n.a. | n.a. |
@@ -324,6 +327,7 @@ not indexed yet shows nothing and the block is fetched again once the index is c
 | Floating pictures: square, tight, top-and-bottom wrap, offsets | yes | yes | yes | yes | n.a. | n.a. |
 | Contour wrap from the wrap polygon | yes | yes | yes | yes | n.a. | n.a. |
 | Two-sided wrap (floats flush to its nearer edge; contour as shape-outside) | yes (18) | yes (18) | yes (18) | yes (18) | n.a. | n.a. |
+| A word wider than the gap beside an object goes below it, whole (one longer than the line, and in a table cell: cut in the gap) | yes | yes | yes | yes | n.a. | n.a. |
 | Vertical offset from the anchor's paragraph or line, alignment to the anchor's line (top / centre / bottom) | yes (18a) | yes (18a) | yes (18a) | no | n.a. | n.a. |
 | Cropping, negative crop (padding) included (19) | yes | yes | yes | yes | n.a. | n.a. |
 | Picture effects: grey, black and white, brightness / contrast (washout) (19a, 19d) | yes | yes (19d) | yes (19d) | n.a. | n.a. | yes (19b) |
@@ -345,7 +349,7 @@ not indexed yet shows nothing and the block is fetched again once the index is c
 | VML shapes | yes | n.a. | n.a. | n.a. | n.a. | yes (19c) |
 | Groups, drawing canvas | yes | yes (20) | yes (20) | yes | n.a. | n.a. |
 | Text boxes (linked chains shown in the first box) | yes | yes (21) | yes (21) | yes | n.a. | n.a. |
-| WordArt / Fontwork (text on outlines) | yes | yes | yes | yes | n.a. | n.a. |
+| WordArt / Fontwork (text on outlines, its line round the letters; trimmed, not trimmed and not stretched as Word) | yes | yes | yes | yes | n.a. | n.a. |
 | Connectors | partial (22) | partial (22) | partial (22) | yes | n.a. | n.a. |
 | 3-D extrusion | yes (23a) | yes (23b) | yes (23b) | yes (23) | n.a. | n.a. |
 

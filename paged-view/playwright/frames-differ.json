@@ -1,0 +1,70 @@
+{
+ "hangs below the header's text: the body begins under it, in Word beside it": [
+  "h-big-letters",
+  "h-lower",
+  "h-size-exact",
+  "h-size-least",
+  "h-box-24-4",
+  "h-box-48-4",
+  "h-box-8-10",
+  "h-last-lower",
+  "h-last-right",
+  "h-last-x",
+  "m0-lower",
+  "m11-lower",
+  "m14-lower",
+  "t14-last-right",
+  "t14-only-left",
+  "t14-only-right",
+  "t14-only",
+  "t15-last-right",
+  "t15-only-left",
+  "t15-only-right",
+  "t15-only",
+  "v-in-text"
+ ],
+ "hangs below the footer's text: the footer is as high as it reaches, in Word the frame goes on under it": [
+  "doc:f-same-three",
+  "rtf:f-same-three",
+  "fm14-same-three",
+  "u14-last-right",
+  "u14-only-left",
+  "u14-only-right",
+  "u14-only",
+  "u15-last-right",
+  "u15-only-left",
+  "u15-only-right",
+  "u15-only"
+ ],
+ "stands inside the line: CSS has text at one side of an object only, so it takes no room and long text runs under it": [
+  "docx:h-around-x"
+ ],
+ "placed on the page over the header's text: it takes no room, the text runs under it": [
+  "docx:h-page-in-text"
+ ],
+ "inside and outside beside text: a float keeps the side it has on odd pages": [
+  "e-around-inside#2",
+  "e-around-outside#2",
+  "em-around-inside#2",
+  "em-around-outside#2"
+ ],
+ "in a table's first cell: Word takes the whole table to the frame's place, LibreOffice and we leave it in the text": [
+  "h-in-cell",
+  "h-in-cell-page"
+ ],
+ "a header without text of its own: the body begins at the page's margin, in Word not above the header's place": [
+  "t14-only-page",
+  "t15-only-page"
+ ],
+ "a table's cell has room around its text here": [
+  "h-before-table"
+ ],
+ "in the body a frame stands inside the column: a place outside it is its edge": [
+  "b-page-right",
+  "b-x-outside"
+ ],
+ "in the body a paragraph's lines at its sides stand inside its width, as all paragraphs' do": [
+  "b-boxed",
+  "b-boxed-wide"
+ ]
+}

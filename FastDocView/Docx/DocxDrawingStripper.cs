@@ -87,6 +87,15 @@ internal static class DocxDrawingStripper
             Copy("cx", OpenTagAt(drawing, extent), "cx");
             Copy("cy", OpenTagAt(drawing, extent), "cy");
         }
+        // the size in percent: wp14:sizeRelH / sizeRelV (MS-DOCX 2.18.17 / 2.18.18: relativeFrom, then pctWidth / pctHeight in 1000ths of a percent)
+        foreach ((string element, string child, string suffix) in new[] { ("wp14:sizeRelH", "wp14:pctWidth", "H"), ("wp14:sizeRelV", "wp14:pctHeight", "V") })
+        {
+            if (IndexOfOpenTag(drawing, frame, element) is not (var at and >= 0) || IndexOfOpenTag(drawing, at, child) is not (var childAt and >= 0)) continue;
+            ReadOnlySpan<byte> value = drawing.Slice(childAt + OpenTagAt(drawing, childAt).Length + 1);
+            if (value.IndexOf((byte)'<') is not (var length and > 0)) continue;
+            Copy("sizeRelFrom" + suffix, OpenTagAt(drawing, at), "relativeFrom");
+            layout.Append(" sizeRel").Append(suffix).Append("=\"").Append(Encoding.UTF8.GetString(value.Slice(0, length).ToArray()).Trim().Replace("\"", "&quot;")).Append('"');
+        }
         if (kind == "anchor")
         {
             foreach (string wrap in new[] { "wrapSquare", "wrapTight", "wrapThrough", "wrapTopAndBottom", "wrapNone" })
@@ -487,11 +496,13 @@ internal static class DocxDrawingStripper
         }
         foreach (string name in new[] { "style", "fillcolor", "filled", "strokecolor", "stroked", "strokeweight", "arcsize", "from", "to", "type", "adj", "wrapcoords" }) Copy(name, shapeTag, name);
         Copy("spt", shapeTag, "o:spt");
-        // WordArt: v:textpath string and style, the attributes LibreOffice reads (vmlshapecontext.cxx:510-514)
+        // WordArt: v:textpath string, style and trim, the attributes LibreOffice reads (vmlshapecontext.cxx:510-514), and fitshape, which Word goes by
         if (IndexOfOpenTag(body, 0, "v:textpath") is var textPath and >= 0)
         {
             Copy("textpathString", OpenTagAt(body, textPath), "string");
             Copy("textpathStyle", OpenTagAt(body, textPath), "style");
+            Copy("textpathTrim", OpenTagAt(body, textPath), "trim");
+            Copy("textpathFitshape", OpenTagAt(body, textPath), "fitshape");
         }
         if (IndexOfOpenTag(body, 0, "v:fill") is var fill and >= 0) { Copy("fillOn", OpenTagAt(body, fill), "on"); Copy("fillColor2", OpenTagAt(body, fill), "color"); }
         if (IndexOfOpenTag(body, 0, "v:stroke") is var stroke and >= 0)
@@ -505,7 +516,9 @@ internal static class DocxDrawingStripper
             layout.Append(" textBox=\"1\"");
             Copy("inset", OpenTagAt(body, textBox), "inset");
             Copy("insetmode", OpenTagAt(body, textBox), "insetmode");
-            if (AttributeValue(OpenTagAt(body, textBox), "style") is { } textStyle && textStyle.Contains("mso-fit-shape-to-text:t")) layout.Append(" autoFit=\"1\"");
+            string textStyle = AttributeValue(OpenTagAt(body, textBox), "style") ?? "";
+            if (textStyle.Contains("mso-fit-shape-to-text:t")) layout.Append(" autoFit=\"1\"");
+            if (textStyle.Contains("layout-flow:vertical")) layout.Append(" verticalText=\"1\"");
         }
     }
 

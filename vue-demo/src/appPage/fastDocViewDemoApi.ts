@@ -49,7 +49,7 @@ export const fastDocViewApi: FastDocViewApi = {
       documentId: String(summary.id), blockCount: summary.blockCount, knownBlockCount: summary.knownBlockCount,
       isIndexComplete: summary.isIndexComplete, isRightToLeft: summary.isRightToLeft, stylesheet: summary.stylesheet,
       headingCount: summary.headingCount, footnoteCount: summary.footnoteCount, endnoteCount: summary.endnoteCount,
-      title: summary.title,
+      title: summary.title, version: 0,
       // the app's service sends the known sections with the open; the dev server serves them on their own
       sections: await readJson<FastDocViewSection[]>(await fetch(`/api/documents/${summary.id}/sections`)),
     }
@@ -59,9 +59,11 @@ export const fastDocViewApi: FastDocViewApi = {
     await fetch(`/api/open-cancel?openId=${encodeURIComponent(openId)}`, { method: 'POST' })
   },
   async blocks(documentId, first, count) {
-    const blocks = await readJson<{ index: number; kind: number; html: string; notes: FastDocViewBlock['notes']; provisional: boolean }[]>(
-      await fetch(`/api/documents/${documentId}/blocks?first=${first}&count=${count}`))
-    return blocks.map(block => ({ index: block.index, kind: BLOCK_KIND_NAMES[block.kind] ?? 'other', html: block.html, notes: block.notes, ...(block.provisional ? { provisional: true } : {}) }))
+    const response = await fetch(`/api/documents/${documentId}/blocks?first=${first}&count=${count}`)
+    const blockCount = Number(response.headers.get('X-Known-Block-Count'))
+    const blocks = await readJson<{ index: number; kind: number; html: string; notes: FastDocViewBlock['notes']; provisional: boolean }[]>(response)
+    // nothing is edited here: always the copy's first version
+    return { version: 0, blockCount, blocks: blocks.map(block => ({ index: block.index, kind: BLOCK_KIND_NAMES[block.kind] ?? 'other', html: block.html, notes: block.notes, ...(block.provisional ? { provisional: true } : {}) })) }
   },
   async sections(documentId) {
     return readJson<FastDocViewSection[]>(await fetch(`/api/documents/${documentId}/sections`))
