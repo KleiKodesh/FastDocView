@@ -372,9 +372,9 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// How much of the block's text the character before a place (<paramref name="backward"/>) or after it takes, for a key that deletes it: 2 for a surrogate pair, else 1 (LibreOffice's
-    /// SwWrtShell::DelLeft / DelRight take what the cursor goes over, delete.cxx); 0 at a cell's edge, cells are never joined. Of a table only the place's row is read.
+    /// SwWrtShell::DelLeft / DelRight take what the cursor goes over, delete.cxx); 0 at the paragraph's own edge and at a cell's, cells are never joined. Of a table only the place's row is read.
     /// </summary>
-    /// <exception cref="DocxPlaceOutsideParagraphException">No character stands there, or the place is inside one.</exception>
+    /// <exception cref="DocxPlaceOutsideParagraphException">The place is not in the text, or is inside a character.</exception>
     public int CharacterLengthBeside(int blockIndex, int offset, bool backward)
     {
         lock (_readLock)
@@ -395,8 +395,9 @@ public sealed partial class DocxWindowedDocument
                     if (at == text.Length && !backward && read.Last < read.Rows.RowCount - 1) return 0;
                 }
                 else text = DocxParagraphEditor.Text(CurrentBlockXmlLocked(blockIndex));
-                if (at < 0 || at > text.Length || (backward ? at == 0 : at == text.Length) || DocxRunEditor.SplitsPair(text.AsSpan(), at))
+                if (at < 0 || at > text.Length || DocxRunEditor.SplitsPair(text.AsSpan(), at))
                     throw new DocxPlaceOutsideParagraphException(nameof(offset), $"No character stands {(backward ? "before" : "after")} place {offset}.");
+                if (backward ? at == 0 : at == text.Length) return 0;
                 if (text[backward ? at - 1 : at] == DocxTableText.CellMark) return 0;
                 if (!backward) return DocxRunEditor.SplitsPair(text.AsSpan(), at + 1) ? 2 : 1;
                 int length = DocxRunEditor.SplitsPair(text.AsSpan(), at - 1) ? 2 : 1;
