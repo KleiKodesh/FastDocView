@@ -2663,7 +2663,7 @@ public sealed partial class DocxWindowedDocument
         Telling? telling = TellBeforeLocked(live, first, last, start, end, inserted, null, texts, keepsSections);
         long versionBefore = live.Tree.Version;
         Stage("spliceStart");
-        live.ReplaceRun(start, end, inserted, first);
+        live.ReplaceRun(start, end, inserted, first, keepsSections);
         Stage("tree");
         IndexAfterSpliceOrTakeBackLocked(live, first, last, start, end, inserted.Length, local, oldLists, openFields, oldSections,
                                          failForTest: FailNextRunIndexUpdateForTest, versionBefore: versionBefore, texts: texts);
