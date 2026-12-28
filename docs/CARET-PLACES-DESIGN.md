@@ -62,7 +62,8 @@ range's other end. The old three are deleted. Null: not told, as today (find and
 | join (Backspace at a start) | the caret after it | offset and count of the first paragraph's end |
 | pictures put in | no such edit in the library yet | takes the field from the start |
 
-Backspace / Delete at a content control or an insertion: refused, and the user is told (`DocxThingBeside.Kept`). Word deletes nothing at a control; what LibreOffice does with the control's end character is **not checked**.
+Backspace / Delete at a content control or an insertion: refused, and the user is told (`DocxThingBeside.Kept`). Word deletes nothing at a control; LibreOffice 24.2, asked, neither: the caret steps
+inside (before the start, behind the end, locked or not), and the next press takes a letter in it. One that draws nothing is stepped over and stays.
 
 **Undo and redo**: `DocxCaret` gets the same count, so the caret comes back to its side (`DocxStepCarets`).
 

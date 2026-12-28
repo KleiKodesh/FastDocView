@@ -7537,7 +7537,7 @@ pastes, deletions, a note, a field and a table put in; `DocxCaret.PlacesBefore` 
 Design and Word's answers: docs/CARET-PLACES-DESIGN.md. The app tells it with every edit that has a place (its fast-doc-view/NOTES.md, "The caret beside a picture and the like").
 
 **In the HTML each of them is marked** (2026-12-28), so that an edited page counts what the edits count: `data-place` last in the tag of the one element drawn, else an element `<fdv-place>` around what is drawn, an empty one for what draws
-nothing. `DocxRangeContent.ForDrawing` marks them in the XML before it is parsed, from the same list `PlacesAt` reads (`Items`, `HasPlace`), so there is no second rule; body, cells, and notes and headers as they are edited. A block without
+nothing. One that draws something and that no single key takes (a control, an insertion) says so, `data-place="kept"` / `<fdv-place kept>`. `DocxRangeContent.ForDrawing` marks them in the XML before it is parsed, from the same list `PlacesAt` reads (`Items`, `HasPlace`), so there is no second rule; body, cells, and notes and headers as they are edited. A block without
 any is told from its bytes (`MayBeMarkedForDrawing`) and drawn as it was. What the marks may not do:
 - change what is drawn: taken out by a pattern the HTML is the one drawn without them (2,109 sample files compared, 6,000 random paragraphs in `--caret-places`; the empty line after a last break looks through them, `WordLastLineHtml`);
 - cut a word: the app's censoring reads from tag to tag, so a view that is not edited takes them out first, and so does a copy. **An app that does not must not take this version.**
@@ -7559,7 +7559,8 @@ too: `PlacesAtEnd`) no page start moves, and characters move by about 0.1 px at 
 |---|---|---|
 | text at the place | each thing is a character, the index says the side: ndtxt.cxx `SwTextNode::InsertText` | the count says it |
 | Backspace, Delete beside a thing | one press takes it: delete.cxx `SwWrtShell::DelLeft` (OpenMark, Left(1), Delete), `DelRight` | the same: `ThingBeside` answers, a range over that one place takes it. **Word differs**: at a picture, a note's mark, a ruby or a control its first Backspace selects |
-| a control or an insertion beside | the control's own characters: not read yet | `DocxThingBeside.Kept`: the key takes nothing, no text lost by a guess |
+| a control or an insertion beside | the control's own characters: the key deletes nothing, the caret steps inside (asked of 24.2, locked or not); Word: the first press deletes nothing and selects it | `DocxThingBeside.Kept`: the key takes nothing. The caret stays: the text in it is not edited by us |
+| one that draws nothing (an empty control, hidden text) | an empty control: Delete steps in, then out, then takes the letter | stepped over at once, it stays: what the user sees beside the caret goes (`Beside`, asked by drawing the paragraph alone, and only where something stands beside the caret: a table style's hidden text is not known to it) |
 | a field mark that ends at the caret | goes whole (`DelLeft`, getFieldmarkAt, GetMarkEnd == caret) | the same: `DocxParagraphRemoveField`, asked first |
 | a variation selector before the caret | goes with its letter (`DelLeft`, isVariationSelector); `DelRight` has no such rule | the same since now: `CharacterLengthBeside` |
 | a paragraph's start beside a table or a cell's edge | nothing (`DelLeft`, pSNdOld != pSNdNew) | the same: `CharacterLengthBeside` gives 0 at a cell's mark, `DocxParagraphJoinNext` refuses a table |
