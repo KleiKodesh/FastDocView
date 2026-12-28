@@ -1,0 +1,16 @@
+2x2 at a caret in b2 [copied 4 4, into 1 1]: a|b|c/d|a|b/g|d|e  tables 1
+2x2 over 2x2 [copied 4 4, into 4 4]: a|b|c/d|a|b/g|d|e  tables 1
+row over row [copied 4 3, into 4 3]: a|b|c/a|b|c/g|h|i  tables 1
+row at a caret in its first cell [copied 4 3, into 1 1]: a|b|c/a|b|c/g|h|i  tables 1
+1x2 over 1x2 [copied 4 2, into 4 2]: a|b|c/a|b|f/g|h|i  tables 1
+column over column [copied 4 3, into 4 3]: a|b|a|c/d|e|d|f/g|h|g|i  tables 1
+column at a caret in its first cell [copied 4 3, into 1 1]: a|b|a|c/d|e|d|f/g|h|g|i  tables 1
+one cell over one [copied 4 1, into 4 1]: a|b|c/d|a|f/g|h|i  tables 1
+one cell over 2x2 [copied 4 1, into 4 4]: a|b|c/d|a|a/g|a|a  tables 1
+2x2 over 1x2 [copied 4 4, into 4 2]: a|b|c/d|e|f/a|b|i  tables 1
+A1:A2 over C1:C2 [copied 4 2, into 4 2]: a|b|a/d|e|d/g|h|i  tables 1
+A1:A2 at a caret in C1 [copied 4 2, into 1 1]: a|b|a/d|e|d/g|h|i  tables 1
+A1:A2 at a caret in C3 [copied 4 2, into 1 1]: a|b|c/d|e|f/g|h|a/||d  tables 1
+2x2 at a caret in C3 [copied 4 4, into 1 1]: a|b|c/d|e|f/g|h|a|b/||d|e  tables 1
+2x2 over 3x3 [copied 4 4, into 4 9]: a|b|a/d|e|d/a|b|a  tables 1
+1x2 over 3x3 [copied 4 2, into 4 9]: a|b|a/a|b|a/a|b|a  tables 1
