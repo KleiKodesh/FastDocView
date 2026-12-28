@@ -8809,3 +8809,11 @@ forcepoint93-1.rtf: 39 letters on no page). LibreOffice counts from the page's o
 PAGE_LEFT, PAGE_RIGHT). The readers now say the area (`WordPictureHtml.AppendPlacement` --story-left) and `pagedHeaders.ts` `placeAcross` puts the drawn object there. Sideways alone: no line and no page end moves.
 Check: besideCheck, test-data/paged-float/across-from-page-v1.docx (seven places, LibreOffice's to 1 pt, Chromium 131 and 147). Left in the two files: 22 and 20 letters 111 pt high in lines of 15 pt, cut at a page's top.
 Differences: one that stands beside its column still takes a line's room there (LibreOffice: none, where it overlaps no text); an object the text stands beside goes by its column as before; in a table's cell by the cell.
+
+## Sections lost after a page with a footnote (2026-12-28; Pages view)
+
+A page with a footnote is laid out over blocks that end where a section with another paper or other margins begins a page. Such a page has no next one in its layout, and `continuousSectionAfterNotes` took that for the
+document's end: it found the next continuous section, however far on, and the page after began there. All between was on no page, in Chromium 131 and 147 (60 paragraphs: 2 pages, now 6 as in LibreOffice).
+Now it looks no further than the blocks laid out for the page. The other places that read a missing next page (`footnoteFixpoint`'s callers, `nextAfterNotes`, `appendPages`, `calibrate`, `isLaidOutTo`, the runs an edit cuts,
+`PagedView.pageContent`) were read: there it is missing at the document's end alone, or is asked together with `isEnd`.
+Checks: pageEdgesCheck, seven documents (test-data/paged-footnotes/make-section-after-notes-fixtures.py): six failed before; six have LibreOffice's number of pages, the seventh (400 paragraphs, `far`) 21 before and now, LibreOffice 20 (cause not looked at).

@@ -906,7 +906,7 @@ export class PagedLayout {
         let page = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < limit), isEnd && limit >= end)
         // the page held more than the estimate: laid out over the whole pass's blocks after all
         if (page.next === null && limit < end) page = this.footnoteFixpoint(geometry, start, blocks, isEnd)
-        const sectionCut = this.continuousSectionAfterNotes(start, page)
+        const sectionCut = this.continuousSectionAfterNotes(start, page, end)
         if (sectionCut !== null) return this.cutAtSection(geometry, start, number, blocks, sectionCut, end)
         // (the next try goes past the bounds of the first one: with them it would read the same blocks again, without end)
         isFirstTry = false
@@ -948,7 +948,7 @@ export class PagedLayout {
         let page = this.footnoteFixpoint(geometry, start, blocks.filter(block => block.index < limit), isEnd && limit >= end, firstLayout)
         // headings kept with a text past those blocks, whose floating object does not fit here: they stayed on this page without it, and no page came after
         if (page.next === null && limit < end) page = this.footnoteFixpoint(geometry, start, blocks, isEnd)
-        const sectionCut = this.continuousSectionAfterNotes(start, page)
+        const sectionCut = this.continuousSectionAfterNotes(start, page, end)
         if (sectionCut !== null) return this.cutAtSection(geometry, start, number, blocks, sectionCut, end)
         if (page.next === null && !isEnd) { wanted *= 2; if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) continue; if (reachesEnd && await this.isSettledPast(end)) continue; return null }
         return { pages: [{ ...page.page, number }], next: page.next ?? this.nextAfterNotes(geometry, start, blocks, page.carry, nextAfterAll), end }
@@ -1055,13 +1055,14 @@ export class PagedLayout {
    * A continuous section that starts on a page holding footnote references from before it starts the next page instead, as
    * Word lays it out (word-pdf.yml page starts: continuous-note-before-v1.docx - a note in the paragraph that ends section 1 -
    * is 4 pages, continuous-note-after-v1 / continuous-no-notes-v1 - a note only after the break, or none - are 3). The first
-   * block of such a section on this page (after its start, before the next page's), or null.
+   * block of such a section on this page (after its start, before the next page's), or null. `end`: where the blocks laid out for it end; a page without a next one
+   * holds those alone (a section that begins a page stands after them, or blocks not read yet), not all of the document.
    */
-  private continuousSectionAfterNotes(start: PageStart, page: { page: Omit<PagedMeasuredPage, 'number'>; next: PageStart | null }): number | null {
+  private continuousSectionAfterNotes(start: PageStart, page: { page: Omit<PagedMeasuredPage, 'number'>; next: PageStart | null }, end: number): number | null {
     const carried = new Set((start.carry ?? []).map(note => `${note.block}:${note.ordinal}`))
     const referenced = page.page.notes.filter(note => !carried.has(`${note.block}:${note.ordinal}`)).map(note => note.block)
     if (referenced.length === 0) return null
-    const nextBlock = page.next === null ? Number.MAX_SAFE_INTEGER : page.next.offset > 0 ? page.next.block + 1 : page.next.block
+    const nextBlock = page.next === null ? end : page.next.offset > 0 ? page.next.block + 1 : page.next.block
     for (const section of this.sections) {
       const first = section.firstBlockIndex
       if (first <= start.block || first >= nextBlock || section.start !== 'Continuous') continue
