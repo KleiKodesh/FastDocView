@@ -1,0 +1,63 @@
+"""Documents with one red object each, to see where a program puts it: scripts/word-object-places-probe.ps1 (Word), soffice --convert-to pdf (LibreOffice).
+   python scripts/make-object-cases.py <folder>
+Lines of 15 pt, no space between them. "low" cases: a page 400 pt square, its text from 50 to 350; "high" cases: 595 x 798, its text from 50 to 748.
+Name: <kind>-<case>-<offset from its paragraph>. Kinds: front, behind (a drawing the text runs through), shape, box (with text), pic (a picture), the last three with text beside."""
+import os, re, struct, sys, zipfile, zlib
+
+W = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
+     'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+     'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"')
+HEAD, PACKAGE, OFFICE = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', 'http://schemas.openxmlformats.org/package/2006', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+chunk = lambda kind, data: struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+RED = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 8, 8, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress((b'\0' + b'\xff\0\0' * 8) * 8)) + chunk(b'IEND', b'')
+
+ids = iter(range(1, 100000))
+def thing(kind, down, height, across=100, in_cell=1):
+    pt, number = 12700, next(ids)
+    size = f'<a:xfrm><a:off x="0" y="0"/><a:ext cx="{80 * pt}" cy="{height * pt}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+    if kind == 'pic':
+        uri, inner = 'http://schemas.openxmlformats.org/drawingml/2006/picture', (f'<pic:pic><pic:nvPicPr><pic:cNvPr id="{number}" name="o{number}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId1"/>'
+            f'<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr>{size}</pic:spPr></pic:pic>')
+    else:
+        text = '<wps:txbx><w:txbxContent><w:p><w:r><w:t>b</w:t></w:r></w:p></w:txbxContent></wps:txbx>' if kind == 'box' else ''
+        uri, inner = 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape', f'<wps:wsp><wps:cNvSpPr/><wps:spPr>{size}<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></wps:spPr>{text}<wps:bodyPr/></wps:wsp>'
+    wrap = '<wp:wrapNone/>' if kind in ('front', 'behind') else '<wp:wrapSquare wrapText="bothSides"/>'
+    return (f'<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="5" behindDoc="{int(kind == "behind")}" locked="0" layoutInCell="{in_cell}" allowOverlap="1">'
+            f'<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>{across * pt}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>{down * pt}</wp:posOffset></wp:positionV>'
+            f'<wp:extent cx="{80 * pt}" cy="{height * pt}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>{wrap}<wp:docPr id="{number}" name="o{number}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="{uri}">{inner}</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>')
+
+EXACT = '<w:pPr><w:widowControl w:val="0"/><w:spacing w:before="0" w:after="0" w:line="300" w:lineRule="exact"/></w:pPr>'
+paragraph = lambda text, after='', before='': f'<w:p>{EXACT}{before}<w:r><w:t xml:space="preserve">{text}</w:t></w:r>{after}</w:p>'
+lines = lambda first, end: ''.join(paragraph(f'line {i}') for i in range(first, end))
+LONG = 'words of one long paragraph over two pages ' * 25
+def table(*cells):
+    width = 6000 // len(cells)
+    return ('<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>' + f'<w:gridCol w:w="{width}"/>' * len(cells) + '</w:tblGrid><w:tr>'
+            + ''.join(f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>{cell}</w:tc>' for cell in cells) + '</w:tr></w:tbl>')
+
+def cases():
+    low, high = (8000, 8000), (11900, 15960)
+    for kind in ('front', 'behind'):
+        for down, height in ((40, 60), (60, 100), (140, 60), (-400, 60)): yield f'{kind}-low-{down}', low, lines(0, 15) + paragraph('ANCHOR', thing(kind, down, height)) + lines(16, 50)
+        for down in (0, 60, 100, -100, -200):
+            yield f'{kind}-end-{down}', low, lines(0, 15) + paragraph(LONG + 'ANCHOR', thing(kind, down, 60)) + lines(16, 25)       # its letter in the paragraph's second part
+        for down in (30, 130): yield f'{kind}-start-{down}', low, lines(0, 15) + paragraph(LONG, before=thing(kind, down, 60)) + lines(16, 25)
+        for in_cell in (0, 1):
+            for down in (60, 140, -400): yield f'{kind}-cell{in_cell}-{down}', low, lines(0, 15) + table(paragraph('ANCHOR', thing(kind, down, 60, 100, in_cell)), paragraph('two')) + lines(16, 50)
+            # a row over two pages, the anchor on its second one; and one short row with an object higher than it
+            yield f'{kind}-row{in_cell}-0', low, lines(0, 15) + table(lines(100, 110) + paragraph('ANCHOR', thing(kind, 0, 60, 100, in_cell)) + lines(111, 113), paragraph('two')) + lines(16, 30)
+            yield f'{kind}-short{in_cell}-20', low, lines(0, 3) + table(paragraph('ANCHOR', thing(kind, 20, 60, 100, in_cell)), paragraph('two')) + paragraph('AFTER')
+    for kind in ('shape', 'box', 'pic'):
+        for before in (16, 17, 27, 45): yield f'{kind}-high{before}-0', high, lines(0, before) + paragraph('ANCHOR', thing(kind, 0, 450)) + lines(before + 1, 100)
+        yield f'{kind}-second-0', high, lines(0, 27) + paragraph('ANCHOR', thing(kind, 0, 450)) + lines(28, 30) + paragraph('SECOND', thing(kind, 0, 100, 250)) + lines(31, 100)
+        yield f'{kind}-down-60', high, lines(0, 40) + paragraph('ANCHOR', thing(kind, 60, 100)) + lines(41, 100)
+
+folder = sys.argv[1]; os.makedirs(folder, exist_ok=True)
+for name, (width, height), body in cases():
+    with zipfile.ZipFile(os.path.join(folder, name + '.docx'), 'w', zipfile.ZIP_DEFLATED) as file:
+        file.writestr('[Content_Types].xml', f'{HEAD}<Types xmlns="{PACKAGE}/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+        file.writestr('_rels/.rels', f'{HEAD}<Relationships xmlns="{PACKAGE}/relationships"><Relationship Id="rId1" Type="{OFFICE}/officeDocument" Target="word/document.xml"/></Relationships>')
+        file.writestr('word/_rels/document.xml.rels', f'{HEAD}<Relationships xmlns="{PACKAGE}/relationships"><Relationship Id="rId1" Type="{OFFICE}/image" Target="media/image1.png"/></Relationships>')
+        file.writestr('word/media/image1.png', RED)
+        file.writestr('word/document.xml', f'{HEAD}<w:document {W}><w:body>{body}<w:sectPr><w:pgSz w:w="{width}" w:h="{height}"/><w:pgMar w:top="1000" w:bottom="1000" w:left="1000" w:right="1000" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>')
