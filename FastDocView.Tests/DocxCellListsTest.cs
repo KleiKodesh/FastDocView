@@ -45,6 +45,7 @@ public static class DocxCellListsTest
         RunReferences();
         RunNumbers(1000);
         RunCost();
+        foreach (int seed in new[] { 1, 2, 3 }) RunBesideControls(seed, 150);
     }
 
     /// <summary>The paragraphs as drawn, each its label and its text.</summary>
@@ -435,6 +436,52 @@ public static class DocxCellListsTest
         string shown = Numbers(document, 1, 2);
         TestReport.Check(isPlain && isMade && isFresh && shown == "2. | 3001.q",
                          $"a delete into a table checked, then an item in it taken off its list: not scanned for the check ({isPlain}), read for the edit ({isMade}), the numbers after it {shown}{(isFresh ? "" : "; " + problem)}");
+    }
+
+    /// <summary>
+    /// Random edits of the paragraphs beside three content controls longer than a span, which a scan passes over once it read them (<see cref="DocxKnownTables"/>), and of what is in them (Replace All), with undo and redo:
+    /// every number is a fresh scan's after each.
+    /// </summary>
+    private static void RunBesideControls(int seed, int steps)
+    {
+        const string num = "<w:num w:numId=\"3\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"7\"/></w:lvlOverride></w:num>";
+        var random = new Random(seed);
+        string Many(string name) => Control(string.Concat(Enumerable.Range(0, 2000).Select(i => i % 500 == 250 ? P($"{name} plain word{i}") : L($"{name} item word{i} {new string('x', 20)}", i % 7 == 3 ? 1 : 0, i > 1000 && i % 450 == 0 ? 3 : i % 11 == 5 ? 2 : 1))));
+        string body = P("first") + L("a") + L("b", 1) + Many("one") + L("c", 0, 3) + P("between") + L("d") + Many("two") + L("e") + Many("three") + L("f", 0, 2);
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"cell-lists-beside-controls-{seed}.docx", Styles, body, List + num), InMemory);
+        document.ScanAhead(int.MaxValue);
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "t"));
+        var last = new Queue<string>();
+        string problem = "";
+        int known = 0, inside = 0, undos = 0;
+        for (int step = 0; step < steps && problem.Length == 0; step++)
+        {
+            string what;
+            int[] paragraphs = document.RenderBlocks(0, document.BlockCount).Select((block, i) => (block.Kind, i)).Where(one => one.Kind == WordDocumentBlockKind.Paragraph).Select(one => one.i).ToArray();
+            int block = paragraphs[random.Next(paragraphs.Length)], length = document.ParagraphText(block)!.Length;
+            switch (random.Next(9))
+            {
+                case 0 or 1: what = $"Enter in {block}"; document.ApplyParagraphEdit(block, new DocxParagraphSplit(0, random.Next(length + 1))); break;
+                case 2: what = $"list off in {block}"; document.ApplyParagraphEdit(block, ListFrom(block, "none")); break;
+                case 3: what = $"list on in {block}"; document.ApplyParagraphEdit(block, ListFrom(block, Decimal)); break;
+                case 4: what = $"a letter in {block}"; document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(random.Next(length + 1), 0, "k")); break;
+                case 5:
+                    string with = random.Next(2) == 0 ? @"$1\n$2" : "$2";
+                    string word = $"({new[] { "one", "two", "three" }[random.Next(3)]} item word{random.Next(2000)})( |$)";      // (in one of them: less than half the body, so the index is changed where it stands)
+                    what = $"/{word}/ to {with}";
+                    int before = DocxWindowedDocument.WholeRescansForTest, replaced = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxExpressionFind(word, true, false), new DocxReplaceText(with, true, false))).Replaced;
+                    if (DocxWindowedDocument.WholeRescansForTest == before) inside += replaced;
+                    break;
+                case 6 or 7: what = "undo"; if (document.Undo() is not null) undos++; break;
+                default: what = "redo"; document.Redo(); break;
+            }
+            last.Enqueue(what);
+            if (last.Count > 6) last.Dequeue();
+            if (!document.LiveIndexMatchesFreshScan(out problem)) problem += " after " + string.Join(", ", last);
+            if (document.KnownTablesForTest.Count > 0) known++;
+        }
+        TestReport.Check(problem.Length == 0 && known > steps / 2 && inside > 5 && undos > 0,
+                         $"{steps} random edits beside and in three big content controls (seed {seed}; {known} times one was known, {inside} places changed in them with the index kept, {undos} undos): the numbers are a fresh scan's {problem}");
     }
 
     /// <summary>What an edit of items in a table's row costs, in a small and in a big table, at its start and at its end: the rows read, and the bytes scanned for the numbers after them and for those shown, do not grow.</summary>

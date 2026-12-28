@@ -174,12 +174,20 @@ internal static class DocxParagraphText
         finally { System.Buffers.ArrayPool<char>.Shared.Return(chars); }
     }
 
-    /// <summary>The paragraph may hold what stands in its text without a place there (a note's mark, a tracked insertion or deletion, a content control): new text at the text's end goes behind it (DocxParagraphEditor.RunAtEnd).</summary>
+    /// <summary>The paragraph's last run ends in letters: new text at its end goes on in it. Any other end: DocxParagraphEditor.RunAtEnd says where.</summary>
+    public static bool EndsInText(ReadOnlySpan<byte> xml)
+    {
+        while (xml.Length > 0 && xml[xml.Length - 1] is (byte)' ' or (byte)'\n' or (byte)'\r' or (byte)'\t') xml = xml.Slice(0, xml.Length - 1);
+        if (!xml.EndsWith("</w:p>"u8)) return false;
+        xml = xml.Slice(0, xml.Length - "</w:p>".Length);
+        // (a spelling check's mark: Word leaves one behind many a last word)
+        while (xml.EndsWith("/>"u8) && xml.LastIndexOf((byte)'<') is >= 0 and int mark && xml.Slice(mark).StartsWith("<w:proofErr "u8)) xml = xml.Slice(0, mark);
+        return xml.EndsWith("</w:t></w:r>"u8) && xml[xml.Length - "</w:t></w:r>".Length - 1] != '>';
+    }
+
+    /// <summary>The paragraph may hold what stands in its text without a place there: a note's mark, a tracked insertion or deletion, a content control.</summary>
     public static bool MayHoldUnplaced(ReadOnlySpan<byte> xml) =>
         xml.IndexOf("noteReference"u8) >= 0 || xml.IndexOf(":ins "u8) >= 0 || xml.IndexOf(":del "u8) >= 0 || xml.IndexOf(":move"u8) >= 0 || xml.IndexOf(":sdt"u8) >= 0;
-
-    /// <summary>It may hold a picture, a character with no place in its text either: the paragraph's end is behind one that comes last, not behind the last letter (DocxParagraphEditor.RunAtEnd).</summary>
-    public static bool MayHoldPicture(ReadOnlySpan<byte> xml) => xml.IndexOf("drawing"u8) >= 0 || xml.IndexOf("pict"u8) >= 0 || xml.IndexOf("object"u8) >= 0;
 
     /// <summary><inheritdoc cref="TryReplaceEach(byte[], ReadOnlySpan{DocxTextChange}, DocxDirectionCutter, DocxByteWriter, out int)"/> The paragraph as
     /// <see cref="TryReadChars"/> just read it (<paramref name="chars"/>, <paramref name="pieces"/>): its tags are not gone through again. Without a <paramref name="cutter"/> the directions are left to the caller.</summary>
