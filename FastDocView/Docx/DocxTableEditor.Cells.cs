@@ -41,7 +41,7 @@ internal static partial class DocxTableEditor
         {
             for (DocxTableText.Table? inner = from.Row.Table; inner is not null; inner = inner.Parent?.Row.Table)
                 if (CellIn(inner, to) is not null && !((table.IsControl || table.IsStory) && ReferenceEquals(inner, table.Root)))
-                    throw new DocxEditRefusedException("The selection starts in one table and ends in another.");
+                    throw new DocxEditRefusedException("The selection starts in one table and ends in another.", DocxEditRefusal.TwoTables);
             return null;
         }
         CellRange range = RangeOf(from, to);

@@ -52,3 +52,9 @@ inner: over an edge ; abcd|efgh,{stuv|wxyz/klmn|opqr},later|ijkl/mnop|qrst|uvwx 
 inner: down out of it ; abcd|efgh,{stuv|wxyz/klmn|opqr},later|ijkl/mnop|qrst|uvwx ; >A1+2 ; down down down ; r0c1>r0c0 r0c1>r1c0
 inner: right out of it ; abcd|efgh,{stuv|wxyz/klmn|opqr},later|ijkl/mnop|qrst|uvwx ; >B2+2 ; right right right right ; r0c1>r1c1(qr)
 inner: down into it from its cell ; abcd|efgh,{stuv|wxyz/klmn|opqr},later|ijkl/mnop|qrst|uvwx ; B1+2 ; down ; r0c1(gh)
+down into a cell that begins with a table ; ab|cd/{in|ner},x|ef ; A1+1 ; down ; r0c0(b)
+down over it, twice ; ab|cd/{in|ner},x|ef/gh|ij ; A1+1 ; down down ; r0c0(b)
+up into it ; ab|cd/{in|ner},x|ef/gh|ij ; A3+1 ; up ; r1c0 r1c0>r0c0 r1c0>r0c1 r2c0
+right into it ; ab|cd/{in|ner},x|ef ; B1+1 ; right right ; r0c1(d)
+right into it with cells ; ab|cd/{in|ner},x|ef ; A1+1 ; right right right right ; r0c0 r0c1
+left into it with cells ; ab|cd/{in|ner},x|ef/gh|ij ; A3+1 ; left left left left ; r2c1

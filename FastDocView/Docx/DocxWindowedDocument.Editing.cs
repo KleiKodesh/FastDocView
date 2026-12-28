@@ -493,7 +493,7 @@ public sealed partial class DocxWindowedDocument
                 DocxTableText table = DocxTableText.Read(WithShownFieldsLocked(block, CurrentBlockXmlLocked(block)));
                 return DocxTableEditor.CellsOf(table, offset, Math.Min(endOffset, table.Text.Length)) is { } whole ? (table, whole) : null;
             }
-            catch (DocxEditRefusedException) { return null; }      // not edited: copied as its paragraphs' plain text
+            catch (DocxEditRefusedException refused) when (refused.Reason != DocxEditRefusal.TwoTables) { return null; }      // not edited: copied as its paragraphs' plain text
             finally { _releasableFile?.Release(); }
         }
     }

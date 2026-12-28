@@ -189,8 +189,9 @@ public static class DocxCellSelectionTest
         {
             int start = At(document, from), end = At(document, to) + 1;
             bool all = new DocxParagraphEdit[] { new DocxParagraphReplaceRange(start, 0, end, [""]), new DocxParagraphReplaceText(start, end - start, "x"), new DocxParagraphFormatRange(start, 0, end, new DocxRunFormat(Bold: true)),
-                new DocxParagraphSetFormat(0, new DocxParagraphFormat { Alignment = "center" }, start, end), new DocxTableEdit(start, end, DocxTableCommand.DeleteRows) }.All(edit => Refused(() => document.ApplyParagraphEdit(0, edit)));
-            TestReport.Check(all && document.BlockXmlForTest(0) == before && !document.CanUndo, $"from {from} to {to}, places in two tables: every command refused, nothing changed");
+                new DocxParagraphSetFormat(0, new DocxParagraphFormat { Alignment = "center" }, start, end), new DocxTableEdit(start, end, DocxTableCommand.DeleteRows) }.All(edit => Refused(() => document.ApplyParagraphEdit(0, edit)))
+                && Refused(() => _ = document.SelectionText(0, start, 0, end)) && Refused(() => _ = document.SelectionHtml(0, start, 0, end));
+            TestReport.Check(all && document.BlockXmlForTest(0) == before && !document.CanUndo, $"from {from} to {to}, places in two tables: every command and a copy refused, nothing changed");
         }
     }
 

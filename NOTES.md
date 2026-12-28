@@ -8596,10 +8596,10 @@ elsewhere; no block was told, and the index and the held rows did not know. A ne
   140-156, once when the index is made. An edit: nothing, but for the one that makes a list or a style.
 - Not covered: a prefix other than w for the main namespace, as the scan has it everywhere; an unsaved journal of an earlier build of such a document gives its lists other ids when it is replayed.
 
-## Selecting table cells (2026-12-28; the library part is there, the page part is a design; journal version 19)
+## Selecting table cells (2026-12-28; the library part, and in the app selecting by mouse and keys; copying, pasting, find and headers in the page are to come; journal version 19)
 
-A selection with its two ends in different cells of one table is a selection of CELLS: a rectangle, each cell whole. Today it is the text between the two places, so a drag down one column
-also takes the other columns, and the first and last cell only in part. The library part and the app part land together (`DocxTableEditor.Cells.cs`, `--cell-selection`). LibreOffice core 519be9d0; "run" = LibreOffice 24.2.7.2 by UNO.
+A selection with its two ends in different cells of one table is a selection of CELLS: a rectangle, each cell whole; not the text between the two places, so a drag down one column
+also takes the other columns, and the first and last cell only in part (so it was before). The library part and the app part land together (`DocxTableEditor.Cells.cs`, `--cell-selection`). LibreOffice core 519be9d0; "run" = LibreOffice 24.2.7.2 by UNO.
 
 **State.** Only the two places, as now: where it was begun (M) and where it was moved to (P). Nothing says "cells": M and P in different cells of the same innermost table is cells, everywhere (page, service,
 undo, journal), as in `SwCursorShell::UpdateCursor` (crsrsh.cxx). So there is no second kind of selection to keep in step.
@@ -8619,7 +8619,7 @@ from a to c the cells are a, bb, cc and Merge takes a, bb, cc and d. The service
 |---|---|---|
 | in a table | same table | the same cell: text, or the whole cell once others were selected; another: cells |
 | in a table | outside it, or in another table, one inside a cell included | P stays at its last place in M's table |
-| outside | in a table | P goes behind the table (moving down) or in front of it (up): the whole table is in |
+| outside | in a table | P goes behind the table and those right after it, or in front of them: the whole table is in. By a key the way P moves (`SwCursorSelOverFlags::Toggle`: from its place before); by the mouse the side of M the table is on (`SwCursorShell::SetCursor`, crsrsh.cxx:1165, gives only `ChangePos`). Shift+Down / Up: to P's place across in the text there (run) |
 
 Not for a selection code sets (undo, a find match, a screen reader). LibreOffice throws away a find match that breaks the rule; ours cannot cross cells (not checked again here).
 Word differs: an end outside takes whole rows, and Delete then removes them.
@@ -8652,7 +8652,7 @@ Word differs: an end outside takes whole rows, and Delete then removes them.
 - Whole tables inside a selection of the body are still copied as paragraphs. Find in a selection of cells goes by the text between the places, as before (LibreOffice's: not read).
 
 **Copied cells pasted** (`DocxPasteTable`, `DocxTableEditor.PastedCells.cs`; the clipboard BEGINS with a table). Read whole: fecopy.cxx `SwFEShell::Paste`, tblcpy.cxx (`InsNewTable`, `TableStructure`, `lcl_CpyBox`).
-The keys: test-data/cell-selection/libreoffice-cell-keys.txt, asked by scripts/libreoffice-cell-keys.py. Pastes, run: the 40 cases of test-data/cell-selection/libreoffice-pasted-cells.txt, asked by scripts/libreoffice-paste-cells.py; `--cell-selection` makes the same pastes.
+The keys: 57 cases in test-data/cell-selection/libreoffice-cell-keys.txt, asked by scripts/libreoffice-cell-keys.py. Pastes, run: the 40 cases of test-data/cell-selection/libreoffice-pasted-cells.txt, asked by scripts/libreoffice-paste-cells.py; `--cell-selection` makes the same pastes.
 
 | Where | Then |
 |---|---|
@@ -8674,10 +8674,15 @@ The keys: test-data/cell-selection/libreoffice-cell-keys.txt, asked by scripts/l
 - Open: a copied table pasted into the BODY as a table, with widths, borders, shading. What copied runs and paragraphs lose (font, language, colours, styles, alignment), kind by kind.
 - Change tracking: the library writes no tracked changes for any edit, so none for a paste; a row that holds tracked text is refused, as by every table command.
 
-**Page.** The target cell of Shift+Up / Down, the same function in the continuous and in the Pages view: `lineMoveHere` (`useFastDocViewEditor.ts`) -> `tableLineStep` -> `cellAcross` (`fastDocViewTableLines.ts`).
-Today they start from the caret's line and its x; with cells selected (or when the step leaves the cell while extending) they start from the cell, x its middle. In the Pages view a row on another page has no widths in this page's
-copy, so x is counted in grid columns and widths, not pixels; `landWhenDrawn` puts P in the copy that shows it. `gridOf` walks the whole table at every key: it goes. The library writes on a cell its grid column (`data-column`) where the cells before it
-in the row do not tell it (below a merged cell), and on the table its column widths (`data-grid`, twips, `DocxTableEditor.GridOf`); a key then reads the rows it goes over.
+**Page** (the app's `vue-frontend/src/features/fast-doc-view`): `fastDocViewTableGrid.ts` (cells by their place in the grid; which cells are between two, the twin of `CellsBetween`, checked against the same 1,116 pairs),
+`useFastDocViewCellSelection.ts` (where P may stand, where a key takes it, the cells drawn), called by `useFastDocViewEditor.ts` (`readSelection`, `cellMoveHere`). One way for the continuous view, the Pages view and a second window.
+The library writes on the table its column widths (`data-grid`, twips, `DocxTableEditor.GridOf`) and on a cell its column (`data-column`) where the cells before it in the row do not tell it (below a merged cell); a key reads the rows it goes over.
+- Shift+Up / Down takes the cell the eye sees there: by the boxes of the two rows, from the row's own left side (a page's edge cuts a table into columns of the page, and a cut cell has a box in each, far apart on the
+  screen); a row that is not drawn, by the grid's widths. LibreOffice goes by its laid-out frames. A cell over two pages is one step. Which cells are between M and P always goes by the grid, as in the service.
+- Differences from LibreOffice, by the reading named above and the run cases:
+  - plain Up / Down keep the caret's own x (VS Code cursor.ts leftoverVisibleColumns, as in the text); LibreOffice takes the middle of the cell with or without Shift;
+  - columns a row skips (`w:gridBefore`, `w:gridAfter`) are cells in LibreOffice after its import, a key stops there; ours are none and are passed over;
+  - Shift+Left with cells selected, on past a cell that begins with a table: LibreOffice stays in table mode but the next step loses M's cell (run: from g, Left x3 bolds only the cell beside it). Ours keeps the cells, as LibreOffice's own Right does.
 - Drawing: a class on each selected cell in every copy of the table (background, and the text's own `::selection` clear while cells are selected). A change touches only the cells that come or go (`SwTableCursor::ActualizeSelection`).
   A table taken whole from outside gets the class on all its cells, so the user sees that it will go BEFORE deleting.
 - The browser's selection stays the two places: copy, IME and screen readers have something to stand on. P is put back at `selectionchange`: a drag then goes on well, and P
@@ -8705,4 +8710,8 @@ stored: the places give it. The journal has the new field, and an old record wou
 A column of a table of 20,000 rows is 20,000 cells changed: its size is what the user selected. Local, one run each, not on the same runner: ours emptied 1.1 s (reading the rows 0.3, the cells 0.6), undo 0.2 s;
 LibreOffice 15 to 17 s, undo 6.5 to 35 s.
 **Checks.** Library `--cell-selection`: the cells against LibreOffice's list, each command in modes none, 12, 14 and 15, undo and redo with the selection both ways round, merged and inner tables, places in two tables, copy, journal, random
-edits from the rows and from the whole table, 4 rows read for the same four actions on two cells in 100 and in 20,000 rows (6 more for two pastes and an undo); pasted cells against LibreOffice's 40 cases; the saved file in Word: scripts/word-cell-selection-check.ps1. App: each row of the two tables above in both views, a drag over a page's edge, cells classed per key in 100 and in 5,000 rows.
+edits from the rows and from the whole table, 4 rows read for the same four actions on two cells in 100 and in 20,000 rows (6 more for two pastes and an undo); pasted cells against LibreOffice's 40 cases; the saved file in Word: scripts/word-cell-selection-check.ps1. App, live scenario `cell-selection` (e2e-hosted, on Linux: `run-linux-rig.mjs cell-selection`): LibreOffice's 57 key cases in the continuous and in the Pages view, every fifth in a second window; 11 drags, Shift+click and a triple click in all
+three; keys with no wait between them; a table the browser made wider than its grid; a cell over two pages; the rows gone over for a key or a drag step, the same 2 to 3 on 20 and on 20,000 rows, at the table's start and end.
+A drag over a page's edge too. Not there yet: a finger's handles.
+Measured on this path (Chromium, 20,000 rows, one local run, only to find where the time goes): choosing and drawing the cells 39 ms, 38 of them the browser's own `extend`; but every change of ANY selection in such a table, one letter in one cell
+too, reads the whole table's text up to six times (`placeOf`: `domOffset`, `readDrawing`; `captureFormatTarget`, `usersSelection`): 1.5 to 5.6 s. Not from the cells; with the caret path's owner.
