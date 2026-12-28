@@ -88,7 +88,7 @@ for (const [name, word] of Object.entries(JSON.parse(readFileSync(table, 'utf8')
     const still = { 'h-around': grown[3] - grown[0], 'h-around-right': grown[4] - grown[1], 'h-around-center': grown[3] + grown[4] - grown[0] - grown[1], 'rb-page-right': grown[3] - grown[0] }[name]
     if (Math.abs(still) > 0.6 || Math.abs(grown[5] - grown[2]) > 0.6 || grown[4] - grown[3] < grown[1] - grown[0] + 10) wrong.push(`a longer number: ${grown.map((v) => v.toFixed(1)).join(' ')}`)
   }
-  const reason = DIFFERS[name] ?? DIFFERS[`${extension}:${name}`]
+  const reason = DIFFERS[name] ?? DIFFERS[`${extension}:${name}`] ?? (name === 'v-up-high' && parseInt(browser.version()) < 132 ? 'upward text (writing-mode: sideways-lr) needs Chromium 132' : undefined)
   if (wrong.length === 0 && !reason) passed++
   else if (wrong.length > 0 && reason) { known++; console.log(`differs ${name}: ${wrong.join('; ')} - ${reason}`) }
   else { failed++; console.log(wrong.length ? `FAILED ${name}: ${wrong.join('; ')}` : `FAILED ${name}: as Word now, but frames-differ.json says: ${reason}`) }
