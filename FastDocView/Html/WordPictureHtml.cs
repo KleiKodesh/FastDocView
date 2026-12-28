@@ -201,6 +201,8 @@ public static class WordPictureHtml
             css.Append("--page-left:").Append(Signed(layout.PageLeftPt)).Append(";--page-left-origin:").Append(layout.PageLeftFromMargin ? "margin" : "page")
                .Append(";--page-top:").Append(Signed(layout.PageTopPt)).Append(";--page-top-origin:").Append(layout.PageTopFromMargin ? "margin" : "page").Append(';');
         if (layout.Wrap == WordPictureWrap.None) AppendStoryPlace(css, layout);
+        // one in a line of its own, placed across from the page or its margin: the paged view puts it there also from a newspaper column (pagedHeaders.ts placeAcross)
+        else if (layout.Wrap == WordPictureWrap.TopAndBottom && layout.StoryLeft is { Origin: not "column" }) AppendPlace(css, "--story-left:", layout.StoryLeft);
         if (layout.Wrap != WordPictureWrap.Inline && layout.FromParagraphTop) css.Append(WordParagraphFloats.Marker);   // lifted to its paragraph's start
     }
 
@@ -213,14 +215,16 @@ public static class WordPictureHtml
     private static void AppendStoryPlace(StringBuilder css, WordPictureLayout layout)
     {
         void Place(string property, WordStoryPlace? place, double pagePt, bool isFromMargin)
-        {
-            if ((place ?? (double.IsNaN(pagePt) ? null : new WordStoryPlace(isFromMargin ? "margin" : "page", null, pagePt))) is not { } known) return;
-            css.Append(property).Append(known.Origin).Append(' ').Append(known.Align ?? Signed(known.OffsetPt)).Append(';');
-        }
+            => AppendPlace(css, property, place ?? (double.IsNaN(pagePt) ? null : new WordStoryPlace(isFromMargin ? "margin" : "page", null, pagePt)));
         css.Append("--text-through:").Append(layout.IsBehindText == false ? "front;" : "behind;");
         if (layout.IsKeptOnPage) css.Append("--kept-on-page:1;");
         Place("--story-left:", layout.StoryLeft, layout.PageLeftPt, layout.PageLeftFromMargin);
         Place("--story-top:", layout.StoryTop, layout.PageTopPt, layout.PageTopFromMargin);
+    }
+
+    private static void AppendPlace(StringBuilder css, string property, WordStoryPlace? place)
+    {
+        if (place is { } known) css.Append(property).Append(known.Origin).Append(' ').Append(known.Align ?? Signed(known.OffsetPt)).Append(';');
     }
 
     /// <summary>

@@ -12,6 +12,7 @@ nested tables. Every one must open or fail with a clear error — never crash th
 | `odt-charts/` | Our own: one LibreOffice-made Writer chart per chart class (`scripts/make-odt-charts.py`, LibreOffice UNO) | - | same as this repo |
 | `word-frames/` | Our own: framed paragraphs in headers and footers (`scripts/make-frame-cases.py`), saved as .doc and .rtf by Word 16 (`scripts/word-frame-formats-probe.ps1`) | - | same as this repo |
 | `paged-float/beside/` | Our own: paragraphs, tables and columns beside a floating picture (compatibility mode 15); their lines in LibreOffice 24.2.7, and in Word 16 for most, are in `paged-view/playwright/beside-lines.json` | - | same as this repo |
+| `paged-float/across-from-page-v1.docx` | Our own: seven pictures in lines of their own in a page's second newspaper column, placed sideways from the margin, the page and the column; LibreOffice's places are in `paged-view/playwright/besideCheck.mjs` | - | same as this repo |
 | `paged-sections/` | Our own: a paragraph or table that goes on to a page of a continuous section with narrower or wider text | - | same as this repo |
 
 Files are unmodified copies; LibreOffice keeps its source folder layout.

@@ -1,3 +1,4 @@
+import { moveAcross } from './pagedFloats'
 import type { PagedDocumentSource, PagedSection } from './pagedDocumentSource'
 import { pageGeometry, PIXELS_PER_TWIP, type PageGeometry } from './pagedGeometry'
 import type { PagedMeasurer } from './pagedMeasurer'
@@ -16,18 +17,11 @@ const DEFAULT_HEADER_DISTANCE_TWIPS = 720
  */
 export function placeStoryObjects(story: HTMLElement, geometry: PageGeometry, storyTop: number, isEvenPage: boolean): void {
   const selector = '[style*="--text-through:"]'
-  const right = geometry.bodyLeft + geometry.bodyWidth, bottom = geometry.bodyTop + geometry.bodyHeight
-  const across: Record<string, [number, number]> = {
-    page: [0, geometry.pageWidth], margin: [geometry.bodyLeft, right], column: [geometry.bodyLeft, right],
-    leftMargin: [0, geometry.bodyLeft], rightMargin: [right, geometry.pageWidth],
-  }
-  across.insideMargin = isEvenPage ? across.rightMargin! : across.leftMargin!
-  across.outsideMargin = isEvenPage ? across.leftMargin! : across.rightMargin!
+  const right = geometry.bodyLeft + geometry.bodyWidth, bottom = geometry.bodyTop + geometry.bodyHeight, across = areasAcross(geometry, isEvenPage)
   const down: Record<string, [number, number]> = {
     page: [0, geometry.pageHeight], margin: [geometry.bodyTop, bottom],
     topMargin: [0, geometry.bodyTop], bottomMargin: [bottom, geometry.pageHeight],
   }
-  const read = (object: HTMLElement, property: string) => object.style.getPropertyValue(property).trim().split(' ')
   for (const object of story.querySelectorAll<HTMLElement>(selector)) {
     if (object.parentElement!.closest(selector)) continue                            // inside another object: placed with it
     const style = object.style
@@ -51,6 +45,38 @@ export function placeStoryObjects(story: HTMLElement, geometry: PageGeometry, st
       else if (isEnd) shiftY = '-100%'
     }
     if (shiftX !== '0' || shiftY !== '0') style.translate = `${shiftX} ${shiftY}`
+  }
+}
+
+const read = (object: HTMLElement, property: string) => object.style.getPropertyValue(property).trim().split(' ')
+
+/** The page's areas an object is placed across from, by Word's names: from and to, of the paper. */
+function areasAcross(geometry: PageGeometry, isEvenPage: boolean): Record<string, [number, number]> {
+  const right = geometry.bodyLeft + geometry.bodyWidth, left: [number, number] = [0, geometry.bodyLeft], rest: [number, number] = [right, geometry.pageWidth]
+  return {
+    page: [0, geometry.pageWidth], margin: [geometry.bodyLeft, right], column: [geometry.bodyLeft, right],
+    leftMargin: left, rightMargin: rest, insideMargin: isEvenPage ? rest : left, outsideMargin: isEvenPage ? left : rest,
+  }
+}
+
+/**
+ * The objects in a line of their own that are placed across from the page or its margin (WordPictureHtml.AppendPlacement --story-left), at that place: the flow has them from the column of
+ * their text, so in a page's second newspaper column they stood off the paper. LibreOffice takes the page's areas there too (anchoredobjectposition.cxx `GetHoriAlignmentValues`,
+ * text::RelOrientation::PAGE_PRINT_AREA). Sideways alone: no line and no page end moves, so the measurer needs none of it. Not in a table's cell, whose place is the cell's.
+ */
+export function placeAcross(page: HTMLElement, body: HTMLElement, geometry: PageGeometry, isEvenPage: boolean): void {
+  let areas: Record<string, [number, number]> | null = null
+  for (const object of body.querySelectorAll<HTMLElement>('[style*="--story-left:"]:not([style*="--text-through:"])')) {
+    if (object.closest('td, th')) continue
+    areas ??= areasAcross(geometry, isEvenPage)
+    const [origin = '', value = ''] = read(object, '--story-left'), area = areas[origin], shown = object.getClientRects()[0], paper = page.getBoundingClientRect()
+    if (!area || !shown || !(paper.width > 0)) continue
+    // (one that stands on the page after it: the flow's next column, further off than this page is wide)
+    if (shown.left > paper.right + paper.width / 2) continue
+    const perPixel = paper.width / geometry.pageWidth, width = shown.width / perPixel, isEnd = value === 'right' || value === (isEvenPage ? 'inside' : 'outside')
+    const left = value === 'center' ? (area[0] + area[1] - width) / 2 : isEnd ? area[1] - width : area[0] + (parseFloat(value) || 0) * 4 / 3
+    const by = left - (shown.left - paper.left) / perPixel
+    if (Math.abs(by) > 0.5) moveAcross(object, by)
   }
 }
 

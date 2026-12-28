@@ -392,6 +392,12 @@ export function markObjectsTooLow(block: HTMLElement, html: string, pagePoints: 
   }
 }
 
+/** Draws the object `by` px of the page further to the right; its room in the text stays. */
+export function moveAcross(object: HTMLElement, by: number): void {
+  if (!object.hasAttribute(OWN_STYLE)) object.setAttribute(OWN_STYLE, object.getAttribute('style') ?? '')
+  Object.assign(object.style, { position: 'relative', left: `${(parseFloat(object.style.left) || 0) + by}px` })
+}
+
 /** Takes out of a copy of a drawn block what `lift`, `breakLine` and `moveOn` added. */
 export function removeFloatDrawing(copy: Element): void {
   for (const mover of copy.querySelectorAll('.paged-line-moves, .paged-line-on, .paged-line-full')) { const parent = mover.parentNode!; mover.remove(); parent.normalize() }

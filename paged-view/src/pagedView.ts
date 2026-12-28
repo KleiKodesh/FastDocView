@@ -7,7 +7,7 @@ import { alignColumns } from './pagedTableRows'
 import { FOOTNOTE_SEPARATOR_HEIGHT, PagedLayout, type PagedLayoutSnapshot, type PagedChange, type PagedPageNote, type PagedRun } from './pagedLayout'
 import { sectionIndexAt, type PageGeometry } from './pagedGeometry'
 import { formatPageNumber } from './pagedNumbers'
-import { placeStoryObjects, type PageKind } from './pagedHeaders'
+import { placeAcross, placeStoryObjects, type PageKind } from './pagedHeaders'
 import { PARAGRAPH_SELECTOR } from './tabs'
 import { blockStart, buildFlow, cutsRowsAnywhere, endPagesInColumns, compareStarts, isTextOffset, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
 import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, type LineBreak } from './pagedFloats'
@@ -2216,6 +2216,7 @@ export class PagedView {
       // after the host's decoration: it can change the text's height
       this.alignVertically(body, geometry, page.bodyHeight, section)
       if (this.levelColumnEnds) this.levelColumns(body)
+      placeAcross(element, body, geometry, number % 2 === 0)
       this.placeOnPage(element, body, geometry)
       if (!isThumbnail) {
         // not to be kept: a block the page changed inside (moved down, an object taken out of it, its notes numbered by the page)

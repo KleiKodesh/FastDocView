@@ -8797,3 +8797,11 @@ A table is still pulled up, by its height in the next page's width (`splitStart`
 letter is drawn whole, so what the page before showed of that line stands on both pages (38 letters in the case tried), none is lost; for LibreOffice's way each cell would have to begin again at its letter.
 Older, Chromium 131 only, open: the page after a table's last row is named by the wrong row, and shows rows again (25 rows of two cells of 39 words, one section: 905 letters twice). 147 does not.
 `layoutGolden.mjs` starts the browser of PAGED_CHROMIUM (from 143 on); before 2026-12-28 it took Playwright's own whatever was set.
+
+## Objects in a line of their own, placed across from the page (2026-12-28; Pages view)
+
+An object with text above and below it only, placed sideways from the page or its margin, stood where that offset leads from its own newspaper column: in a page's second column off the paper (forcepoint75-1.rtf and
+forcepoint93-1.rtf: 39 letters on no page). LibreOffice counts from the page's own areas in every column (anchoredobjectposition.cxx `SwAnchoredObjectPosition::GetHoriAlignmentValues`: PAGE_PRINT_AREA, PAGE_FRAME,
+PAGE_LEFT, PAGE_RIGHT). The readers now say the area (`WordPictureHtml.AppendPlacement` --story-left) and `pagedHeaders.ts` `placeAcross` puts the drawn object there. Sideways alone: no line and no page end moves.
+Check: besideCheck, test-data/paged-float/across-from-page-v1.docx (seven places, LibreOffice's to 1 pt, Chromium 131 and 147). Left in the two files: 22 and 20 letters 111 pt high in lines of 15 pt, cut at a page's top.
+Differences: one that stands beside its column still takes a line's room there (LibreOffice: none, where it overlaps no text); an object the text stands beside goes by its column as before; in a table's cell by the cell.

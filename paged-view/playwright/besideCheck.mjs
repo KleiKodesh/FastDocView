@@ -3,6 +3,7 @@
  *    a named difference holds its reason and our lines, and one that is no difference any more fails too.
  *  - on their pages and those of test-data/paged-float/*.docx: a click at a letter puts the caret there, the arrows go from line to line, a selection's boxes are its letters' and nothing else's,
  *    it is copied as the text between, a highlight (find) is painted on its letters, and the text of a page's copy is the block's (the places the host counts).
+ *  - objects in lines of their own placed across from the page, its margin or their column, in a page's second newspaper column (across-from-page-v1.docx): their left sides are LibreOffice's.
  * node playwright/besideCheck.mjs [--record <ours.json>] [--only <part of a name>]; PAGED_VIEW_BROWSER: another Chromium. */
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
@@ -143,6 +144,13 @@ try {
   }
   // the same use of the pages of the other floating documents (paragraphs cut by a page beside an object, columns, notes)
   for (const file of fs.readdirSync(path.dirname(folder)).filter(one => one.endsWith('.docx') && one.includes(only))) { await open(path.join(path.dirname(folder), file)); count.files++; await useIt(page, file) }
+  if ('across-from-page'.includes(only)) {
+    await open(path.join(path.dirname(folder), 'across-from-page-v1.docx'))
+    // margin + 60, margin + 300, page + 300, margin right, page centre, column + 40, left margin + 5 (pt; soffice 24.2.7's PDF, to half a point)
+    const wanted = [110, 350, 300, 465.5, 258, 348, 5]
+    const shown = await page.evaluate(() => { const paper = document.querySelector('.paged-page').getBoundingClientRect(); return [...document.querySelectorAll('.paged-page .word-picture')].map(one => Math.round((one.getBoundingClientRect().left - paper.left) / paper.width * 5950) / 10) })
+    tell('across-from-page', shown.length === wanted.length && shown.every((left, i) => Math.abs(left - wanted[i]) <= 1) ? null : `left sides ${shown}, LibreOffice's ${wanted}`)
+  }
   await browser.close()
   if (option('--record')) fs.writeFileSync(option('--record'), JSON.stringify(ours))
   console.log(failed === 0 ? `ALL PASSED (${Object.entries(count).map(([what, n]) => `${n} ${what}`).join(', ')})` : `${failed} FAILED (${JSON.stringify(count)})`)
