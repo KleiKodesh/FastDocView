@@ -105,7 +105,16 @@ internal static class DocxRangeContent
     private static readonly Regex Named = new(@"<(?:[A-Za-z_][\w.-]*:)?(?:drawing|pict|object|AlternateContent|sym|noBreakHyphen|softHyphen|ptab|pgNum|ruby|sdt|smartTag|customXml|dir|bdo|oMath|oMathPara|ins|moveTo|(?:day|month|year)(?:Short|Long))[\s/>]",
         RegexOptions.CultureInvariant);
 
-    private static bool MayHoldMarks(string xml) => xml.IndexOf("bookmark", StringComparison.Ordinal) >= 0 || xml.IndexOf("perm", StringComparison.Ordinal) >= 0;
+    // ("Range": a tracked move's and a tracked custom XML's)
+    private static bool MayHoldMarks(string xml) => xml.IndexOf("bookmark", StringComparison.Ordinal) >= 0 || xml.IndexOf("perm", StringComparison.Ordinal) >= 0 || xml.IndexOf("Range", StringComparison.Ordinal) >= 0;
+    /// <summary>
+    /// A mark with two ends that go together or not at all (<see cref="Paired"/>). The ends of a tracked move or of tracked custom XML too: Word (scripts/word-cells-marks-probe.ps1, run) leaves one whose other end stands
+    /// outside what it deletes, in cells and in the text; a file with half a move it opens as an insertion or a deletion.
+    /// </summary>
+    private static bool IsMark(string name) => name is "bookmarkStart" or "bookmarkEnd" or "permStart" or "permEnd" || IsTrackedRange(name);
+    private static bool IsTrackedRange(string name) => name is "moveFromRangeStart" or "moveFromRangeEnd" or "moveToRangeStart" or "moveToRangeEnd" or "customXmlInsRangeStart" or "customXmlInsRangeEnd"
+        or "customXmlDelRangeStart" or "customXmlDelRangeEnd" or "customXmlMoveFromRangeStart" or "customXmlMoveFromRangeEnd" or "customXmlMoveToRangeStart" or "customXmlMoveToRangeEnd";
+    private static bool IsStart(string name) => name.EndsWith("Start", StringComparison.Ordinal);
 
     private static bool IsObject(string name) => name is "drawing" or "pict" or "object" or "AlternateContent" or "sym" or "noBreakHyphen" or "softHyphen" or "ptab" or "pgNum" or "ruby"
         or "dayShort" or "monthShort" or "yearShort" or "dayLong" or "monthLong" or "yearLong";
@@ -351,7 +360,7 @@ internal static class DocxRangeContent
                 side = toStart < 0 || toEnd > 0 ? null : toStart == 0 ? Side.AtStart : toEnd == 0 ? Side.AtEnd : Side.Inside;
             }
             if (side is { } stands && KeyOf(xml, tags[tag]) is { } key)
-                marks.Add(new Mark(ordinal, key, tags[tag].LocalName is "bookmarkStart" or "permStart", stands, IsReferenceTarget(xml, tags[tag])));
+                marks.Add(new Mark(ordinal, key, IsStart(tags[tag].LocalName), stands, IsReferenceTarget(xml, tags[tag])));
             ordinal++;
         }
     }
@@ -414,7 +423,7 @@ internal static class DocxRangeContent
         int ordinal = 0;
         foreach (int tag in MarkTags(tags))
         {
-            if (KeyOf(xml, tags[tag]) is { } key) marks.Add(new Mark(ordinal, key, tags[tag].LocalName is "bookmarkStart" or "permStart", Side.Inside, IsOutOfOrder: isOutOfOrder));
+            if (KeyOf(xml, tags[tag]) is { } key) marks.Add(new Mark(ordinal, key, IsStart(tags[tag].LocalName), Side.Inside, IsOutOfOrder: isOutOfOrder));
             ordinal++;
         }
     }
@@ -442,7 +451,7 @@ internal static class DocxRangeContent
         {
             if (tags[i].Kind == DocxEditXmlTagKind.Close) continue;
             string name = tags[i].LocalName;
-            if (name is "bookmarkStart" or "bookmarkEnd" or "permStart" or "permEnd") yield return i;
+            if (IsMark(name)) yield return i;
             else if (HoldsDrawing(name)) i = DocxEditXmlTags.CloseOf(tags, i);
         }
     }
@@ -460,7 +469,7 @@ internal static class DocxRangeContent
             string name = tags[i].LocalName;
             if (HoldsDrawing(name)) { i = DocxEditXmlTags.CloseOf(tags, i); continue; }
             if (name == "r") runOpen = i;
-            if (name is "bookmarkStart" or "bookmarkEnd" or "permStart" or "permEnd" || (withComments && name is "commentRangeStart" or "commentRangeEnd"))
+            if (IsMark(name) || (withComments && name is "commentRangeStart" or "commentRangeEnd"))
                 kept.Append(xml, tags[i].Start, tags[DocxEditXmlTags.CloseOf(tags, i)].End - tags[i].Start);
             else if (withComments && name == "commentReference" && runOpen >= 0)
                 kept.Append($"<{tags[runOpen].Prefix}r>").Append(xml, tags[i].Start, tags[DocxEditXmlTags.CloseOf(tags, i)].End - tags[i].Start).Append($"</{tags[runOpen].Prefix}r>");
@@ -472,7 +481,8 @@ internal static class DocxRangeContent
     private static readonly Regex ReferenceTarget = new(@"\s(?:[A-Za-z_][\w.-]*:)?name\s*=\s*[""']__Ref(?:Heading|NumPara)__", RegexOptions.CultureInvariant);
 
     private static string? KeyOf(string xml, DocxEditXmlTag tag) =>
-        Id.Match(xml.Substring(tag.Start, tag.End - tag.Start)) is { Success: true } id ? tag.LocalName[0] + id.Groups["v"].Value : null;
+        Id.Match(xml.Substring(tag.Start, tag.End - tag.Start)) is { Success: true } id
+            ? (IsTrackedRange(tag.LocalName) ? tag.LocalName.Substring(0, tag.LocalName.IndexOf("Range", StringComparison.Ordinal)) + " " : tag.LocalName.Substring(0, 1)) + id.Groups["v"].Value : null;
 
     private static bool IsReferenceTarget(string xml, DocxEditXmlTag tag) => tag.LocalName == "bookmarkStart" && ReferenceTarget.IsMatch(xml.Substring(tag.Start, tag.End - tag.Start));
 }

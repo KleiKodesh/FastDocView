@@ -458,14 +458,14 @@ public static class DocxNoteEditor
 
     /// <summary>
     /// The paragraphs <paramref name="first"/>..<paramref name="last"/> each as <paramref name="edit"/> makes it, one for one; what lies between stays. A header's over cells and
-    /// content controls too; a note's tables have their paragraphs not among a note's, so it is refused there.
+    /// content controls too (<paramref name="which"/>: which, cells may be selected); a note's tables have their paragraphs not among a note's, so it is refused there.
     /// </summary>
-    internal static string EditEach(string noteXml, int first, int last, Func<IReadOnlyList<string>, IReadOnlyList<string>> edit)
+    internal static string EditEach(string noteXml, int first, int last, List<int> which, Func<IReadOnlyList<string>, IReadOnlyList<string>> edit)
     {
         List<(int start, int end)> spans = ParagraphSpans(noteXml);
         if (first < 0 || last < first || last >= spans.Count) throw new DocxEditRefusedException($"The note has no paragraphs {first} to {last}.");
         if (!IsHeaderFooter(noteXml) && !AreTogether(noteXml, spans, first, last)) throw new DocxEditRefusedException("Something that is not text lies between the note's paragraphs.");
-        List<(int start, int end)> taken = spans.GetRange(first, last - first + 1);
+        List<(int start, int end)> taken = which.ConvertAll(paragraph => spans[paragraph]);
         IReadOnlyList<string> edited = edit(taken.ConvertAll(span => noteXml.Substring(span.start, span.end - span.start)));
         return DocxTableEditor.Splice(noteXml, [.. taken.Select((span, i) => (span.start, span.end, edited[i]))]);
     }

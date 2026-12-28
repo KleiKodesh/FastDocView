@@ -166,14 +166,6 @@
   "all-style-marks-word": [
     "7 lines, 95BB835406FFCAE5, pages 1 / 1"
   ],
-  "cell-bold-across": [
-    "2 lines, FA7661A516A233C8, pages 1 / 1",
-    "word/document.xml Word:      <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>celltwo first</t></r></p>",
-    "word/document.xml ours:      <p><r><t>celltwo first</t></r></p>"
-  ],
-  "cell-bold-across-word": [
-    "2 lines, FA7661A516A233C8, pages 1 / 1"
-  ],
   "cell-bold-from-body": [
     "2 lines, AB6E15BB8C47D2D7, pages 1 / 1",
     "word/document.xml Word:      <p><pPr><rPr><b /><bCs /></rPr></pPr><r><rPr><b /><bCs /></rPr><t>other cell words</t></r></p>",
@@ -213,6 +205,43 @@
   ],
   "cell-grow-two-word": [
     "4 lines, C0DFF035FC809F12, pages 1 / 1"
+  ],
+  "cells-copy-row-over-row": [
+    "2 lines, 4BD112A0CBAE3E4C, pages 1 / 1",
+    "word/document.xml Word:      <p><pPr><pStyle val=\"Heading1\" /></pPr><r><t>other cell words</t></r></p>",
+    "word/document.xml ours:      <p><r><t>other cell words</t></r></p>"
+  ],
+  "cells-copy-row-over-row-word": [
+    "2 lines, 4BD112A0CBAE3E4C, pages 1 / 1"
+  ],
+  "cells-copy-table-start": [
+    "9 lines, 4A157C7BAFF9C9A2, pages 1 / 1",
+    "word/document.xml ours:   <p />",
+    "word/document.xml Word:    <tblPr><tblStyle val=\"TableGrid\" /><tblW w=\"0\" type=\"auto\" /><tblInd w=\"-113\" type=\"dxa\" /><tblLook val=\"04A0\" firstRow=\"1\" lastRow=\"0\" firstColumn=\"1\" lastColumn=\"0\" noHBand=\"0\" noVBand=\"1\" /></tblPr>",
+    "word/document.xml Word:    <tblGrid><gridCol w=\"4613\" /><gridCol w=\"4500\" /></tblGrid>",
+    "word/document.xml ours:    <tblPr><tblStyle val=\"TableGrid\" /><tblW w=\"0\" type=\"auto\" /><tblLook val=\"04A0\" firstRow=\"1\" lastRow=\"0\" firstColumn=\"1\" lastColumn=\"0\" noHBand=\"0\" noVBand=\"1\" /></tblPr>",
+    "word/document.xml ours:    <tblGrid><gridCol w=\"4500\" /><gridCol w=\"4500\" /></tblGrid>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4613\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml Word:      <tcPr><tcW w=\"4613\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>"
+  ],
+  "cells-copy-table-start-word": [
+    "9 lines, 4A157C7BAFF9C9A2, pages 1 / 1"
+  ],
+  "cells-cut-column": [
+    "8 lines, 2FA06FB515994469, pages 1 / 1",
+    "word/document.xml Word:    <tblGrid><gridCol w=\"4500\" /></tblGrid>",
+    "word/document.xml ours:    <tblGrid><gridCol w=\"4500\" /><gridCol w=\"4500\" /></tblGrid>",
+    "word/document.xml ours:      <p />",
+    "word/document.xml ours:     <tc>",
+    "word/document.xml ours:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>",
+    "word/document.xml ours:      <p />",
+    "word/document.xml ours:     <tc>",
+    "word/document.xml ours:      <tcPr><tcW w=\"4500\" type=\"dxa\" /></tcPr>"
+  ],
+  "cells-cut-column-word": [
+    "8 lines, 2FA06FB515994469, pages 1 / 1"
   ],
   "clear-across-parts": [
     "4 lines, 2B558EAC30307BD7, pages 1 / 1",
@@ -758,6 +787,38 @@
   ],
   "select-end-create-style-word": [
     "2 lines, 1A45920B1424EBF7, pages 1 / 1"
+  ],
+  "select-end-empty-cell-last-bold": [
+    "2 lines, E422D673BFCDBB93, pages 1 / 1",
+    "word/document.xml Word:      <p><pPr><jc val=\"center\" /></pPr></p>",
+    "word/document.xml ours:      <p><pPr><jc val=\"center\" /><rPr><b /><bCs /></rPr></pPr></p>"
+  ],
+  "select-end-empty-cell-last-bold-word": [
+    "2 lines, E422D673BFCDBB93, pages 1 / 1"
+  ],
+  "select-end-empty-cell-last-clear": [
+    "2 lines, 0C9CEC1AD4BD7823, pages 1 / 1",
+    "word/document.xml Word:      <p><pPr><jc val=\"center\" /></pPr></p>",
+    "word/document.xml ours:      <p />"
+  ],
+  "select-end-empty-cell-last-clear-word": [
+    "2 lines, 0C9CEC1AD4BD7823, pages 1 / 1"
+  ],
+  "select-end-empty-cell-mid-bold": [
+    "2 lines, E422D673BFCDBB93, pages 1 / 1",
+    "word/document.xml Word:      <p><pPr><jc val=\"center\" /></pPr></p>",
+    "word/document.xml ours:      <p><pPr><jc val=\"center\" /><rPr><b /><bCs /></rPr></pPr></p>"
+  ],
+  "select-end-empty-cell-mid-bold-word": [
+    "2 lines, E422D673BFCDBB93, pages 1 / 1"
+  ],
+  "select-end-empty-cell-mid-clear": [
+    "2 lines, 0C9CEC1AD4BD7823, pages 1 / 1",
+    "word/document.xml Word:      <p><pPr><jc val=\"center\" /></pPr></p>",
+    "word/document.xml ours:      <p />"
+  ],
+  "select-end-empty-cell-mid-clear-word": [
+    "2 lines, 0C9CEC1AD4BD7823, pages 1 / 1"
   ],
   "select-end-list": [
     "2 lines, E86CF6D473C250EF, pages 1 / 1",

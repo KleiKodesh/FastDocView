@@ -11,7 +11,7 @@ $office = 'C:\Program Files\LibreOffice\program\soffice.com'
 if (-not (Test-Path $office)) { choco install libreoffice-fresh -y --no-progress | Out-Null }
 if (-not (Test-Path $office)) { throw 'LibreOffice is not installed.' }
 
-$words = '\b(head[AB]|even[AB]|first[AB]|boxed|foot \d+ of \d+)\b|\b\d\.(?=\s|$)'      # (and a list item's number)
+$words = '\b(head[AB]|even[AB]|first[AB]|boxed|foot \d+ of \d+)\b|\b\d+\.(?=\s|$)'      # (and a list item's number)
 function PagesOf([string]$pdf) {
   $text = & $toText -enc UTF-8 -layout $pdf - | Out-String
   $pages = $text.TrimEnd() -split "`f"

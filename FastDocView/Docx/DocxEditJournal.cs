@@ -109,17 +109,20 @@ public sealed partial class DocxEditJournal : IDisposable
     /// 15: steps over several places and the parts beside the body (<see cref="DocxEditJournalStep"/>).
     /// 16: Enter at a paragraph's end in a header or a note gives its style's next style; a format from a table's last cell on past the table takes that cell's mark.
     /// 17: lists and the other paragraph formats in cells and content controls; a new list goes on with the item above over empty paragraphs and cells.
-    /// 18: an edit says on which side of the pictures, symbols, note marks and content controls at its place it is (<see cref="DocxParagraphEdit.PlacesBefore"/>), one count for all.
+    /// 19: a selection of cells: every cell of it whole, and the end it was moved to (<see cref="ParagraphPointIsStart"/>).
+    /// 20: an edit says on which side of the pictures, symbols, note marks and content controls at its place it is (<see cref="DocxParagraphEdit.PlacesBefore"/>), one count for all.
     /// Another version's journal is kept beside (an application up to version 5 deletes one that is not its own).
     /// </summary>
-    private const ushort FormatVersion = 18;
+    private const ushort FormatVersion = 20;
     private const string FileExtension = ".journal";
     private const int MaxRecordLength = 64 << 20;
 
     private const byte KindEdit = 1, KindUndo = 2, KindRedo = 3, KindParagraph = 4, KindBodyChange = 5, KindBodyAndNoteChange = 6, KindOverlaysTaken = 7, KindBodyChangeInParts = 8, KindBodyChangePart = 9, KindBodyChangeWithStyles = 10, KindStep = 11, KindPartsChange = 12, KindSettingOutsideUndo = 13, KindPartsHeld = 14, KindNotesHeld = 15;
-    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, /* 8: a replace of before 2026-12-15 */ ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphFormatRangeToDocumentEnd = 47, ParagraphEnter = 48, ParagraphAtPlaces = 53, ParagraphRemoveField = 54, ParagraphInsertField = 49, ParagraphEditHeaderFooter = 80, ParagraphSwitchHeaderFooter = 81;
+    private const byte ParagraphSplit = 1, ParagraphJoinNext = 2, ParagraphReplaceText = 3, ParagraphReplaceTextContinuingStep = 4, ParagraphReplaceRange = 5, ParagraphFormatRange = 6, ParagraphSetStyle = 7, /* 8: a replace of before 2026-12-15 */ ParagraphInsertNote = 9, ParagraphSetNoteText = 10, ParagraphDeleteNote = 11, ParagraphFormatRangeResetting = 12, ParagraphReplaceTextClearingFormat = 13, ParagraphReplaceRangeFormatted = 14, ParagraphReplaceRangeFormattedWithLists = 15, ParagraphReplaceTextFormatted = 16, ParagraphInsertEndnote = 17, ParagraphSetNoteProperties = 18, ParagraphSetFormat = 19, ParagraphSort = 20, ParagraphInsertTable = 21, ParagraphTableEdit = 22, ParagraphSetStyleInRange = 23, ParagraphSetFormatInRange = 24, ParagraphReplaceSpans = 25, ParagraphSplitCell = 26, ParagraphCreateStyle = 40, ParagraphUpdateStyle = 41, RenameStyle = 42, DeleteStyle = 43, ParagraphCreateStyleWithId = 44, ParagraphEditNote = 45, ParagraphReplaceEach = 46, ParagraphFormatRangeToDocumentEnd = 47, ParagraphEnter = 48, ParagraphAtPlaces = 53, ParagraphRemoveField = 54, ParagraphInsertField = 49, ParagraphEditHeaderFooter = 80, ParagraphSwitchHeaderFooter = 81, ParagraphPasteTable = 83, ParagraphPasteBlocks = 84;
     /// <summary>Before the edit's own type: <see cref="DocxParagraphEdit.OfSelection"/>.</summary>
     private const byte ParagraphOfSelection = 55;
+    /// <summary>Then: <see cref="DocxParagraphEdit.PointIsStart"/>.</summary>
+    private const byte ParagraphPointIsStart = 82;
     /// <summary>Before the edit's own type too: <see cref="DocxParagraphEdit.TypedBefore"/>.</summary>
     private const byte ParagraphTypedOn = 60;
     /// <summary>A run format as a presence mask (bit per property) and the values present.</summary>
@@ -216,28 +219,106 @@ public sealed partial class DocxEditJournal : IDisposable
         int offset = reader.ReadInt32(), endBlock = reader.ReadInt32(), endOffset = reader.ReadInt32(), count = reader.ReadInt32();
         if (count < 1 || count > MaxRecordLength) throw new InvalidDataException($"Bad pasted paragraph count {count}.");
         var paragraphs = new DocxPastedParagraph[count];
-        for (int i = 0; i < count; i++)
-        {
-            string? styleName = reader.ReadBoolean() ? reader.ReadString() : null;
-            string? styleDefinition = reader.ReadBoolean() ? reader.ReadString() : null;
-            string? listKind = null;
-            int listLevel = 0;
-            if (withLists)
-            {
-                listKind = reader.ReadBoolean() ? reader.ReadString() : null;
-                listLevel = reader.ReadInt32();
-            }
-            int runCount = reader.ReadInt32();
-            if (runCount < 0 || runCount > MaxRecordLength) throw new InvalidDataException($"Bad pasted run count {runCount}.");
-            var runs = new DocxPastedRun[runCount];
-            for (int r = 0; r < runCount; r++)
-            {
-                string text = reader.ReadString();
-                runs[r] = new DocxPastedRun(text, reader.ReadBoolean() ? ReadRunFormat(reader) : null);
-            }
-            paragraphs[i] = new DocxPastedParagraph(runs, styleName, styleDefinition, listKind, listLevel);
-        }
+        for (int i = 0; i < count; i++) paragraphs[i] = ReadPastedParagraph(reader, withLists);
         return new DocxParagraphReplaceRangeFormatted(offset, endBlock, endOffset, paragraphs);
+    }
+
+    private static void WritePastedParagraph(BinaryWriter writer, DocxPastedParagraph paragraph, bool withLists)
+    {
+        WriteOptionalString(writer, paragraph.StyleName);
+        WriteOptionalString(writer, paragraph.StyleDefinition);
+        if (withLists)
+        {
+            WriteOptionalString(writer, paragraph.ListKind);
+            writer.Write(paragraph.ListLevel);
+        }
+        writer.Write(paragraph.Runs.Length);
+        foreach (DocxPastedRun run in paragraph.Runs)
+        {
+            writer.Write(run.Text);
+            writer.Write(run.Format is not null);
+            if (run.Format is not null) WriteRunFormat(writer, run.Format);
+        }
+    }
+
+    private static DocxPastedParagraph ReadPastedParagraph(BinaryReader reader, bool withLists)
+    {
+        string? styleName = ReadOptionalString(reader), styleDefinition = ReadOptionalString(reader), listKind = withLists ? ReadOptionalString(reader) : null;
+        int listLevel = withLists ? reader.ReadInt32() : 0;
+        var runs = new DocxPastedRun[ReadPastedCount(reader)];
+        for (int i = 0; i < runs.Length; i++) runs[i] = new DocxPastedRun(reader.ReadString(), reader.ReadBoolean() ? ReadRunFormat(reader) : null);
+        return new DocxPastedParagraph(runs, styleName, styleDefinition, listKind, listLevel);
+    }
+
+    /// <summary>A count of a paste's record: what follows holds a byte at least for each.</summary>
+    private static int ReadPastedCount(BinaryReader reader)
+    {
+        int count = reader.ReadInt32();
+        return count >= 0 && count <= reader.BaseStream.Length - reader.BaseStream.Position ? count : throw new InvalidDataException($"Bad count {count} in a paste.");
+    }
+
+    private static void WritePastedTable(BinaryWriter writer, DocxPastedTable table)
+    {
+        WriteOptionalString(writer, table.Properties);
+        writer.Write(table.Widths?.Length ?? 0);
+        foreach (int width in table.Widths ?? []) writer.Write(width);
+        writer.Write(table.Styles?.Length ?? 0);
+        foreach (string style in table.Styles ?? []) writer.Write(style);
+        writer.Write(table.Rows.Length);
+        foreach (DocxPastedRow row in table.Rows)
+        {
+            writer.Write(row.Before); WriteOptionalString(writer, row.Properties); writer.Write(row.Cells.Length);
+            foreach (DocxPastedCell cell in row.Cells)
+            {
+                writer.Write(cell.Span); writer.Write(cell.IsCovered); WriteOptionalString(writer, cell.Properties);
+                WritePastedBlocks(writer, cell.Content);
+            }
+        }
+    }
+
+    private static void WritePastedBlocks(BinaryWriter writer, DocxPastedBlock[] blocks)
+    {
+        writer.Write(blocks.Length);
+        foreach (DocxPastedBlock block in blocks)
+        {
+            writer.Write(block.Table is not null);
+            if (block.Table is { } table) WritePastedTable(writer, table);
+            else WritePastedParagraph(writer, block.Paragraph!, withLists: true);
+        }
+    }
+
+    private static DocxPastedBlock[] ReadPastedBlocks(BinaryReader reader, int depth)
+    {
+        var blocks = new DocxPastedBlock[ReadPastedCount(reader)];
+        for (int i = 0; i < blocks.Length; i++)
+            blocks[i] = reader.ReadBoolean() ? new DocxPastedBlock(null, ReadPastedTable(reader, depth)) : new DocxPastedBlock(ReadPastedParagraph(reader, withLists: true));
+        return blocks;
+    }
+
+    private static DocxPastedTable ReadPastedTable(BinaryReader reader, int depth)
+    {
+        if (depth > DocxPastedTable.MaxDepth) throw new InvalidDataException("Tables in one another past the most.");
+        string? properties = ReadOptionalString(reader);
+        var widths = new int[ReadPastedCount(reader)];
+        for (int i = 0; i < widths.Length; i++) widths[i] = reader.ReadInt32();
+        var styles = new string[ReadPastedCount(reader)];
+        for (int i = 0; i < styles.Length; i++) styles[i] = reader.ReadString();
+        var rows = new DocxPastedRow[ReadPastedCount(reader)];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            int before = reader.ReadInt32();
+            string? rowProperties = ReadOptionalString(reader);
+            var cells = new DocxPastedCell[ReadPastedCount(reader)];
+            for (int j = 0; j < cells.Length; j++)
+            {
+                int span = reader.ReadInt32();
+                bool isCovered = reader.ReadBoolean();
+                string? cellProperties = ReadOptionalString(reader);
+                cells[j] = new DocxPastedCell(ReadPastedBlocks(reader, depth + 1), span, isCovered) { Properties = cellProperties };
+            }
+            rows[i] = new DocxPastedRow(cells, before) { Properties = rowProperties };
+        }
+        return new DocxPastedTable(rows) { Properties = properties, Widths = widths.Length == 0 ? null : widths, Styles = styles.Length == 0 ? null : styles };
     }
 
     private static DocxParagraphReplaceRange ReadReplaceRange(BinaryReader reader)
@@ -969,6 +1050,7 @@ public sealed partial class DocxEditJournal : IDisposable
                     writer.Write(KindParagraph);
                     writer.Write(paragraphBlock);
                     if (paragraphEdit.OfSelection) writer.Write(ParagraphOfSelection);
+                    if (paragraphEdit.PointIsStart) writer.Write(ParagraphPointIsStart);
                     if (paragraphEdit.TypedBefore > 0) { writer.Write(ParagraphTypedOn); writer.Write(paragraphEdit.TypedBefore); }
                     byte sides = SidesOf(paragraphEdit);
                     if (sides != 0)
@@ -986,23 +1068,15 @@ public sealed partial class DocxEditJournal : IDisposable
                             bool withLists = formatted.Paragraphs.Any(paragraph => paragraph.ListKind is not null);
                             writer.Write(withLists ? ParagraphReplaceRangeFormattedWithLists : ParagraphReplaceRangeFormatted); writer.Write(formatted.Offset); writer.Write(formatted.EndBlock); writer.Write(formatted.EndOffset);
                             writer.Write(formatted.Paragraphs.Length);
-                            foreach (DocxPastedParagraph paragraph in formatted.Paragraphs)
-                            {
-                                WriteOptionalString(writer, paragraph.StyleName);
-                                WriteOptionalString(writer, paragraph.StyleDefinition);
-                                if (withLists)
-                                {
-                                    WriteOptionalString(writer, paragraph.ListKind);
-                                    writer.Write(paragraph.ListLevel);
-                                }
-                                writer.Write(paragraph.Runs.Length);
-                                foreach (DocxPastedRun run in paragraph.Runs)
-                                {
-                                    writer.Write(run.Text);
-                                    writer.Write(run.Format is not null);
-                                    if (run.Format is not null) WriteRunFormat(writer, run.Format);
-                                }
-                            }
+                            foreach (DocxPastedParagraph paragraph in formatted.Paragraphs) WritePastedParagraph(writer, paragraph, withLists);
+                            break;
+                        case DocxPasteTable pasteTable:
+                            writer.Write(ParagraphPasteTable); writer.Write(pasteTable.Offset); writer.Write(pasteTable.EndBlock); writer.Write(pasteTable.EndOffset);
+                            WritePastedTable(writer, pasteTable.Table);
+                            break;
+                        case DocxPasteBlocks pasteBlocks:
+                            writer.Write(ParagraphPasteBlocks); writer.Write(pasteBlocks.Offset); writer.Write(pasteBlocks.EndBlock); writer.Write(pasteBlocks.EndOffset);
+                            WritePastedBlocks(writer, pasteBlocks.Blocks);
                             break;
                         case DocxParagraphReplaceRange range:
                             writer.Write(ParagraphReplaceRange);
@@ -1243,6 +1317,8 @@ public sealed partial class DocxEditJournal : IDisposable
                 byte paragraphType = reader.ReadByte();
                 bool isOfSelection = paragraphType == ParagraphOfSelection;
                 if (isOfSelection) paragraphType = reader.ReadByte();
+                bool pointIsStart = paragraphType == ParagraphPointIsStart;
+                if (pointIsStart) paragraphType = reader.ReadByte();
                 int typedBefore = 0;
                 if (paragraphType == ParagraphTypedOn) (typedBefore, paragraphType) = (reader.ReadInt32(), reader.ReadByte());
                 int? placesBeforeRead = null, endPlacesRead = null;
@@ -1294,6 +1370,8 @@ public sealed partial class DocxEditJournal : IDisposable
                     ParagraphReplaceTextClearingFormat => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(), ClearFormat: true),
                     ParagraphReplaceRangeFormatted => ReadReplaceRangeFormatted(reader, withLists: false),
                     ParagraphReplaceRangeFormattedWithLists => ReadReplaceRangeFormatted(reader, withLists: true),
+                    ParagraphPasteTable => new DocxPasteTable(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadPastedTable(reader, 0)),
+                    ParagraphPasteBlocks => new DocxPasteBlocks(reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32(), ReadPastedBlocks(reader, 0)),
                     ParagraphReplaceTextFormatted => new DocxParagraphReplaceText(reader.ReadInt32(), reader.ReadInt32(), reader.ReadString(),
                         ContinuesUndoStep: reader.ReadBoolean(), ClearFormat: reader.ReadBoolean(), Format: ReadRunFormat(reader)),
                     _ => throw new InvalidDataException($"Unknown paragraph edit type {paragraphType}."),
@@ -1302,6 +1380,7 @@ public sealed partial class DocxEditJournal : IDisposable
                     paragraphEdit = ranged with { StartsPastNested = (sides & 1) == 0 ? null : (sides & 2) != 0, EndsPastNested = (sides & 4) == 0 ? null : (sides & 8) != 0 };
                 if (typedBefore != 0) paragraphEdit = paragraphEdit with { TypedBefore = typedBefore };
                 if ((sides & 48) != 0) paragraphEdit = paragraphEdit with { PlacesBefore = placesBeforeRead, EndPlacesBefore = endPlacesRead };
+                if (pointIsStart) paragraphEdit = paragraphEdit with { PointIsStart = true };
                 return new DocxEditJournalParagraph(paragraphBlock, isOfSelection ? paragraphEdit with { OfSelection = true } : paragraphEdit);
             default: throw new InvalidDataException($"Unknown record kind {kind}.");
         }

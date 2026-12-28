@@ -23,10 +23,14 @@ internal sealed class DocxClipboardHtml
     private readonly Func<string?, int> _headingLevelOf;
     private readonly Func<string?, int, int, (bool IsList, bool IsBullet, int NumId, int Level)> _listOf;
     private readonly Func<string?, bool> _styleIsRightToLeft;
+    private bool _isRightToLeft;      // the paragraph being written
     private readonly string? _titleStyleId, _subtitleStyleId;
     private readonly Func<string, string?>? _styleCssOf;
     /// <summary>The class each other style got, by style id ("": it needs none).</summary>
     private readonly Dictionary<string, string> _styleClasses = new(StringComparer.Ordinal);
+
+    private readonly DocxHtml.DocxStyleCascade _tableStyles;
+    private readonly HashSet<string> _copiedTableStyles = new(StringComparer.Ordinal);
 
     /// <param name="headingLevelOf">A paragraph style's heading level (1-9; 0: not a heading).</param>
     /// <param name="listOf">A paragraph's list from its style and direct w:numPr (numId / ilvl, -1 when not set): whether it is a list item, a bullet one, at which level.</param>
@@ -34,8 +38,9 @@ internal sealed class DocxClipboardHtml
     /// <param name="titleStyleId">The document's "Title" style and (<paramref name="subtitleStyleId"/>) "Subtitle" (null: none): they have no HTML tag, so they carry Word's class for them.</param>
     /// <param name="styleCssOf">Any other style's rule as Word's clipboard CSS has it (null: none): the style's first paragraph carries it in <c>data-word-style</c>, all of them its class.</param>
     public DocxClipboardHtml(Func<string?, int> headingLevelOf, Func<string?, int, int, (bool IsList, bool IsBullet, int NumId, int Level)> listOf, Func<string?, bool> styleIsRightToLeft,
-        string? titleStyleId = null, string? subtitleStyleId = null, Func<string, string?>? styleCssOf = null)
+        string? titleStyleId = null, string? subtitleStyleId = null, Func<string, string?>? styleCssOf = null, DocxHtml.DocxStyleCascade? tableStyles = null)
     {
+        _tableStyles = tableStyles ?? new DocxHtml.DocxStyleCascade((System.Xml.Linq.XDocument?)null);
         _headingLevelOf = headingLevelOf;
         _listOf = listOf;
         _styleIsRightToLeft = styleIsRightToLeft;
@@ -56,7 +61,7 @@ internal sealed class DocxClipboardHtml
     /// Paragraph <paramref name="paragraphXml"/>'s text from <paramref name="from"/> to <paramref name="to"/> (edit offsets, as
     /// <see cref="DocxParagraphFormatter.RangeText"/>: nested runs - links, content controls - whole when they start in the range).
     /// </summary>
-    public void AddParagraph(string paragraphXml, int from, int to, int? placesBefore = null, int? endPlacesBefore = null)
+    public void AddParagraph(string paragraphXml, int from, int to, int? placesBefore = null, int? endPlacesBefore = null, string? tableStyleId = null)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
         if (tags.Count == 0 || tags[0].LocalName != "p") throw new DocxEditRefusedException("Only paragraphs are edited.");
@@ -76,7 +81,7 @@ internal sealed class DocxClipboardHtml
         while (_lists.Count < depth) { _lists.Add(kind); _html.Append('<').Append(kind).Append('>'); }
 
         var style = new StringBuilder();
-        bool rightToLeft = Value(properties, prefix, "bidi", allowEmpty: true) is { } bidi ? IsOn(bidi) : _styleIsRightToLeft(styleId);
+        bool rightToLeft = _isRightToLeft = Value(properties, prefix, "bidi", allowEmpty: true) is { } bidi ? IsOn(bidi) : _styleIsRightToLeft(styleId);
         string? align = Value(properties, prefix, "jc") switch
         {
             "center" => "center",
@@ -88,8 +93,14 @@ internal sealed class DocxClipboardHtml
             _ => null,
         };
         if (align is not null) style.Append("text-align:").Append(align).Append(';');
+        // Word gives a paragraph that says nothing HTML's own spacing, and one with no class HTML's own style and font, Times New Roman (scripts/word-paste-ours-check.ps1)
+        Html.WordParagraphFormatting look = _tableStyles.ResolveParagraph(styleId, SpacingOf(properties, prefix), tableStyleId);
+        void Space(string side, int twips, bool isAuto) { if (!isAuto) style.Append("margin-").Append(side).Append(':').Append((twips / 20.0).ToString("0.##", CultureInfo.InvariantCulture)).Append("pt;"); }
+        Space("top", look.SpaceBeforeTwips, look.IsSpaceBeforeAuto);
+        Space("bottom", look.SpaceAfterTwips, look.IsSpaceAfterAuto);
         _html.Append('<').Append(tag);
-        if (tag == "p" && styleId is not null)
+        if (heading is 0 && (styleId is null || styleId == _tableStyles.DefaultParagraphStyleId)) _html.Append(" class=\"MsoNormal\"");
+        else if (tag == "p" && styleId is not null)
         {
             if (styleId == _titleStyleId) _html.Append(" class=\"MsoTitle\"");
             else if (styleId == _subtitleStyleId) _html.Append(" class=\"MsoSubtitle\"");
@@ -105,6 +116,16 @@ internal sealed class DocxClipboardHtml
         if (style.Length > 0) _html.Append(" style=\"").Append(style).Append('"');
         _html.Append('>').Append(kept);
         _html.Append("</").Append(tag).Append('>');
+    }
+
+    /// <summary>The paragraph's own w:spacing alone in a w:pPr; null: it has none.</summary>
+    private static System.Xml.Linq.XElement? SpacingOf(string properties, string prefix)
+    {
+        Match element = Regex.Match(properties, $@"<{Regex.Escape(prefix)}spacing(?=[\s/>])[^>]*>");
+        if (!element.Success) return null;
+        System.Xml.Linq.XNamespace w = DocxHtml.DocxStyleCascade.W;
+        return new System.Xml.Linq.XElement(w + "pPr", new System.Xml.Linq.XElement(w + "spacing", Regex.Matches(element.Value, $@"\s{Regex.Escape(prefix)}(\w+)=""([^""]*)""").Cast<Match>()
+            .Select(one => new System.Xml.Linq.XAttribute(w + one.Groups[1].Value, WebUtility.HtmlDecode(one.Groups[2].Value)))));
     }
 
     private void AppendStyleClass(string styleId)
@@ -129,6 +150,80 @@ internal sealed class DocxClipboardHtml
             string text = Encode(paragraph), kept = WithBlanksKept(text);
             _html.Append(kept == text ? "<p>" : "<p style=\"white-space:pre-wrap;\">").Append(kept).Append("</p>");
         }
+    }
+
+    /// <summary>Selected cells as a table of them alone; where a row has none between the others an empty one (LibreOffice copies them so, run).</summary>
+    public void AddCells(DocxTableText text, DocxTableEditor.SelectedCells cells) =>
+        AddTable(text, cells.Range.Table, cells.Range.Table.Rows.Skip(cells.Range.FirstRow).Take(cells.Range.LastRow - cells.Range.FirstRow + 1), [.. cells.Cells]);
+
+    /// <summary>A whole table.</summary>
+    public void AddTable(DocxTableText text) => AddTable(text, text.Root);
+    private void AddTable(DocxTableText text, DocxTableText.Table table) =>
+        AddTable(text, table, table.Rows.Where(row => !row.IsDeleted), [.. table.Rows.SelectMany(row => row.Cells).Where(cell => !cell.IsDeleted)]);
+
+    private void AddTable(DocxTableText text, DocxTableText.Table table, IEnumerable<DocxTableText.Row> rows, HashSet<DocxTableText.Cell> taken)
+    {
+        while (_lists.Count > 0) CloseList();
+        List<(DocxTableText.Row Row, List<DocxTableText.Cell> Cells)> shown = [.. rows.Select(row => (row, row.Cells.FindAll(taken.Contains)))];
+        List<int> grid = DocxTableEditor.GridOf(table), edges = [.. shown.SelectMany(row => row.Cells).SelectMany(cell => new[] { cell.Column, cell.Column + cell.Span }).Distinct().OrderBy(edge => edge)];
+        int WidthOf(int from, int to) => grid.Skip(from).Take(to - from).Sum();
+        var look = new DocxCopiedTableLook(text, table, _tableStyles);
+        bool isWhole = table.RowsBefore + table.RowsAfter == 0 && taken.Count == table.Rows.Sum(row => row.Cells.Count);
+        _html.Append("<table").Append(look.Table([.. edges.Skip(1).Select((edge, i) => WidthOf(edges[i], edge))], isWhole, _copiedTableStyles)).Append('>');
+        int headers = shown.TakeWhile(row => look.IsHeader(row.Row)).Count();
+        if (headers > 0) _html.Append("<thead>");
+        for (int row = 0; row < shown.Count; row++)
+        {
+            if (row > 0 && row == headers) _html.Append("</thead>");
+            _html.Append("<tr").Append(look.Row(shown[row].Row)).Append('>');
+            int at = edges.Count > 0 ? edges[0] : 0;
+            // no `cell`: the row has no selected cell there, marked as Word marks the room beside a shorter row
+            void Open(int to, int down, DocxTableText.Cell? cell = null)
+            {
+                int across = edges.IndexOf(to) - edges.IndexOf(at);
+                _html.Append("<td");
+                if (across > 1) _html.Append(" colspan=\"").Append(across).Append('"');
+                if (down > 1) _html.Append(" rowspan=\"").Append(down).Append('"');
+                string width = "width:" + (WidthOf(at, to) / 20.0).ToString("0.#", CultureInfo.InvariantCulture) + "pt;";
+                _html.Append(cell is null ? " style=\"mso-cell-special:placeholder;border:none;vertical-align:top;" + width + "\"" : look.Cell(cell, row == 0, row + down == shown.Count, at == edges[0], to == edges[edges.Count - 1], width)).Append('>');
+                at = to;
+            }
+            foreach (DocxTableText.Cell cell in shown[row].Cells)
+            {
+                if (cell.Column > at) { Open(cell.Column, 1); _html.Append("</td>"); }
+                bool Goes(int down) => row + down < shown.Count && shown[row + down].Cells.Exists(below => below.Column == cell.Column && below.VerticalMerge == "continue");
+                if (cell.VerticalMerge == "continue" && row > 0 && shown[row - 1].Cells.Exists(above => above.Column == cell.Column && above.VerticalMerge.Length > 0)) { at = cell.Column + cell.Span; continue; }
+                int rowsDown = 1;
+                if (cell.VerticalMerge.Length > 0) while (Goes(rowsDown)) rowsDown++;
+                Open(cell.Column + cell.Span, rowsDown, cell);
+                AddCellContent(text, cell, look.StyleId);
+                _html.Append("</td>");
+            }
+            if (edges.Count > 0 && at < edges[edges.Count - 1]) { Open(edges[edges.Count - 1], 1); _html.Append("</td>"); }
+            _html.Append("</tr>");
+        }
+        _html.Append(headers > 0 && headers == shown.Count ? "</thead></table>" : "</table>");
+    }
+
+    private void AddCellContent(DocxTableText text, DocxTableText.Cell cell, string? tableStyleId)
+    {
+        for (int i = text.FirstParagraphAfter(cell.Start); i < text.Paragraphs.Count && text.Paragraphs[i].Start < cell.End;)
+        {
+            DocxTableText.Paragraph paragraph = text.Paragraphs[i];
+            if (ReferenceEquals(paragraph.Cell, cell))
+            {
+                string xml = text.XmlOf(paragraph);
+                try { AddParagraph(xml, 0, int.MaxValue, tableStyleId: tableStyleId); }
+                catch (DocxEditRefusedException) { AddPlainParagraphs(DocxParagraphFormatter.PlainParagraphs(xml)); }
+                i++;
+                continue;
+            }
+            DocxTableText.Table inner = paragraph.Cell.Row.Table;
+            while (!ReferenceEquals(inner.Parent, cell)) inner = inner.Parent!.Row.Table;
+            AddTable(text, inner);
+            i = inner.LastParagraph + 1;
+        }
+        while (_lists.Count > 0) CloseList();
     }
 
     /// <summary>The HTML so far, the open lists closed, as a fragment (the page wraps it for the clipboard).</summary>
@@ -182,6 +277,8 @@ internal sealed class DocxClipboardHtml
     {
         if (text.Length == 0) return;
         string properties = RunProperties(runXml, prefix);
+        // right-to-left text in a left-to-right paragraph says so, as in Word's own copy; without it Word pastes it as left-to-right text in another font
+        bool turns = !_isRightToLeft && Value(properties, prefix, "rtl", allowEmpty: true) is { } rtl && IsOn(rtl);
         var style = new StringBuilder();
         if (Value(properties, prefix, "b", allowEmpty: true) is { } bold && IsOn(bold)) style.Append("font-weight:bold;");
         if (Value(properties, prefix, "i", allowEmpty: true) is { } italic && IsOn(italic)) style.Append("font-style:italic;");
@@ -192,7 +289,12 @@ internal sealed class DocxClipboardHtml
         if (Int(Value(properties, prefix, "sz")) is int halfPoints and > 0)
             style.Append("font-size:").Append((halfPoints / 2.0).ToString("0.#", CultureInfo.InvariantCulture)).Append("pt;");
         if (FontOf(properties, prefix) is { } font) style.Append("font-family:'").Append(font.Replace("'", "")).Append("';");
-        if (style.Length > 0) _html.Append("<span style=\"").Append(WebUtility.HtmlEncode(style.ToString())).Append("\">");
+        if (style.Length > 0 || turns)
+        {
+            _html.Append("<span").Append(turns ? " dir=\"rtl\"" : "");
+            if (style.Length > 0) _html.Append(" style=\"").Append(WebUtility.HtmlEncode(style.ToString())).Append('"');
+            _html.Append('>');
+        }
         // a break inside the run is a line break (its blanks and tabs: WithBlanksKept)
         string[] lines = text.Split('\n');
         for (int line = 0; line < lines.Length; line++)
@@ -200,7 +302,7 @@ internal sealed class DocxClipboardHtml
             if (line > 0) _html.Append("<br>");
             _html.Append(Encode(lines[line]));
         }
-        if (style.Length > 0) _html.Append("</span>");
+        if (style.Length > 0 || turns) _html.Append("</span>");
     }
 
     private static readonly Regex Piece = new(@"<[^>]*>|[^<]+", RegexOptions.Compiled);
