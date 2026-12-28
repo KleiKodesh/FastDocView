@@ -90,7 +90,7 @@ internal static class DocxRangeContent
     internal enum Side : byte { AtStart, Inside, AtEnd }
 
     /// <summary>One end of a bookmark or a permission in the range: the <paramref name="Ordinal"/>-th such end of its paragraph.</summary>
-    internal readonly record struct Mark(int Ordinal, string Key, bool IsStart, Side Side, bool IsKeptInParagraph = false, bool IsOutOfOrder = false);
+    internal readonly record struct Mark(int Ordinal, string Key, bool IsStart, Side Side, bool IsKeptInParagraph = false);
 
     /// <summary>False: the paragraph surely holds none of these (plain text and notes: a search, no tags read).</summary>
     internal static bool MayHoldItems(string xml) =>
@@ -325,7 +325,6 @@ internal static class DocxRangeContent
     {
         var going = new HashSet<int>();
         var open = new Dictionary<string, List<int>>(StringComparer.Ordinal);
-        var alone = new Dictionary<string, int>(StringComparer.Ordinal);
         void Pair(int start, int end)
         {
             if (isOneParagraph && (marks[start].IsKeptInParagraph || marks[end].IsKeptInParagraph)) return;
@@ -335,14 +334,8 @@ internal static class DocxRangeContent
         for (int i = 0; i < marks.Count; i++)
         {
             if (!open.TryGetValue(marks[i].Key, out List<int>? starts)) open[marks[i].Key] = starts = [];
-            if (marks[i].IsStart)
-            {
-                // (what stood between the paragraphs or in a table is told beside the paragraphs, not in its order)
-                if (alone.TryGetValue(marks[i].Key, out int end) && (marks[i].IsOutOfOrder || marks[end].IsOutOfOrder)) { alone.Remove(marks[i].Key); Pair(i, end); }
-                else starts.Add(i);
-            }
+            if (marks[i].IsStart) starts.Add(i);
             else if (starts.Count > 0) { Pair(starts[starts.Count - 1], i); starts.RemoveAt(starts.Count - 1); }
-            else alone[marks[i].Key] = i;
         }
         return going;
     }
@@ -366,14 +359,14 @@ internal static class DocxRangeContent
     }
 
     /// <summary>All the marks' ends of an XML fragment that lies inside the range.</summary>
-    internal static void MarksInside(string xml, List<Mark> marks, bool isOutOfOrder = false)
+    internal static void MarksInside(string xml, List<Mark> marks)
     {
         if (!MayHoldMarks(xml)) return;
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
         int ordinal = 0;
         foreach (int tag in MarkTags(tags))
         {
-            if (KeyOf(xml, tags[tag]) is { } key) marks.Add(new Mark(ordinal, key, IsStart(tags[tag].LocalName), Side.Inside, IsOutOfOrder: isOutOfOrder));
+            if (KeyOf(xml, tags[tag]) is { } key) marks.Add(new Mark(ordinal, key, IsStart(tags[tag].LocalName), Side.Inside));
             ordinal++;
         }
     }
@@ -425,6 +418,27 @@ internal static class DocxRangeContent
                 kept.Append($"<{tags[runOpen].Prefix}r>").Append(xml, tags[i].Start, tags[DocxEditXmlTags.CloseOf(tags, i)].End - tags[i].Start).Append($"</{tags[runOpen].Prefix}r>");
         }
         return kept.ToString();
+    }
+
+    /// <summary>
+    /// What stood between two blocks, both in what is replaced: the marks, which go on in the paragraph that is made, in their order (ECMA-376 Part 1 EG_RunLevelElts holds them beside runs as well as between
+    /// blocks), a proofing mark not; <paramref name="rest"/>: what stands between blocks alone (an w:altChunk).
+    /// </summary>
+    internal static string MarksBetween(string xml, out string rest)
+    {
+        rest = "";
+        if (string.IsNullOrWhiteSpace(xml)) return "";
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
+        string marks = "";
+        for (int i = 0; i < tags.Count; i++)
+        {
+            int close = DocxEditXmlTags.CloseOf(tags, i);
+            string name = tags[i].LocalName, one = xml.Substring(tags[i].Start, tags[close].End - tags[i].Start);
+            if (IsMark(name) || name is "commentRangeStart" or "commentRangeEnd") marks += one;
+            else if (name != "proofErr") rest += one;
+            i = close;
+        }
+        return marks;
     }
 
     private static readonly Regex Id = new(@"\s(?:[A-Za-z_][\w.-]*:)?id\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)')", RegexOptions.CultureInvariant);

@@ -7500,6 +7500,7 @@ Which content goes is what the command does: LibreOffice decides. How what stays
 | Bookmark with an end inside, the other inside or at the edge | goes | goes | stayed | goes |
 | Bookmark over exactly the range | goes when the range is whole paragraphs, else stays as a point | goes | stayed | LibreOffice's |
 | Bookmark with one end inside | stays, that end where the range was | the same | the same | the same |
+| Mark whose start goes with a table or paragraph, its end behind the range (or the other way round) | one place in the text moves there | the start where the range was, before the text behind it: always in order | the end first, when the range began with a table or the mark stood between blocks | Word's: in the order they stood |
 | Bookmark at a point | at the start goes, at the end stays | stays at both; inside it goes | stayed | LibreOffice's |
 | Reference mark of a heading or numbered item (`__RefHeading__`, `__RefNumPara__`) | stays when the range is in one paragraph | no such marks; `_Ref`, `_Toc` as any other | stayed | LibreOffice's |
 | Permission | read as a bookmark | as a bookmark | stayed | as a bookmark |
@@ -7520,6 +7521,10 @@ was cut into (`SpliceRunLocked`), and its rows are read whole once when they are
 
 LibreOffice and Word part in five rows, and ours is LibreOffice's in each: the object at the range's edge, the locked control, the bookmark over exactly the range, the point at its start, the
 heading's reference mark. The file is one Word writes too: whole elements go, both ends of a mark or none.
+A pair never comes out end before start (Word 16.0.17932, scripts/word-marks-order-probe.ps1, run 52365378858): Word opens such a file without a word and drops the bookmark, permission or comment, a tracked move becomes a deletion
+and an insertion. What stays of a range is put together in the document's order: what stood before its first paragraph (`ahead`: it began with a table), that paragraph, between, the last one, `behind`. A mark that stood between
+two blocks goes into the paragraph made, where the two meet (joining them too); only what cannot stand in a paragraph (w:altChunk) is left after it. Different in Word: with comments and tracked custom XML it left none of either end in any case asked;
+ours keeps the end outside the range and its pair. Where text typed over the range stands beside such a mark was not compared.
 The probe's first run (51543554663) stood still for an hour in its first case; why is not known: the same paragraphs opened, alone and all together, in the second.
 
 An offset does not say on which side of a picture an edge is: `DocxParagraphEdit.PlacesBefore` / `EndPlacesBefore` do ("The caret beside what counts no text"; none given: what is at an edge stays).

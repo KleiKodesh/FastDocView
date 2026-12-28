@@ -181,13 +181,13 @@ internal static partial class DocxTableEditor
     private static string Emptied(string content, CellContent parts, IReadOnlyList<string> lines, Action<List<string>, int>? formatNew, Func<string, string>? afterEnd)
     {
         if (parts.IsBlank && lines.Count == 1 && lines[0].Length == 0) return content;
-        string table = "", gaps = "";
+        string table = "";
         if (parts.Table is { } first)
         {
             table = EmptiedTable(first, lines, formatNew, afterEnd);
             (lines, formatNew) = ([""], null);
         }
-        List<string> made = DocxParagraphEditor.ReplaceRange([parts.Paragraph], parts.Stays, ref gaps, 0, 0, lines, runsIn: true, runsOut: true, afterEnd);
+        List<string> made = DocxParagraphEditor.ReplaceRange([parts.Paragraph], parts.Stays, 0, 0, lines, runsIn: true, runsOut: true, afterEnd);
         formatNew?.Invoke(made, 0);
         return table + string.Concat(made);
     }

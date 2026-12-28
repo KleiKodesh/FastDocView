@@ -89,18 +89,24 @@ internal static partial class DocxTableEditor
             // a cell the range runs into or out of loses the note references at that edge too, as a paragraph does in the body
             bool isFirst = left[from] == first, isLast = left[to] == last;
             var between = new List<string>();
-            var gaps = new StringBuilder();      // bookmark ends and the like between the paragraphs: kept after them, as a join in the body does
+            string rest = "";      // what stands between paragraphs and cannot stand in one: kept after them, as a join in the body does
             int at = start.End;
             void PassTo(int next)
             {
                 foreach ((int blockStart, int blockEnd, string marks) in whole)
                 {
                     if (blockStart < at || blockEnd > next) continue;
-                    gaps.Append(table.Xml, at, blockStart - at);
+                    Between(at, blockStart);
                     if (marks.Length > 0) between.Add(marks);
                     at = blockEnd;
                 }
-                gaps.Append(table.Xml, at, next - at);
+                Between(at, next);
+            }
+            void Between(int gapStart, int gapEnd)
+            {
+                string marks = DocxRangeContent.MarksBetween(table.Xml.Substring(gapStart, gapEnd - gapStart), out string others);
+                if (marks.Length > 0) between.Add(marks);
+                rest += others;
             }
             for (int i = from + 1; i <= to; i++)
             {
@@ -109,11 +115,10 @@ internal static partial class DocxTableEditor
                 if (i < to) between.Add(DocxTakenOutParagraphs.WhatStays(table.XmlOf(paragraph)));
                 at = paragraph.End;
             }
-            string gapsLeft = string.IsNullOrWhiteSpace(gaps.ToString()) ? "" : gaps.ToString();
-            List<string> made = DocxParagraphEditor.ReplaceRange(from == to ? [table.XmlOf(start)] : [table.XmlOf(start), table.XmlOf(end)], between, ref gapsLeft, startOffset, stopOffset,
+            List<string> made = DocxParagraphEditor.ReplaceRange(from == to ? [table.XmlOf(start)] : [table.XmlOf(start), table.XmlOf(end)], between, startOffset, stopOffset,
                 takesText ? lines : [""], runsIn: runsIn || !isFirst, runsOut: runsOut || !isLast, afterEnd, new DocxRangePlaces(isFirst ? places.Start : null, isLast ? places.End : null));
             if (takesText) formatNew?.Invoke(made, startOffset);
-            replacements.Add((start.Start, end.End, string.Concat(made) + gapsLeft));
+            replacements.Add((start.Start, end.End, string.Concat(made) + rest));
             from = to + 1;
         }
         // whole blocks beside the paragraphs that stay, not between two joined: their marks stay where they stood
@@ -123,8 +128,7 @@ internal static partial class DocxTableEditor
             string stays = marks;
             if (left.Count == 0)      // tables only: an empty paragraph stays, to write in and to keep tables apart
             {
-                string none = "";
-                List<string> made = DocxParagraphEditor.ReplaceRange([$"<{table.Prefix}p><{table.Prefix}r></{table.Prefix}r></{table.Prefix}p>"], [], ref none, 0, 0, lines, false, false, afterEnd);
+                List<string> made = DocxParagraphEditor.ReplaceRange([$"<{table.Prefix}p><{table.Prefix}r></{table.Prefix}r></{table.Prefix}p>"], [], 0, 0, lines, false, false, afterEnd);
                 formatNew?.Invoke(made, 0);
                 stays = string.Concat(made) + marks;
                 left.Add(first);

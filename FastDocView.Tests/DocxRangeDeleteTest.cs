@@ -27,6 +27,7 @@ public static class DocxRangeDeleteTest
         LongParagraphs(folder);
         AfterEmptyParagraph(folder);
         BetweenTheEnds(folder);
+        MarksInOrder(folder, seed);
         Local(folder);
         LetGo(folder);
         Random(folder, edits, seed);
@@ -146,8 +147,7 @@ public static class DocxRangeDeleteTest
             string left;
             try
             {
-                string gaps = "";
-                left = string.Concat(DocxParagraphEditor.ReplaceRange([.. one.Paragraphs.Select(content => $"<w:p>{content}</w:p>")], ref gaps, one.From, one.To, [""], false, false, null, new DocxRangePlaces(one.StartPlaces, one.EndPlaces)));
+                left = string.Concat(DocxParagraphEditor.ReplaceRange([.. one.Paragraphs.Select(content => $"<w:p>{content}</w:p>")], one.From, one.To, [""], false, false, null, new DocxRangePlaces(one.StartPlaces, one.EndPlaces)));
             }
             catch (DocxEditRefusedException refused) { left = refused.Message; }
             bool isLeft = left == $"<w:p>{(one.Left == Cut ? R("one") + R("two") : one.Left)}</w:p>";
@@ -221,7 +221,7 @@ public static class DocxRangeDeleteTest
             }
             string Xml(string atom) => atom[0] switch { 'a' => "<w:r><w:t>a</w:t></w:r>", 'i' => Picture, 'f' => Floating, 's' => Symbol, 'c' => Control(R("held")), 'n' => $"<w:ins w:id=\"6\" w:author=\"A\">{R("i")}</w:ins>", 'S' => Start(int.Parse(atom.Substring(1))), _ => End(int.Parse(atom.Substring(1))) };
             string expected = string.Concat(Enumerable.Range(0, count).SelectMany(i => paragraphs[i].Where((atom, k) => atom.Length == 1 ? atom == "n" || places[(i, k)] != 2 : !goes.Contains(atom)).Select(Xml)));
-            string left = string.Concat(DocxParagraphEditor.ReplaceRange([.. paragraphs.Select(atoms => $"<w:p>{string.Concat(atoms.Select(Xml))}</w:p>")], ref _noGaps, from, to, [""], false, false, null, new DocxRangePlaces(startItems, endItems)));
+            string left = string.Concat(DocxParagraphEditor.ReplaceRange([.. paragraphs.Select(atoms => $"<w:p>{string.Concat(atoms.Select(Xml))}</w:p>")], from, to, [""], false, false, null, new DocxRangePlaces(startItems, endItems)));
             left = left.Replace("<w:r></w:r>", "");
             made++;
             if (left == $"<w:p>{expected}</w:p>") continue;
@@ -231,7 +231,6 @@ public static class DocxRangeDeleteTest
         TestReport.Check(wrong == 0, $"{made} random ranges over objects and marks leave what a walk over them leaves");
     }
 
-    private static string _noGaps = "";
 
     /// <summary>The same through the document: a control over paragraphs and a table go, marks between the paragraphs, one undo step with every byte back, the journal read again.</summary>
     private static void ObjectsInDocument(string folder)
@@ -354,13 +353,13 @@ public static class DocxRangeDeleteTest
         string[] Blocks() => [.. Enumerable.Range(0, document.BlockCount).Select(document.BlockXmlForTest)];
         string[] before = Blocks();
         int last = Array.FindIndex(before, xml => xml.Contains("last", StringComparison.Ordinal));
-        string joined = Deleted(document, 0, 2, last, 2), mark = document.BlockXmlForTest(1);
-        TestReport.Check(joined == P("<w:bookmarkStart w:id=\"1\" w:name=\"a\"/>" + R("fi") + R("st")) && mark == "<w:bookmarkEnd w:id=\"1\"/>" && document.LiveIndexMatchesFreshScan(out _),
-                         $"a mark between two paragraphs stays after the joined one, a table between goes: {joined}{mark}");
+        string joined = Deleted(document, 0, 2, last, 2), next = document.BlockXmlForTest(1);
+        TestReport.Check(joined == P("<w:bookmarkStart w:id=\"1\" w:name=\"a\"/>" + R("fi") + "<w:bookmarkEnd w:id=\"1\"/>" + R("st")) && next == control && document.LiveIndexMatchesFreshScan(out _),
+                         $"a mark between two paragraphs stays where the range was, a table between goes: {joined}{next}");
         document.Undo();
         TestReport.Check(Blocks().SequenceEqual(before) && document.LiveIndexMatchesFreshScan(out _), "undone, block for block");
         joined = Deleted(document, 0, 2, before.Length - 2, 2);
-        TestReport.Check(joined == P("<w:bookmarkStart w:id=\"1\" w:name=\"a\"/>" + R("fi") + R("ter")) && document.LiveIndexMatchesFreshScan(out _), $"a content control between goes: {joined}");
+        TestReport.Check(joined == P("<w:bookmarkStart w:id=\"1\" w:name=\"a\"/>" + R("fi") + "<w:bookmarkEnd w:id=\"1\"/>" + R("ter")) && document.LiveIndexMatchesFreshScan(out _), $"a content control between goes: {joined}");
         document.Undo();
         TestReport.Check(Blocks().SequenceEqual(before) && document.LiveIndexMatchesFreshScan(out _), "undone, block for block");
         // forty bookmarks in a paragraph, one of them ends in the next, one began before the range
@@ -375,6 +374,76 @@ public static class DocxRangeDeleteTest
         joined = Deleted(spaced, 0, 2, 5, 2);
         TestReport.Check(joined == P(R("fi") + "<w:bookmarkStart w:id=\"1\" w:name=\"a\"/><w:bookmarkStart w:id=\"2\" w:name=\"b\"/>" + R("st") + "<w:bookmarkEnd w:id=\"1\"/><w:bookmarkEnd w:id=\"2\"/>"),
                          $"properties closed with white space in the tag end there, the marks after them are not lost: {joined}");
+    }
+
+    /// <summary>Pairs of marks anywhere in a text with tables (in paragraphs, between them, in cells), random ranges replaced: a pair goes or stays as one, never its end before its start.</summary>
+    private static void MarksInOrder(string folder, int seed)
+    {
+        // as Word leaves them (scripts/word-marks-order-probe.ps1, run): the start where the range was; and from the table's own start on, where the paragraph behind it is the range's first
+        using (DocxWindowedDocument one = Open(folder, "order-word.docx", P(R("xx")) + "<w:tbl><w:tblPr/><w:tblGrid/><w:tr><w:tc>" + P(Start(1) + R("held")) + "</w:tc></w:tr></w:tbl>" + P(R("y") + End(1) + R("y")) + P(R("z"))))
+        {
+            string over = Deleted(one, 0, 1, 2, 0), wanted = P(R("x") + Start(1) + R("y") + End(1) + R("y"));
+            one.Undo();
+            string fromTable = Deleted(one, 1, 0, 2, 0);
+            TestReport.Check(over == wanted && fromTable == P(Start(1) + R("y") + End(1) + R("y")), $"a bookmark that starts in a table that goes, its end behind the range: {over} {fromTable}");
+        }
+        const string by = "w:author=\"a\" w:date=\"2026-01-01T00:00:00Z\"";
+        (string Start, string End)[] kinds = [("<w:bookmarkStart w:id=\"{0}\" w:name=\"m{0}\"/>", "<w:bookmarkEnd w:id=\"{0}\"/>"), ("<w:permStart w:id=\"{0}\" w:edGrp=\"everyone\"/>", "<w:permEnd w:id=\"{0}\"/>"),
+            ("<w:moveFromRangeStart w:id=\"{0}\" " + by + " w:name=\"m{0}\"/>", "<w:moveFromRangeEnd w:id=\"{0}\"/>"), ("<w:customXmlInsRangeStart w:id=\"{0}\" " + by + "/>", "<w:customXmlInsRangeEnd w:id=\"{0}\"/>")];
+        var random = new Random(seed);
+        var wrong = new List<string>();
+        int made = 0, refused = 0;
+        for (int round = 0; round < 60; round++)
+        {
+            const int Pairs = 8;
+            // a body with numbered places, then marks at them
+            int places = 0;
+            string Place() => $"[{places++}]";
+            string Text() => $"<w:p>{Place()}{R("ab")}{Place()}{R("cd")}{Place()}</w:p>";
+            string Cell(bool deep) => "<w:tc>" + (deep && random.Next(4) == 0 ? Grid(false) : "") + Text() + (random.Next(3) == 0 ? Place() + Text() : "") + "</w:tc>";
+            string Grid(bool deep) => "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"900\"/><w:gridCol w:w=\"900\"/></w:tblGrid>" + string.Concat(Enumerable.Range(0, 2).Select(_ => $"<w:tr>{Cell(deep)}{Cell(deep)}</w:tr>")) + "</w:tbl>";
+            string body = random.Next(3) == 0 ? Grid(true) : Text();
+            for (int i = 0; i < 5; i++) body += (random.Next(3) == 0 ? Place() : "") + (random.Next(3) == 0 && !body.EndsWith("</w:tbl>", StringComparison.Ordinal) ? Grid(true) : Text());
+            body += Text();
+            string[] at = [.. Enumerable.Repeat("", places)];
+            for (int id = 1; id <= Pairs; id++)
+            {
+                int one = random.Next(places), other = Math.Min(places - 1, one + random.Next(places / 2));
+                at[one] += string.Format(kinds[id % kinds.Length].Start, id);
+                at[other] += string.Format(kinds[id % kinds.Length].End, id);
+            }
+            body = System.Text.RegularExpressions.Regex.Replace(body, @"\[(\d+)\]", match => at[int.Parse(match.Groups[1].Value)]);
+            using DocxWindowedDocument document = Open(folder, "order.docx", body);
+            string All() => string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXmlForTest));
+            string original = All();
+            for (int edit = 0; edit < 25; edit++)
+            {
+                int[] blocks = [.. Enumerable.Range(0, document.BlockCount).Where(block => document.BlockXmlForTest(block) is { } xml && (xml.StartsWith("<w:p", StringComparison.Ordinal) && !xml.StartsWith("<w:perm", StringComparison.Ordinal) || xml.StartsWith("<w:tbl", StringComparison.Ordinal)))];
+                int first = random.Next(blocks.Length), last = Math.Min(blocks.Length - 1, first + random.Next(4));
+                int from = random.Next(document.ParagraphText(blocks[first]).Length + 1), to = random.Next(document.ParagraphText(blocks[last]).Length + 1);
+                if (random.Next(3) == 0) from = 0;
+                if (first == last && to < from) (from, to) = (to, from);
+                string what = $"round {round}, {blocks[first]}:{from}..{blocks[last]}:{to}", before = All();
+                try
+                {
+                    document.ApplyParagraphEdit(blocks[first], random.Next(5) == 0 && first < last && document.BlockXmlForTest(blocks[first]).StartsWith("<w:p>", StringComparison.Ordinal) ? new DocxParagraphJoinNext()
+                        : new DocxParagraphReplaceRange(from, blocks[last], to, random.Next(3) switch { 0 => [""], 1 => ["", ""], _ => ["x", "y"] }));
+                }
+                catch (DocxEditRefusedException) { refused++; continue; }
+                made++;
+                string xml = All();
+                for (int id = 1; id <= Pairs; id++)
+                {
+                    int start = xml.IndexOf("Start w:id=\"" + id + "\"", StringComparison.Ordinal), end = xml.IndexOf("End w:id=\"" + id + "\"", StringComparison.Ordinal);
+                    if (start < 0 == end < 0 && start <= end) continue;
+                    wrong.Add($"{what}: {id}: {(start < 0 ? "an end alone" : end < 0 ? "a start alone" : "the end before the start")} {(wrong.Count < 3 ? "\n        " + before + "\n        " + xml : "")}");
+                }
+                if (xml.Length > 0 && wrong.Count > 0 && wrong[wrong.Count - 1].StartsWith(what, StringComparison.Ordinal) || random.Next(3) == 0) document.Undo();
+            }
+            while (document.CanUndo) document.Undo();
+            if (All() != original) wrong.Add($"round {round}: not undone");
+        }
+        TestReport.Check(wrong.Count == 0 && made > 800, $"marks with two ends in {made} random edits ({refused} refused): {wrong.Count} wrong{string.Concat(wrong.Take(8).Select(one => "\n      " + one))}");
     }
 
     /// <summary>A delete of paragraphs of several index spans, its undo, redo and undo again: no scan of the body, the records put back with their anchors.</summary>

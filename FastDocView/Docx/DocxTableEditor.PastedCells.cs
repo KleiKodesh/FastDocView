@@ -157,8 +157,8 @@ internal static partial class DocxTableEditor
         void Put(DocxPastedParagraph[] paragraphs)
         {
             // (an empty paragraph that parts two tables is no item of a list)
-            string gaps = "", place = isRepeated && paragraphs.Length == 1 && paragraphs[0].Runs.Length == 0 ? DocxParagraphPropertyXml.SetChild(paragraph, "numPr", null) : paragraph;
-            List<string> made = DocxParagraphEditor.ReplaceRange([place], stays, ref gaps, 0, 0, [.. paragraphs.Select(one => one.Text)], runsIn: true, runsOut: true, afterEnd: null);
+            string place = isRepeated && paragraphs.Length == 1 && paragraphs[0].Runs.Length == 0 ? DocxParagraphPropertyXml.SetChild(paragraph, "numPr", null) : paragraph;
+            List<string> made = DocxParagraphEditor.ReplaceRange([place], stays, 0, 0, [.. paragraphs.Select(one => one.Text)], runsIn: true, runsOut: true, afterEnd: null);
             look.Format(table, cell, made, paragraphs);
             foreach (string one in made) content.Append(one);
             stays = [];
