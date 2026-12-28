@@ -7477,8 +7477,11 @@ read may be 512 KB, not 64. The work of a key: the span it stands in, scanned ag
 | full collections in 10,000 keys, the book as opened / after a Replace All | 690 / 57 | 0 / 0 |
 | a letter, middle of all, ms (this Linux machine) | 0.83 / 0.68 | 0.45 / 0.39 |
 
-The longest letter there: 3 to 6 ms before as opened, and now one of about 60: one collection of the young objects in 10,000 keys, because .NET lets 251 MB gather first on this machine (by the size of the processor's cache). With 6 MB
-(`DOTNET_GCgen0size`) the longest is 2.3 to 2.7 ms. On Windows, with the app's settings: not measured.
+The longest letter there: 3 to 6 ms before as opened, and now one of about 60 in 10,000 keys (2026-12-28, 7 runs). Not the young objects: 252 MB gather on this machine before a collection, 0.4 to 0.7 MB of them live on (what the undo steps and the
+pieces keep), and that takes 2.5 to 4 ms. The 57 to 73 ms are the one collection of generation 1 among them, with 2.5 MB kept. Why it takes that long is not known: not a system call (strace: none over 5 ms), and `GCRetainVM` changes nothing.
+How much gathers first follows the processor's third-level cache: .NET's gc.cpp `get_gen0_min_size` takes 4/5 of it, then 5/8 of that, so half of it (504 MB here; 12 MB: 6), and `init_static_data` lets it grow to 6 MB or to that half,
+if more. With 6 MB and the service's own settings (workstation, concurrent, `ConserveMemory` 9, no size of its own in KitveiHakodeshService.csproj): about 112 collections in 10,000 keys, 0.4 to 0.5 ms each, the longest letter 2.0 to 6.6 ms.
+On Windows, and in the service as it is compiled: not measured.
 
 The first letter after a Replace All, 60 to 70 ms in `--typing-time`: 38 of the book's 303 list spans, whose items `\n+` took out, are read again once (`ReadListRunsBefore`). In the app the window drawn after the command asks for them
 first (`RenderBlocks`, 105 ms with them); the letter after it takes 2.2 ms.
