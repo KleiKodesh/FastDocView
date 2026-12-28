@@ -171,11 +171,17 @@ internal static class DocxBodyControlTest
 
     private static void RandomEdits(string folder)
     {
+        (string, string)[] replacements = [(@"\n", " "), (@"t\n", @"t\n\n"), (@"(\w)\n(\w)", "$2-$1"), ("e", "E"), (@"\n\n", @"\n"), (@".*\n", "")];
         for (int seed = 1; seed <= 40; seed++)
         {
             var random = new Random(seed);
             string body = Random(random, 0);
-            using var document = (DocxWindowedDocument)WordWindowedDocumentOpener.Open(Write(folder, Body("a|" + body + "|z")));
+            // (in every fourth document some controls keep their text from edits)
+            string xml = Body("a|" + body + "|z"), file = Write(folder, seed % 4 != 0 ? xml : Regex.Replace(xml, "<w:id w:val=\"77\"/>", id => id.Value + (random.Next(2) == 0 ? "<w:lock w:val=\"contentLocked\"/>" : ""))), journals = file + ".journal";
+            var document = (DocxWindowedDocument)WordWindowedDocumentOpener.Open(file);
+            using var closing = document;
+            document.ScanAhead(int.MaxValue);
+            document.AttachJournal(journals);
             var states = new List<string> { Said(document) };
             string? wrong = null;
             int made = 0, refused = 0;
@@ -186,12 +192,14 @@ internal static class DocxBodyControlTest
                 int Length(int of) => IsTable(document, of) ? 4 : DocxParagraphEditor.Text(document.BlockXml(of)).Length;
                 int offset = random.Next(Length(block) + 1), endOffset = random.Next(Length(end) + 1);
                 if (end == block && endOffset < offset) (offset, endOffset) = (endOffset, offset);
-                DocxParagraphEdit edit = random.Next(6) switch
+                (string find, string with) = replacements[random.Next(replacements.Length)];
+                DocxParagraphEdit edit = random.Next(8) switch
                 {
                     0 => new DocxParagraphJoinNext(),
                     1 => new DocxParagraphReplaceRange(offset, block, offset, ["", ""]),
                     2 => new DocxParagraphReplaceRange(offset, end, endOffset, ["new", "lines", "in"]),
                     3 => new DocxParagraphFormatRange(offset, end, endOffset, new DocxRunFormat { Italic = true }),
+                    4 or 5 => new DocxParagraphReplacePlain(0, end, int.MaxValue, new DocxExpressionFind(find, true, false), new DocxReplaceText(with, true, false)),
                     _ => new DocxParagraphReplaceRange(offset, end, endOffset, [random.Next(2) == 0 ? "" : "typed"]),
                 };
                 string before = states[^1];
@@ -221,7 +229,15 @@ internal static class DocxBodyControlTest
                 document.Redo();
                 if (Said(document) != states[step]) wrong = $"done again to {step}: {Said(document)}, not {states[step]}";
             }
-            TestReport.Check(wrong is null && made > 15, $"random edits, seed {seed}: {made} made, {refused} refused {wrong}");
+            document.Dispose();
+            if (wrong is null)
+            {
+                using var replayed = (DocxWindowedDocument)WordWindowedDocumentOpener.Open(file);
+                replayed.ScanAhead(int.MaxValue);
+                replayed.AttachJournal(journals);
+                if (Said(replayed) != states[^1]) wrong = $"replayed: {Said(replayed)}, not {states[^1]}";
+            }
+            TestReport.Check(wrong is null && made > (seed % 4 == 0 ? 5 : 15), $"random edits, seed {seed}: {made} made, {refused} refused {wrong}");
         }
     }
 
@@ -233,7 +249,56 @@ internal static class DocxBodyControlTest
         _ => "text" + i,
     }));
 
+    /// <summary>What an edit reads and scans, counted: the same in a control of 100 paragraphs and of 5,000, and with 1,000 and 50,000 paragraphs round it.</summary>
     private static void Costs(string folder)
     {
+        bool verified = DocxWindowedDocument.VerifiesTreeBoundsForTest;
+        DocxWindowedDocument.VerifiesTreeBoundsForTest = false;
+        try
+        {
+            var made = new Dictionary<string, List<(string Where, long Jump, long Read, long Scanned, int Rescans)>>();
+            foreach ((int inside, int round) in new[] { (100, 1000), (5000, 1000), (100, 50_000), (5000, 50_000) })
+            {
+                static string Paragraphs(int count) => string.Concat(Enumerable.Range(0, count).Select(i => P($"paragraph {i % 1000:000} with some ordinary text to fill the line")));
+                using DocxWindowedDocument document = DocxWindowedDocument.Open(Write(folder, Paragraphs(round / 2) + Open + Paragraphs(inside) + Close + Paragraphs(round / 2)), new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = Path.Combine(folder, "index") });
+                document.ScanAhead(int.MaxValue);
+                int start = round / 2, end = start + inside + 1, middle = start + inside / 2;
+                document.ApplyParagraphEdit(start - 20, new DocxParagraphReplaceText(0, 0, "x"));      // (the first edit of a file makes its records)
+                var replaced = new DocxExpressionFind(@"line\np", true, false);
+                foreach ((string name, int block, DocxParagraphEdit edit) in new (string, int, DocxParagraphEdit)[]
+                {
+                    ("a letter", middle, new DocxParagraphReplaceText(3, 0, "x")),
+                    ("Enter", middle, new DocxParagraphReplaceRange(3, middle, 3, ["", ""])),
+                    ("Backspace at a paragraph's start", middle, new DocxParagraphJoinNext()),
+                    ("Enter at the control's last end", end - 1, new DocxParagraphReplaceRange(int.MaxValue, end - 1, int.MaxValue, ["", ""])),
+                    ("typed over its start", start - 1, new DocxParagraphReplaceRange(3, start + 2, 3, ["x"])),
+                    ("typed over its end", end - 2, new DocxParagraphReplaceRange(3, end + 1, 3, ["x"])),
+                    ("replaced over its start", start - 1, new DocxParagraphReplacePlain(0, start + 1, int.MaxValue, replaced, new DocxReplaceText("X\np", false, false))),
+                })
+                {
+                    DocxParagraphEdit fits = edit is DocxParagraphReplaceRange { Offset: int.MaxValue } atEnd ? atEnd with { Offset = TextLength(document, block), EndOffset = TextLength(document, block) } : edit;
+                    long jump = 0, worst = 0, scanned = 0;
+                    int rescans = 0;
+                    // (made, and taken back; the first time, a jump there, fills the windows of the body that are read: 64 KB each)
+                    for (int time = 0; time < 3; time++)
+                    {
+                        long read = DocxCompactBlockTable.ReadBytesForTest, blocks = DocxWindowedDocument.BlocksScannedForTest;
+                        int whole = DocxWindowedDocument.WholeRescansForTest;
+                        if (!document.ApplyParagraphEdit(block, fits).Changed) throw new InvalidOperationException($"{name}: nothing changed");
+                        document.Undo();
+                        read = DocxCompactBlockTable.ReadBytesForTest - read;
+                        if (time == 0) jump = read; else worst = Math.Max(worst, read);
+                        (scanned, rescans) = (Math.Max(scanned, DocxWindowedDocument.BlocksScannedForTest - blocks), rescans + DocxWindowedDocument.WholeRescansForTest - whole);
+                    }
+                    if (!made.TryGetValue(name, out var of)) made[name] = of = [];
+                    of.Add(($"{inside:N0} of {round + inside:N0}", jump, worst, scanned, rescans));
+                }
+            }
+            foreach ((string name, var costs) in made)
+                TestReport.Check(costs.All(cost => cost.Rescans == 0 && cost.Read <= 1 << 17 && cost.Jump <= 1 << 18) && costs.Select(cost => cost.Scanned).Distinct().Count() == 1,
+                                 $"{name}, and its undo: {string.Join("; ", costs.Select(cost => $"{cost.Where} reads {cost.Read:N0} bytes ({cost.Jump:N0} after a jump there), scans {cost.Scanned} blocks{(cost.Rescans > 0 ? $", {cost.Rescans} WHOLE scans" : "")}"))}");
+        }
+        finally { DocxWindowedDocument.VerifiesTreeBoundsForTest = verified; }
+        static int TextLength(DocxWindowedDocument document, int block) => document.FindTexts(block, 1).Texts[0]?.Length ?? 0;
     }
 }

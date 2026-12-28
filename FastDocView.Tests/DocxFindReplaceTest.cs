@@ -883,7 +883,7 @@ public static class DocxFindReplaceTest
             {
                 document.ScanAhead(int.MaxValue);
                 var find = new DocxPlainFind("ab", true, false);
-                DocxEditOutcome one = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, find, new DocxReplaceText(by, false, false)));
+                DocxEditOutcome one = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, 0, int.MaxValue, find, new DocxReplaceText(by, false, false)));
                 TestReport.Check(one.HasNoMatchLeft == (by != "-ab-"), $"replaced by '{by}': {(one.HasNoMatchLeft ? "no match left" : "a match may be left")}");
                 DocxEditOutcome joined = document.ApplyParagraphEdit(1, new DocxParagraphReplacePlain(0, 1, int.MaxValue, find, new DocxReplaceText("", false, false)));
                 TestReport.Check(!joined.HasNoMatchLeft && document.FindTexts(1, 1).Texts[0] == "ab", "a match made of what stood on both sides of the old one is told");

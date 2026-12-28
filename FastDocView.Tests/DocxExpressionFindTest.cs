@@ -259,17 +259,30 @@ internal static class DocxExpressionFindTest
         }
     }
 
+    /// <summary>Which blocks are the start (1) or the end (-1) of a content control round others.</summary>
+    private static int[] ControlEdges(DocxWindowedDocument document) => [.. Enumerable.Range(0, document.BlockCount).Select(document.BlockXml).Select(xml => xml.StartsWith("</w:sdtContent", StringComparison.Ordinal) ? -1 : xml.StartsWith("<w:sdt", StringComparison.Ordinal) && !xml.EndsWith("</w:sdt>", StringComparison.Ordinal) && !xml.EndsWith("/>", StringComparison.Ordinal) ? 1 : 0)];
+
     /// <summary>Where places are in the whole text, its blocks joined with line ends, once the changes are made in it: one character after the other, nothing known of blocks.</summary>
     /// <remarks>A content control beside a paragraph's end that goes becomes one in the paragraph's text, and has no place in the text then: nor has what was in it, and what came into it.</remarks>
-    private static int[] KeptAsText(DocxFindBlock[] blocks, DocxTextChange[] changes, int[] places)
+    /// <param name="edges">The starts (1) and ends (-1) of content controls: blocks that are no text and end none, so a place on one is the place of the text behind it.</param>
+    private static int[] KeptAsText(DocxFindBlock[] blocks, int[] edges, DocxTextChange[] changes, int[] places)
     {
-        bool IsJoined(int block) => blocks[block].Edges.HasFlag(DocxFindEdges.Marks) && changes.Any(change => change.Block < change.EndBlock && change.Text.IndexOf('\n') < 0 && (change.Block == block || change.EndBlock == block));
-        bool[] isInText = Enumerable.Range(0, blocks.Length).Select(IsJoined).ToArray();
         // by characters: which of the old ones are gone, or in such a control, and what stands before each now
         var starts = new int[blocks.Length + 1];
-        for (int i = 0; i < blocks.Length; i++) starts[i + 1] = starts[i] + (blocks[i].Text?.Length ?? 0) + 1;
+        for (int i = 0; i < blocks.Length; i++) starts[i + 1] = starts[i] + (blocks[i].Text?.Length ?? 0) + (edges[i] != 0 ? 0 : 1);
         var hidden = new bool[starts[blocks.Length] + 1];
-        for (int i = 0; i < blocks.Length; i++) if (isInText[i]) for (int at = starts[i]; at < starts[i + 1] - 1; at++) hidden[at] = true;
+        // (told by a change over one of its ends that puts no line end there; its last paragraph's own end is not in it)
+        var controlOf = new int[blocks.Length];
+        for (int i = 0; i < blocks.Length; i++) controlOf[i] = -1;
+        for (int from = 0; from < blocks.Length; from++)
+        {
+            if (edges[from] != 1 || controlOf[from] >= 0) continue;
+            int to = from;
+            for (int depth = 0; (depth += edges[to]) > 0; to++) { }
+            if (!changes.Any(change => change.Text.IndexOf('\n') < 0 && (change.Block < from && from < change.EndBlock || change.Block < to && to < change.EndBlock))) continue;
+            for (int i = from; i <= to; i++) controlOf[i] = from;
+            for (int at = starts[from]; at < starts[to] - 1; at++) hidden[at] = true;
+        }
         int Shown(int from, int to) => Enumerable.Range(from, to - from).Count(at => !hidden[at]);
         return Enumerable.Range(0, places.Length / 2).Select(i =>
         {
@@ -279,7 +292,8 @@ internal static class DocxExpressionFindTest
                 int start = starts[change.Block] + change.Offset, end = starts[change.EndBlock] + change.EndOffset;
                 if (start > place || (start == place && end > start)) break;
                 // the text of a match that begins in the control and not with all of it is in it
-                bool isAllOfIt = change.EndBlock > change.Block && change.Offset == 0, isIn = isInText[change.Block] && !isAllOfIt && (change.EndBlock == change.Block || hidden[start]);
+                bool isAllOfIt = change.EndBlock > change.Block && controlOf[change.Block] is >= 0 and int control && start == starts[control];
+                bool isIn = controlOf[change.Block] >= 0 && !isAllOfIt && (change.EndBlock == change.Block || hidden[start]);
                 moved += Shown(passed, start) + (isIn ? 0 : change.Text.Length);
                 passed = end;
                 if (place < end) return moved;
@@ -867,6 +881,7 @@ internal static class DocxExpressionFindTest
                     DocxFindBlock[] blocks;
                     int[] keep;
                     int[]? keptByEach = null;
+                    int[] edges;
                     using (DocxWindowedDocument listed = Opened(false))
                     {
                         if (listed.BlockCount is < 3 or > 3000) continue;
@@ -894,13 +909,12 @@ internal static class DocxExpressionFindTest
                         files++;
                         if (changes.Length == 0) continue;
                         before = Blocks(listed);
+                        edges = ControlEdges(listed);
                         keep = Enumerable.Range(0, 5).SelectMany(_ => { int at = random.Next(blocks.Length); return new[] { at, random.Next(1 + (blocks[at].Text?.Length ?? 0)) }; }).ToArray();
                         try { keptByEach = listed.ApplyParagraphEdit(changes[0].Block, new DocxParagraphReplaceEach(changes[^1].EndBlock, changes) { Keep = keep }).Kept; } catch (DocxEditRefusedException exception) { reason = exception.Reason; refused++; }
                         expected = Blocks(listed);
                         // the same changes made as edits of their own, in order as LibreOffice makes them (it decides whose properties stay): the same paragraphs (blanks in either direction: theirs is known only once all are made, and none turns what an earlier one wrote; not formulas, which have no length: the text is before or after one)
-                        // (nor where a content control becomes one in the text: its text is gone for the changes before it)
-                        bool joinsControl = changes.Any(change => change.EndBlock > change.Block && Enumerable.Range(change.Block, change.EndBlock - change.Block + 1).Any(block => blocks[block].Edges.HasFlag(DocxFindEdges.Marks)));
-                        if (reason is null && expected != before && !joinsControl && changes.Length is > 1 and < 80 && !expected.Contains("oMath", StringComparison.Ordinal))
+                        if (reason is null && expected != before && changes.Length is > 1 and < 80 && !expected.Contains("oMath", StringComparison.Ordinal))
                         {
                             listed.Undo();
                             int[] ends = [.. changes.SelectMany(change => new[] { change.Block, change.Offset, change.EndBlock, change.EndOffset })];
@@ -928,11 +942,12 @@ internal static class DocxExpressionFindTest
                         {
                             DocxEditOutcome outcome = document.ApplyParagraphEdit(range.Block, new DocxParagraphReplacePlain(range.Offset, range.End - 1, range.EndOffset, find, with) { Keep = keep });
                             if (!outcome.Kept!.SequenceEqual(keptByEach ?? [])) found += $" places kept {string.Join(" ", outcome.Kept!)}, by the changes given {string.Join(" ", keptByEach ?? [])}";
-                            if (outcome.LeftOutMatches == 0 && KeptAsText(blocks, changes, keep) is { } places)
+                            if (outcome.LeftOutMatches == 0 && KeptAsText(blocks, edges, changes, keep) is { } places)
                             {
                                 kept += keep.Length / 2;
                                 string?[] now = document.FindTexts(0, int.MaxValue).Texts;
-                                int[] told = Enumerable.Range(0, keep.Length / 2).Select(i => now.Take(outcome.Kept![2 * i]).Sum(text => (text?.Length ?? 0) + 1) + outcome.Kept[2 * i + 1]).ToArray();
+                                int[] edgesNow = ControlEdges(document);
+                                int[] told = Enumerable.Range(0, keep.Length / 2).Select(i => now.Take(outcome.Kept![2 * i]).Select((text, block) => (text?.Length ?? 0) + (edgesNow[block] != 0 ? 0 : 1)).Sum() + outcome.Kept[2 * i + 1]).ToArray();
                                 if (!told.SequenceEqual(places) || Enumerable.Range(0, told.Length).Any(i => outcome.Kept![2 * i + 1] > (now[outcome.Kept[2 * i]]?.Length ?? 0))) found += $" places kept {string.Join(" ", outcome.Kept!)} for {string.Join(" ", keep)}: {string.Join(" ", told)} in the text, not {string.Join(" ", places)}";
                             }
                             if (outcome.Replaced + outcome.LeftOutMatches != changes.Length) found = $"{outcome.Replaced} for {changes.Length}";

@@ -1309,11 +1309,12 @@ public sealed partial class DocxWindowedDocument
 
         private Paragraphs Read(int block, int lastBlock, DocxTextChange[] here, byte[]? first, byte[]?[]? found = null)
         {
-            // a change up to a paragraph's own end (LastChangedBlock) leaves what stands behind it, markup or the end of a control, to the paragraph there
-            if (lastBlock > block && document._blocks.BlockKindOf(lastBlock) != WordDocumentBlockKind.Paragraph)
+            // a change up to a paragraph's own end (LastChangedBlock) leaves a control's end behind it, and what follows that, to the paragraph there
+            int edge = -1;
+            for (int last = lastBlock; last > block && document._blocks.BlockKindOf(last) is var kind && kind != WordDocumentBlockKind.Paragraph; last--) if (kind.IsControlEdge()) edge = last;
+            if (edge > 0)
             {
-                while (lastBlock > block && document._blocks.BlockKindOf(lastBlock) != WordDocumentBlockKind.Paragraph) lastBlock--;
-                int end = lastBlock + 1;
+                (lastBlock, int end) = (edge - 1, edge);
                 here = Array.ConvertAll(here, change => change.EndBlock > end ? change with { EndBlock = end } : change);
             }
             var read = new Paragraphs(document, block, here, DirectionOf) { LastBlock = lastBlock };
@@ -1340,7 +1341,6 @@ public sealed partial class DocxWindowedDocument
             List<int> around = [.. _controlsRead.Around(read.Block)];
             int starts = 0, ends = 0;      // begun and not ended among them; ended and not begun
             foreach (int block in document.UnpairedControlEndsLocked(read.Block, read.LastBlock)) if (document._blocks.BlockKindOf(block) == WordDocumentBlockKind.ContentControlStart) starts++; else ends++;
-            int left = ends + starts;
             for (; ends > 0 && Beside(read.First, -1, WordDocumentBlockKind.ContentControlStart) is >= 0 and int start; ends--) { read.First = start; around.RemoveAt(around.Count - 1); }
             for (; starts > 0 && Beside(read.LastBlock, 1, WordDocumentBlockKind.ContentControlEnd) is >= 0 and int end; starts--) read.LastBlock = end;
             const string Other = "<w:p/>", Close = "</w:sdtContent></w:sdt>";
@@ -2204,12 +2204,19 @@ public sealed partial class DocxWindowedDocument
         var controls = new List<(int From, int To)>();
         var goneOnes = new List<(int Start, int End)>();
         string whole = ReplaceInTable(table, own, left, inText: controls, gone: goneOnes);
-        // (one has one paragraph's text)
         int upTo = -1;
         foreach ((int from, int to) in controls)
         {
             for (int next = upTo + 1; next < count && texts[next] <= from; next++) if (IsParagraphBlock(blocks[next])) upTo = next;
-            inText.Add((firstBlock + upTo, from - texts[upTo], to - texts[upTo]));
+            // (one of several paragraphs, made one inside it too: each one's own part, and its end)
+            int begin = from;
+            for (int next = upTo + 1; next < count && texts[next] <= to; next++)
+            {
+                if (!IsParagraphBlock(blocks[next])) continue;
+                inText.Add((firstBlock + upTo, begin - texts[upTo], texts[next] - texts[upTo]));
+                (upTo, begin) = (next, texts[next]);
+            }
+            inText.Add((firstBlock + upTo, begin - texts[upTo], to - texts[upTo]));
         }
         foreach (DocxTextChange change in left) leftOut.Add(changes[Array.IndexOf(own, change)]);
         foreach ((int start, int until) in goneOnes)
