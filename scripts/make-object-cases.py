@@ -1,7 +1,7 @@
 """Documents with one red object each, to see where a program puts it: scripts/word-object-places-probe.ps1 (Word), soffice --convert-to pdf (LibreOffice).
    python scripts/make-object-cases.py <folder>
 Lines of 15 pt, no space between them. "low" cases: a page 400 pt square, its text from 50 to 350; "high" cases: 595 x 798, its text from 50 to 748.
-Name: <kind>-<case>-<offset from its paragraph>. Kinds: front, behind (a drawing the text runs through), shape, box (with text), pic (a picture), the last three with text beside."""
+Name: <kind>-<case>-<offset from its paragraph>. Kinds: front, behind (a drawing the text runs through), shape, box (with text), pic (a picture), the last three with text beside, between (a picture with text above and below only)."""
 import os, re, struct, sys, zipfile, zlib
 
 W = ('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
@@ -15,13 +15,13 @@ ids = iter(range(1, 100000))
 def thing(kind, down, height, across=100, in_cell=1):
     pt, number = 12700, next(ids)
     size = f'<a:xfrm><a:off x="0" y="0"/><a:ext cx="{80 * pt}" cy="{height * pt}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
-    if kind == 'pic':
+    if kind in ('pic', 'between'):
         uri, inner = 'http://schemas.openxmlformats.org/drawingml/2006/picture', (f'<pic:pic><pic:nvPicPr><pic:cNvPr id="{number}" name="o{number}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId1"/>'
             f'<a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr>{size}</pic:spPr></pic:pic>')
     else:
         text = '<wps:txbx><w:txbxContent><w:p><w:r><w:t>b</w:t></w:r></w:p></w:txbxContent></wps:txbx>' if kind == 'box' else ''
         uri, inner = 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape', f'<wps:wsp><wps:cNvSpPr/><wps:spPr>{size}<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></wps:spPr>{text}<wps:bodyPr/></wps:wsp>'
-    wrap = '<wp:wrapNone/>' if kind in ('front', 'behind') else '<wp:wrapSquare wrapText="bothSides"/>'
+    wrap = '<wp:wrapNone/>' if kind in ('front', 'behind') else '<wp:wrapTopAndBottom/>' if kind == 'between' else '<wp:wrapSquare wrapText="bothSides"/>'
     return (f'<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="5" behindDoc="{int(kind == "behind")}" locked="0" layoutInCell="{in_cell}" allowOverlap="1">'
             f'<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>{across * pt}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>{down * pt}</wp:posOffset></wp:positionV>'
             f'<wp:extent cx="{80 * pt}" cy="{height * pt}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>{wrap}<wp:docPr id="{number}" name="o{number}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="{uri}">{inner}</a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>')
@@ -29,11 +29,12 @@ def thing(kind, down, height, across=100, in_cell=1):
 EXACT = '<w:pPr><w:widowControl w:val="0"/><w:spacing w:before="0" w:after="0" w:line="300" w:lineRule="exact"/></w:pPr>'
 paragraph = lambda text, after='', before='': f'<w:p>{EXACT}{before}<w:r><w:t xml:space="preserve">{text}</w:t></w:r>{after}</w:p>'
 lines = lambda first, end: ''.join(paragraph(f'line {i}') for i in range(first, end))
+COLUMNS, COLUMNED = '<!-- two columns -->', '<w:cols w:num="2" w:space="400"/>'
 LONG = 'words of one long paragraph over two pages ' * 25
-def table(*cells):
+def table(*cells, heading=''):
     width = 6000 // len(cells)
     return ('<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>' + f'<w:gridCol w:w="{width}"/>' * len(cells) + '</w:tblGrid><w:tr>'
-            + ''.join(f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>{cell}</w:tc>' for cell in cells) + '</w:tr></w:tbl>')
+            + ''.join(f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>{cell}</w:tc>' for cell in cells) + '</w:tr></w:tbl>').replace('<w:tr>', (f'<w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc><w:tcPr><w:tcW w:w="6000" w:type="dxa"/><w:gridSpan w:val="{len(cells)}"/></w:tcPr>{heading}</w:tc></w:tr>' if heading else '') + '<w:tr>', 1)
 
 def cases():
     low, high = (8000, 8000), (11900, 15960)
@@ -46,11 +47,23 @@ def cases():
             for down in (60, 140, -400): yield f'{kind}-cell{in_cell}-{down}', low, lines(0, 15) + table(paragraph('ANCHOR', thing(kind, down, 60, 100, in_cell)), paragraph('two')) + lines(16, 50)
             # a row over two pages, the anchor on its second one; and one short row with an object higher than it
             yield f'{kind}-row{in_cell}-0', low, lines(0, 15) + table(lines(100, 110) + paragraph('ANCHOR', thing(kind, 0, 60, 100, in_cell)) + lines(111, 113), paragraph('two')) + lines(16, 30)
+            # the same under a heading row of two lines, which stands on the second page again: is it the top of the row's part, or of the page's text
+            yield f'{kind}-headed{in_cell}-0', low, lines(0, 13) + table(lines(100, 110) + paragraph('ANCHOR', thing(kind, 0, 60, 100, in_cell)) + lines(111, 113), paragraph('two'), heading=lines(200, 202)) + lines(16, 30)
             yield f'{kind}-short{in_cell}-20', low, lines(0, 3) + table(paragraph('ANCHOR', thing(kind, 20, 60, 100, in_cell)), paragraph('two')) + paragraph('AFTER')
     for kind in ('shape', 'box', 'pic'):
         for before in (16, 17, 27, 45): yield f'{kind}-high{before}-0', high, lines(0, before) + paragraph('ANCHOR', thing(kind, 0, 450)) + lines(before + 1, 100)
         yield f'{kind}-second-0', high, lines(0, 27) + paragraph('ANCHOR', thing(kind, 0, 450)) + lines(28, 30) + paragraph('SECOND', thing(kind, 0, 100, 250)) + lines(31, 100)
         yield f'{kind}-down-60', high, lines(0, 40) + paragraph('ANCHOR', thing(kind, 60, 100)) + lines(41, 100)
+
+    for kind in ('pic', 'shape', 'between'):
+        if kind == 'between':
+            for before in (16, 17, 27, 45): yield f'{kind}-high{before}-0', high, lines(0, before) + paragraph('ANCHOR', thing(kind, 0, 450)) + lines(before + 1, 100)
+            yield f'{kind}-down-60', high, lines(0, 40) + paragraph('ANCHOR', thing(kind, 60, 100)) + lines(41, 100)
+        for before in (0, 20): yield f'{kind}-taller{before}-0', high, lines(0, before) + paragraph('ANCHOR', thing(kind, 0, 850)) + lines(before + 1, 100)      # higher than the paper
+        yield f'{kind}-end-0', high, lines(0, 40) + paragraph(LONG + 'ANCHOR', thing(kind, 0, 450)) + lines(41, 100)                                   # its letter in the paragraph's second part
+        yield f'{kind}-start-0', high, lines(0, 40) + paragraph(LONG, before=thing(kind, 0, 450)) + lines(41, 100)
+        for in_cell in (0, 1): yield f'{kind}-cell{in_cell}-0', high, lines(0, 30) + table(paragraph('ANCHOR', thing(kind, 0, 450, 100, in_cell)), paragraph('two')) + lines(31, 100)
+        yield f'{kind}-columns-0', high, lines(0, 27) + paragraph('ANCHOR', thing(kind, 0, 450, 20)) + lines(28, 150) + COLUMNS
 
 # .rtf: what \\shpleft / \\shptop count from when the words (\\shpbx*, \\shpby*) and the properties (posrelh, posrelv) differ, and which of \\shpfblwtxt and fBehindDocument tells the layer
 def rtf_cases():
@@ -80,6 +93,11 @@ for name, place, properties, below in rtf_cases():
     with open(os.path.join(folder, name + '.rtf'), 'w', newline='') as file:
         file.write('{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Arial;}}\\paperw8000\\paperh8000\\margl1000\\margr1000\\margt1000\\margb1000\\headery0\\footery0\n'
                    + ''.join(line(f'line {i}') for i in range(5)) + line(shape + 'ANCHOR') + line('the last', '') + '}')
+# \shpwr2 with posrelh 3 (from the character), FastDocView.Tests/WrapSidesAndContourFidelityTest.cs' own sample, with and without \shpbxignore, and with text before it in its line
+for name, ignore, before in (('bare', '', ''), ('ignored', '\\shpbxignore', ''), ('bare-text', '', 'some text before '), ('ignored-text', '\\shpbxignore', 'some text before ')):
+    with open(os.path.join(folder, f'rtf-character-{name}.rtf'), 'w', newline='') as file:
+        file.write('{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Arial;}}\\paperw12240\\paperh15840\\margl1800\\margr1800\\margt1440\\margb1440\n\\pard first\\par\n\\pard ' + before
+                   + f'{{\\shp{{\\*\\shpinst\\shpleft{2000 if before else 6000}\\shptop0\\shpright{3440 if before else 7440}\\shpbottom1440{ignore}\\shpwr2\\shpwrk0{{\\sp{{\\sn shapeType}}{{\\sv 1}}}}{{\\sp{{\\sn posrelh}}{{\\sv 3}}}}{{\\sp{{\\sn fillColor}}{{\\sv 255}}}}}}}}ANCHOR\\par}}')
 for name, (width, height), body in cases():
     with zipfile.ZipFile(os.path.join(folder, name + '.docx'), 'w', zipfile.ZIP_DEFLATED) as file:
         file.writestr('[Content_Types].xml', f'{HEAD}<Types xmlns="{PACKAGE}/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
@@ -87,4 +105,4 @@ for name, (width, height), body in cases():
         file.writestr('_rels/.rels', f'{HEAD}<Relationships xmlns="{PACKAGE}/relationships"><Relationship Id="rId1" Type="{OFFICE}/officeDocument" Target="word/document.xml"/></Relationships>')
         file.writestr('word/_rels/document.xml.rels', f'{HEAD}<Relationships xmlns="{PACKAGE}/relationships"><Relationship Id="rId1" Type="{OFFICE}/image" Target="media/image1.png"/></Relationships>')
         file.writestr('word/media/image1.png', RED)
-        file.writestr('word/document.xml', f'{HEAD}<w:document {W}><w:body>{body}<w:sectPr><w:pgSz w:w="{width}" w:h="{height}"/><w:pgMar w:top="1000" w:bottom="1000" w:left="1000" w:right="1000" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>')
+        file.writestr('word/document.xml', f'{HEAD}<w:document {W}><w:body>{body}<w:sectPr><w:pgSz w:w="{width}" w:h="{height}"/><w:pgMar w:top="1000" w:bottom="1000" w:left="1000" w:right="1000" w:header="0" w:footer="0" w:gutter="0"/>{COLUMNED if body.endswith(COLUMNS) else ""}</w:sectPr></w:body></w:document>')

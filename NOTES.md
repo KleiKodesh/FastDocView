@@ -5931,20 +5931,26 @@ with all its rows (`PagedMeasurer.probeBlock`).
 
 ## Where Word and LibreOffice put an object that does not fit, or stands beside a second part (2026-12-28, read and measured; the readers tell the place, the page part is not built yet)
 
-60 documents (`scripts/make-object-cases.py`), printed by real Word (`scripts/word-object-places-probe.ps1`) and by LibreOffice; every place in `paged-view/playwright/object-places.json`. LibreOffice's source: a418e2d4.
+94 documents (`scripts/make-object-cases.py`; 34 of them asked later the same day), printed by real Word (`scripts/word-object-places-probe.ps1`) and by LibreOffice; every place in `paged-view/playwright/object-places.json`. LibreOffice's source: a418e2d4.
 
 - An object the text runs through (wrapNone, behind or in front), .docx: both leave it where its offset puts it, cut at the paper's edge or on no page at all (anchoredobjectposition.cxx `GetInfoAboutObj`, the flag from
   WriterFilter.cxx). It takes no room, in a cell neither. Saved by Word as .doc or .rtf (25 of the cases, `-Saved`): Word puts it where it does in the .docx, LibreOffice moves it onto the page.
   What Word saves in the .docx is the offset it read, not the place it drew at (one case looked at).
 - Its anchor letter in the paragraph's second part: Word puts it on that page and counts from the top of the paragraph's part there. LibreOffice shows it on no page (offsets 0, 60, 100) or on the page before (-100, -200): not copied.
-  In a row over two pages Word does the same with the anchor's paragraph; with layoutInCell off it counted 75 pt less there (from the top of the row's part, or of the page's text: the case does not tell which).
+  In a row over two pages Word does the same with the anchor's paragraph; with layoutInCell off it counts from the top of the row's part there, under a heading row that is repeated (`*-headed0-0`: 80, the page's text begins at 50).
 - An object with text beside it that does not fit under its line: Word moves it up until it ends at the PAPER's edge, beside the lines above its anchor, a picture, a shape and a text box alike. LibreOffice does so with a picture;
   a shape or text box of a .docx it leaves, cut at the edge; in the .doc and .rtf it moves them up too.
+  Higher than the paper: from the paper's head on, cut at its foot, the text beside it on the same page (LibreOffice cuts a shape of a .docx from its anchor's line). In a column: the same, the anchor's line stays. Its letter in the paragraph's second part: at the
+  head of that page. In a cell: the row goes to the next page with it (LibreOffice with layoutInCell off: the row stays and a picture is moved up).
+- An object with text above and below only (wrapTopAndBottom) that does not fit: its line goes to the next page with it, in both programs (16 to 45 lines before it), never up beside the lines above. With an offset (60 pt, 100 high) that ends past the paper: moved
+  up to the paper's edge, its line stays. In columns Word leaves its line in column 1 and the object at the paper's foot, LibreOffice takes both to column 2.
 - What an .rtf's \shpleft / \shptop count from (16 cases of real Word, `rtf_cases`): the words \shpbx* / \shpby*, each axis on its own, none = the margin; where \shpbxignore / \shpbyignore stands, posrelh / posrelv instead, none = the
   column / paragraph. posh / posv align in the same area. Behind the text goes by `fBehindDocument` alone; \shpfblwtxt changes nothing. LibreOffice does not read the ignore words, lets the property win, and reads \shpfblwtxt.
 - `--kept-on-page:1` beside `--text-through`: one past the page's edge is moved in; without it, cut there or on no page. Told by the reader, one value an object (LibreOffice anchoredobjectposition.cxx `GetInfoAboutObj`): .docx never (WriterFilter.cxx
   sets DoNotCaptureDrawObjsOnPage); .doc and .rtf always, a difference from Word, which cuts there too; .odt by its settings.xml, true where the setting stands false or is missing, not in settings older than StarOffice 8
   (no ConsiderTextWrapOnObjPos, xmlimp.cxx `SetConfigurationSettings`), and always with style:flow-with-text. Check: `--object-places`.
+- `--fidelity` in the cloud (Linux) fails 20 checks that have nothing to do with this (the same with the build before it): 18 "font sizes as Word's" and "without the Indic shaper" (SmartArtLayoutFidelityTest; Windows' fonts are not installed, the test
+  names each with FAIL-INFO "not found"), and "LibreOffice converted tables-extra-v1.doc" (LibreOfficeConversion.cs looks for it only at its Windows path).
 
 ## An .odt text box as wide as its text (2026-12-28)
 
