@@ -8211,6 +8211,7 @@ the app's FastDocViewBlock.vue), so an object's gap reaches no other block's tex
 which is one such context as a whole, every paragraph is marked by its own words. A block that runs on in the paragraph before (`data-paged-inline`) comes from no Word format; one made by a host
 stays as before. A paragraph on two pages is drawn on each from the same HTML, so both parts have the mark (157 such paragraphs of the floats check: all alike).
 - A word's width is taken from above: all between two spaces, over runs and past an object in it; a letter 1 em, more where its face says so, 1.25 em where the face is not known; plus letter spacing.
+  A mark takes nothing over a letter of its alphabet; a Hebrew point on a Latin letter counts as a letter, since the browser draws it by itself with its own spacing (wholeWordsCheck seed 4068).
   Taken off the line: indents, first line, the paragraph's frame. In a section of columns the line is one column's.
 - So it marks too seldom, never too often: where a line may also end after a hyphen, a slash, between Chinese letters, at a soft hyphen or a zero-width space, the word is counted as going on.
 - No mark, as before: scaled text, a frame around letters, formulas, ruby, a list label counted as a box of its own; a paragraph in a cell or a text box (its width is not known here); notes' text.
