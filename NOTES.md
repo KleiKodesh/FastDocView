@@ -8702,3 +8702,11 @@ elsewhere; no block was told, and the index and the held rows did not know. A ne
 - Cost of the pass (local, 54 MB each, old and new taking turns, best of 5 in 3 runs): 200,000 paragraphs with a style and a list 196-203 ms against 186-192, within the noise of the medians; 200,000 notes with the same 175-184 ms against
   140-156, once when the index is made. An edit: nothing, but for the one that makes a list or a style.
 - Not covered: a prefix other than w for the main namespace, as the scan has it everywhere; an unsaved journal of an earlier build of such a document gives its lists other ids when it is replayed.
+
+## Sections lost after a page with a footnote (2026-12-28; Pages view)
+
+A page with a footnote is laid out over blocks that end where a section with another paper or other margins begins a page. Such a page has no next one in its layout, and `continuousSectionAfterNotes` took that for the
+document's end: it found the next continuous section, however far on, and the page after began there. All between was on no page, in Chromium 131 and 147 (60 paragraphs: 2 pages, now 6 as in LibreOffice).
+Now it looks no further than the blocks laid out for the page. The other places that read a missing next page (`footnoteFixpoint`'s callers, `nextAfterNotes`, `appendPages`, `calibrate`, `isLaidOutTo`, the runs an edit cuts,
+`PagedView.pageContent`) were read: there it is missing at the document's end alone, or is asked together with `isEnd`.
+Checks: pageEdgesCheck, seven documents (test-data/paged-footnotes/make-section-after-notes-fixtures.py): six failed before; six have LibreOffice's number of pages, the seventh (400 paragraphs, `far`) 21 before and now, LibreOffice 20 (cause not looked at).
