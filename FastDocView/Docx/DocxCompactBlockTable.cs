@@ -32,16 +32,17 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     private readonly Stream _view;
     private readonly Func<DocxDocumentParts.DocxListLabeller> _labellerFactory;
     private readonly Dictionary<int, Span> _spans = new();
-    private readonly byte[] _chunk = new byte[ChunkSize];
+    private byte[]? _chunk;
     private long _useCounter;
 
     // the last bytes read from the view (by the scan or by a read past it), one contiguous range extended at either end
-    private readonly WordIndexByteRing _ring = new(RetainedBytes, RetainedBytes);
+    private WordIndexByteRing? _heldRing;
+    private WordIndexByteRing Ring => _heldRing ??= new WordIndexByteRing(RetainedBytes, RetainedBytes);
 
     // a read in progress (ReadBlockBytes): every scanned chunk that continues it is appended as it passes. The buffer is
     // reused across reads, bounded by the largest read so far (a search batch's few MB): growing a fresh one per batch
     // was a large-object allocation per chunk
-    private byte[] _collected = new byte[ChunkSize];
+    private byte[] _collected = [];
     private int _collectedLength;
     private bool _isCollecting;
     private long _collectorEnd;
@@ -51,6 +52,32 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         _index = index;
         _view = view;
         _labellerFactory = labellerFactory;
+    }
+
+    /// <summary>
+    /// Takes over the buffers of the table of the same body before a change, and what it held of the body's bytes, moved by the change: a key then reads the paragraph it
+    /// changed and nothing of the file (VS Code: the buffers and the pieces stay, pieceTreeBase.ts <c>insert</c>). The other table is as good as a new one after it: it makes its own again.
+    /// </summary>
+    /// <param name="change">What changed between the two; null: not known, or not one change. Then only the buffers are taken.</param>
+    internal void TakeBuffersOf(DocxCompactBlockTable before, (long At, long Removed, long Added)? change)
+    {
+        (_chunk, before._chunk) = (before._chunk, null);
+        (_heldRing, before._heldRing) = (before._heldRing, null);
+        if (before._collected.Length <= RetainedBytes) _collected = before._collected;      // (a long read's goes)
+        before._collected = [];
+        if (_heldRing is not { } ring) return;
+        if (change is { } made) ring.Follow(made.At, made.Removed, made.Added, _view);
+        else ring.Clear();
+        if (DocxWindowedDocument.VerifiesTreeBoundsForTest && !ring.IsEmpty)
+        {
+            var held = new byte[ring.End - ring.Start];
+            var fresh = new byte[held.Length];
+            ring.CopyFrom(ring.Start, held, 0, held.Length);
+            _view.Position = ring.Start;
+            for (int filled = 0; filled < fresh.Length;)
+                filled += _view.Read(fresh, filled, fresh.Length - filled) is var read and > 0 ? read : throw new EndOfStreamException("What the table holds ends past the body.");
+            if (!held.AsSpan().SequenceEqual(fresh)) throw new DocxTreeBoundsException("What the table kept over an edit is not what the body holds.");
+        }
     }
 
     public int BlockCount => _index.BlockCount;
@@ -106,7 +133,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     }
 
     /// <summary>
-    /// The spans before <paramref name="anchorIndex"/> whose list items an edit changed (two an edit at most, whatever its size) are read again: what
+    /// The spans before <paramref name="anchorIndex"/> whose list items an edit changed (two an edit of one range at most, whatever its size; a Replace All that takes list items out in many places: each of those spans) are read again: what
     /// they do to their lists now. The numbers after them follow (<see cref="DocxListSpans"/>): no other span is read for them.
     /// </summary>
     /// <param name="anchorIndex">Null: all such spans.</param>
@@ -172,6 +199,9 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     /// <summary>For tests: bytes of the body scanned for spans.</summary>
     internal static long FedBytesForTest;
 
+    /// <summary>For tests: how many of them were read from the body, not held.</summary>
+    internal static long ReadBytesForTest;
+
     /// <summary>Scans the span until block <paramref name="localIndex"/> has started (its offset and kind are known).</summary>
     private Span EnsureStarted(int blockIndex, out int localIndex)
     {
@@ -203,10 +233,16 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         long end = SpanEnd(span.Anchor);
         int toRead = (int)Math.Min(ChunkSize, end - span.ScannedTo);
         if (toRead <= 0) { span.IsComplete = true; return; }
-        _ring.CloseGapTo(_view, span.ScannedTo);   // the next span's anchor, just past the bytes the previous scan reached: the ring stays one piece
-        if (_view.Position != span.ScannedTo) _view.Position = span.ScannedTo;
-        int read = _view.Read(_chunk, 0, toRead);
-        if (read <= 0) throw new EndOfStreamException("Part ended inside a span.");
+        _chunk ??= new byte[ChunkSize];
+        int read = Ring.CopyFrom(span.ScannedTo, _chunk, 0, toRead);     // what is held of it (kept over an edit, or read for a window) is not read again
+        if (read == 0)
+        {
+            Ring.CloseGapTo(_view, span.ScannedTo);   // the next span's anchor, just past the bytes the previous scan reached: the ring stays one piece
+            if (_view.Position != span.ScannedTo) _view.Position = span.ScannedTo;
+            read = _view.Read(_chunk, 0, toRead);
+            if (read <= 0) throw new EndOfStreamException("Part ended inside a span.");
+            ReadBytesForTest += read;
+        }
         Retain(span.ScannedTo, _chunk, read);
         span.Scanner.Feed(_chunk, read);
         FedBytesForTest += read;
@@ -218,14 +254,14 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
     private void Retain(long offset, byte[] bytes, int count)
     {
         if (_isCollecting && offset == _collectorEnd) Collect(bytes, 0, count);
-        _ring.Retain(offset, bytes, 0, count);
+        Ring.Retain(offset, bytes, 0, count);
     }
 
     private void Collect(byte[] bytes, int from, int count)
     {
         if (_collectedLength + count > _collected.Length)
         {
-            var bigger = new byte[Math.Max(_collectedLength + count, _collected.Length * 2)];
+            var bigger = new byte[Math.Max(ChunkSize, Math.Max(_collectedLength + count, _collected.Length * 2))];
             Buffer.BlockCopy(_collected, 0, bigger, 0, _collectedLength);
             _collected = bigger;
         }
@@ -241,11 +277,11 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         _collectedLength = 0;
         _collectorEnd = start;
         _isCollecting = true;
-        if (_ring.Contains(start))
+        if (Ring.Contains(start))
         {
-            int held = (int)(_ring.End - start);
+            int held = (int)(Ring.End - start);
             if (held > _collected.Length) _collected = new byte[held];
-            _collectedLength = _ring.CopyFrom(start, _collected, 0, held);
+            _collectedLength = Ring.CopyFrom(start, _collected, 0, held);
             _collectorEnd = start + _collectedLength;
         }
         long end;
@@ -257,7 +293,7 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         if (filled == bytes.Length) return bytes;
         // the rest (a block before an anchor answered without a scan, the body's tail, a span scanned earlier): from the ring
         // where it holds them, else from the view — retained, so the next window, which overlaps this one, starts inside the ring
-        _ring.Fill(view, start, bytes, filled);
+        Ring.Fill(view, start, bytes, filled);
         return bytes;
     }
 

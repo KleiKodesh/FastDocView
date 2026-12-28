@@ -427,7 +427,7 @@ public sealed partial class DocxWindowedDocument
                                                     null, null, null, old.FootnotesPart, old.EndnotesPart).WithRecords(records);
         records.ChangeBlock(blockIndex, change.TextDelta, change.ByteDelta, change.PagesAtStart);
         shifted = shifted.WithRecords(records);
-        UseLiveIndexLocked(shifted, DocxBlockXmlReader.OverLiveBody(live, shifted, _parts), (blockIndex, 1, 1));      // (lets go of the held rows)
+        UseLiveIndexLocked(shifted, DocxBlockXmlReader.OverLiveBody(live, shifted, _parts, _blockReader), (blockIndex, 1, 1));      // (lets go of the held rows)
         rows.Replace(change.First, change.Count, change.Rows);
         HoldTableRowsLocked(rows);
     }
