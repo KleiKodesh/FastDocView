@@ -516,22 +516,22 @@ public sealed partial class DocxWindowedDocument
     internal bool HoldsTableRowsForTest { get { lock (_readLock) return _tableRows is not null; } }
 
     /// <summary>The table with a range of its text replaced by lines, plain (<paramref name="pasted"/> null) or a rich paste's.</summary>
-    private string ReplacedInTableLocked(DocxTableText table, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted, bool runsIn, bool runsOut, DocxRangePlaces places = default) =>
+    private string ReplacedInTableLocked(DocxTableText table, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted, bool runsIn, bool runsOut, DocxRangePlaces places = default, int typedBefore = 0) =>
         DocxTableEditor.ReplaceRange(table.Xml, offset, endOffset, lines, (made, at) =>
         {
             if (pasted is not null) FormatPastedLocked(made, at, pasted);
-            DirectLinesLocked(made, at, lines, ofStyle: new CellDirections(this, table).Of(table.Paragraphs[table.ParagraphAt(offset)]));
+            DirectLinesLocked(made, at, lines, typedBefore, new CellDirections(this, table).Of(table.Paragraphs[table.ParagraphAt(offset)]));
         }, runsIn, runsOut, pasted is null ? WithNextStyleLocked : null, places);
 
     /// <summary>The same inside one table (Enter, a paste, a delete): the range's rows read, and what they become. Changes nothing.</summary>
-    private (TableRowsRead Read, string Edited) RangeInTableReplacedLocked(DocxLiveBody live, int blockIndex, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted, DocxRangePlaces places = default)
+    private (TableRowsRead Read, string Edited) RangeInTableReplacedLocked(DocxLiveBody live, int blockIndex, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted, DocxRangePlaces places = default, int typedBefore = 0)
     {
         bool fromStart = offset == DocxParagraphReplaceRange.DocumentEdge, toEnd = endOffset == DocxParagraphReplaceRange.DocumentEdge;
         if (fromStart) offset = 0;
         if (toEnd) endOffset = Math.Max(0, (int)TableRowsLocked(live, blockIndex).TextTotal - 1);
         if (endOffset < offset) throw new DocxPlaceOutsideParagraphException(nameof(endOffset), $"The range ends at {endOffset}, before it starts at {offset}.");
         TableRowsRead read = RowsOfRangeLocked(live, blockIndex, offset, endOffset, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
-        return (read, ReplacedInTableLocked(read.Table, offset - read.TextStart, endOffset - read.TextStart, lines, pasted, fromStart, toEnd, places));
+        return (read, ReplacedInTableLocked(read.Table, offset - read.TextStart, endOffset - read.TextStart, lines, pasted, fromStart, toEnd, places, typedBefore));
     }
 
     private DocxEditOutcome InsertTableLocked(DocxLiveBody live, int blockIndex, DocxInsertTable insert)
