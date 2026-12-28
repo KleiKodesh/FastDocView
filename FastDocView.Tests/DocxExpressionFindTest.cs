@@ -493,6 +493,13 @@ internal static class DocxExpressionFindTest
             ("an empty control", one + Control(P("")) + three, @"\n", " ", "{200}one [] three", "2/2/0", null),
             ("an empty control", one + Control(P("")) + three, @"\n+", " ", "{200}one three", "1/1/0", null),
             ("an empty control", one + Control(P("")) + three, @"\n{2}", "", "{200}onethree", "1/1/0", null),
+            // (a control need have neither properties nor content: ECMA-376 CT_SdtBlock)
+            ("a control without properties", one + "<w:sdt><w:sdtContent>" + two + three + "</w:sdtContent></w:sdt>" + four, @"e\n", "X", "{200}one|[{400}two|three]|{800}four", "2/0/2", null),
+            ("a control without properties", one + "<w:sdt><w:sdtContent>" + two + three + "</w:sdtContent></w:sdt>" + four, @"\n", " ", "{200}one [two three] four", "3/3/0", null),
+            ("a control without properties in a cell", Table(one + "<w:sdt><w:sdtContent>" + two + four + "</w:sdtContent></w:sdt>" + three, P(R("x"))) + four, @"e\n", "X", "#{200}one|[{400}two|{800}four]|three#x|{800}four", "1/0/1", null),
+            ("a control with nothing in it, in another", one + Control("<w:sdt><w:sdtPr/><w:sdtContent/></w:sdt>" + two) + three + four, @"\n", " ", "{200}one|[[]|{400}two]|three four", "3/1/2", null),
+            ("a control with nothing in it, in another", one + Control(two + "<w:sdt><w:sdtPr/><w:sdtContent/></w:sdt>") + three + four, @"o\nt|e\nf", "X", "{200}one|[{400}two|[]]|threXour", "2/1/1", null),
+            ("a control with nothing in it, between two", Control(one + "<w:sdt><w:sdtPr/><w:sdtContent/></w:sdt>" + two) + three + four, @"\n", " ", "[{200}one[] two]|three four", "3/2/1", null),
             ("a new end before a control", one + Control(two) + three, @"e\n", @"e\nx\n", "{200}one|{200}x|[{400}two]|three", "1/1/0", null),
             ("a new end before a control", one + Control(two) + three, @"one\n", "", "{400}[two]|three", "1/1/0", null),
             ("a new end before a control", one + Control(two) + three, @"\n", @"\n", "{200}one|[{400}two]|three", "2/2/0", null),

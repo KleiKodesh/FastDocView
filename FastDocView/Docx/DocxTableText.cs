@@ -301,6 +301,11 @@ internal sealed class DocxTableText
     private static void Other(Cell holder, Control? around)
     {
         holder.LastRead = -1;
+        MarkOthers(around);
+    }
+
+    private static void MarkOthers(Control? around)
+    {
         for (Control? control = around; control is not null; control = control.Parent) control.HasOthers = true;
     }
 
@@ -318,7 +323,11 @@ internal sealed class DocxTableText
             case Element.RowProperties: frame.Row!.PropertiesEnd = tag.End; break;
             case Element.Cell: frame.Cell!.End = tag.End; break;
             case Element.CellProperties: frame.Cell!.PropertiesEnd = tag.End; break;
-            case Element.ContentControl: (frame.Control!.End, frame.Control.LastParagraph) = (tag.End, model.Paragraphs.Count - 1); break;
+            case Element.ContentControl:
+                (frame.Control!.End, frame.Control.LastParagraph) = (tag.End, model.Paragraphs.Count - 1);
+                // one without a paragraph is no part of the text, and those around it are not one paragraph with it; the paragraphs beside it are neighbours
+                if (frame.Control.LastParagraph < frame.Control.FirstParagraph) MarkOthers(frame.Control.Parent);
+                break;
         }
     }
 

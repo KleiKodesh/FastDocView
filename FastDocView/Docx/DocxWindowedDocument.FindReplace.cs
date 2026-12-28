@@ -1830,12 +1830,12 @@ public sealed partial class DocxWindowedDocument
     /// <summary>
     /// The changes of a table, or a content control, made: it is read once and written once, so the cost goes by its size, not by its size for every change. The paragraphs of one cell that changes run over
     /// are made as the body's are (<see cref="ReplaceInParagraphs"/>), those of the content controls among them too (<see cref="ReplaceOverControls"/>). <paramref name="leftOut"/> takes the changes that
-    /// cannot be made (<see cref="CellChanges"/>).
+    /// cannot be made (<see cref="CellChanges"/>); null: that was decided, for these are parts of changes that are made.
     /// </summary>
     private string ReplaceInTable(string tableXml, ReadOnlySpan<DocxTextChange> changes, List<DocxTextChange> leftOut, int rowsBefore = 0, int rowsAfter = 0, List<(int From, int To)>? inText = null) =>
         ReplaceInTable(DocxTableText.Read(tableXml), changes, leftOut, rowsBefore, rowsAfter, inText);
 
-    private string ReplaceInTable(DocxTableText table, ReadOnlySpan<DocxTextChange> changes, List<DocxTextChange> leftOut, int rowsBefore = 0, int rowsAfter = 0, List<(int From, int To)>? inText = null)
+    private string ReplaceInTable(DocxTableText table, ReadOnlySpan<DocxTextChange> changes, List<DocxTextChange>? leftOut, int rowsBefore = 0, int rowsAfter = 0, List<(int From, int To)>? inText = null)
     {
         string tableXml = table.Xml;
         (table.Root.RowsBefore, table.Root.RowsAfter) = (rowsBefore, rowsAfter);
@@ -1981,9 +1981,7 @@ public sealed partial class DocxWindowedDocument
                 string text = isFrom || isWhole || (isOn && own == to - from) ? "" : isOn ? UpToLineEnd(change.Text) : change.Text;
                 if (ownEnd > own || text.Length > 0) inside.Add(new DocxTextChange(0, own, 0, ownEnd, text));
             }
-            var left = new List<DocxTextChange>();
-            string xml = InText(ReplaceInTable(DocxTableText.Read(table.Xml.Substring(start, end - start), takesAnyParagraph: true), inside.ToArray(), left), isGone[k]);
-            if (left.Count > 0) throw new DocxEditRefusedException("A content control's paragraphs are not joined.");
+            string xml = InText(ReplaceInTable(DocxTableText.Read(table.Xml.Substring(start, end - start), takesAnyParagraph: true), inside.ToArray(), leftOut: null), isGone[k]);
             held.Add(xml);
             if (!isGone[k]) inText?.Add((from, to));
             lengths[k] = DocxParagraphEditor.Text(xml).Length;
@@ -2009,10 +2007,9 @@ public sealed partial class DocxWindowedDocument
     private static string InText(string control, bool isGone)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(control);
-        int content = DocxEditXmlTags.ChildrenOf(tags, 0).Find(child => tags[child].LocalName == "sdtContent"), block = -1;
-        foreach (int child in DocxEditXmlTags.ChildrenOf(tags, content))
-            if (tags[child].LocalName is "p" or "sdt") block = block < 0 ? child : throw new DocxEditRefusedException("A content control of several paragraphs is not one in the text.");
-        if (block < 0) throw new DocxEditRefusedException("A content control without a paragraph is not one in the text.");
+        int content = DocxEditXmlTags.ChildrenOf(tags, 0).Find(child => tags[child].LocalName == "sdtContent");
+        // the one: a control is taken here only with all its paragraphs joined and nothing else in it (CellChanges.LeaveAtEdges)
+        int block = DocxEditXmlTags.ChildrenOf(tags, content).Single(child => tags[child].LocalName is "p" or "sdt");
         (int start, int end) = (tags[block].Start, tags[DocxEditXmlTags.CloseOf(tags, block)].End);
         string paragraph = control.Substring(start, end - start);
         if (tags[block].LocalName == "sdt") paragraph = InText(paragraph, isGone);
@@ -2030,10 +2027,12 @@ public sealed partial class DocxWindowedDocument
     {
         private readonly record struct Own(int Block, int Offset, int EndBlock, int EndOffset, string Text, int Of);
 
-        public static List<DocxTextChange> Of(DocxTableText table, ReadOnlySpan<DocxTextChange> changes, List<DocxTextChange> leftOut)
+        public static List<DocxTextChange> Of(DocxTableText table, ReadOnlySpan<DocxTextChange> changes, List<DocxTextChange>? leftOut)
         {
             List<DocxTableText.Paragraph> paragraphs = table.Paragraphs;
-            bool maySkip = table.Xml.Contains("sdtPr", StringComparison.Ordinal), mayEndSection = table.Xml.Contains("sectPr", StringComparison.Ordinal);
+            // (a control need have no w:sdtPr, and is then not locked: ECMA-376 CT_SdtBlock)
+            bool decides = leftOut is not null, maySkip = decides && table.Xml.Contains("sdtPr", StringComparison.Ordinal), mayEndSection = decides && table.Xml.Contains("sectPr", StringComparison.Ordinal);
+            bool hasControls = decides && table.Xml.Contains("sdtContent", StringComparison.Ordinal);
             var isLeft = new bool[changes.Length];
             var made = new List<Own>(changes.Length);
             bool goesOver = false;
@@ -2041,10 +2040,10 @@ public sealed partial class DocxWindowedDocument
             {
                 DocxTextChange change = changes[k];
                 int first = table.ParagraphAt(change.Offset), last = table.ParagraphAt(change.EndOffset);
-                for (int i = first; i <= last && !isLeft[k]; i++)
+                for (int i = first; decides && i <= last && !isLeft[k]; i++)
                     isLeft[k] = (maySkip && paragraphs[i].IsLocked && Touches(paragraphs, change, i, first, last)) || (i > first && !paragraphs[i].IsNextToPrevious) || (mayEndSection && i < last && SectionBreakOf(table.XmlOf(paragraphs[i])) is not null);
                 if (isLeft[k]) continue;
-                goesOver |= last > first && maySkip;
+                goesOver |= last > first && hasControls;
                 made.Add(new Own(first, change.Offset - paragraphs[first].TextStart, last, change.EndOffset - paragraphs[last].TextStart, change.Text, k));
             }
             if (goesOver)
@@ -2053,7 +2052,7 @@ public sealed partial class DocxWindowedDocument
                 while (LeaveAtEdges(table, made, isLeft)) { }
                 made.RemoveAll(own => isLeft[own.Of]);
             }
-            for (int k = 0; k < changes.Length; k++) if (isLeft[k]) leftOut.Add(changes[k]);
+            for (int k = 0; k < changes.Length; k++) if (isLeft[k]) leftOut!.Add(changes[k]);
             return made.ConvertAll(own => new DocxTextChange(own.Block, own.Offset, own.EndBlock, own.EndOffset, own.Text));
         }
 
