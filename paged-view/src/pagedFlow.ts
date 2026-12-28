@@ -102,6 +102,8 @@ export const PAGED_FLOW_CSS = `
 .paged-block td [data-page-break-before], .paged-block th [data-page-break-before] { break-before: auto; }
 /* a page / column break before the page's start inside its block broke the page before: here it breaks nothing (buildFlow) */
 .paged-block .paged-break-done { break-before: auto; }
+/* what draws nothing but has a place in the text (an edited page: DocxBlockHtmlRenderer.MarkPlace): no box, or the break after it breaks nothing (buildFlow) */
+.paged-block :is(fdv-place, span[data-place]:not(.page-break, .column-break)):empty { display: none; }
 /* a break after the whole paragraph (.odt fo:break-after): the next block starts the page (buildFlow), the mark draws nothing */
 .paged-block > .paged-break-after.paged-break-after { display: none; }
 /* before a break that begins a paragraph at a page's top (markBreaksWithoutText) */
@@ -139,6 +141,8 @@ export const PAGED_FLOW_CSS = `
 /* nor in columns (the same function: no split in multi-column sections) */
 .paged-columns .text-box:not(.paged-object-too-low) { break-inside: avoid; }
 .paged-block tr.paged-row-shown-before { display: none; }
+/* a table whose columns are held (pagedTableRows.ts holdColumns): its own ones say nothing */
+.paged-block table[data-paged-held-style] > :is(col, colgroup):not(.paged-held-columns) { display: none; }
 /* the rows above the one a page begins with (openAboveRow): off the paper, their room and the columns' widths kept; collapsed borders are the table's drawing and stay where they were */
 .paged-block tr.paged-row-above { position: relative; top: -99999px; }
 .paged-block tr.paged-row-above > :is(td, th) { border-top-color: transparent !important; border-left-color: transparent !important; border-right-color: transparent !important; }
@@ -221,9 +225,10 @@ export interface FlowItem { index: number; html: string; kept?: { last: number; 
  * number; what is new is put between and the others go - as VS Code keeps the lines after an added one, moves only their number and makes only the lines missing at the ends (viewLayer.ts
  * RenderedLinesCollection.onLinesInserted, ViewLayerRenderer.render). Returned: the blocks standing now that the next drawing may keep.
  * `decoratedBy`: what the host's decoration of a block goes by beside the block (tab stops are widths in pixels: the text's width, the fonts); with another, none stays.
+ * `leavesHeaderRows`: the caller repeats a table's header rows itself (repeatHeader).
  */
 export function buildFlow(container: HTMLElement, items: readonly FlowItem[], sections: PagedSection[], start: PageStart,
-                          previousHtml?: string, drawn?: readonly DrawnBlock[], decoratedBy = ''): DrawnBlock[] {
+                          previousHtml?: string, drawn?: readonly DrawnBlock[], decoratedBy = '', leavesHeaderRows = false): DrawnBlock[] {
   const document = container.ownerDocument             // the window the page is drawn in, never the global one
   if (!drawn) container.textContent = ''
   /** The page's height in points, which a space past Word's limits is at most (WordParagraphFormatting.SpaceCss). */
@@ -284,17 +289,19 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     const sectionIndex = sectionIndexAt(sections, item.index)
     const section = sections[sectionIndex]!
     // what the block's drawing goes by beside its own text: what the one before leaves to it, its place in the section, and the page's start in it
-    const under = drawn && [decoratedBy, pagePoints, previousBreakWaits, previousIsBreakOnly, previousEndsWithBreak, breaksAfterPrevious, isPageDue, section.usesLargerParagraphSpacing ? previousParagraph?.afterPt ?? '' : '',
-      item.index === 0, isFirstOfSection(item.index), sectionIndex > 0 && startsNewPage(section), section.columnCount, section.isRightToLeft,
-      item.index === start.block ? [start.offset, start.y0, start.repeatsHeader] : ''].join('|')
+    const beside = drawn && [decoratedBy, previousBreakWaits, previousIsBreakOnly, previousEndsWithBreak, breaksAfterPrevious, isPageDue, section.usesLargerParagraphSpacing ? previousParagraph?.afterPt ?? '' : '',
+      item.index === 0, isFirstOfSection(item.index), sectionIndex > 0 && startsNewPage(section), section.columnCount, section.isRightToLeft].join('|')
+    const under = drawn && [pagePoints, item.index === start.block ? [start.offset, start.y0, start.repeatsHeader] : '', beside].join('|')
     const nextTakes = drawn ? spaceTakenBack(items[place + 1]?.html, pagePoints) : 0
     if (drawn) {
       while (held < drawn.length && drawn[held]!.index < item.index) held++
       const old = drawn[held]
-      if (old?.index === item.index && old.html === item.html && old.under === under && old.nextTakes === nextTakes && old.element.parentNode === container) {
+      const isPulled = old?.isPulledOnly === true && old.beside === beside && item.index === start.block && (start.y0 > 0 || start.repeatsHeader)
+      if (old?.index === item.index && old.html === item.html && (old.under === under || isPulled) && old.nextTakes === nextTakes && old.element.parentNode === container) {
         while (rest !== old.element) { const gone: ChildNode = rest!; rest = gone.nextSibling; gone.remove() }
         rest = old.element.nextSibling
         if (old.element.dataset.block !== String(item.index)) old.element.dataset.block = String(item.index)
+        if (isPulled) { if (!start.repeatsHeader) old.element.style.marginTop = `${-start.y0}px`; old.under = under! }      // (its rows as the page has them: pagedTableRows.ts)
         takeBack(old.takesBack)
         columnsWrapper = paragraph = null
         columnsSection = -1
@@ -332,7 +339,8 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     // after the break and keeps its id (hon-yosef-libreoffice.docx: the cover page's break paragraph)
     for (const mark of marks) {
       const moved: Node[] = []
-      for (let before = mark.previousSibling; before && isEmptyInline(before); before = before.previousSibling) moved.unshift(before)
+      for (let before = mark.previousSibling; before && isEmptyInline(before); before = before.previousSibling)
+        if (!(before instanceof Element) || !before.matches(PLACE_MARKS)) moved.unshift(before)      // (a place of the text stays before the break; it has no box: PAGED_FLOW_CSS)
       mark.after(...moved)                                                  // in their order
     }
     if (isBreakOnly(block)) block.classList.add('paged-break-only')
@@ -417,8 +425,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
       block.classList.add('paged-inline')
       if (item.index === start.block && start.offset > 0 && isTextOffset(start.offset)) hideTextBefore(block, start.offset)
     }
-    else if (item.index === start.block && start.repeatsHeader && start.y0 > 0) repeatHeaderOverCut(block, start.y0)
-    else if (item.index === start.block && start.repeatsHeader) repeatHeaderRows(block, start)
+    else if (item.index === start.block && start.repeatsHeader) { if (!leavesHeaderRows) repeatHeader(block, start) }
     else if (item.index === start.block && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
     // a page starting inside its block after a page / column break of that block: the break made the page before end there,
     // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
@@ -465,7 +472,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
       if (paragraph) paragraph.appendChild(block)
       else {
         put(block)
-        if (drawn) made.push({ index: item.index, html: item.html, under: under!, nextTakes, takesBack, element: block,
+        if (drawn) made.push({ index: item.index, html: item.html, under: under!, beside: beside!, nextTakes, takesBack, element: block,
           leaves: { breakWaits: previousBreakWaits, afterPt: previousParagraph?.afterPt ?? null, endsWithBreak: previousEndsWithBreak, isBreakOnly: previousIsBreakOnly, breaksAfter: breaksAfterPrevious } })
       }
     }
@@ -476,16 +483,28 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
 
 /**
  * A block as a page drew it: standing alone in the page's one column, from its text and what it stood under (`under`: what the block before leaves to it, its section, the page's
- * start in it, what its decoration goes by; `nextTakes`, `takesBack`: what the one after takes back of its space after, and it of the one before, pt). `leaves`: what the block after it takes from it. The same again, and the drawing is the same.
+ * start in it, what its decoration goes by; `beside`: those but the page's start and height, `isPulledOnly`: a page that begins inside the block pulls it up and changes nothing else of it; `nextTakes`, `takesBack`: what the one after takes back of its space after, and it of the one before, pt). `leaves`: what the block after it takes from it. The same again, and the drawing is the same.
  */
 export interface DrawnBlock {
   index: number
   html: string
   under: string
+  beside: string
+  isPulledOnly?: boolean
   nextTakes: number
   takesBack: number
   element: HTMLElement
   leaves: { breakWaits: boolean; afterPt: number | null; endsWithBreak: boolean; isBreakOnly: boolean; breaksAfter: boolean }
+}
+
+/** A page that begins inside `block` (its text: `html`) draws it whole, pulled up, whatever the page's height: a table with no breaks, shapes, floating objects or
+ * spaces that go by it (buildFlow). A picture in a cell's text is part of its row. */
+export const isPulledOnly = (block: HTMLElement, html: string): boolean => !html.includes('--paged-body-height') && block.className === 'paged-block word-document' && block.firstElementChild?.tagName === 'TABLE' && !block.firstElementChild.hasAttribute('data-page-break-before')
+  && !block.querySelector(`.page-break, .column-break, .word-shape, .text-box, ${FLOATS}, ${OUT_OF_FLOW}`)
+
+/** A page that begins after the header rows of a table's start draws them on top: at a whole row, or over one the page before cut. */
+export function repeatHeader(block: HTMLElement, start: PageStart): void {
+  if (start.y0 > 0) repeatHeaderOverCut(block, start.y0); else repeatHeaderRows(block, start)
 }
 
 /** How much of the space after of the paragraph before it a paragraph takes back (contextual spacing), pt: buildFlow. */
@@ -535,6 +554,14 @@ export function spanningCells(row: HTMLTableRowElement): HTMLTableCellElement[] 
   return cells
 }
 
+/** Of a table's rows, by their place (one more for the end): 1 where no cell of a row before reaches into it. (rowspan 0: to the end of its rows) */
+export function spanJoints(rows: readonly HTMLTableRowElement[]): Uint8Array {
+  const joints = new Uint8Array(rows.length + 1).fill(1)
+  let reach = 0
+  rows.forEach((row, i) => { if (reach > i) joints[i] = 0; for (const cell of row.cells) reach = Math.max(reach, cell.rowSpan === 0 ? rows.length : i + cell.rowSpan) })
+  return joints
+}
+
 /** What can reach over the top of the row it stands in. */
 const REACHES_OVER = '.word-shape, [style*="rotate("], [style*="top:-"], [style*="top: -"]'
 
@@ -576,12 +603,7 @@ function repeatHeaderOverCut(block: HTMLElement, y0: number): void {
   let headers = 0
   while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
   if (!table || headers === 0) { block.style.marginTop = `${-y0}px`; return }
-  const header = table.cloneNode(true) as HTMLTableElement
-  const ownRows = [...header.rows].filter(r => r.closest('table') === header)
-  for (let i = headers; i < ownRows.length; i++) ownRows[i]!.remove()
-  header.classList.add('paged-repeated-header')
-  // a copy: ids and anchor names stay with the original rows (bookmarks, links, lookups by id)
-  for (const element of [header, ...header.querySelectorAll('[id], [name]')]) { element.removeAttribute('id'); element.removeAttribute('name') }
+  const header = repeatedHeader(table, rows.slice(0, headers))
   // a block formatting context: the content's negative margin stays inside and is clipped at its top
   const rest = block.ownerDocument.createElement('div')
   rest.className = 'paged-cut-rest'
@@ -591,6 +613,29 @@ function repeatHeaderOverCut(block: HTMLElement, y0: number): void {
   shifted.append(...block.childNodes)
   rest.append(shifted)
   block.append(header, rest)
+}
+
+/** What holds the columns of a table, and its own style meanwhile (pagedTableRows.ts holdColumns). */
+export const HELD_COLUMNS = 'paged-held-columns', HELD_STYLE = 'data-paged-held-style'
+
+export function releaseColumns(table: Element): void {
+  for (const group of table.querySelectorAll(`:scope > .${HELD_COLUMNS}`)) group.remove()
+  const style = table.getAttribute(HELD_STYLE)
+  if (style) table.setAttribute('style', style); else table.removeAttribute('style')
+  table.removeAttribute(HELD_STYLE)
+}
+
+/** A copy of `table` with only its header rows, `rows`. */
+export function repeatedHeader(table: HTMLTableElement, rows: readonly HTMLTableRowElement[]): HTMLTableElement {
+  const header = table.cloneNode(false) as HTMLTableElement
+  for (const part of table.children) {
+    const isRows = 'rows' in part, copy = header.appendChild(part.cloneNode(!isRows))
+    if (isRows) for (const row of rows) if (row.parentNode === part) copy.appendChild(row.cloneNode(true))
+  }
+  header.classList.add('paged-repeated-header')
+  // a copy: ids and anchor names stay with the original rows (bookmarks, links, lookups by id)
+  for (const element of [header, ...header.querySelectorAll('[id], [name]')]) { element.removeAttribute('id'); element.removeAttribute('name') }
+  return header
 }
 
 /** The file's own spaces of a paragraph whose spaces a page changed: back with `removePageDrawing`. */
@@ -613,6 +658,7 @@ export function removePageDrawing(copy: Element): void {
   // a table cut by the page before: its content is two boxes down (repeatHeaderOverCut)
   const cutRest = copy.querySelector(':scope > .paged-cut-rest')
   if (cutRest?.firstElementChild) cutRest.replaceWith(...cutRest.firstElementChild.childNodes)
+  for (const table of copy.querySelectorAll(`[${HELD_STYLE}]`)) releaseColumns(table)
   for (const hidden of copy.querySelectorAll('span.paged-cut-hidden')) if (hidden.className === 'paged-cut-hidden' && hidden.attributes.length === 1) hidden.replaceWith(...hidden.childNodes)
   for (const name of PAGE_CLASSES) for (const element of copy.querySelectorAll(`.${name}`)) {
     element.classList.remove(name)
@@ -636,7 +682,7 @@ const PAGE_CLASSES = ['paged-break-done', 'paged-break-inside', 'paged-break-joi
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */
 function isEmptyInline(node: Node): boolean {
   if (node.nodeType === Node.TEXT_NODE) return (node as Text).data === ''
-  return node.nodeType === Node.ELEMENT_NODE && node.childNodes.length === 0 && (node as Element).tagName === 'SPAN'
+  return node.nodeType === Node.ELEMENT_NODE && node.childNodes.length === 0 && /^(SPAN|FDV-PLACE)$/.test((node as Element).tagName)
     && !(node as Element).classList.contains('page-break') && !(node as Element).classList.contains('column-break')
     && !(node as Element).hasAttribute('data-field')                     // a page field filled later shows where it is
 }
@@ -814,11 +860,13 @@ function liftBreak(mark: Element, root: Element | null): void {
   for (let parent = mark.parentElement; parent && parent !== root && root?.contains(parent); parent = mark.parentElement) {
     if (!parent.matches(INLINE_ELEMENTS) || parent.matches(LINE_BOXES)) return
     if (parent.matches('a')) mark.setAttribute(IN_LINK_ATTRIBUTE, '')
+    if (parent.matches(PLACE_MARKS)) mark.setAttribute(OF_PLACE_ATTRIBUTE, '')
     // a note's mark or a field is counted by its place in the paragraph: it stays one, whole before the break
     if (mark.nextSibling && !parent.matches('.note-reference, .note-mark, [data-note-kind], [data-field]')) {
-      const rest = root.ownerDocument.createElement(parent.tagName)
+      const rest = root.ownerDocument.createElement(parent.matches('fdv-place') ? 'span' : parent.tagName)
       for (const name of ['class', 'style', 'lang', 'dir', 'href', 'title', 'data-app-link']) if (parent.hasAttribute(name)) rest.setAttribute(name, parent.getAttribute(name)!)
       if (parent.matches('a')) rest.setAttribute(LINK_GOES_ON_ATTRIBUTE, '')
+      if (mark.hasAttribute(OF_PLACE_ATTRIBUTE)) rest.setAttribute(OF_PLACE_ATTRIBUTE, '')
       while (mark.nextSibling) rest.append(mark.nextSibling)
       // still one run: its border and the space of it stand at its two ends, not at the cut, as where an element breaks inside
       if (/border|padding|margin/.test(parent.getAttribute('style') ?? '')) {
@@ -828,17 +876,21 @@ function liftBreak(mark: Element, root: Element | null): void {
       parent.after(rest)
     }
     parent.after(mark)
-    if (!parent.hasChildNodes() && !parent.id) parent.remove()
+    if (!parent.hasChildNodes() && !parent.id && !parent.matches(PLACE_MARKS)) parent.remove()
   }
 }
 /** The breaks that break: not one joined to another (it stays in the page, one character of the paragraph's text to the editor). */
 export const BREAKING = '.page-break:not(.paged-break-joined), .column-break:not(.paged-break-joined)'
 /** The inline elements the renderers write around text (.docx, .doc, .rtf, .odt: grepped; a <ruby> is never cut). */
-const INLINE_ELEMENTS = 'span, a, sup'
+const INLINE_ELEMENTS = 'span, a, sup, fdv-place'
 /** Spans that are boxes of their own: a break in one breaks at its place. */
 const LINE_BOXES = '.justified-lines, .after-justified-lines, .text-box'
 /** On a break taken out of a link, and on the link's part after it: a reader of the page counts them as the one link they are. */
 export const IN_LINK_ATTRIBUTE = 'data-paged-in-link', LINK_GOES_ON_ATTRIBUTE = 'data-paged-link-goes-on'
+/** What the library marks in an edited paragraph: a place of the text without letters of it (DocxBlockHtmlRenderer.MarkPlace), whatever it draws. */
+const PLACE_MARKS = 'fdv-place, [data-place]'
+/** On a break taken out of one of those, and on its part after the break: neither is a place or a character of its own. */
+export const OF_PLACE_ATTRIBUTE = 'data-paged-of-place'
 
 /**
  * The breaks of a .docx paragraph as LibreOffice's import takes them (`data-break-waits`; .doc and .rtf have their own import, where every break counts, and

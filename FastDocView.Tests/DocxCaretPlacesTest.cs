@@ -129,7 +129,7 @@ public static class DocxCaretPlacesTest
             if (part.Groups["text"].Success) { if (!isPassed) read.Append(System.Net.WebUtility.HtmlDecode(part.Value)); continue; }
             if (part.Groups["shut"].Success) { open.Pop(); continue; }
             string rest = part.Groups["rest"].Value;
-            bool isMark = rest.EndsWith(" data-place", StringComparison.Ordinal) || part.Groups["name"].Value == "fdv-place", isField = rest.Contains("class=\"field-object\"");
+            bool isMark = Regex.IsMatch(rest, " data-place(=\"kept\")?$") || part.Groups["name"].Value == "fdv-place", isField = rest.Contains("class=\"field-object\"");
             if (!isPassed && isMark) read.Append('|');
             if (!isPassed && isField) read.Append('f');
             if (part.Groups["name"].Value is "br" or "img" or "wbr" or "input" or "hr" || rest.EndsWith("/", StringComparison.Ordinal)) continue;
@@ -159,7 +159,7 @@ public static class DocxCaretPlacesTest
         DocxRangeContent.IsUnmarkedForTest = true;
         try { without = Html(); }
         finally { DocxRangeContent.IsUnmarkedForTest = false; }
-        var wrong = Enumerable.Range(0, blocks.Length).Where(block => Regex.Replace(marked[block], "</?fdv-place>| data-place(?=>)", "") != without[block]).ToList();
+        var wrong = Enumerable.Range(0, blocks.Length).Where(block => Regex.Replace(marked[block], "</?fdv-place( kept)?>| data-place(=\"kept\")?(?=>)", "") != without[block]).ToList();
         int changed = Enumerable.Range(0, blocks.Length).Count(block => marked[block] != without[block]);
         TestReport.Check(wrong.Count == 0 && changed > 3000, $"{changed} of {blocks.Length} paragraphs hold marks; taken out, they are drawn as without ({wrong.Count} are not)"
             + string.Concat(wrong.Take(3).Select(block => $"\n      {blocks[block]}\n      marked  {marked[block]}\n      without {without[block]}")));
@@ -305,9 +305,24 @@ public static class DocxCaretPlacesTest
     /// <summary>What Backspace and Delete find: a thing that goes, one that stays, nothing.</summary>
     private static void Beside()
     {
-        string Of(string held) => string.Concat(PlacesOf(Placed(held)).Select(place => string.Concat(new[] { true, false }.Select(backward => DocxRangeContent.Beside(Xml(held), place.Offset, place.Places, backward) switch
+        string Of(string held) => string.Concat(PlacesOf(Placed(held)).Select(place => string.Concat(new[] { true, false }.Select(backward => In(held, place, backward, _ => true) switch
             { DocxThingBeside.Deleted => "d", DocxThingBeside.Kept => "k", _ => "-" })) + " "));
+        static DocxThingBeside In(string held, (int Offset, int Places) place, bool backward, Func<int, bool> isDrawn) => DocxRangeContent.Beside(Xml(held), place.Offset, ref place.Places, backward, isDrawn);
         TestReport.Check(Of("aPNb") == "-- -d dd d- -- " && Of("aCIb") == "-- -k kk k- -- " && Of("fOb") == "-- -d d- -- ", $"beside each place, before and behind: {Of("aPNb")}| {Of("aCIb")}| {Of("fOb")}");
+        string path = Path.Combine(TestReport.OutputDirectory, "caret-places", "beside.docx");
+        // two that draw nothing: an empty control, and one of hidden text; what is drawn stands behind them
+        const string Unseen = "<w:sdt><w:sdtContent/></w:sdt><w:smartTag w:element=\"q\"><w:r><w:rPr><w:vanish/></w:rPr><w:t>q</w:t></w:r></w:smartTag>";
+        // (a picture in a hidden run too)
+        const string UnseenPicture = "<w:r><w:rPr><w:vanish/></w:rPr><w:sym w:font=\"Symbol\" w:char=\"F0B7\"/></w:r>";
+        string WithUnseen(string atoms) => Xml(atoms).Replace(BesideRuns['.'], Unseen);
+        using DocxWindowedDocument document = Open(path, [Xml("aSNb"), $"<w:tbl><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr><w:tc>{Xml("aS")}</w:tc><w:tc>{Xml("SCa")}</w:tc></w:tr></w:tbl>", WithUnseen("a.b"), WithUnseen("a.Nb"), WithUnseen("aC.b"), Xml("a.b").Replace(BesideRuns['.'], UnseenPicture)], Xml("q"), Xml("q"));
+        int[] counts = [document.ThingsAt(0, 0), document.ThingsAt(0, 1), document.ThingsAt(0, 2), document.ThingsAt(1, 1), document.ThingsAt(1, 2), document.ThingsAt(1, 3), document.ThingsAt(2, 1)];
+        string Asked(int block, int offset, int places, bool backward) => $"{document.ThingBeside(block, offset, ref places, backward)} {places}";
+        string[] beside = [Asked(0, 1, 2, true), Asked(1, 1, 0, false), Asked(1, 2, 2, true), Asked(1, 2, 0, true)];
+        TestReport.Check(counts.SequenceEqual([0, 2, 0, 1, 2, 0, 2]) && beside.SequenceEqual(["Deleted 2", "Deleted 0", "Kept 2", "Nothing 0"]),
+            $"asked of a document, a cell too: {string.Join(" ", counts)}; {string.Join(", ", beside)}");
+        string[] over = [Asked(2, 1, 0, false), Asked(2, 1, 2, true), Asked(2, 1, 1, false), Asked(3, 1, 0, false), Asked(3, 1, 2, true), Asked(3, 1, 3, true), Asked(4, 1, 3, true), Asked(4, 1, 1, false), Asked(4, 1, 0, false), Asked(5, 1, 0, false), Asked(5, 1, 1, true)];
+        TestReport.Check(over.SequenceEqual(["Nothing 2", "Nothing 0", "Nothing 2", "Deleted 2", "Nothing 0", "Deleted 3", "Kept 1", "Nothing 3", "Kept 0", "Nothing 1", "Nothing 0"]), $"what draws nothing is gone over: {string.Join(", ", over)}");
     }
 
     private static DocxWindowedDocument Open(string path, string[] blocks, string note, string header)
@@ -389,10 +404,15 @@ public static class DocxCaretPlacesTest
             }
             // a note and a header
             int noted = Enumerable.Range(0, document.BlockCount).First(block => All(block).Contains("footnoteReference w:id=\"1\"", StringComparison.Ordinal));
-            document.ApplyParagraphEdit(noted, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, ["x"]) { PlacesBefore = 1, EndPlacesBefore = 1 }), new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, [""]) { PlacesBefore = 0, EndPlacesBefore = 1 })]));
+            document.ApplyParagraphEdit(noted, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, ["x"]) { PlacesBefore = 1, EndPlacesBefore = 1 }), new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, [""]) { PlacesBefore = 0, EndPlacesBefore = 1 }) { IsOfOneThing = true }]));
             document.ApplyParagraphEdit(0, new DocxEditHeaderFooter("word/header1.xml", [new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, ["x", "y"]) { PlacesBefore = 1, EndPlacesBefore = 1 })]));
             string headerNow = Placed(Letters(document.PartTextForTest("word/header1.xml")!));
             TestReport.Check(headerNow == "aSx\nyPb", $"in a header: {headerNow.Replace("\n", "/")}");
+            // one press where no such thing stands beside the caret: refused, nothing made
+            bool isRefused = false;
+            try { document.ApplyParagraphEdit(noted, new DocxParagraphEditNote(0, [new DocxNoteStep(0, new DocxParagraphReplaceRange(1, 0, 1, [""]) { PlacesBefore = 5, EndPlacesBefore = 6 }) { IsOfOneThing = true }])); }
+            catch (DocxEditRefusedException) { isRefused = true; }
+            TestReport.Check(isRefused, "one press in a note beside nothing: refused");
             last = Blocks();
             while (document.CanUndo) document.Undo();
             bool isFirst = Blocks().SequenceEqual(first);

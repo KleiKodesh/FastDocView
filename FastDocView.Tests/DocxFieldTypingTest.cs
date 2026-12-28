@@ -212,11 +212,11 @@ internal static class DocxFieldTypingTest
             try { return document.CharacterLengthBeside(block, offset, backward); }
             catch (DocxPlaceOutsideParagraphException exception) { return exception.Block == block ? -1 : -2; }
         }
-        Same("1 2 2 1 -1 -1 -1 -1", string.Join(" ", Length(0, 2, true), Length(0, 4, true), Length(0, 2, false), Length(0, 4, false), Length(0, 3, true), Length(0, 3, false), Length(0, 0, true), Length(0, 6, false)),
+        Same("1 2 2 1 -1 -1 0 0", string.Join(" ", Length(0, 2, true), Length(0, 4, true), Length(0, 2, false), Length(0, 4, false), Length(0, 3, true), Length(0, 3, false), Length(0, 0, true), Length(0, 6, false)),
             "the letter beside a caret: one unit, two, none at the paragraph's edges or inside one");
         Same("2 2 2 2", string.Join(" ", Length(1, 4, true), Length(1, 2, false), Length(3, 3, true), Length(4, 5, true)), "the same in a run of its own, a link, and beside a tab and an escaped character");
         // the cell's text: a, the pair, a paragraph's end, the pair, b, the cell's end; the next row: the pair, z
-        Same("2 1 1 2 1 0 0 2 1 -1", string.Join(" ", Length(2, 3, true), Length(2, 3, false), Length(2, 4, true), Length(2, 4, false), Length(2, 6, false), Length(2, 7, false), Length(2, 8, true), Length(2, 8, false), Length(2, 10, false), Length(2, 11, false)),
+        Same("2 1 1 2 1 0 0 2 1 0", string.Join(" ", Length(2, 3, true), Length(2, 3, false), Length(2, 4, true), Length(2, 4, false), Length(2, 6, false), Length(2, 7, false), Length(2, 8, true), Length(2, 8, false), Length(2, 10, false), Length(2, 11, false)),
             "the same in a table: its paragraphs' end is a letter, a cell's edge none");
         document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(2, 2, ""));
         document.ApplyParagraphEdit(2, new DocxParagraphReplaceText(8, 2, ""));

@@ -372,9 +372,9 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>
     /// How much of the block's text the character before a place (<paramref name="backward"/>) or after it takes, for a key that deletes it: 2 for a surrogate pair, else 1 (LibreOffice's
-    /// SwWrtShell::DelLeft / DelRight take what the cursor goes over, delete.cxx); 0 at a cell's edge, cells are never joined. Of a table only the place's row is read.
+    /// SwWrtShell::DelLeft / DelRight take what the cursor goes over, delete.cxx); 0 at the paragraph's own edge and at a cell's, cells are never joined. Of a table only the place's row is read.
     /// </summary>
-    /// <exception cref="DocxPlaceOutsideParagraphException">No character stands there, or the place is inside one.</exception>
+    /// <exception cref="DocxPlaceOutsideParagraphException">The place is not in the text, or is inside a character.</exception>
     public int CharacterLengthBeside(int blockIndex, int offset, bool backward)
     {
         lock (_readLock)
@@ -395,8 +395,9 @@ public sealed partial class DocxWindowedDocument
                     if (at == text.Length && !backward && read.Last < read.Rows.RowCount - 1) return 0;
                 }
                 else text = DocxParagraphEditor.Text(CurrentBlockXmlLocked(blockIndex));
-                if (at < 0 || at > text.Length || (backward ? at == 0 : at == text.Length) || DocxRunEditor.SplitsPair(text.AsSpan(), at))
+                if (at < 0 || at > text.Length || DocxRunEditor.SplitsPair(text.AsSpan(), at))
                     throw new DocxPlaceOutsideParagraphException(nameof(offset), $"No character stands {(backward ? "before" : "after")} place {offset}.");
+                if (backward ? at == 0 : at == text.Length) return 0;
                 if (text[backward ? at - 1 : at] == DocxTableText.CellMark) return 0;
                 if (!backward) return DocxRunEditor.SplitsPair(text.AsSpan(), at + 1) ? 2 : 1;
                 int length = DocxRunEditor.SplitsPair(text.AsSpan(), at - 1) ? 2 : 1;
@@ -415,17 +416,45 @@ public sealed partial class DocxWindowedDocument
     /// (<see cref="DocxParagraphEdit.PlacesBefore"/>): asked by a key that deletes, before <see cref="CharacterLengthBeside"/>. The one there goes with a
     /// <see cref="DocxParagraphReplaceRange"/> from its place to the next. LibreOffice, delete.cxx SwWrtShell::DelLeft / DelRight: it is a character, one press takes it. Of a table only the place's row is read.
     /// </summary>
-    public DocxThingBeside ThingBeside(int blockIndex, int offset, int placesBefore, bool backward)
+    /// <remarks>What draws nothing is no thing beside the caret: <paramref name="placesBefore"/> is moved over it, to where the key acts (only where one stands is the paragraph drawn, to tell).</remarks>
+    public DocxThingBeside ThingBeside(int blockIndex, int offset, ref int placesBefore, bool backward)
+    {
+        int places = placesBefore;
+        DocxThingBeside thing = AtPlace(blockIndex, offset, (paragraph, at) =>
+        {
+            List<bool>? drawn = null;
+            return DocxRangeContent.Beside(paragraph, at, ref places, backward, number => (drawn ??= DrawnPlacesLocked(blockIndex, paragraph))[number]);
+        });
+        placesBefore = places;
+        return thing;
+    }
+
+    /// <summary>Of each thing in a paragraph that has a place and no length, whether anything is drawn of it: the paragraph drawn alone (a table's style is not on it).</summary>
+    private List<bool> DrawnPlacesLocked(int blockIndex, string paragraphXml)
+    {
+        System.Xml.Linq.XElement paragraph = _blockReader.Parsed(DocxNoteFields.ForDrawing(paragraphXml, isTable: false));
+        DrawAtBlockLocked(blockIndex);
+        HashSet<System.Xml.Linq.XElement> drawn = _renderer.DrawnPlaces = [];
+        try { _renderer.Render(paragraph); }
+        finally { _renderer.DrawnPlaces = null; }
+        return paragraph.Descendants().Where(one => one.Attribute(DocxRangeContent.DrawnAttribute) is not null).Select(drawn.Contains).ToList();
+    }
+
+    /// <summary>How many of what counts no text and has a place stand at <paramref name="offset"/>: <see cref="DocxParagraphEdit.PlacesBefore"/> of a caret behind them all.</summary>
+    public int ThingsAt(int blockIndex, int offset) => AtPlace(blockIndex, offset, DocxRangeContent.CountAt);
+
+    /// <summary>What is read of the paragraph at a place, and of the offset in it. Of a table only the place's row is read.</summary>
+    private T AtPlace<T>(int blockIndex, int offset, Func<string, int, T> read)
     {
         lock (_readLock)
         {
             ThrowIfSavedOver();
             try
             {
-                if (!IsTableLocked(blockIndex)) return DocxRangeContent.Beside(CurrentBlockXmlLocked(blockIndex), offset, placesBefore, backward);
-                TableRowsRead read = RowsOfRangeLocked(LiveForEditLocked(), blockIndex, offset, offset, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
-                DocxTableText.Paragraph paragraph = read.Table.Paragraphs[read.Table.ParagraphAt(offset - read.TextStart)];
-                return DocxRangeContent.Beside(read.Table.XmlOf(paragraph), offset - read.TextStart - paragraph.TextStart, placesBefore, backward);
+                if (!IsTableLocked(blockIndex)) return read(CurrentBlockXmlLocked(blockIndex), offset);
+                TableRowsRead rows = RowsOfRangeLocked(LiveForEditLocked(), blockIndex, offset, offset, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
+                DocxTableText.Paragraph paragraph = rows.Table.Paragraphs[rows.Table.ParagraphAt(offset - rows.TextStart)];
+                return read(rows.Table.XmlOf(paragraph), offset - rows.TextStart - paragraph.TextStart);
             }
             finally { _releasableFile?.Release(); }
         }
@@ -448,15 +477,15 @@ public sealed partial class DocxWindowedDocument
     /// offsets not applied. Read in batches of blocks, one lock and one file read each: only the result is built. Out-of-range
     /// blocks are clamped; an empty range gives "".
     /// </summary>
-    /// <param name="startsPastNested">At <paramref name="offset"/> stands content the offsets do not count (a link holding a field's code), and the selection starts after it.</param>
-    /// <param name="endsPastNested">Whether the selection takes such content at <paramref name="endOffset"/>; null: not told, taken at the paragraph's end only.</param>
-    public string SelectionText(int block, int offset, int endBlock, int endOffset, bool startsPastNested = false, bool? endsPastNested = null)
+    /// <param name="placesBefore">How many of what counts no text and stands at <paramref name="offset"/> (a content control, a link holding a field's code) are before the selection (<see cref="DocxParagraphEdit.PlacesBefore"/>); null: none.</param>
+    /// <param name="endPlacesBefore">How many of those at <paramref name="endOffset"/> are before the selection's end, and so taken; null: not told, taken at the paragraph's end only.</param>
+    public string SelectionText(int block, int offset, int endBlock, int endOffset, int? placesBefore = null, int? endPlacesBefore = null)
     {
         const int BlocksPerRead = 64;
         var text = new StringBuilder();
         if (block < 0) { block = 0; offset = 0; }
         // a collapsed selection takes nothing (not even a link or text box anchored at the caret)
-        if (block == endBlock && (offset > endOffset || offset == endOffset && (startsPastNested || endsPastNested != true))) return "";
+        if (block == endBlock && (offset > endOffset || offset == endOffset && (endPlacesBefore ?? 0) <= (placesBefore ?? 0))) return "";
         for (int first = block; ; first += BlocksPerRead)
         {
             lock (_readLock)
@@ -478,12 +507,11 @@ public sealed partial class DocxWindowedDocument
                         string xml = WithShownFieldsLocked(current, Encoding.UTF8.GetString(bytes, start, length));
                         int from = current == block ? Math.Max(0, offset) : 0;
                         int to = current == endBlock ? Math.Max(from, endOffset) : int.MaxValue;
-                        bool startsPast = current == block && startsPastNested;
-                        bool? endsPast = current == endBlock ? endsPastNested : null;
+                        int? places = current == block ? placesBefore : null, endPlaces = current == endBlock ? endPlacesBefore : null;
                         try
                         {
-                            if (!IsTableXml(xml)) text.Append(DocxParagraphFormatter.RangeText(xml, from, to, startsPast, endsPast)).Append('\n');
-                            else foreach (string line in TableLines(xml, from, to, startsPast, endsPast)) text.Append(line).Append('\n');
+                            if (!IsTableXml(xml)) text.Append(DocxParagraphFormatter.RangeText(xml, from, to, places, endPlaces)).Append('\n');
+                            else foreach (string line in TableLines(xml, from, to, places, endPlaces)) text.Append(line).Append('\n');
                         }
                         catch (DocxEditRefusedException)
                         {
@@ -530,11 +558,11 @@ public sealed partial class DocxWindowedDocument
     /// read the same way (batches of blocks, one lock and one file read each), each paragraph's own runs clipped at the range's
     /// ends; a block the editor does not model gives its paragraphs' plain text. Only the result is built.
     /// </summary>
-    public string SelectionHtml(int block, int offset, int endBlock, int endOffset, bool startsPastNested = false, bool? endsPastNested = null)
+    public string SelectionHtml(int block, int offset, int endBlock, int endOffset, int? placesBefore = null, int? endPlacesBefore = null)
     {
         const int BlocksPerRead = 64;
         if (block < 0) { block = 0; offset = 0; }
-        if (block == endBlock && (offset > endOffset || offset == endOffset && (startsPastNested || endsPastNested != true))) return "";
+        if (block == endBlock && (offset > endOffset || offset == endOffset && (endPlacesBefore ?? 0) <= (placesBefore ?? 0))) return "";
         string? title, subtitle;
         lock (_readLock) (title, subtitle) = (_styles.ParagraphStyleIdByName("Title"), _styles.ParagraphStyleIdByName("Subtitle"));
         var html = new DocxClipboardHtml(_styles.HeadingLevelOf, ListOfLocked, styleId => _styles.ResolveParagraphStyle(styleId).IsRightToLeft, title, subtitle, StyleCssLocked);
@@ -557,12 +585,11 @@ public sealed partial class DocxWindowedDocument
                         string xml = WithShownFieldsLocked(current, Encoding.UTF8.GetString(bytes, start, length));
                         int from = current == block ? Math.Max(0, offset) : 0;
                         int to = current == endBlock ? Math.Max(from, endOffset) : int.MaxValue;
-                        bool startsPast = current == block && startsPastNested;
-                        bool? endsPast = current == endBlock ? endsPastNested : null;
+                        int? places = current == block ? placesBefore : null, endPlaces = current == endBlock ? endPlacesBefore : null;
                         try
                         {
-                            if (IsTableXml(xml)) html.AddPlainParagraphs(TableLines(xml, from, to, startsPast, endsPast));
-                            else html.AddParagraph(xml, from, to, startsPast, endsPast);
+                            if (IsTableXml(xml)) html.AddPlainParagraphs(TableLines(xml, from, to, places, endPlaces));
+                            else html.AddParagraph(xml, from, to, places, endPlaces);
                         }
                         catch (DocxEditRefusedException) { html.AddPlainParagraphs(DocxParagraphFormatter.PlainParagraphs(xml)); }
                     }
@@ -737,18 +764,18 @@ public sealed partial class DocxWindowedDocument
     /// <paramref name="lines"/>, one paragraph each, in one splice; with <paramref name="pastedParagraphs"/> (rich paste) their runs'
     /// formatting and styles are applied to the new paragraphs before the splice (still one change).
     /// </summary>
-    private DocxEditOutcome ReplaceRangeLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs, DocxRangePlaces places = default)
+    private DocxEditOutcome ReplaceRangeLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs, DocxRangePlaces places = default, int typedBefore = 0)
     {
         WithControlEndsOfWholeLocked(ref blockIndex, offset, ref endBlock, endOffset);
         if (blockIndex == endBlock && IsTableLocked(blockIndex))
         {
-            (TableRowsRead read, string edited) = RangeInTableReplacedLocked(live, blockIndex, offset, endOffset, lines, pastedParagraphs, places);
+            (TableRowsRead read, string edited) = RangeInTableReplacedLocked(live, blockIndex, offset, endOffset, lines, pastedParagraphs, places, typedBefore);
             Stage("range");
             return new DocxEditOutcome(PutRowsLocked(live, blockIndex, read, edited));
         }
         bool deletes = pastedParagraphs is null && lines.Length == 1 && lines[0].Length == 0;
-        List<ReplacedPart> parts = _checkedDelete is { } made && deletes && made.Range == (live, live.Tree.Version, blockIndex, offset, endBlock, endOffset, places)
-            ? made.Parts : RangeReplacedLocked(live, blockIndex, offset, endBlock, endOffset, lines, pastedParagraphs, places);
+        List<ReplacedPart> parts = _checkedDelete is { } made && deletes && typedBefore == 0 && made.Range == (live, live.Tree.Version, blockIndex, offset, endBlock, endOffset, places)
+            ? made.Parts : RangeReplacedLocked(live, blockIndex, offset, endBlock, endOffset, lines, pastedParagraphs, places, typedBefore);
         // the new paragraphs go into buffers a chunk at a time (a 10 MB paste is never joined into one string);
         // each is one block, as the editor made it
         DocxPieceRunBuilder pasted = live.NewRunBuilder();
@@ -815,13 +842,13 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>What <see cref="ReplaceRangeLocked"/> puts in the place of a range not inside one table, in order: blocks, and markup that lay between them. Throws what the edit is refused for, changes nothing.</summary>
     private List<ReplacedPart> RangeReplacedLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs, DocxRangePlaces places = default,
-        bool isPart = false, DocxTakenOutParagraphs? taken = null, StringBuilder? takenGaps = null)
+        int typedBefore = 0, bool isPart = false, DocxTakenOutParagraphs? taken = null, StringBuilder? takenGaps = null)
     {
         if (endBlock < blockIndex) throw new ArgumentException("The range ends before it starts.", nameof(endBlock));
         if (!isPart)
         {
             if (!IsControlEdgeLocked(endBlock)) ThrowUnlessParagraphOrTable(endBlock);      // (one: a whole document's, WithControlEndsOfWholeLocked)
-            if (UnpairedControlEndsLocked(blockIndex, endBlock) is { Count: > 0 } ends) return RangeOverControlEndsLocked(live, blockIndex, offset, endBlock, endOffset, lines, pastedParagraphs, places, ends);
+            if (UnpairedControlEndsLocked(blockIndex, endBlock) is { Count: > 0 } ends) return RangeOverControlEndsLocked(live, blockIndex, offset, endBlock, endOffset, lines, pastedParagraphs, places, typedBefore, ends);
         }
         bool fromStart = offset == DocxParagraphReplaceRange.DocumentEdge, toEnd = endOffset == DocxParagraphReplaceRange.DocumentEdge;
         if (fromStart) offset = 0;
@@ -834,8 +861,8 @@ public sealed partial class DocxWindowedDocument
         {
             // (its rows from there on alone)
             TableRowsRead read = RowsOfRangeLocked(live, blockIndex, offset, int.MaxValue, keepsCodes: false, isScanned: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
-            startTable = RowsPart(read, ReplacedInTableLocked(read.Table, offset - read.TextStart, read.Table.Text.Length, lines, pastedParagraphs, runsIn: false, runsOut: true, new DocxRangePlaces(places.Start, null)));
-            (lines, pastedParagraphs) = ([""], null);
+            startTable = RowsPart(read, ReplacedInTableLocked(read.Table, offset - read.TextStart, read.Table.Text.Length, lines, pastedParagraphs, runsIn: false, runsOut: true, new DocxRangePlaces(places.Start, null), typedBefore));
+            (lines, pastedParagraphs, typedBefore) = ([""], null, 0);
             firstBlock++;
         }
         if (IsTableLocked(endBlock))
@@ -881,7 +908,7 @@ public sealed partial class DocxWindowedDocument
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
         { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
         if (pastedParagraphs is not null) FormatPastedLocked(replacedParagraphs, offset, pastedParagraphs);
-        DirectLinesLocked(replacedParagraphs, offset, lines);      // (after a pasted style: it may turn the paragraph)
+        DirectLinesLocked(replacedParagraphs, offset, lines, typedBefore);      // (after a pasted style: it may turn the paragraph)
         var parts = new List<ReplacedPart>(replacedParagraphs.Count + 3);
         if (startTable is { } atStart) parts.Add(atStart);       // one block, as a paragraph is
         foreach (string paragraph in replacedParagraphs) parts.Add(new ReplacedPart(paragraph, true));
@@ -1234,16 +1261,16 @@ public sealed partial class DocxWindowedDocument
                 // unspnd.cxx SwUndoSplitNode::UndoImpl: where the paragraphs meet; RedoImpl: the new paragraph's start
                 return new DocxEditOutcome(true) { Carets = new(new(blockIndex, DocxParagraphEditor.Text(first, keepsCodes: true).Length), new(blockIndex + 1, 0)) };
             case DocxParagraphJoinNext:
-                return JoinNextLocked(live, blockIndex);
+                return JoinNextLocked(live, blockIndex, edit.TypedBefore);
             case DocxParagraphReplaceRangeFormatted formatted:
             {
                 // the journal gets each style it brings with the id it was given here, so a replay gives it the same
                 DocxPastedParagraph[] pasted = formatted.Paragraphs.ToArray();
-                return ReplaceRangeLocked(live, blockIndex, formatted.Offset, formatted.EndBlock, formatted.EndOffset, formatted.Lines, pasted, places: DocxRangePlaces.Of(formatted))
+                return ReplaceRangeLocked(live, blockIndex, formatted.Offset, formatted.EndBlock, formatted.EndOffset, formatted.Lines, pasted, places: DocxRangePlaces.Of(formatted), formatted.TypedBefore)
                     with { JournalAs = formatted with { Paragraphs = pasted } };
             }
             case DocxParagraphReplaceRange range:
-                return ReplaceRangeLocked(live, blockIndex, range.Offset, range.EndBlock, range.EndOffset, range.Lines, null, DocxRangePlaces.Of(range));
+                return ReplaceRangeLocked(live, blockIndex, range.Offset, range.EndBlock, range.EndOffset, range.Lines, null, DocxRangePlaces.Of(range), range.TypedBefore);
             case DocxParagraphReplaceText replace:
                 string current = CurrentBlockXmlLocked(blockIndex);
                 string typed = WithTypedText(current, replace);
@@ -1372,7 +1399,8 @@ public sealed partial class DocxWindowedDocument
                 SeeNoteIdLocked(live, kind, noteId);
                 string paragraph = CurrentBlockXmlLocked(blockIndex);
                 DocxNoteStyles styles = NoteStylesLocked(kind, make: true);
-                string edited = DocxPlaceMarks.Edited(paragraph, insert.Offset, insert.PlacesBefore, (xml, at) => DocxNoteEditor.InsertReference(xml, at, kind, noteId, styles.Reference, CharacterLookLocked));
+                string edited = DirectedLocked(DocxPlaceMarks.Edited(paragraph, insert.Offset, insert.PlacesBefore, (xml, at) => DocxNoteEditor.InsertReference(xml, at, kind, noteId, styles.Reference, CharacterLookLocked)),
+                                               insert.Offset, "", insert.TypedBefore);
                 string note = DocxNoteEditor.NoteXml(kind, noteId, [""], styles);
                 SpliceBlocksLocked(live, blockIndex, blockIndex, edited, joinable: false, note: (kind, noteId, note));
                 ReadOnlySpan<DocxNoteReference> inBlock = _blocks.NoteReferencesInBlocks(blockIndex, blockIndex);

@@ -21,7 +21,7 @@ public sealed record WordDocumentBlockHtml(int BlockIndex, WordDocumentBlockKind
     public int ListLevels { get; init; }
 
     /// <summary>A field in it or in its notes read other blocks: another one's number or text, the headings, or the place of a block (a page reference's
-    /// target, written into the HTML by its number).</summary>
+    /// target, written into the HTML by its number), or a note's number is in the text of the paragraph before it that it draws.</summary>
     public bool ReadsOtherBlocks { get; init; }
 
     /// <summary>A counted field (SEQ, AUTONUM, LISTNUM) in it: its number stands on those before it.</summary>

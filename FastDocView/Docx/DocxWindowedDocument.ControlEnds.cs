@@ -40,10 +40,10 @@ public sealed partial class DocxWindowedDocument
     /// What a range that takes one end of a control and not the other becomes: the end stays, and each side of it has its own part of the range, never joined over it. The new text goes to where the range
     /// begins (Word gives it a paragraph of its own when that is before the control).
     /// </summary>
-    private List<ReplacedPart> RangeOverControlEndsLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs, DocxRangePlaces places, List<int> ends)
+    private List<ReplacedPart> RangeOverControlEndsLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs, DocxRangePlaces places, int typedBefore, List<int> ends)
     {
         int first = ends[0], last = ends[ends.Count - 1];
-        List<ReplacedPart> parts = RangeReplacedLocked(live, blockIndex, offset, first - 1, DocxParagraphReplaceRange.DocumentEdge, lines, pastedParagraphs, new DocxRangePlaces(places.Start, null), isPart: true);
+        List<ReplacedPart> parts = RangeReplacedLocked(live, blockIndex, offset, first - 1, DocxParagraphReplaceRange.DocumentEdge, lines, pastedParagraphs, new DocxRangePlaces(places.Start, null), typedBefore, isPart: true);
         // what lies between two such ends goes: its marks with those of the part behind
         var between = new DocxTakenOutParagraphs();
         var gaps = new StringBuilder();
@@ -52,7 +52,7 @@ public sealed partial class DocxWindowedDocument
             parts.Add(new ReplacedPart(LiveBlockLocked(live, ends[i]), true));
             if (i + 1 < ends.Count) TakeOutBlocksLocked(live, ends[i] + 1, ends[i + 1] - 1, between, gaps);
         }
-        parts.AddRange(RangeReplacedLocked(live, last + 1, DocxParagraphReplaceRange.DocumentEdge, endBlock, endOffset, [""], null, new DocxRangePlaces(null, places.End), isPart: true, between, gaps));
+        parts.AddRange(RangeReplacedLocked(live, last + 1, DocxParagraphReplaceRange.DocumentEdge, endBlock, endOffset, [""], null, new DocxRangePlaces(null, places.End), isPart: true, taken: between, takenGaps: gaps));
         return parts;
     }
 
@@ -60,7 +60,7 @@ public sealed partial class DocxWindowedDocument
     /// The next paragraph joined to <paramref name="blockIndex"/>, markup between the two (a bookmark or comment range end, a proofing mark: blocks of their own, kind Other) kept, after the joined paragraph.
     /// Over the end of a control nothing is joined, but a control round the one paragraph alone goes into the text of the paragraph made, whole.
     /// </summary>
-    private DocxEditOutcome JoinNextLocked(DocxLiveBody live, int blockIndex)
+    private DocxEditOutcome JoinNextLocked(DocxLiveBody live, int blockIndex, int typedBefore)
     {
         int next = blockIndex + 1;
         var gap = new StringBuilder();
@@ -92,7 +92,7 @@ public sealed partial class DocxWindowedDocument
             else (first, from, gap) = (InTextLocked(live, other, blockIndex, ends[ends.Count - 1]), other, new StringBuilder());
         }
         int joinedAt = DocxParagraphEditor.Text(first, keepsCodes: true).Length;
-        string joined = DocxParagraphEditor.Join(first, second);
+        string joined = DirectedLocked(DocxParagraphEditor.Join(first, second), joinedAt, "", typedBefore);
         SpliceBlocksLocked(live, from, to, joined + gap);
         // the paragraph end taken out comes back: the caret past it, at the next one's start (SwUndRng::SetPaM: the range's end)
         var outcome = new DocxEditOutcome(true) { Carets = new(new(next, 0, 0), new(from, joinedAt, DocxRangeContent.PlaceCount(first, joinedAt))) };

@@ -7,7 +7,9 @@ interface DocumentSummary { id: string; blockCount: number; isRightToLeft: boole
  * marks out of what it shows unedited (fastDocViewPlaceMarks.ts, the same pattern), so the demo and the checks that run in it draw what the app draws.
  */
 const PLACE_MARK = /<\/?fdv-place>| data-place(?=>)/g
-const withoutPlaceMarks = (html: string) => html.includes('-place') ? html.replace(PLACE_MARK, '') : html
+// (?marks: kept, as an edited page has them, for playwright/placeMarksCheck.mjs)
+const keepsPlaceMarks = new URLSearchParams(location.search).has('marks')
+const withoutPlaceMarks = (html: string) => !keepsPlaceMarks && html.includes('-place') ? html.replace(PLACE_MARK, '') : html
 const withoutMarksIn = <T extends { html: string }>(drawn: T): T => ({ ...drawn, html: withoutPlaceMarks(drawn.html) })
 
 /** The paged view's source over the dev server's HTTP API (FastDocView.DevServer): the same calls the app's service makes. */

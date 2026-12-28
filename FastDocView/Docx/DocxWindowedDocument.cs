@@ -481,12 +481,16 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
             {
                 ListId = OneListOf(labels),
                 ListLevels = labels.Aggregate(0, (levels, one) => levels | one.Label.CountedLevels),
-                ReadsOtherBlocks = _readsOtherBlocks,
+                ReadsOtherBlocks = _readsOtherBlocks || HoldsNoteDrawnFrom(groupStart, above, blockIndex),
                 ShowsCounter = showsCounter,
             });
         }
         return result;
     }
+
+    /// <summary>A note's reference stands in the text of a paragraph before <paramref name="block"/> that is drawn in it (its mark deleted: from <paramref name="groupStart"/> on; a drop cap: <paramref name="above"/>): its number is not among the block's own notes.</summary>
+    private bool HoldsNoteDrawnFrom(int groupStart, int above, int block) =>
+        groupStart < block && !_blocks.NoteReferencesInBlocks(groupStart, block - 1).IsEmpty || above >= 0 && !_blocks.NoteReferencesInBlocks(above, above).IsEmpty && DrawsInNextLocked(above);
 
     /// <summary>The list all the numbers in <paramref name="labels"/> are counted in; null: none has a number, or they are of several lists.</summary>
     private static int? OneListOf(DocxBlockListLabel[] labels)

@@ -243,16 +243,32 @@ public sealed partial class DocxWindowedDocument
         return block;
     }
 
-    private static bool NamesPlace(DocxLiveBody.Splice step, bool undo) => (undo ? step.Carets?.Undone : step.Carets?.Redone) is not null;
+    private static bool NamesPlace(DocxLiveBody.Splice step, bool undo) => step.Carets?.InBody(undo) is not null;
 
     /// <summary>Where the step just undone or redone leaves the caret, whatever way the index followed: the place it keeps, else <paramref name="endOfChange"/>.</summary>
     private void TellCaretLocked(DocxLiveBody.Splice step, bool undo, Func<DocxCaret> endOfChange)
     {
-        DocxCaret caret = (undo ? step.Carets?.Undone : step.Carets?.Redone) ?? endOfChange();
+        DocxCaret caret = step.Carets?.InBody(undo) ?? endOfChange();
         // to the text's end (int.MaxValue: a range of whole paragraphs, or on to the document's end): its length now
         _undoRedoCaret = caret.Offset == int.MaxValue ? caret with { Offset = CaretTextLengthLocked(caret.Block) } : caret;
-        DocxCaret? from = undo ? step.Carets?.SelectedFrom : step.Carets?.RedoneFrom;
+        DocxCaret? from = step.Carets is not { InStory: false } places ? null : undo ? places.SelectedFrom : places.RedoneFrom;
         _undoRedoSelectedFrom = from == _undoRedoCaret ? null : from;      // (to a text's end that holds nothing)
+    }
+
+    /// <summary>Where the step just undone or redone leaves the caret in the header or footer whose text it changed; null: it changed none, or names no place there.</summary>
+    private (DocxCaret Caret, DocxCaret? From)? CaretInStoryLocked(DocxLiveBody.Splice[] step, bool undo)
+    {
+        foreach (DocxLiveBody.Splice change in step)
+        {
+            if (change.Carets is not { InStory: true } places || change.Parts?.FirstOrDefault(one => !one.Key.IsElement && _index?.HeaderFooterParts.Contains(one.Key.PartName) == true).Key is not { PartName: not null } part) continue;
+            string?[] texts = _live!.Parts[part].Now is { } xml ? DocxNoteEditor.ParagraphTexts(xml) : [];
+            // (to the text's end: int.MaxValue)
+            DocxCaret Within(DocxCaret caret) => caret with { Offset = Math.Min(caret.Offset, caret.Block < texts.Length ? texts[caret.Block]?.Length ?? 0 : 0) };
+            DocxCaret at = Within(undo ? places.Undone : places.Redone);
+            DocxCaret? from = (undo ? places.SelectedFrom : places.RedoneFrom) is { } start ? Within(start) : null;
+            return (at, from == at ? null : from);
+        }
+        return null;
     }
 
     /// <summary>

@@ -1,5 +1,5 @@
 // The edges of a page: every letter on one page and only one, the first line whole, every footnote on its reference's page.
-//   node playwright/pageEdgesCheck.mjs [--tree <repository>]        PAGED_VIEW_BROWSER: another browser's path
+//   node playwright/pageEdgesCheck.mjs [--tree <repository>] [--only <part of a file's name>]        PAGED_VIEW_BROWSER: another browser's path
 // Each file once lost or doubled something there (NOTES.md "The edges of a page"). One browser for each file.
 import { chromium } from 'playwright'
 import { spawn } from 'node:child_process'
@@ -9,6 +9,7 @@ import { createServer } from 'vite'
 
 const argv = process.argv.slice(2), at = argv.indexOf('--tree')
 const tree = path.resolve(at < 0 ? path.join(path.dirname(fileURLToPath(import.meta.url)), '../..') : argv[at + 1])
+const onlyAt = argv.indexOf('--only'), only = onlyAt < 0 ? '' : argv[onlyAt + 1]
 const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
 /** file: the blocks looked at (all when none is given: a long document's faults are on a few pages) */
 const FILES = [
@@ -38,6 +39,10 @@ const FILES = [
   ['paged-tables/cut-row-line-left-at-foot.docx', 'a cut row whose line Chromium 131 leaves at the foot though it does not fit'],
   ['paged-tables/row-with-turned-drawing-begins-page.docx', 'a page that begins with a row whose turned drawing reaches above it'],
   ['paged-float/tall-floats-after-headings.docx', 'tall pictures of paragraphs after headings'],
+  ...Object.entries({
+    short: 'three paragraphs of a section with other margins', long: 'sixty of them', landscape: 'on another paper', columns: 'in two columns', carried: 'under a note that goes on over them',
+    far: 'a flow that ends past what is read at once', 'noted-pages': 'the note on the third page',
+  }).map(([name, what]) => [`paged-footnotes/section-after-notes-${name}-v1.docx`, `a footnote, the pages of the next section, a continuous one after it: ${what}`]),
   ['apache-poi/parentinvguid.doc', 'headings kept with the next page\'s text'],
   ['paged-real/hon-yosef.doc', 'a raised note mark on a page\'s first line', [545, 600]],
 ]
@@ -88,7 +93,7 @@ let failed = 0
 try {
   for (let i = 0; i < 150 && !(await fetch(`${devUrl}/api/memory`).then(r => r.ok, () => false)); i++) await new Promise(r => setTimeout(r, 200))
   await vite.listen()
-  for (const [file, what, blocks = [0, 1e9]] of FILES) {
+  for (const [file, what, blocks = [0, 1e9]] of FILES.filter(([file]) => file.includes(only))) {
     const browser = await chromium.launch({ executablePath: process.env.PAGED_VIEW_BROWSER, args: ['--no-sandbox'] })
     try {
       const page = await browser.newPage({ viewport: { width: 1500, height: 1300 } })

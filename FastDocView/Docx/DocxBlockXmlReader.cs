@@ -114,6 +114,14 @@ public sealed class DocxBlockXmlReader : IDisposable
         return result;
     }
 
+    /// <summary>A paragraph given as XML (of a block, a table's cell), with the document's namespaces.</summary>
+    internal XElement Parsed(string paragraphXml)
+    {
+        ReadRootTag(Table);
+        byte[] bytes = Encoding.UTF8.GetBytes(paragraphXml);
+        return DocxXmlFragment.Parse(_rootOpenTagBytes!, _rootElementName!, bytes, 0, bytes.Length, "A paragraph");
+    }
+
     private void ReadRootTag(IDocxBlockTable table)
     {
         if (_rootOpenTagBytes is not null) return;
