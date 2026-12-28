@@ -349,6 +349,44 @@ export class PagedMeasurer {
   }
 
   /**
+   * After a measure: the bottoms of the boxes of the page's first `count` lines, px below the column top (a line's letters with their line height, and the pictures in it). Lines the column is too low
+   * for stand in the next ones: read there, one under the other. Empty: no text and no picture is left.
+   */
+  firstLineBottoms(geometry: PageGeometry, count: number): number[] {
+    const box = this.box
+    this.readZoom(box)
+    const top = this.rectOf(box).top, boxLeft = this.columnsLeft(box), pitch = geometry.bodyWidth + COLUMN_GAP
+    const walker = box.ownerDocument.createTreeWalker(box, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT), range = box.ownerDocument.createRange()
+    const bottoms: number[] = []
+    let letters = 0, column = 0, above = 0
+    /** Whether the lines asked for are over. */
+    const isPast = (rect: DOMRect, height: number): boolean => {
+      if (rect.height === 0 || rect.bottom <= top + 1) return false                       // (above the page: the part of its first block the page before shows)
+      const at = this.columnAt(rect, boxLeft, pitch), below = rect.bottom - top
+      const isNext = bottoms.length === 0 || at > column || rect.top - top >= letters - 1
+      if (isNext && bottoms.length === count) return true
+      if (at > column) above = bottoms.at(-1) ?? 0
+      if (isNext) { bottoms.push(0); column = at }
+      letters = isNext ? below : Math.max(letters, below)
+      bottoms.push(Math.ceil(Math.max(bottoms.pop()!, above + below, above + (rect.top + rect.bottom) / 2 - top + height / 2)))
+      return false
+    }
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        if ((node as Element).matches('img, svg') && isPast(this.rectOf(node as Element), 0)) return bottoms
+        continue
+      }
+      const text = node.textContent ?? '', height = text.trim() === '' ? 0 : parseFloat(getComputedStyle(node.parentElement!).lineHeight) || 0
+      for (let i = 0; i < text.length; i++) {
+        if (/\s/.test(text[i]!)) continue
+        range.setStart(node, i); range.setEnd(node, i + 1)
+        if (isPast(this.rectOf(range), height)) return bottoms
+      }
+    }
+    return bottoms
+  }
+
+  /**
    * After a measure: the bottom of the text of the first column's last line, px below the column top - its last character's
    * top plus that character's box (the font's single line: ascent + descent), not the line box, whose multiple-spacing gap
    * Word puts after the line (nextPageFirstLineGap). Null when the column's last block-level content holds no text.

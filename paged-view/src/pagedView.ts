@@ -2790,7 +2790,7 @@ export class PagedView {
     // (notes a page numbers itself are drawn anew: numberFootnotesByPage writes in them)
     const html = section.pageFootnotes ? [] : notes.map(htmlOf)
     const of = section.pageFootnotes ? '' : JSON.stringify([decoratedBy, geometry.bodyLeft, geometry.bodyTop, geometry.bodyWidth, geometry.bodyHeight, geometry.pageHeight, textHeight,
-      this.layout.separatorHeight(geometry.bodyWidth), notes.map(note => [note.ordinal, note.from ?? 0, note.to ?? null])])
+      this.layout.separatorHeight(geometry), notes.map(note => [note.ordinal, note.from ?? 0, note.to ?? null])])
     const same = notes.length > 0 && of !== '' ? samePart(before, of, html) : null
     if (same) {
       const shown = notes.filter(note => htmlOf(note) !== undefined)
@@ -2809,7 +2809,7 @@ export class PagedView {
     })
     const separator = this.document.createElement('div')
     separator.className = 'paged-notes-separator' + ((notes[0]?.from ?? 0) > 0 ? ' paged-notes-continued' : '')
-    separator.style.height = `${this.layout.separatorHeight(geometry.bodyWidth)}px`
+    separator.style.height = `${this.layout.separatorHeight(geometry)}px`
     area.appendChild(separator)
     for (const note of notes) {
       const body = this.cache.peek(note.block)?.notes?.filter(n => n.kind === 'footnote')[note.ordinal]
