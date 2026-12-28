@@ -5929,11 +5929,12 @@ with all its rows (`PagedMeasurer.probeBlock`).
 60 documents (`scripts/make-object-cases.py`), printed by real Word (`scripts/word-object-places-probe.ps1`) and by LibreOffice; every place in `paged-view/playwright/object-places.json`. LibreOffice's source: a418e2d4.
 
 - An object the text runs through (wrapNone, behind or in front), .docx: both leave it where its offset puts it, cut at the paper's edge or on no page at all (anchoredobjectposition.cxx `GetInfoAboutObj`, the flag from
-  WriterFilter.cxx). Saved as .doc or .rtf, LibreOffice moves it onto the page. It takes no room, in a cell neither.
+  WriterFilter.cxx). It takes no room, in a cell neither. Saved by Word as .doc or .rtf (25 of the cases, `-Saved`): Word puts it where it does in the .docx, LibreOffice moves it onto the page.
+  What Word saves in the .docx is the offset it read, not the place it drew at (one case looked at).
 - Its anchor letter in the paragraph's second part: Word puts it on that page and counts from the top of the paragraph's part there. LibreOffice shows it on no page (offsets 0, 60, 100) or on the page before (-100, -200): not copied.
   In a row over two pages Word does the same with the anchor's paragraph; with layoutInCell off it counted 75 pt less there (from the top of the row's part, or of the page's text: the case does not tell which).
 - An object with text beside it that does not fit under its line: Word moves it up until it ends at the PAPER's edge, beside the lines above its anchor, a picture, a shape and a text box alike. LibreOffice does so with a picture;
-  a shape or text box of a .docx it leaves, cut at the edge.
+  a shape or text box of a .docx it leaves, cut at the edge; in the .doc and .rtf it moves them up too.
 
 ## An .odt text box as wide as its text (2026-12-28)
 
