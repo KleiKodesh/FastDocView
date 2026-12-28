@@ -80,6 +80,7 @@ for (int i = 0; i < args.Length; i++)
         case "--table-edit": DocxTableEditTest.Run(); skipSynthetic = true; break;   // tables only (seconds)
         case "--range-delete": { var deleteArgs = new List<int>(); while (i + 1 < args.Length && int.TryParse(args[i + 1], out int value)) { deleteArgs.Add(value); i++; } DocxRangeDeleteTest.Run(deleteArgs.Count > 0 ? deleteArgs[0] : 400, deleteArgs.Count > 1 ? deleteArgs[1] : 20261224); } skipSynthetic = true; break;   // a delete over many paragraphs, its undo and redo (seconds): [edits] [seed]
         case "--caret-places": DocxCaretPlacesTest.Run(); skipSynthetic = true; break;   // edits beside pictures, symbols, note marks and controls (seconds)
+        case "--body-control": DocxBodyControlTest.Run(); skipSynthetic = true; break;   // editing in a content control round paragraphs of the body, and over its ends (seconds)
         case "--link-edit": DocxLinkEditTest.Run(); skipSynthetic = true; break;   // editing text inside links only (seconds)
         case "--find-replace": DocxFindReplaceTest.Run(); skipSynthetic = true; break;   // find and replace only (seconds)
         case "--find-expression": DocxExpressionFindTest.Run(); skipSynthetic = true; break;   // the part of it for expressions

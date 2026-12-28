@@ -738,6 +738,7 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private DocxEditOutcome ReplaceRangeLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs, DocxRangePlaces places = default)
     {
+        WithControlEndsOfWholeLocked(ref blockIndex, offset, ref endBlock, endOffset);
         if (blockIndex == endBlock && IsTableLocked(blockIndex))
         {
             (TableRowsRead read, string edited) = RangeInTableReplacedLocked(live, blockIndex, offset, endOffset, lines, pastedParagraphs, places);
@@ -812,13 +813,18 @@ public sealed partial class DocxWindowedDocument
     internal bool HoldsCheckedDeleteForTest => _checkedDelete is not null;
 
     /// <summary>What <see cref="ReplaceRangeLocked"/> puts in the place of a range not inside one table, in order: blocks, and markup that lay between them. Throws what the edit is refused for, changes nothing.</summary>
-    private List<ReplacedPart> RangeReplacedLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs, DocxRangePlaces places = default)
+    private List<ReplacedPart> RangeReplacedLocked(DocxLiveBody live, int blockIndex, int offset, int endBlock, int endOffset, string[] lines, DocxPastedParagraph[]? pastedParagraphs, DocxRangePlaces places = default,
+        bool isPart = false, DocxTakenOutParagraphs? taken = null, StringBuilder? takenGaps = null)
     {
         if (endBlock < blockIndex) throw new ArgumentException("The range ends before it starts.", nameof(endBlock));
-        ThrowUnlessParagraphOrTable(endBlock);
+        if (!isPart)
+        {
+            if (!IsControlEdgeLocked(endBlock)) ThrowUnlessParagraphOrTable(endBlock);      // (one: a whole document's, WithControlEndsOfWholeLocked)
+            if (UnpairedControlEndsLocked(blockIndex, endBlock) is { Count: > 0 } ends) return RangeOverControlEndsLocked(live, blockIndex, offset, endBlock, endOffset, lines, pastedParagraphs, places, ends);
+        }
         bool fromStart = offset == DocxParagraphReplaceRange.DocumentEdge, toEnd = endOffset == DocxParagraphReplaceRange.DocumentEdge;
         if (fromStart) offset = 0;
-        if (toEnd) endOffset = IsTableLocked(endBlock) ? Math.Max(0, (int)TableRowsLocked(live, endBlock, isScanned: false).TextTotal - 1) : TextOfBlock(CurrentBlockXmlLocked(endBlock)).Length;
+        if (toEnd) endOffset = int.MaxValue;      // (a table: covered whole; the last paragraph's text: below)
         // Tables in the range (Word): one the range covers whole goes with the text around it; one the range starts or ends in keeps
         // its cells, the covered text in them deleted - the new text then goes into the first of those cells.
         ReplacedPart? startTable = null, endTable = null;
@@ -840,14 +846,15 @@ public sealed partial class DocxWindowedDocument
                 lastBlock--;
             }
         }
+        if (firstBlock > lastBlock && blockIndex == endBlock && (startTable ?? endTable) is { } alone) return [alone];      // a part of a range (one that is in a table alone is made there)
         // the range's first and last paragraph are edited; of the blocks between them only what stays is looked for
         int firstParagraph = firstBlock, lastParagraph = lastBlock;
         while (firstParagraph <= lastBlock && _blocks.BlockKindOf(firstParagraph) != WordDocumentBlockKind.Paragraph) firstParagraph++;
         while (lastParagraph > firstParagraph && _blocks.BlockKindOf(lastParagraph) != WordDocumentBlockKind.Paragraph) lastParagraph--;
         var paragraphs = new List<string>(2);
         var paragraphBlocks = new List<int>(2);
-        var gaps = new StringBuilder();
-        var between = new DocxTakenOutParagraphs();
+        var gaps = takenGaps ?? new StringBuilder();
+        var between = taken ?? new DocxTakenOutParagraphs();
         for (int block = firstBlock; block < firstParagraph; block++) TakeOutBlockLocked(live, block, between, gaps);
         if (firstParagraph <= lastBlock)
         {
@@ -866,7 +873,7 @@ public sealed partial class DocxWindowedDocument
         if (paragraphs.Count == 0) { paragraphs.Add("<w:p><w:r></w:r></w:p>"); paragraphBlocks.Add(blockIndex); }
         bool runsIn = IsTableLocked(blockIndex), runsOut = IsTableLocked(endBlock);
         if (runsIn) offset = 0;
-        if (runsOut) endOffset = DocxParagraphEditor.Text(paragraphs[paragraphs.Count - 1]).Length;
+        if (runsOut || toEnd) endOffset = DocxParagraphEditor.Text(paragraphs[paragraphs.Count - 1]).Length;
         List<string> replacedParagraphs;
         string gapsLeft = gaps.ToString();
         try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, between.WhatStays(), ref gapsLeft, offset, endOffset, lines, runsIn || fromStart, runsOut || toEnd, pastedParagraphs is null ? WithNextStyleLocked : null, places); }
@@ -895,6 +902,7 @@ public sealed partial class DocxWindowedDocument
         WordDocumentBlockKind kind = _blocks.BlockKindOf(block);
         string xml = LiveBlockLocked(live, block);
         if (kind == WordDocumentBlockKind.Paragraph) { between.Add(xml); return; }
+        if (kind.IsControlEdge()) return;      // (both of its ends go: UnpairedControlEndsLocked)
         // a table goes: the marks in it that have their other end outside stay
         if (kind == WordDocumentBlockKind.Table) { between.AddMarks(DocxRangeContent.MarksIn(xml, withComments: false)); return; }
         if (kind != WordDocumentBlockKind.Other || DocxEditXmlTags.Read(xml).Any(tag => tag.LocalName is "p" or "t" or "tbl" or "drawing" or "pict" or "object"))
@@ -963,6 +971,7 @@ public sealed partial class DocxWindowedDocument
                 ThrowIfJournalWaiting();
                 ThrowUnlessParagraphOrTable(blockIndex);
                 DocxLiveBody live = LiveForEditLocked();
+                WithControlEndsOfWholeLocked(ref blockIndex, offset, ref endBlock, endOffset);
                 if (blockIndex == endBlock && IsTableLocked(blockIndex))
                 {
                     RangeInTableReplacedLocked(live, blockIndex, offset, endOffset, [""], null, places);
@@ -1224,25 +1233,7 @@ public sealed partial class DocxWindowedDocument
                 // unspnd.cxx SwUndoSplitNode::UndoImpl: where the paragraphs meet; RedoImpl: the new paragraph's start
                 return new DocxEditOutcome(true) { Carets = new(new(blockIndex, DocxParagraphEditor.Text(first, keepsCodes: true).Length), new(blockIndex + 1, 0)) };
             case DocxParagraphJoinNext:
-                // The next paragraph, past body-level markup between the two (a bookmark or comment range end, a proofing mark:
-                // blocks of their own, kind Other), which is kept, after the joined paragraph.
-                int next = blockIndex + 1;
-                while (next < _blocks.BlockCount && _blocks.BlockKindOf(next) == WordDocumentBlockKind.Other)
-                {
-                    // only empty markup is passed over: a block of its own with content (a content control's paragraphs) stays between
-                    if (DocxEditXmlTags.Read(CurrentBlockXmlLocked(next)).Any(tag => tag.LocalName is "p" or "t" or "tbl" or "drawing" or "pict" or "object"))
-                        throw new DocxEditRefusedException("Content lies between the two paragraphs: they are not joined.");
-                    next++;
-                }
-                ThrowUnlessParagraph(next);
-                string before = CurrentBlockXmlLocked(blockIndex);
-                int joinedAt = DocxParagraphEditor.Text(before, keepsCodes: true).Length;
-                string joined = DocxParagraphEditor.Join(before, CurrentBlockXmlLocked(next));
-                long gapStart = _blocks.BlockEndOffset(blockIndex), gapEnd = _blocks.BlockStartOffset(next);
-                string gap = live.ReadString(gapStart, gapEnd - gapStart);
-                SpliceBlocksLocked(live, blockIndex, next, joined + (string.IsNullOrWhiteSpace(gap) ? "" : gap));
-                // the paragraph end taken out comes back: the caret past it, at the next one's start (SwUndRng::SetPaM: the range's end)
-                return new DocxEditOutcome(true) { Carets = new(new(next, 0, 0), new(blockIndex, joinedAt, DocxRangeContent.PlaceCount(before, joinedAt))) };
+                return JoinNextLocked(live, blockIndex);
             case DocxParagraphReplaceRangeFormatted formatted:
             {
                 // the journal gets each style it brings with the id it was given here, so a replay gives it the same

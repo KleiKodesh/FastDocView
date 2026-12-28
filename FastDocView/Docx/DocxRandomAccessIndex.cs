@@ -172,6 +172,16 @@ public sealed class DocxRandomAccessIndex
         return this;
     }
 
+    /// <summary>The ends of content controls among the blocks <paramref name="first"/>..<paramref name="last"/>, in order: O(log n) and one step each.</summary>
+    internal IEnumerable<(int Block, bool IsStart)> ControlEdgesIn(int first, int last)
+    {
+        if (_records is not null) return FreshRecords!.ControlEdgesFrom(FreshRecords!.ControlEdgesBeforeBlock(first)).TakeWhile(edge => edge.Block <= last);
+        (int Block, bool IsStart)[] edges = ControlEdges;
+        int low = 0;
+        for (int high = edges.Length; low < high;) { int middle = (low + high) / 2; if (edges[middle].Block < first) low = middle + 1; else high = middle; }
+        return edges.Skip(low).TakeWhile(edge => edge.Block <= last);
+    }
+
     /// <summary>Whether a content control begins (true) or ends (false) with the block; null: it is another block.</summary>
     public bool? ControlEdgeAt(int blockIndex)
     {

@@ -128,9 +128,9 @@ public static class DocxCellListsTest
         [
             ("a table alone", P("p") + grid + P("q"), 1, ListFrom(1, Decimal), "p 1.a 2.b 3. 4.c 5.d q"),
             ("one cell", P("p") + grid + P("q"), 1, ListFrom(1, Decimal, 2, 2), "p a 1.b c d q"),
-            ("from the body over a table and a control", P("p") + grid + Control(P("k") + P("l")) + P("q"), 0, ListFrom(3, Decimal), "1.p 2.a 3.b 4. 5.c 6.d 7.k 8.l 9.q"),
-            ("a control alone, its second paragraph", P("p") + Control(P("k") + P("l")) + P("q"), 1, ListFrom(1, Decimal, 2, 3), "p k 1.l q"),
-            ("a table in a control", Control(P("k") + grid) + P("q"), 0, ListFrom(0, Decimal), "1.k 2.a 3.b 4. 5.c 6.d q"),
+            ("from the body over a table and a control", P("p") + grid + Control(P("k") + P("l")) + P("q"), 0, ListFrom(6, Decimal), "1.p 2.a 3.b 4. 5.c 6.d 7.k 8.l 9.q"),
+            ("a control alone, its second paragraph", P("p") + Control(P("k") + P("l")) + P("q"), 3, ListFrom(3, Decimal), "p k 1.l q"),
+            ("a table in a control", Control(P("k") + grid) + P("q"), 1, ListFrom(2, Decimal), "1.k 2.a 3.b 4. 5.c 6.d q"),
             ("goes on with the item in the cell before", Table(Row(Cell(L("a")), Cell(P("b")))) + P("q"), 0, ListFrom(0, Decimal, 2, 2), "1.a 2.b q"),
             ("goes on with a table's item over empty paragraphs", Table(Row(Cell(P("a")), Cell(L("b")))) + P("") + "<w:p/>" + P("q"), 3, ListFrom(3, Decimal), "a 1.b 2.q"),
             ("goes on over an anchored picture's paragraph, a page break and an empty cell", L("p") + "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>" + Table(Row(Cell(P("")), Cell(P("b")))) + P("q"), 2, ListFrom(2, Decimal, 1, 1), "1.p 2.b q"),
@@ -143,7 +143,7 @@ public static class DocxCellListsTest
             ("a row put in", L("p") + Table(Row(Cell(L("a")), Cell(L("b")))) + L("q"), 1, new DocxTableEdit(0, 0, DocxTableCommand.InsertRowBelow), "1.p 2.a 3.b 4. 5. 6.q"),
             ("a row deleted", L("p") + Table(Row(Cell(L("a")), Cell(L("b"))), Row(Cell(P("c")), Cell(L("d")))) + L("q"), 1, new DocxTableEdit(0, 0, DocxTableCommand.DeleteRows), "1.p c 2.d 3.q"),
             ("the text of an item that ends a section in a control replaced by none", L("p") + Control(P("keep") + $"<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr><w:sectPr/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>") + L("q"), 0,
-                new DocxParagraphReplacePlain(0, 2, 1, new DocxPlainFind("x", false, false), new DocxReplaceText("", false, false)), "1.p keep 2.q"),
+                new DocxParagraphReplacePlain(0, 3, 1, new DocxPlainFind("x", false, false), new DocxReplaceText("", false, false)), "1.p keep 2.q"),
             ("Enter in a cell", L("p") + Table(Row(Cell(L("ab")), Cell(L("c"))), Row(Cell(P("d")), Cell(L("e")))) + L("q"), 1, new DocxParagraphReplaceRange(1, 1, 1, ["", ""]), "1.p 2.a 3.b 4.c d 5.e 6.q"),
         ];
         var wrong = new List<string>();
@@ -187,7 +187,7 @@ public static class DocxCellListsTest
             int block = random.Next(document.BlockCount), end = random.Next(3) == 0 ? Math.Min(document.BlockCount - 1, block + random.Next(4)) : block;
             string xml = document.BlockXml(block).TrimStart();
             if (xml.StartsWith("<w:sectPr", StringComparison.Ordinal)) continue;
-            int length = xml.StartsWith("<w:p", StringComparison.Ordinal) ? DocxParagraphEditor.Text(xml, keepsCodes: true).Length : DocxTableText.Read(xml, keepsCodes: true).Text.Length, from = random.Next(length + 1), to = end == block ? from + random.Next(length - from + 1) : random.Next(4) == 0 ? int.MaxValue : 0;
+            int length = xml.StartsWith("<w:sdt", StringComparison.Ordinal) || xml.StartsWith("</w:sdt", StringComparison.Ordinal) ? 0 : xml.StartsWith("<w:p", StringComparison.Ordinal) ? DocxParagraphEditor.Text(xml, keepsCodes: true).Length : DocxTableText.Read(xml, keepsCodes: true).Text.Length, from = random.Next(length + 1), to = end == block ? from + random.Next(length - from + 1) : random.Next(4) == 0 ? int.MaxValue : 0;
             string what = "";
             IReadOnlyList<DocxBlocksChange> told;
             try
@@ -439,14 +439,14 @@ public static class DocxCellListsTest
     }
 
     /// <summary>
-    /// Random edits of the paragraphs beside three content controls longer than a span, which a scan passes over once it read them (<see cref="DocxKnownTables"/>), and of what is in them (Replace All), with undo and redo:
+    /// Random edits of the paragraphs beside three tables, each in a content control, longer than a span, which a scan passes over once it read them (<see cref="DocxKnownTables"/>), and of what is in them (Replace All), with undo and redo:
     /// every number is a fresh scan's after each.
     /// </summary>
     private static void RunBesideControls(int seed, int steps)
     {
         const string num = "<w:num w:numId=\"3\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"7\"/></w:lvlOverride></w:num>";
         var random = new Random(seed);
-        string Many(string name) => Control(string.Concat(Enumerable.Range(0, 2000).Select(i => i % 500 == 250 ? P($"{name} plain word{i}") : L($"{name} item word{i} {new string('x', 20)}", i % 7 == 3 ? 1 : 0, i > 1000 && i % 450 == 0 ? 3 : i % 11 == 5 ? 2 : 1))));
+        string Many(string name) => Control(Table(Row(Cell(string.Concat(Enumerable.Range(0, 2000).Select(i => i % 500 == 250 ? P($"{name} plain word{i}") : L($"{name} item word{i} {new string('x', 20)}", i % 7 == 3 ? 1 : 0, i > 1000 && i % 450 == 0 ? 3 : i % 11 == 5 ? 2 : 1)))))));
         string body = P("first") + L("a") + L("b", 1) + Many("one") + L("c", 0, 3) + P("between") + L("d") + Many("two") + L("e") + Many("three") + L("f", 0, 2);
         using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"cell-lists-beside-controls-{seed}.docx", Styles, body, List + num), InMemory);
         document.ScanAhead(int.MaxValue);
@@ -481,7 +481,7 @@ public static class DocxCellListsTest
             if (document.KnownTablesForTest.Count > 0) known++;
         }
         TestReport.Check(problem.Length == 0 && known > steps / 2 && inside > 5 && undos > 0,
-                         $"{steps} random edits beside and in three big content controls (seed {seed}; {known} times one was known, {inside} places changed in them with the index kept, {undos} undos): the numbers are a fresh scan's {problem}");
+                         $"{steps} random edits beside and in three big tables in content controls (seed {seed}; {known} times one was known, {inside} places changed in them with the index kept, {undos} undos): the numbers are a fresh scan's {problem}");
     }
 
     /// <summary>What an edit of items in a table's row costs, in a small and in a big table, at its start and at its end: the rows read, and the bytes scanned for the numbers after them and for those shown, do not grow.</summary>

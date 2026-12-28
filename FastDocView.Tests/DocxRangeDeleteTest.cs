@@ -123,7 +123,7 @@ public static class DocxRangeDeleteTest
                 if (now != whole) document.Undo();
                 if (All() != whole) made.Add($"{name} at {block}: not undone");
             }
-            for (int block = 0; block < 4; block++)
+            foreach (int block in new[] { 0, 2, 3, 5, 6 })      // (1 and 4: the ends of the control round 2 and 3)
                 for (int at = 0; at <= 16; at++)
                 {
                     Do(block, $"typed {at}", new DocxParagraphReplaceText(at, 0, "X"));
@@ -135,8 +135,9 @@ public static class DocxRangeDeleteTest
                         Do(block, $"typed over {at}-{to}", new DocxParagraphReplaceRange(at, block, to, ["X"]));
                         Do(block, $"bold {at}-{to}", new DocxParagraphFormatRange(at, block, to, new DocxRunFormat { Bold = false }));
                     }
-                    if (block < 3) Do(block, $"deleted from {at} to the last", new DocxParagraphReplaceRange(at, 3, 1, [""]));
-                    if (block == 2) foreach (DocxTableCommand command in new[] { DocxTableCommand.DeleteTable, DocxTableCommand.DeleteRows, DocxTableCommand.DeleteColumns, DocxTableCommand.InsertRowsAbove }) Do(block, $"{command} {at}", new DocxTableEdit(at, at, command));
+                    if (block < 6) Do(block, $"deleted from {at} to the last", new DocxParagraphReplaceRange(at, 6, 1, [""]));
+                    if (block < 6) Do(block, $"joined {at}", new DocxParagraphJoinNext());
+                    if (block == 5) foreach (DocxTableCommand command in new[] { DocxTableCommand.DeleteTable, DocxTableCommand.DeleteRows, DocxTableCommand.DeleteColumns, DocxTableCommand.InsertRowsAbove }) Do(block, $"{command} {at}", new DocxTableEdit(at, at, command));
                 }
             return made;
         }
@@ -148,8 +149,7 @@ public static class DocxRangeDeleteTest
             var wrong = Enumerable.Range(0, open.Count).Where(i => locked[i] != open[i]).ToList();
             TestReport.Check(wrong.Count == 0 && changes > 300, $"{kind}: {open.Count} edits, {changes} made, as without the lock ({wrong.Count} are not)" + string.Concat(wrong.Take(3).Select(i => $"\n      {locked[i]}\n      {open[i]}")));
         }
-        // (block 1, a control of paragraphs in the body, takes no edit inside it yet, whatever its lock: NOTES.md)
-        TestReport.Check(new[] { 0, 2, 3 }.All(block => open.Exists(one => one.StartsWith("typed over", StringComparison.Ordinal) && one.Contains($" at {block}: made", StringComparison.Ordinal))), "typed over text in the paragraph, the table and after it");
+        TestReport.Check(new[] { 0, 2, 3, 5, 6 }.All(block => open.Exists(one => one.StartsWith("typed over", StringComparison.Ordinal) && one.Contains($" at {block}: made", StringComparison.Ordinal))), "typed over text in the paragraph, the table and after it");
         TestReport.Check(!open.Exists(one => one.EndsWith("not undone", StringComparison.Ordinal)), "each undone");
     }
 
