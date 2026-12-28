@@ -16,7 +16,7 @@ const channel = process.env.PAGED_VIEW_BROWSER ?? 'msedge'
 const browser = await chromium.launch(channel.includes('/') ? { executablePath: channel, args: ['--no-sandbox'] } : { channel })
 let failures = 0
 
-// a step: [what, stories' texts ([word, lines] by id), each section's six story ids and flags, the stories told (null: any), pages laid out again].
+// a step: [what, stories' texts ([word, lines] by id), each section's six story ids and flags, the stories told (null: those whose text differs, with the sections read again), pages laid out again].
 // ids: [header, first header, even header, footer, first footer, even footer]
 const NONE = [0, 0, 0, 0, 0, 0], ONE = { 1: ['one', 1] }
 const CASES = {
@@ -103,11 +103,14 @@ async function check({ name, one, where, scrolled }) {
     await wait(400)
     for (const [what, newTexts, newGiven, stories, isLaidOut] of one.steps) {
       const passes = view.layout.passes, kept = [...document.querySelectorAll('.paged-page')], was = pagesOf(view)
+      const before = texts, wasShown = new Set(given.flatMap(({ ids }) => ids))
       texts = newTexts
       reads = 0
       if (newGiven) given = newGiven
-      await view.headersChanged(stories, stories ? null : async () => { own.sections = sectionsOf(given) })
-      if (stories && reads !== stories.length) problems.push(`${what}: ${reads} headers read, ${stories.length} changed`)
+      const changed = stories ?? [...new Set([...Object.keys(before), ...Object.keys(texts)])].filter(id => String(before[id]) !== String(texts[id])).map(Number), shown = new Set(given.flatMap(({ ids }) => ids).filter(id => id > 0))
+      await view.headersChanged(changed, stories ? null : async () => { own.sections = sectionsOf(given) })
+      const expectedReads = stories ? stories.length : [...shown].filter(id => changed.includes(id) || !wasShown.has(id)).length
+      if (reads !== expectedReads) problems.push(`${what}: ${reads} headers read, not ${expectedReads}`)
       await settled(view)
       laid.push(view.layout.passes - passes)
       if (!isLaidOut && laid.at(-1) !== 0) problems.push(`${what}: ${laid.at(-1)} passes, though no body changed`)

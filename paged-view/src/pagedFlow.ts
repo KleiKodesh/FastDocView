@@ -1,5 +1,5 @@
 import type { PagedSection } from './pagedDocumentSource'
-import { FLOATS, markObjectsTooLow, MEDIA, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAILING } from './pagedFloats'
+import { FLOATS, markObjectsTooLow, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAILING } from './pagedFloats'
 import { sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 
 /**
@@ -138,7 +138,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block :is(.word-shape, .text-box):not(.text-box-splits, .paged-object-too-low) { break-inside: avoid; }
 /* nor in columns (the same function: no split in multi-column sections) */
 .paged-columns .text-box:not(.paged-object-too-low) { break-inside: avoid; }
-.paged-block tr.paged-row-shown-before { display: none; }
+.paged-block tr.paged-row-shown-before, .paged-block tr.paged-row-left-out { display: none; }
 /* the rows above the one a page begins with (openAboveRow): off the paper, their room and the columns' widths kept; collapsed borders are the table's drawing and stay where they were */
 .paged-block tr.paged-row-above { position: relative; top: -99999px; }
 .paged-block tr.paged-row-above > :is(td, th) { border-top-color: transparent !important; border-left-color: transparent !important; border-right-color: transparent !important; }
@@ -492,9 +492,10 @@ export interface DrawnBlock {
   leaves: { breakWaits: boolean; afterPt: number | null; endsWithBreak: boolean; isBreakOnly: boolean; breaksAfter: boolean }
 }
 
-/** A page that begins inside `block` (its text: `html`) draws it whole, pulled up, whatever the page's height: a table of text, with no header rows, breaks, objects or spaces that go by it (buildFlow). */
+/** A page that begins inside `block` (its text: `html`) draws it whole, pulled up, whatever the page's height: a table with no header rows, breaks, shapes, floating objects or
+ * spaces that go by it (buildFlow). A picture in a cell's text is part of its row. */
 export const isPulledOnly = (block: HTMLElement, html: string): boolean => !html.includes('--paged-body-height') && block.className === 'paged-block word-document' && block.firstElementChild?.tagName === 'TABLE' && !block.firstElementChild.hasAttribute('data-page-break-before')
-  && !block.querySelector(`[data-header-row], .page-break, .column-break, .word-shape, .text-box, ${FLOATS}, ${OUT_OF_FLOW}, ${MEDIA.split(', ').filter(tag => tag !== 'table').join()}`)
+  && !block.querySelector(`[data-header-row], .page-break, .column-break, .word-shape, .text-box, ${FLOATS}, ${OUT_OF_FLOW}`)
 
 /** How much of the space after of the paragraph before it a paragraph takes back (contextual spacing), pt: buildFlow. */
 function spaceTakenBack(html: string | undefined, pagePoints: number): number {

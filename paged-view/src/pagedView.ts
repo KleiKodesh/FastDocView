@@ -816,7 +816,7 @@ export class PagedView {
   }
 
   /**
-   * Headers and footers changed: `stories`, those whose text did (typing in one), or null for any, their text or which one a section shows (a command, an undo); `refresh` then reads the sections
+   * Headers and footers changed: `stories`, those whose text did, or null: any may have. `refresh`: which ones the sections show may be others too (a command, an undo); it reads the sections
    * again. The pages shown draw theirs again and keep their text. Only where one of another height leaves another body are pages laid out again: those shown first, the rest by the layout as it goes on
    * from the first of them (rebuildStrip). LibreOffice: a header frame gives the page's body its new height only when its own changed (hffrm.cxx SwHeadFootFrame::FormatSize -> GrowFrame /
    * ShrinkFrame), and the visible pages are formatted first (layact.cxx SwLayAction::InternalAction).
@@ -825,7 +825,7 @@ export class PagedView {
     if (this.isDisposed) return null
     const { headers } = this.layout
     await refresh?.()
-    const take = await headers.readAgain(stories, this.layout.laidOutSections())
+    const take = await headers.readAgain(stories, this.layout.laidOutSections(), refresh !== null)
     if (this.isDisposed) return null
     take()
     this.rebuildStrip()

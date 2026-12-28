@@ -2,6 +2,7 @@ import type { PagedSection } from './pagedDocumentSource'
 import type { BlockHeight } from './pagedKeptHeights'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
+import { PagedTableRows } from './pagedTableRows'
 import { fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
 import { BREAKING, buildFlow, cutsRowsAnywhere, endPagesInColumns, blockStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, isPulledOnly, placeOffset, spanningCells, type DrawnBlock, type FlowItem, type PageStart } from './pagedFlow'
 
@@ -190,6 +191,10 @@ export class PagedMeasurer {
   /** The first block of the box, when the next page may begin inside it and find it standing (measure `pages`). */
   private standing: DrawnBlock | null = null
 
+  /** The rows of the standing table laid out for a page; null: not made yet, or (`isWholeTable`) it is laid out whole every time. */
+  private tableRows: PagedTableRows | null = null
+  private isWholeTable = false
+
   /** The probe emptied: what it held is laid out no more. */
   private clearProbe(): void { this.probed = null; this.probe.textContent = '' }
 
@@ -218,6 +223,12 @@ export class PagedMeasurer {
       // nothing in it goes by the page's height: with a value of its own the browser does not style it again for another height
       this.standing.element.style.setProperty('--paged-body-height', NOTE_SPACE_LIMIT)
     }
+    if (!isStanding || this.standing !== standing) { this.tableRows = null; this.isWholeTable = false }
+    else if (!this.isWholeTable) {
+      if (!this.tableRows && this.probed?.block === standing.element) this.tableRows = PagedTableRows.of(standing.element, this.probed.clone, element => this.rectOf(element))
+      if (this.tableRows && !this.tableRows.show(start.y0, (pages + 2) * bodyHeight, element => this.rectOf(element))) { this.tableRows = null; this.isWholeTable = true }
+    }
+    const { tableRows } = this
     endPagesInColumns(box)
 
     const boxLeft = this.columnsLeft(box)
@@ -242,6 +253,7 @@ export class PagedMeasurer {
         if (c > last) last = c
         height += rect.height
       }
+      if (tableRows?.block === block) height += tableRows.leftOutAbove + tableRows.leftOutBelow
       return { first, last, height }
     })
     if (learn) this.learnHeights(geometry, sections, start, flow, spans, learn)
@@ -762,12 +774,12 @@ export class PagedMeasurer {
     // before it), and those of the rows before
     const row = cutRow, textAbove = row && (isFirstLater ? first : Math.max(texts.filter(run => row.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0, ...ranges.map(([, to]) => to)))
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
-    const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header, .paged-column-passed, .paged-line-moves'))
+    const leaves = [...block.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('col, .paged-repeated-header, .paged-column-passed, .paged-line-moves'))
     for (let leaf = 0; leaf < leaves.length; leaf++) {
       const rect = this.rectOf(leaves[leaf]!)
       if (rect.height === 0 || !inColumn(rect)) continue
       const y0 = this.probeTop(block, index, sections, geometry, probe => {
-        const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('.paged-repeated-header, .paged-column-passed, .paged-line-moves'))
+        const probeLeaves = [...probe.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('col, .paged-repeated-header, .paged-column-passed, .paged-line-moves'))
         return (probeLeaves[leaf] ? this.rectOf(probeLeaves[leaf]!) : null)
       }, rect.top - boxTop)
       const above = textAbove ?? texts.filter(run => leaves[leaf]!.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0
@@ -791,7 +803,7 @@ export class PagedMeasurer {
       }, -shown)
       if (y0 !== null) return withTableCut({ block: index, offset: placeOffset(textAbove ?? total, y0), y0 })
     }
-    let y0 = 0
+    let y0 = this.tableRows?.block === block ? this.tableRows.leftOutAbove : 0
     const rest: DOMRect[] = []
     for (const rect of this.rectsOf(block)) if (!inColumn(rect)) y0 += rect.height; else if (rect.height > 0) rest.push(rect)
     // the empty line after a paragraph's last break: Chromium stretches the piece above it to the page's foot, past its last line, so the line's place is the whole paragraph's height less it
@@ -915,6 +927,7 @@ export class PagedMeasurer {
     const sectionIndex = sectionIndexAt(sections, index)
     this.probe.style.width = `${innerWidth(sections[sectionIndex]!, geometry.bodyWidth, sectionIndex === sections.length - 1)}px`
     const clone = block.cloneNode(true) as HTMLElement
+    if (this.tableRows?.block === block) this.tableRows.makeWhole(clone)
     clone.style.marginTop = ''
     // a block that repeats header rows over a cut row: probed as the plain block (its own content, unshifted)
     const rest = clone.querySelector(':scope > .paged-cut-rest')

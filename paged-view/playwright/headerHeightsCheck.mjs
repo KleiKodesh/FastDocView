@@ -118,8 +118,8 @@ async function check({ name, one, where, scrolled }) {
   await Promise.race([page.close(), new Promise(resolve => setTimeout(resolve, 2000))])
 }
 // a long table that stays in the measuring box from page to page: its pages are those of a box filled anew for each, and of passes that look for every page of it
-if (only.test('a table')) {
-  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } })
+if (only.test('a table')) await Promise.all([1, 1.25].map(async scale => {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: scale })
   await page.route('**/empty.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><link rel="icon" href="data:,"><div id="pages" style="height:700px;overflow:auto;position:relative"></div>' }))
   await page.goto(`${base}empty.html`)
   const told = await page.evaluate(async source => {
@@ -127,7 +127,7 @@ if (only.test('a table')) {
     const pagesOf = async (rows, how) => {
       host.replaceChildren()
       const line = (_, i) => `<p>line ${i}</p>`, blocks = [...Array.from({ length: 20 }, line), `<table style="width:100%;border-collapse:collapse">${Array.from({ length: 300 }, rows).join('')}</table>`, ...Array.from({ length: 60 }, line)]
-      let view = null, stood = 0
+      let view = null, stood = 0, leftOut = 0, givenUp = false
       view = new PagedView(host, {
         sections: [{ ...DEFAULT_SECTION, hasEvenAndOddHeaders: true, headers: { headerDefault: 1, headerFirst: 0, headerEven: 9, footerDefault: 0, footerFirst: 0, footerEven: 0 } }],
         knownBlockCount: () => blocks.length, isIndexComplete: () => true, scan: async () => blocks.length, stylesheet: 'p { margin: 0; } p, td { font: 16px/20px Arial; padding: 0; }', isRightToLeft: false,
@@ -135,34 +135,45 @@ if (only.test('a table')) {
       }, { viewport: createDemoViewport(host, () => view), quietMs: 0 })
       const { measurer } = view, { measure } = measurer
       measurer.measure = function (...given) {
-        if (how !== 'standing') this.standing = null
+        if (how === 'probe emptied') this.clearProbe()
+        else if (how !== 'standing') this.standing = null
         else if (this.standing?.index === given[2].block && given[8]) stood++
-        return measure.apply(this, how === 'every page' ? given.slice(0, 8) : given)
+        const pass = measure.apply(this, how === 'every page' ? given.slice(0, 8) : given)
+        if (this.box.querySelector('.paged-row-left-out')) leftOut++
+        givenUp ||= this.isWholeTable
+        return pass
       }
       do await new Promise(resolve => setTimeout(resolve, 20)); while (!view.state().isComplete)
       const pages = view.layout.regions.flatMap(({ run }) => Array.from({ length: run.pages.length }, (_, i) => `${run.pages.blockAt(i)}.${run.pages.offsetAt(i)} ${Math.round(run.pages.startAt(i).y0 * 100) / 100} ${run.pages.geometryAt(i).key}`))
       view.dispose()
-      return { pages, stood }
+      return { pages, stood, leftOut, givenUp }
     }
     const words = count => 'some words '.repeat(count)
+    const picture = height => `<img width="60" height="${height}" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=">`
     const TABLES = {
       'rows of a line': (_, i) => `<tr><td>row ${i}</td><td>${words(2)}</td></tr>`,
       'rows the pages cut': (_, i) => `<tr><td style="border:1px solid">row ${i}</td><td style="border:1px solid;padding:3px">${words(1 + i * 13 % 50)}</td></tr>`,
       'cells over several rows': (_, i) => `<tr>${i % 5 === 0 ? `<td rowspan="5">${words(9)}</td>` : ''}<td>${words(1 + i * 7 % 20)}</td></tr>`,
+      'a picture in every row': (_, i) => `<tr><td>${picture(30 + i * 7 % 40)}</td><td>${words(1 + i * 7 % 20)}</td></tr>`,
+      'pictures higher than the text beside, and between it': (_, i) => `<tr><td style="border:1px solid">${words(i % 9)}${picture(60 + i * 31 % 240)}${words(i % 4)}</td><td>${i % 3 ? words(1 + i * 13 % 50) : ''}</td></tr>`,
+      'pictures alone': (_, i) => `<tr><td>${picture(40 + i * 17 % 90)}</td><td>${i % 2 ? picture(50) : ''}</td></tr>`,
+      'joined columns, one wide cell far down': (_, i) => i % 7 === 3 ? `<tr><td colspan="2">${words(1 + i % 11)}</td><td>${i === 199 ? 'averylongwordthatmakesthiscolumnwide' : i}</td></tr>` : i % 7 === 5 ? `<tr><td>${i}</td><td colspan="2">${words(1 + i % 13)}</td></tr>` : `<tr><td>row ${i}</td><td>${words(1 + i * 7 % 20)}</td><td>${i}</td></tr>`,
+      'thick borders, padding, rows of a height': (_, i) => `<tr style="height:${20 + i * 11 % 50}px"><td style="border:${1 + i % 4}px solid;padding:${i % 5}px">row ${i}</td><td style="border-bottom:3px double">${words(1 + i * 7 % 30)}</td></tr>`,
+      'cells over rows and columns': (_, i) => `<tr>${i % 6 === 0 ? `<td rowspan="4" colspan="2">${words(20)}</td>` : i % 6 > 3 ? '<td>a</td><td>b</td>' : ''}<td>${words(1 + i * 7 % 20)}</td></tr>`,
       'header rows': (_, i) => `<tr${i === 0 ? ' data-header-row' : ''}><td>row ${i}</td><td>${words(1 + i * 7 % 20)}</td></tr>`,
     }
     for (const [name, rows] of Object.entries(TABLES)) {
       const standing = await pagesOf(rows, 'standing')
-      for (const how of ['filled anew', 'every page']) {
+      for (const how of ['filled anew', 'every page', 'probe emptied']) {
         const { pages } = await pagesOf(rows, how), wrong = pages.findIndex((start, i) => standing.pages[i] !== start)
-        const isRight = wrong < 0 && pages.length === standing.pages.length && (standing.stood > 0) === (name !== 'header rows')
-        told.push(`${isRight ? 'PASS' : 'FAIL'} a table, ${name}: ${standing.pages.length} pages, ${standing.stood} with the table left standing, as ${how}${wrong < 0 ? '' : ` - not page ${wrong + 1}: ${standing.pages[wrong]}, ${pages[wrong]}`}`)
+        const isRight = wrong < 0 && pages.length === standing.pages.length && (standing.stood > 0) === (name !== 'header rows') && (standing.stood > 0 && standing.leftOut === standing.stood) === (name !== 'header rows') && !standing.givenUp
+        told.push(`${isRight ? 'PASS' : 'FAIL'} a table, ${name}: ${standing.pages.length} pages, ${standing.stood} with the table left standing, ${standing.leftOut} with rows left out${standing.givenUp ? ' (given up)' : ''}, as ${how}${wrong < 0 ? '' : ` - not page ${wrong + 1}: ${standing.pages[wrong]}, ${pages[wrong]}`}`)
       }
     }
     return told
   }, source)
   failures += told.filter(line => line.startsWith('FAIL')).length
-  console.log(told.join('\n'))
-}
+  console.log(told.map(line => `${line}, at ${scale}`).join('\n'))
+}))
 console.log(failures === 0 ? 'every check passed' : `${failures} failed`)
 process.exit(failures === 0 ? 0 : 1)

@@ -184,14 +184,19 @@ public static class DocxHeaderFooterEditTest
                 string opened = Shown(document);
                 document.ApplyParagraphEdit(3, new DocxParagraphReplaceText(0, 0, "x"));       // the body is held from here on
                 int rescans = DocxWindowedDocument.WholeRescansForTest;
-                bool changed = document.ApplyParagraphEdit(section * ((big ? 3000 : 40) + 1) + 5, command).Changed;
+                Dictionary<int, string> drawn = Drawn(document);
+                DocxEditOutcome outcome = document.ApplyParagraphEdit(section * ((big ? 3000 : 40) + 1) + 5, command);
+                bool changed = outcome.Changed;
+                CheckTold(document, drawn, outcome.Parts, "made");
+                drawn = Drawn(document);
                 string shown = Shown(document);
                 TestReport.Check(opened == before && shown == after && changed == changes, $"big {big}: {what}: {opened} -> {shown}{(changed ? "" : ", nothing changed")}");
                 if (!changed) { TestReport.Check(document.EditSteps(9).Undo.Length == 1, "no undo step"); return; }
                 TestReport.Check(document.LiveIndexMatchesFreshScan(out problem), $"the index as a fresh scan has it {problem}");
                 TestReport.Check(sections.Contains("none") || DocxWindowedDocument.WholeRescansForTest == rescans, "the body is not scanned again");
                 TestReport.Check(document.Undo(out DocxUndoneChange? undone) is not null && Shown(document) == before && document.EditSteps(9).Undo.Length == 1 && document.LiveIndexMatchesFreshScan(out problem), $"undone in one step {problem}");
-                bool hasSections = undone!.Blocks.Length > 0, isTold = sections.Contains("none") || !undone.Blocks.Any(change => change.IsWhole) && undone.Blocks.All(change => change.HasOtherHeaders) && (hasSections || undone.Parts.Contains("word/settings.xml"));
+                CheckTold(document, drawn, undone!.Parts, "undone");
+                bool hasSections = undone.Blocks.Length > 0, isTold = sections.Contains("none") || !undone.Blocks.Any(change => change.IsWhole) && undone.Blocks.All(change => change.HasOtherHeaders) && (hasSections || undone.Parts.Contains("word/settings.xml"));
                 TestReport.Check(sections.Contains("none") || undone.KeepsCaret, "its undo leaves the body's caret where it is");
                 TestReport.Check(isTold, "its undo tells the sections' ends and that the headers are others, never the whole document");
                 document.Redo();
@@ -203,6 +208,15 @@ public static class DocxHeaderFooterEditTest
                 document.SaveEdits();
             }
             using (DocxWindowedDocument document = sample.Open()) TestReport.Check(Shown(document) == after, $"saved and read back: {Shown(document)}");
+        }
+        // the headers the sections show, as they are drawn; a view reads again only those a step tells and those it had not
+        static Dictionary<int, string> Drawn(DocxWindowedDocument document) => document.SectionLayoutsForTest().Select(section => section.Headers)
+            .SelectMany(h => new[] { h.HeaderDefault, h.HeaderFirst, h.HeaderEven, h.FooterDefault, h.FooterFirst, h.FooterEven }).Where(id => id > 0).Distinct().ToDictionary(id => id, id => document.RenderHeaderFooter(id)?.Html ?? "");
+        static void CheckTold(DocxWindowedDocument document, Dictionary<int, string> before, string[] parts, string how)
+        {
+            int[]? told = document.HeaderFootersOf(parts).Stories;
+            int[] untold = Drawn(document).Where(one => before.TryGetValue(one.Key, out string? was) && was != one.Value && told?.Contains(one.Key) == false).Select(one => one.Key).ToArray();
+            TestReport.Check(untold.Length == 0, $"{how}: the headers whose text changed are told ({string.Join(',', told ?? [-1])}; parts {string.Join(' ', parts)}); not told: {string.Join(',', untold)}");
         }
         static DocxSwitchHeaderFooter On(DocxHeaderFooterSwitch what, bool whole = false) => new(what, true, whole);
         static DocxSwitchHeaderFooter Off(DocxHeaderFooterSwitch what, bool whole = false) => new(what, false, whole);
