@@ -185,7 +185,7 @@ internal sealed class DocxPieceRunBuilder
             {
                 // full, or the rest fits a fresh buffer whole: this one is closed
                 _full.Add(_current);
-                _current = new DocxAddedBuffer(capacity);
+                _current = DocxAddedBuffer.OfLargeRun(capacity);
                 room = capacity;
             }
             int length = Math.Min(room, bytes.Length - at);
@@ -196,7 +196,7 @@ internal sealed class DocxPieceRunBuilder
                 // VS Code createNewPieces keeps a high surrogate back for the next chunk (pieceTreeBase.ts); a fresh buffer
                 // always takes at least one whole character, so the loop moves on
                 _full.Add(_current);
-                _current = new DocxAddedBuffer(capacity);
+                _current = DocxAddedBuffer.OfLargeRun(capacity);
                 continue;
             }
             int end = at + length;

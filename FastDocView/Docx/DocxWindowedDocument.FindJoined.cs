@@ -451,14 +451,15 @@ public sealed partial class DocxWindowedDocument
         // after them is reached. While paragraphs are being made the batches after them are searched, and their own groups begun: the steps wait, of so many batches at most (and see ReplaceRun.MadeAheadBytes)
         const int HeldBatches = 16;
         int held = 0;
-        var steps = new Queue<(JoinedSlot Slot, int Index, (int Block, int LastBlock, ReplacedBlock Made, List<DocxTextChange> Here)? Group)>();
-        (int Block, int LastBlock, ReplacedBlock Made, List<DocxTextChange> Here)? pending = null;
+        // (a step's Here: its changes once others came to the block's own; null: those alone)
+        var steps = new Queue<(JoinedSlot Slot, int Index, (int Block, int LastBlock, ReplacedBlock Made, List<DocxTextChange>? Here)? Group)>();
+        (int Block, int LastBlock, ReplacedBlock Made, List<DocxTextChange>? Here)? pending = null;
         JoinedSlot? pendingSlot = null;
-        void Add(JoinedSlot slot, int index, (int Block, int LastBlock, ReplacedBlock Made, List<DocxTextChange> Here)? group)
+        void Add(JoinedSlot slot, int index, (int Block, int LastBlock, ReplacedBlock Made, List<DocxTextChange>? Here)? group)
         {
             steps.Enqueue((slot, index, group));
             Hold(slot);
-            if (group is { } own) { if (!own.Made.TakesOthers) run.Expect(own.Block, own.LastBlock, own.Here.ToArray(), BytesOf(slot, own.Block, own.LastBlock, search)); }
+            if (group is { } own) { if (!own.Made.TakesOthers) run.Expect(own.Block, own.LastBlock, own.Here?.ToArray() ?? own.Made.Here, BytesOf(slot, own.Block, own.LastBlock, search)); }
             else if (index < slot.Made.Length && slot.Made[index] is { Left: not null } left && left.Here[left.Here.Length - 1].EndBlock is var end && end > slot.Blocks![index].blockIndex)
                 run.Expect(slot.Blocks[index].blockIndex, slot.Blocks[index].blockIndex, left.Here, [left.Left]);
         }
@@ -507,12 +508,13 @@ public sealed partial class DocxWindowedDocument
                     if (pending is { } group)
                     {
                         if (made is not { } inside) continue;
-                        group.Here.AddRange(inside.Here);
-                        pending = group with { Made = group.Made with { TakesOthers = false }, LastBlock = Math.Max(group.LastBlock, LastChangedBlock(inside.Here[inside.Here.Length - 1])) };
+                        List<DocxTextChange> all = group.Here ?? [.. group.Made.Here];
+                        all.AddRange(inside.Here);
+                        pending = group with { Here = all, Made = group.Made with { TakesOthers = false }, LastBlock = Math.Max(group.LastBlock, LastChangedBlock(inside.Here[inside.Here.Length - 1])) };
                     }
                     else if (made is { } alone && alone.LastBlock > block)
                     {
-                        (pending, pendingSlot) = ((block, alone.LastBlock, alone, [.. alone.Here]), slot);
+                        (pending, pendingSlot) = ((block, alone.LastBlock, alone, null), slot);
                         Hold(slot);
                     }
                     else Add(slot, i, null);
@@ -524,7 +526,7 @@ public sealed partial class DocxWindowedDocument
                     (JoinedSlot slot, int i, var step) = steps.Peek();
                     if (!search.IsLast && held < HeldBatches && run.IsBeingMade(step?.Block ?? slot.Blocks![i].blockIndex)) break;
                     steps.Dequeue();
-                    if (step is { } group) run.Matched(group.Block, group.Made with { Here = group.Here.ToArray(), LastBlock = group.LastBlock }, slot.New, slot);
+                    if (step is { } group) run.Matched(group.Block, group.Here is null ? group.Made : group.Made with { Here = group.Here.ToArray(), LastBlock = group.LastBlock }, slot.New, slot);
                     else if (i < slot.Made.Length && slot.Made[i] is { } replaced) run.Matched(slot.Blocks![i].blockIndex, replaced, slot.New, slot);
                     else run.Unmatched(slot.Blocks![i].blockIndex, slot.Bytes.AsSpan(slot.Blocks[i].start, slot.Blocks[i].length));
                     Release(slot);

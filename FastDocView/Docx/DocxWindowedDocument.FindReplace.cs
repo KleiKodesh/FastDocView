@@ -77,6 +77,10 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>For tests: how many blocks a find asked the index about, their bytes not telling where they are.</summary>
     internal static int AskedOfIndexForTest;
+    /// <summary>For tests: tasks begun for groups of paragraphs replaced together.</summary>
+    internal static int MakingTasksForTest;
+    /// <summary>For tests: called with the first block of each such group as it is made, on its thread.</summary>
+    internal static Action<int>? MakingForTest;
 
     /// <summary>The raw bytes of the next blocks up to <paramref name="end"/> (one lock, one read), where each block is in them, and their kinds; 0: none left.</summary>
     /// <param name="bytes">The caller's buffer, written over when it is long enough: nobody may be reading the batch before in it.</param>
@@ -1235,6 +1239,8 @@ public sealed partial class DocxWindowedDocument
             public readonly List<(int Block, int From, int To)> InText = [];
             public List<string> Made = [];
             public Task? Making;
+            /// <summary>What <see cref="Make"/> ended in on another thread: told when their turn comes, whatever became of those made with them.</summary>
+            public System.Runtime.ExceptionServices.ExceptionDispatchInfo? Failed;
             /// <summary>The bytes of <see cref="Held"/> while they are being made.</summary>
             public long Size;
 
@@ -1242,6 +1248,7 @@ public sealed partial class DocxWindowedDocument
             {
                 // a match over the end of a paragraph that ends a section: left, as in Word, where that end is the break and no ^p finds it (asked 2026-12-27: Replace All of ^p, ^13)
                 var made = new List<DocxTextChange>(here.Length);
+                MakingForTest?.Invoke(Block);
                 if (HasControl) { Made = document.ReplaceOverBlocks(Held, here, Block, LeftOut, InText); return; }
                 foreach (DocxTextChange change in here)
                     if (Enumerable.Range(change.Block - Block, change.EndBlock - change.Block).Any(i => SectionBreakOf(Held[i]) is not null)) LeftOut.Add(change); else made.Add(change);
@@ -1254,7 +1261,9 @@ public sealed partial class DocxWindowedDocument
         /// <summary>The next changes over paragraphs' ends, in order; the first of them being made on other threads (<see cref="MadeAhead"/>).</summary>
         private readonly Queue<(int Block, int LastBlock, DocxTextChange[] Here, byte[]?[]? Read)> _expected = new();
         private readonly Queue<Paragraphs> _making = new();
-        private const int MadeAhead = 32;
+        private const int MadeAhead = 256;
+        /// <summary>Small groups are made several in a task, until they are this big together: a task each cost the thread that holds the document more than the making.</summary>
+        private const int BytesOfOneTask = 64 << 10;
         /// <summary>No more is begun while the paragraphs being made are this big together: a section of a book may be one group.</summary>
         private const long MadeAheadBytes = 32 << 20;
         private long _makingBytes;
@@ -1297,17 +1306,24 @@ public sealed partial class DocxWindowedDocument
             Paragraphs taken = _making.Dequeue();
             _makingBytes -= taken.Size;
             if (taken.HasControl) taken.Make();
-            else WaitFor(taken.Making!, Stop);
+            else
+            {
+                WaitFor(taken.Making!, Stop);
+                taken.Failed?.Throw();
+            }
             return taken;
         }
 
         /// <summary>Whether the paragraphs from this block on, told (<see cref="Expect"/>), are not made yet: what comes after them can be found meanwhile.</summary>
         public bool IsBeingMade(int block) => _making.Count > 0 && _making.Peek() is var next && next.Block == block && !next.Making!.IsCompleted;
 
-        /// <summary>The next ones told are read and their making begun, as many as <see cref="MadeAhead"/> and <see cref="MadeAheadBytes"/> let.</summary>
+        /// <summary>The next ones told are read and their making begun, as many as <see cref="MadeAhead"/> and <see cref="MadeAheadBytes"/> let, once half of those are taken.</summary>
         /// <param name="block">The one wanted now, its bytes read (-1: none is).</param>
         public void MakeAhead(int block = -1, byte[]? bytes = null)
         {
+            if (_making.Count > MadeAhead / 2 || _makingBytes > MadeAheadBytes / 2) return;
+            var together = new List<Paragraphs>();
+            long size = 0;
             while (_making.Count < MadeAhead && (_making.Count == 0 || _makingBytes < MadeAheadBytes) && _expected.Count > 0)
             {
                 (int first, int last, DocxTextChange[] changes, byte[]?[]? found) = _expected.Peek();
@@ -1315,10 +1331,28 @@ public sealed partial class DocxWindowedDocument
                 try { read = Read(first, last, changes, first == block ? bytes : null, found); }
                 catch (DocxEditRefusedException) when (first != block) { break; }      // told when its turn comes
                 _expected.Dequeue();
-                if (read.HasControl) read.Making = Task.CompletedTask;      // when its turn comes (Take)
-                else LeaveBehind(read.Making = DocxSearchThreads.Run(read.Make));
                 _making.Enqueue(read);
                 _makingBytes += read.Size = read.Held.Sum(held => (long)held.Length);
+                if (read.HasControl) { read.Making = Task.CompletedTask; continue; }      // when its turn comes (Take)
+                together.Add(read);
+                if ((size += read.Size) >= BytesOfOneTask) Begin();
+            }
+            Begin();
+
+            void Begin()
+            {
+                if (together.Count == 0) return;
+                Paragraphs[] all = together.ToArray();
+                Task making = DocxSearchThreads.Run(() =>
+                {
+                    foreach (Paragraphs one in all)
+                        try { one.Make(); }
+                        catch (Exception exception) { one.Failed = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception); }
+                });
+                foreach (Paragraphs one in all) one.Making = making;
+                Interlocked.Increment(ref MakingTasksForTest);
+                together.Clear();
+                size = 0;
             }
         }
 

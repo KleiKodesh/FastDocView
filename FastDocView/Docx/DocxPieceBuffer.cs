@@ -151,6 +151,17 @@ internal sealed class DocxAddedBuffer : DocxPieceBuffer
 
     public DocxAddedBuffer(int capacity = 256) => _bytes = new byte[Math.Max(16, capacity)];
 
+    /// <summary>
+    /// One of many that a large run fills, all of which stay: neither cleared first nor moved by the collector, which would copy each of them twice on its way to the old objects. Given back when nothing holds it, as any.
+    /// </summary>
+    public static DocxAddedBuffer OfLargeRun(int capacity) =>
+#if NET
+        new(GC.AllocateUninitializedArray<byte>(capacity, pinned: true));
+#else
+        new(capacity);
+#endif
+    private DocxAddedBuffer(byte[] bytes) => _bytes = bytes;
+
     public override long Length => _length;
     public override int BlockStartCount => _startCount;
     public override int BlockEndCount => _endCount;
