@@ -264,13 +264,13 @@ export class PagedBlockCache {
   private fetch(first: number, count: number): Promise<void> {
     const epoch = this.epoch
     const generation = this.generation
-    const isIndexWhole = this.source.isIndexComplete()
     const request = this.source.renderBlocks(first, count).then(blocks => {
       if (epoch !== this.epoch) return
       for (const block of blocks) {
         if (!this.droppedSince(block, generation)) this.hold(block)
       }
-      if (!isIndexWhole) this.provisional = mergeDirtyRanges(this.provisional, pairsOf(blocks.filter(block => block.provisional).map(block => block.index)))
+      const provisional = blocks.filter(block => block.provisional)
+      if (provisional.length > 0) this.provisional = mergeDirtyRanges(this.provisional, pairsOf(provisional.map(block => block.index)))
       this.trim(first, first + count)
     }).finally(() => {
       for (let i = first; i < first + count; i++) if (this.pending.get(i) === request) this.pending.delete(i)
