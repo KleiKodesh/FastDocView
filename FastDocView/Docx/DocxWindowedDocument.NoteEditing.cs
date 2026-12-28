@@ -36,7 +36,9 @@ public sealed partial class DocxWindowedDocument
                 DocxNoteFields.RefuseNotEdited(noteXml, step.Paragraph, range.EndBlock);
                 if (GoesOverBlocks(noteXml, step.Paragraph, range.EndBlock))
                     return HeaderRangeReplaced(noteXml, step.Paragraph, range.Offset, range.EndBlock, range.EndOffset, range.Lines, DocxRangePlaces.Of(range),
-                        (made, offset) => DirectLinesLocked(made, offset, range.Lines, range.TypedBefore));
+                        (made, offset) => DirectLinesLocked(made, offset, range.Lines, range.TypedBefore),
+                        // (one line of text is typed text, which goes into the last cell: ReplaceTextInTableLocked)
+                        range.PointIsStart && !(range.Lines.Length == 1 && range.Lines[0].Length > 0), isPaste: range.Lines.Length > 1 && !IsDeleteOrEnter(range.Lines));
                 return DocxNoteEditor.EditParagraphs(noteXml, step.Paragraph, range.EndBlock, paragraphs =>
                 {
                     IReadOnlyList<string> edited = DocxNoteFields.WithRange(paragraphs, range.Offset, range.EndOffset, range.Lines, DocxRangePlaces.Of(range), WithNextStyleLocked);
@@ -45,6 +47,22 @@ public sealed partial class DocxWindowedDocument
                     DirectLinesLocked(directed, range.Offset, range.Lines, range.TypedBefore);
                     return directed;
                 });
+            case DocxPasteTable paste:
+            {
+                if (!DocxNoteEditor.IsHeaderFooter(noteXml)) throw new DocxEditRefusedException("A note does not take pasted cells.");
+                DocxNoteFields.RefuseNotEdited(noteXml, step.Paragraph, paste.EndBlock);
+                (DocxTableText story, int first, int last) = StoryOf(noteXml, step.Paragraph, paste.Offset, paste.EndBlock, paste.EndOffset);
+                _ = story.Text;
+                int from = story.Paragraphs[first].TextStart + paste.Offset, to = story.Paragraphs[last].TextStart + paste.EndOffset;
+                if (to < from) throw new DocxPlaceOutsideParagraphException(nameof(step), "The range ends before it starts.");
+                DocxTableText.Table table = DocxTableEditor.TableOf(story, from);
+                if (ReferenceEquals(table, story.Root)) throw new DocxEditRefusedException("Cells are pasted this way only inside one table.");
+                DocxPastedTable source = CheckedPaste(paste.Table, isPlain: true);
+                var look = new PastedLook(this);
+                if (first != last && DocxTableEditor.CellsBetween(story, first, last) is { } cells) return DocxTableEditor.PasteOver(story, cells, paste.PointIsStart, source, look).Xml;
+                if (!ReferenceEquals(story.Paragraphs[first].Cell, story.Paragraphs[last].Cell)) throw new DocxEditRefusedException("Cells are pasted this way only inside one table.");
+                return PastedAtLocked(story, from, to, source, look, DocxRangePlaces.Of(paste)).Xml;
+            }
             case DocxInsertField field:
             {
                 if (field.Result is null) throw new DocxEditRefusedException("A field that is counted where it stands is not put into a note or a header yet: its result is given with it.");
@@ -62,7 +80,7 @@ public sealed partial class DocxWindowedDocument
                             {
                                 for (int i = 0; i < made.Count; i++) made[i] = DocxNoteFields.WithFieldAt(made[i], stand, field.Code, field.Result);
                                 DirectLinesLocked(made, offset, [""], field.TypedBefore);
-                            });
+                            }, field.PointIsStart);
                     }
                     catch (ArgumentException exception) when (exception is not ArgumentOutOfRangeException) { throw new DocxEditRefusedException(exception.Message); }
                 }
@@ -83,9 +101,10 @@ public sealed partial class DocxWindowedDocument
                 var fields = new DocxNoteFields();
                 // the last one's mark: a table's from another of its cells (whole cells are then selected), and one all of whose text is taken from outside its table, as in the body
                 (bool isFromAnotherCell, bool isFromOutside) = CameFrom(noteXml, step.Paragraph, format.EndBlock);
-                string formatted = DocxNoteEditor.EditEach(noteXml, step.Paragraph, format.EndBlock, paragraphs => fields.Restored(paragraphs.Select((held, i) => fields.Edited(held, paragraph =>
+                (List<int> taken, bool areOfCells) = TakenFrom(noteXml, step.Paragraph, format.EndBlock);
+                string formatted = DocxNoteEditor.EditEach(noteXml, step.Paragraph, format.EndBlock, taken, paragraphs => fields.Restored(paragraphs.Select((held, i) => fields.Edited(held, paragraph =>
                 {
-                    int from = i == 0 ? format.Offset : 0, to = i == paragraphs.Count - 1 && !format.ToDocumentEnd ? format.EndOffset : int.MaxValue;
+                    int from = i == 0 && !areOfCells ? format.Offset : 0, to = i == paragraphs.Count - 1 && !format.ToDocumentEnd && !areOfCells ? format.EndOffset : int.MaxValue;
                     if (isFromAnotherCell && i == paragraphs.Count - 1 && to > 0 && to < int.MaxValue && to == DocxNoteFields.TextOfStands(paragraph).Length) to = int.MaxValue;
                     if ((paragraphs.Count == 1 || isFromOutside && i == paragraphs.Count - 1) && DocxParagraphMark.IsTakenBy(paragraph, from, to, format.Format)) to = int.MaxValue;
                     string ranged = fields.Formatted(paragraph, from, to, looks, out int nestedHere);
@@ -112,10 +131,11 @@ public sealed partial class DocxWindowedDocument
                 string before = noteXml;
                 var context = new ParagraphFormatContext(this, () => FormatListNumIdLocked(paragraphFormat.Format.List!,
                     ListAboveIn(Enumerable.Range(1, start).Select(back => before.Substring(spans[start - back].start, spans[start - back].end - spans[start - back].start)))));
-                return DocxNoteEditor.EditEach(noteXml, start, end,
+                List<int> taken = TakenFrom(noteXml, start, end).Paragraphs;
+                return DocxNoteEditor.EditEach(noteXml, start, end, taken,
                     paragraphs => paragraphs.Select((paragraph, i) =>
                     {
-                        context.Around = () => (Paragraph(step.Paragraph + i - 1), Paragraph(step.Paragraph + i + 1));
+                        context.Around = () => (Paragraph(taken[i] - 1), Paragraph(taken[i] + 1));
                         return DocxParagraphPropertyXml.Apply(paragraph, paragraphFormat.Format, context);
                     }).ToList());
             }
@@ -128,7 +148,16 @@ public sealed partial class DocxWindowedDocument
         last > first && DocxNoteEditor.IsHeaderFooter(storyXml) && !DocxNoteEditor.AreTogether(storyXml, DocxNoteEditor.ParagraphSpans(storyXml), first, last);
 
     /// <summary>A range of a header over blocks, replaced as one of the body over tables is (<see cref="DocxTableEditor.ReplaceRange(DocxTableText, int, int, int, int, IReadOnlyList{string}, Action{List{string}, int}?, bool, bool, Func{string, string}?, DocxRangePlaces)"/>).</summary>
-    private string HeaderRangeReplaced(string storyXml, int first, int offset, int last, int endOffset, IReadOnlyList<string> lines, DocxRangePlaces places, Action<List<string>, int> formatNew)
+    private string HeaderRangeReplaced(string storyXml, int first, int offset, int last, int endOffset, IReadOnlyList<string> lines, DocxRangePlaces places, Action<List<string>, int> formatNew, bool pointIsStart, bool isPaste = false)
+    {
+        (DocxTableText story, int from, int to) = StoryOf(storyXml, first, offset, last, endOffset);
+        if (DocxTableEditor.CellsBetween(story, from, to) is { } cells)
+            return DocxTableEditor.ReplaceCells(story, cells, pointIsStart ? cells.First : cells.Last, lines, isPaste, (_, made, at) => formatNew(made, at), WithNextStyleLocked).Xml;
+        return DocxTableEditor.ReplaceRange(story, from, offset, to, endOffset, lines, formatNew, afterEnd: WithNextStyleLocked, places: places);
+    }
+
+    /// <summary>A header or footer read, and which of its drawn paragraphs a range's two are. Throws for a place outside them.</summary>
+    private static (DocxTableText Story, int First, int Last) StoryOf(string storyXml, int first, int offset, int last, int endOffset)
     {
         List<(int start, int end)> spans = DocxNoteEditor.ParagraphSpans(storyXml);
         if (first < 0 || last >= spans.Count) throw new DocxEditRefusedException($"The header has no paragraphs {first} to {last}.");
@@ -142,7 +171,19 @@ public sealed partial class DocxWindowedDocument
         }
         Check(first, offset);
         Check(last, endOffset);
-        return DocxTableEditor.ReplaceRange(story, IndexOf(first), offset, IndexOf(last), endOffset, lines, formatNew, afterEnd: WithNextStyleLocked, places: places);
+        return (story, IndexOf(first), IndexOf(last));
+    }
+
+    /// <summary>The paragraphs of a header or footer a format from one to another is for: those between, or the ones in the cells selected when both are in cells of one table.</summary>
+    private static (List<int> Paragraphs, bool AreOfCells) TakenFrom(string storyXml, int first, int last)
+    {
+        List<int> between = [.. Enumerable.Range(first, Math.Max(0, last - first + 1))];
+        if (!GoesOverBlocks(storyXml, first, last)) return (between, false);
+        List<(int start, int end)> spans = DocxNoteEditor.ParagraphSpans(storyXml);
+        DocxTableText story = DocxTableText.Read(storyXml, keepsCodes: true, takesAnyParagraph: true);
+        int IndexOf(int paragraph) => story.Paragraphs.FindIndex(one => one.Start == spans[paragraph].start);
+        if (last >= spans.Count || IndexOf(first) is not (>= 0 and var from) || IndexOf(last) is not (>= 0 and var to) || DocxTableEditor.CellsBetween(story, from, to) is not { } cells) return (between, false);
+        return ([.. Enumerable.Range(0, spans.Count).Where(i => cells.Hold(spans[i].start))], true);
     }
 
     /// <summary>Whether the last paragraph of a range is in another cell of its table than the first one of that table in the range, and whether the range comes from outside that table.</summary>

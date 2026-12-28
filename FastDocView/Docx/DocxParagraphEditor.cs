@@ -12,7 +12,7 @@ public abstract record DocxParagraphEdit
     /// that one, a deletion begins there. In LibreOffice each is a character, so its index says the side (sw/source/core/txtnode/ndtxt.cxx SwTextNode::InsertText). More than there are: all of them.
     /// Null: not told (Find and Replace, which know letters only): text goes before all of them, a deletion leaves them. Read of
     /// <see cref="DocxParagraphReplaceText"/>, <see cref="DocxParagraphReplaceRange"/>, <see cref="DocxParagraphReplaceRangeFormatted"/>, <see cref="DocxParagraphEnter"/>,
-    /// <see cref="DocxParagraphInsertNote"/>, <see cref="DocxInsertTable"/> and <see cref="DocxInsertField"/>.
+    /// <see cref="DocxParagraphInsertNote"/>, <see cref="DocxInsertTable"/>, <see cref="DocxInsertField"/>, <see cref="DocxPasteTable"/> and <see cref="DocxPasteBlocks"/>.
     /// </summary>
     public int? PlacesBefore { get; init; }
 
@@ -36,6 +36,12 @@ public abstract record DocxParagraphEdit
     /// <see cref="DocxParagraphSetFormat"/>.
     /// </summary>
     public bool OfSelection { get; init; }
+
+    /// <summary>
+    /// The selection was moved to its start: that is where its caret is, not at its end. Over cells of a table a delete, Enter, a paste and a field go there
+    /// (LibreOffice: the cursor's point; typed text goes into the last cell whichever it is), and an undo selects it again the same way round.
+    /// </summary>
+    public bool PointIsStart { get; init; }
 }
 
 /// <summary>
