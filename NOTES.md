@@ -8742,7 +8742,7 @@ The library writes on the table its column widths (`data-grid`, twips, `DocxTabl
   table, `htmlToPasteBlocks` (all of it in order) is what goes (`pasteTables`); the lines and paragraphs are for a note. The user's text alone (Ctrl+Shift+V, the paste options) has no table: into every selected cell. Work: the clipboard's size, once.
 - Another paste option: undo, then the other paste over the places the first one was put over, selected text and cells included (VS Code postEditWidget.ts does the edit anew over its own ranges).
 - A table of one cell: Ctrl+A twice selects it as a cell, as LibreOffice; a third time goes on outward.
-- Known: a format given to one cell selected as a cell draws it anew, and the selection is then that cell's text.
+- One cell selected as a cell stays so after a format, its block drawn anew: the kept places say so (`isCell`; `selectPlaces` -> `putBack`), as LibreOffice's table cursor stays (edatmisc.cxx `SwEditShell::SetAttrItem` changes no cursor; read). Undo gives back the cell's text selected: the step keeps the two places alone.
 
 **Service.** The edits keep their form (`OfSelection`, two places); `PointIsStart` says that P is the first of the two. `ReplaceTextInTableLocked`, `ReplaceRangeLocked`, `ReplaceParagraphsLocked`, `SelectionText` and `SelectionHtml`
 take the cells in place of the paragraphs between the places when both are in different cells of one table (`RowsOfSelectionLocked`), headers and footers, the tables in their content controls too, the same (`CellsBetween`; a control's text in the body is not edited). A range from the body into
