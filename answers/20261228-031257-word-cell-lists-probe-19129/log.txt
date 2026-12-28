@@ -1,0 +1,568 @@
+================ CASE counted: through cells
+Word 16.0 build 16.0.17932, process 2336
+  story 1 [1.] before|
+  story 1 [2.] a one|
+  story 1 [3.] a two|^
+  story 1 [4.] b one|^
+  story 1 [] |^
+  story 1 [5.] c one|^
+  story 1 [] plain|^
+  story 1 [] |^
+  story 1 [6.] after|
+CASE counted: through cells made
+================ CASE counted: levels through cells
+  story 1 [1.] before|
+  story 1 [1.1.] a deep|^
+  story 1 [1.2.] b deep|
+  story 1 [2.] b top|^
+  story 1 [] |^
+  story 1 [2.1.] after deep|
+  story 1 [3.] after|
+CASE counted: levels through cells made
+================ CASE counted: empty items
+  story 1 [1.] before|
+  story 1 [2.] |^
+  story 1 [3.] |
+  story 1 [4.] b two|^
+  story 1 [] |^
+  story 1 [5.] |
+  story 1 [6.] after|
+CASE counted: empty items made
+================ CASE counted: merged down
+  story 1 [1.] before|
+  story 1 [2.] a|^
+  story 1 [3.] b|^
+  story 1 [] |^
+  story 1 [4.] hidden|^
+  story 1 [5.] d|^
+  story 1 [] |^
+  story 1 [6.] after|
+CASE counted: merged down made
+================ CASE counted: merged down, empty
+  story 1 [1.] before|
+  story 1 [2.] a|^
+  story 1 [3.] b|^
+  story 1 [] |^
+  story 1 [1.] |^
+  story 1 [4.] d|^
+  story 1 [] |^
+  story 1 [5.] after|
+CASE counted: merged down, empty made
+================ CASE counted: merged down, an empty item and one with text
+  story 1 [1.] before|
+  story 1 [2.] a|^
+  story 1 [3.] b|^
+  story 1 [] |^
+  story 1 [1.] |
+  story 1 [4.] hidden|^
+  story 1 [5.] d|^
+  story 1 [] |^
+  story 1 [6.] after|
+CASE counted: merged down, an empty item and one with text made
+================ CASE counted: merged down, text and an empty item
+  story 1 [1.] before|
+  story 1 [2.] a|^
+  story 1 [3.] b|^
+  story 1 [] |^
+  story 1 [4.] hidden|
+  story 1 [1.] |^
+  story 1 [5.] d|^
+  story 1 [] |^
+  story 1 [6.] after|
+CASE counted: merged down, text and an empty item made
+================ CASE counted: merged down, two empty items
+  story 1 [1.] before|
+  story 1 [2.] a|^
+  story 1 [3.] b|^
+  story 1 [] |^
+  story 1 [1.] |
+  story 1 [1.] |^
+  story 1 [4.] d|^
+  story 1 [] |^
+  story 1 [5.] after|
+CASE counted: merged down, two empty items made
+================ CASE counted: a deleted row
+  story 1 [1.] before|
+  story 1 [2.] a|^
+  story 1 [3.] b|^
+  story 1 [] |^
+  story 1 [4.] c|^
+  story 1 [5.] d|^
+  story 1 [] |^
+  story 1 [6.] e|^
+  story 1 [7.] f|^
+  story 1 [] |^
+  story 1 [8.] after|
+  shown as final:
+  story 1 [1.] before|
+  story 1 [2.] a|^
+  story 1 [3.] b|^
+  story 1 [] |^
+  story 1 [4.] c|^
+  story 1 [5.] d|^
+  story 1 [1.] |^
+  story 1 [6.] e|^
+  story 1 [7.] f|^
+  story 1 [] |^
+  story 1 [8.] after|
+CASE counted: a deleted row made
+================ CASE counted: a table in a cell
+  story 1 [1.] before|
+  story 1 [2.] a|
+  story 1 [3.] in one|^
+  story 1 [4.] in two|^
+  story 1 [] |^
+  story 1 [5.] a last|^
+  story 1 [6.] b|^
+  story 1 [] |^
+  story 1 [7.] after|
+CASE counted: a table in a cell made
+================ CASE counted: a control
+  story 1 [1.] before|
+  story 1 [2.] k one|
+  story 1 [] k plain|
+  story 1 [3.] k three|
+  story 1 [4.] after|
+CASE counted: a control made
+================ CASE counted: a control in a cell, a table in a control
+  story 1 [1.] before|
+  story 1 [2.] k|
+  story 1 [3.] c in k^
+  story 1 [4.] d|^
+  story 1 [] |^
+  story 1 [] end|
+  story 1 [5.] after|
+CASE counted: a control in a cell, a table in a control made
+================ CASE counted: a text box
+  story 1 [1.] before|
+  story 1 [] holds a box|
+  story 1 [] holds a box|
+  story 1 [2.] a|^
+  story 1 [3.] b|^
+  story 1 [] |^
+  story 1 [4.] after|
+  story 5 [1.] in the box|
+CASE counted: a text box made
+================ CASE inside a cell, numbered
+  selected 9..15 type 2 cells 1: ne|a t
+  story 1 [] first|
+  story 1 [1.] a one|
+  story 1 [2.] a two|^
+  story 1 [] b one|^
+  story 1 [] |^
+  story 1 [] c one|^
+  story 1 [] |^
+  story 1 [] |^
+  story 1 [] middle|
+  story 1 [] k one|
+  story 1 [] k two|
+  story 1 [] k three|
+  story 1 [] last|
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblInd w:w="10" w:type="dxa"/><w:tblCellMar><w:left w:w="10" w:type="dxa"/><w:right w:w="10" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="0"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a two</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:r><w:t>b</w:t></w:r><w:r><w:t> one</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p/></w:tc></w:tr></w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p><w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE inside a cell, numbered made
+================ CASE caret in a cell, numbered
+  selected 9..9 type 1 cells 1: n
+  story 1 [] first|
+  story 1 [1.] a one|
+  story 1 [] a two|^
+  story 1 [] b one|^
+  story 1 [] |^
+  story 1 [] c one|^
+  story 1 [] |^
+  story 1 [] |^
+  story 1 [] middle|
+  story 1 [] k one|
+  story 1 [] k two|
+  story 1 [] k three|
+  story 1 [] last|
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblInd w:w="10" w:type="dxa"/><w:tblCellMar><w:left w:w="10" w:type="dxa"/><w:right w:w="10" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="0"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a</w:t></w:r><w:r><w:t> two</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p/></w:tc></w:tr></w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p><w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE caret in a cell, numbered made
+================ CASE over two cells, numbered
+  selected 6..24 type 4 cells 2: a one|a two|^b one|^
+  story 1 [] first|
+  story 1 [1.] a one|
+  story 1 [2.] a two|^
+  story 1 [3.] b one|^
+  story 1 [] |^
+  story 1 [] c one|^
+  story 1 [] |^
+  story 1 [] |^
+  story 1 [] middle|
+  story 1 [] k one|
+  story 1 [] k two|
+  story 1 [] k three|
+  story 1 [] last|
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblInd w:w="10" w:type="dxa"/><w:tblCellMar><w:left w:w="10" w:type="dxa"/><w:right w:w="10" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a two</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p/></w:tc></w:tr></w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p><w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE over two cells, numbered made
+================ CASE over two cells, bulleted
+  selected 6..24 type 4 cells 2: a one|a two|^b one|^
+  story 1 [] first|
+  story 1 [] a one|
+  story 1 [] a two|^
+  story 1 [] b one|^
+  story 1 [] |^
+  story 1 [] c one|^
+  story 1 [] |^
+  story 1 [] |^
+  story 1 [] middle|
+  story 1 [] k one|
+  story 1 [] k two|
+  story 1 [] k three|
+  story 1 [] last|
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblInd w:w="10" w:type="dxa"/><w:tblCellMar><w:left w:w="10" w:type="dxa"/><w:right w:w="10" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a two</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p/></w:tc></w:tr></w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p><w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE over two cells, bulleted made
+================ CASE over two rows, numbered
+  selected 6..33 type 5 cells 4: a one|a two|^b one|^|^c one|^|^|^
+  story 1 [] first|
+  story 1 [1.] a one|
+  story 1 [2.] a two|^
+  story 1 [3.] b one|^
+  story 1 [] |^
+  story 1 [4.] c one|^
+  story 1 [5.] |^
+  story 1 [] |^
+  story 1 [] middle|
+  story 1 [] k one|
+  story 1 [] k two|
+  story 1 [] k three|
+  story 1 [] last|
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblInd w:w="10" w:type="dxa"/><w:tblCellMar><w:left w:w="10" w:type="dxa"/><w:right w:w="10" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a two</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>c one</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr></w:p></w:tc></w:tr></w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p><w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE over two rows, numbered made
+================ CASE one column, numbered
+  selected 6..31 type 4 cells 2: a one|a two|^
+  story 1 [] first|
+  story 1 [1.] a one|
+  story 1 [2.] a two|^
+  story 1 [] b one|^
+  story 1 [] |^
+  story 1 [3.] c one|^
+  story 1 [] |^
+  story 1 [] |^
+  story 1 [] middle|
+  story 1 [] k one|
+  story 1 [] k two|
+  story 1 [] k three|
+  story 1 [] last|
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblInd w:w="10" w:type="dxa"/><w:tblCellMar><w:left w:w="10" w:type="dxa"/><w:right w:w="10" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a two</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:r><w:t>b</w:t></w:r><w:r><w:t> one</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>c one</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p/></w:tc></w:tr></w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p><w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE one column, numbered made
+================ CASE into the table, numbered
+  selected 2..25 type 2 cells 0: rst|a one|a two|^b one|^|^
+  story 1 [1.] first|
+  story 1 [2.] a one|
+  story 1 [3.] a two|^
+  story 1 [4.] b one|^
+  story 1 [] |^
+  story 1 [] c one|^
+  story 1 [] |^
+  story 1 [] |^
+  story 1 [] middle|
+  story 1 [] k one|
+  story 1 [] k two|
+  story 1 [] k three|
+  story 1 [] last|
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>first</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblInd w:w="10" w:type="dxa"/><w:tblCellMar><w:left w:w="10" w:type="dxa"/><w:right w:w="10" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a two</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p/></w:tc></w:tr></w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p><w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE into the table, numbered made
+================ CASE out of the table, numbered
+  selected 25..36 type 2 cells 0: c one|^|^|^mid
+  story 1 [] first|
+  story 1 [] a one|
+  story 1 [] a two|^
+  story 1 [] b one|^
+  story 1 [] |^
+  story 1 [1.] c one|^
+  story 1 [2.] |^
+  story 1 [] |^
+  story 1 [3.] middle|
+  story 1 [] k one|
+  story 1 [] k two|
+  story 1 [] k three|
+  story 1 [] last|
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblInd w:w="10" w:type="dxa"/><w:tblCellMar><w:left w:w="10" w:type="dxa"/><w:right w:w="10" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>c one</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr></w:p></w:tc></w:tr></w:tbl>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>middle</w:t></w:r></w:p><w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE out of the table, numbered made
+================ CASE over the table, numbered
+  selected 2..36 type 2 cells 0: rst|a one|a two|^b one|^|^c one|^|^|^mid
+  story 1 [1.] first|
+  story 1 [2.] a one|
+  story 1 [3.] a two|^
+  story 1 [4.] b one|^
+  story 1 [] |^
+  story 1 [5.] c one|^
+  story 1 [6.] |^
+  story 1 [] |^
+  story 1 [7.] middle|
+  story 1 [] k one|
+  story 1 [] k two|
+  story 1 [] k three|
+  story 1 [] last|
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>first</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblInd w:w="10" w:type="dxa"/><w:tblCellMar><w:left w:w="10" w:type="dxa"/><w:right w:w="10" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a two</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>c one</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr></w:p></w:tc></w:tr></w:tbl>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>middle</w:t></w:r></w:p><w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE over the table, numbered made
+================ CASE in the control, numbered
+  selected 44..50 type 2 cells 0: ne|k t
+  story 1 [] first|
+  story 1 [] a one|
+  story 1 [] a two|^
+  story 1 [] b one|^
+  story 1 [] |^
+  story 1 [] c one|^
+  story 1 [] |^
+  story 1 [] |^
+  story 1 [] middle|
+  story 1 [1.] k one|
+  story 1 [2.] k two|
+  story 1 [] k three|
+  story 1 [] last|
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblInd w:w="10" w:type="dxa"/><w:tblCellMar><w:left w:w="10" w:type="dxa"/><w:right w:w="10" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="0"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p/></w:tc></w:tr></w:tbl>
+    <w:p><w:r><w:t>middle</w:t></w:r></w:p><w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k</w:t></w:r><w:r><w:t> three</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE in the control, numbered made
+================ CASE into the control, numbered
+  selected 36..50 type 2 cells 0: dle|k one|k t
+  story 1 [] first|
+  story 1 [] a one|
+  story 1 [] a two|^
+  story 1 [] b one|^
+  story 1 [] |^
+  story 1 [] c one|^
+  story 1 [] |^
+  story 1 [] |^
+  story 1 [1.] middle|
+  story 1 [2.] k one|
+  story 1 [3.] k two|
+  story 1 [] k three|
+  story 1 [] last|
+    <w:p><w:r><w:t>first</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblInd w:w="10" w:type="dxa"/><w:tblCellMar><w:left w:w="10" w:type="dxa"/><w:right w:w="10" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:r><w:t>a two</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:r><w:t>c one</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p/></w:tc></w:tr></w:tbl>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>middle</w:t></w:r></w:p><w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:r><w:t>k</w:t></w:r><w:r><w:t> three</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:p><w:r><w:t>last</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE into the control, numbered made
+================ CASE all, numbered
+  selected 2..64 type 2 cells 0: rst|a one|a two|^b one|^|^c one|^|^|^middle|k one|k two|k three|la
+  story 1 [1.] first|
+  story 1 [2.] a one|
+  story 1 [3.] a two|^
+  story 1 [4.] b one|^
+  story 1 [] |^
+  story 1 [5.] c one|^
+  story 1 [6.] |^
+  story 1 [] |^
+  story 1 [7.] middle|
+  story 1 [8.] k one|
+  story 1 [9.] k two|
+  story 1 [10.] k three|
+  story 1 [11.] last|
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>first</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblInd w:w="10" w:type="dxa"/><w:tblCellMar><w:left w:w="10" w:type="dxa"/><w:right w:w="10" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a two</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>c one</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr></w:p></w:tc></w:tr></w:tbl>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>middle</w:t></w:r></w:p><w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>last</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE all, numbered made
+================ CASE all, bulleted
+  selected 2..64 type 2 cells 0: rst|a one|a two|^b one|^|^c one|^|^|^middle|k one|k two|k three|la
+  story 1 [] first|
+  story 1 [] a one|
+  story 1 [] a two|^
+  story 1 [] b one|^
+  story 1 [] |^
+  story 1 [] c one|^
+  story 1 [] |^
+  story 1 [] |^
+  story 1 [] middle|
+  story 1 [] k one|
+  story 1 [] k two|
+  story 1 [] k three|
+  story 1 [] last|
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>first</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/><w:tblInd w:w="10" w:type="dxa"/><w:tblCellMar><w:left w:w="10" w:type="dxa"/><w:right w:w="10" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>a two</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>b one</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tblPrEx><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPrEx><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>c one</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr></w:p></w:tc></w:tr></w:tbl>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>middle</w:t></w:r></w:p><w:sdt><w:sdtPr><w:tag w:val="T"/><w:id w:val="77"/></w:sdtPr><w:sdtEndPr/>
+    <w:sdtContent>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>k one</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>k two</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>k three</w:t></w:r></w:p>
+    </w:sdtContent></w:sdt>
+    <w:p><w:pPr><w:pStyle w:val="ListParagraph"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>last</w:t></w:r></w:p>
+    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/><w:cols w:space="720"/></w:sectPr></w:body></w:document>
+CASE all, bulleted made
+================ CASE right by 1 characters from inside a cell
+  moved 1, 15..16 type 2 cells 1: w
+  all: first|a one|a tQo|^b one|^|^c one|^|^|^middle|k one|k two|k three|last|
+  cell 1,1: a one|a tQo|^
+  cell 1,2: b one|^
+  cell 2,1: c one|^
+  cell 2,2: |^
+  caret 16..16
+CASE right by 1 characters from inside a cell made
+================ CASE right by 4 characters from inside a cell
+  moved 4, 6..24 type 4 cells 2: a one|a two|^b one|^
+  all: first|Q|^b one|^|^c one|^|^|^middle|k one|k two|k three|last|
+  cell 1,1: Q|^
+  cell 1,2: b one|^
+  cell 2,1: c one|^
+  cell 2,2: |^
+  caret 7..7
+CASE right by 4 characters from inside a cell made
+================ CASE right by 6 characters from inside a cell
+  moved 6, 6..32 type 4 cells 4: a one|a two|^b one|^
+  all: first|Q|^b one|^|^c one|^|^|^middle|k one|k two|k three|last|
+  cell 1,1: Q|^
+  cell 1,2: b one|^
+  cell 2,1: c one|^
+  cell 2,2: |^
+  caret 7..7
+CASE right by 6 characters from inside a cell made
+================ CASE right by 9 characters from inside a cell
+  moved 9, 6..35 type 2 cells 0: a one|a two|^b one|^|^c one|^|^|^mi
+  all: first|Qddle|k one|k two|k three|last|
+  caret 7..7
+CASE right by 9 characters from inside a cell made
+CASES made 30 of 30

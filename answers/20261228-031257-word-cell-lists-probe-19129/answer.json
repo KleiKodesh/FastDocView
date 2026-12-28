@@ -1,0 +1,16 @@
+{
+  "id": "20261228-031257-word-cell-lists-probe-19129",
+  "script": "scripts/word-cell-lists-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 10.9,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52205771908",
+  "at": "2026-12-28T03:13:06Z",
+  "args": [],
+  "commit": "95a7016fb32442f96d8abb49699b227e881f5b93",
+  "scriptSeconds": 10.4,
+  "files": [
+    "probe-out/part.docx"
+  ],
+  "leftOut": []
+}
