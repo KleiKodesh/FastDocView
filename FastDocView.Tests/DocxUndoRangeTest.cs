@@ -58,7 +58,7 @@ public static class DocxUndoRangeTest
             Told("a style on two paragraphs", 20, new DocxParagraphSetStyle(21, "heading 1"), new(19, 22, 22), new(19, 22, 22));      // the ones beside them too: borders, spacing
             Told("a list made", 20, new DocxParagraphSetFormat(21, new DocxParagraphFormat { List = "number:decimal:%1." }), new(19, 22, 22) { Renumbered = ListFrom(23) }, new(19, 22, 22) { Renumbered = ListFrom(23) });
             Told("a footnote", Plain, new DocxParagraphInsertNote(1), One(Plain, notes: true), One(Plain, notes: true));
-            Told("a table", Plain, new DocxInsertTable(3, 2, 2), new(Plain, Plain + 2, Plain), new(Plain, Plain, Plain + 2));
+            Told("a table", Plain, new DocxInsertTable(3, 2, 2), new(Plain, Plain + 2, Plain) { CellsRemoved = 4 }, new(Plain, Plain, Plain + 2) { CellsAdded = 4 });
             Told("a note's text", Note, new DocxParagraphSetNoteText(0, ["other text"]), One(Note), One(Note));
             Told("typing in a section's last paragraph", SectionEnd, new DocxParagraphReplaceText(0, 0, "x"), One(SectionEnd), One(SectionEnd));
             Told("bold there", SectionEnd, new DocxParagraphFormatRange(0, SectionEnd, 4, new DocxRunFormat(Bold: true)), One(SectionEnd), One(SectionEnd));

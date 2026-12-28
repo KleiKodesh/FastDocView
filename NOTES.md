@@ -5249,6 +5249,9 @@ docs/paged-view/PAGINATION-CONTRACT.md (.docx / .doc / .rtf / .odt sections abov
     a taller header pushing the body down.
   - **Page numbers:** section restarts and number formats (decimal, roman, letters, hebrew1 / hebrew2). PAGE / NUMPAGES /
     SECTIONPAGES / SECTION / PAGEREF and TOC / index / TOA page numbers are filled from the page index.
+  - **The view's own number** (`.paged-page-number`) is drawn only in a document without any header or footer (`PagedLayout.hasOwnHeaders`; user, 2026-12-28:
+    a document that numbers its pages gets none of ours, a bare title page or section included). It takes the section's number format; the host's
+    `markerNumberFormat` is for a section that names none. A .docx's explicit `decimal` is read as none.
   - **Blank pages** before an odd / even section start that lands on the wrong side.
   - **Repeated table header rows** (.docx / .odt one-block tables).
   - **Footnotes:** continued across pages.
@@ -7537,23 +7540,22 @@ Tables: one without a mark is passed by its bytes, its kind is not looked up in 
 The byte pass is compiled whole at once (`CompiledWhole`): else the runtime runs its first, slow code for it through a session's first cuts ("all of it, a bookmark in each: asked" 16 -> 43 ms in
 run 51555239243, while the next shape, a third of it, had the fast one). A bookmark whose two ends are in one paragraph is paired there and then, nothing of it held on.
 
-## The caret beside what counts no text (2026-12-28, journal 18)
+## The caret beside what counts no text (2026-12-28, journal 20)
 
 A picture in the line, a note's mark, a symbol, a hyphen, a ruby, a formula, a content control or a tracked insertion has no letter in the text the offsets count, so several places share one offset.
 `DocxParagraphEdit.PlacesBefore` says which: how many of them there are before the caret, or before the start of the range replaced; `EndPlacesBefore` the same at the range's end. One count for typing, Enter, both
 pastes, deletions, a note, a field and a table put in; `DocxCaret.PlacesBefore` gives it back with an undo or a redo. Not told (null: Find and Replace) = text before all of them, a deletion leaves what is at its edges.
-Design, Word's answers and what is left (the service, the page): docs/CARET-PLACES-DESIGN.md. The app does not tell it yet.
+Design and Word's answers: docs/CARET-PLACES-DESIGN.md. The app tells it with every edit that has a place (its fast-doc-view/NOTES.md, "The caret beside a picture and the like").
 
 **In the HTML each of them is marked** (2026-12-28), so that an edited page counts what the edits count: `data-place` last in the tag of the one element drawn, else an element `<fdv-place>` around what is drawn, an empty one for what draws
-nothing. `DocxRangeContent.ForDrawing` marks them in the XML before it is parsed, from the same list `PlacesAt` reads (`Items`, `HasPlace`), so there is no second rule; body, cells, and notes and headers as they are edited. A block without
+nothing. One that draws something and that no single key takes (a control, an insertion) says so, `data-place="kept"` / `<fdv-place kept>`. `DocxRangeContent.ForDrawing` marks them in the XML before it is parsed, from the same list `PlacesAt` reads (`Items`, `HasPlace`), so there is no second rule; body, cells, and notes and headers as they are edited. A block without
 any is told from its bytes (`MayBeMarkedForDrawing`) and drawn as it was. What the marks may not do:
 - change what is drawn: taken out by a pattern the HTML is the one drawn without them (2,109 sample files compared, 6,000 random paragraphs in `--caret-places`; the empty line after a last break looks through them, `WordLastLineHtml`);
 - cut a word: the app's censoring reads from tag to tag, so a view that is not edited takes them out first, and so does a copy. **An app that does not must not take this version.**
 - stand in a bare tag: a ruby's `<ruby>` is known by its literal (the app's search marks), so that gets the element around it.
 Something whose drawing is not whole elements (a justified paragraph's last break inside an insertion) gets none, as a field's drawing: the page is not to type in that paragraph.
 Sizes: +0.09% HTML over the sample files, up to +20% in a paragraph with one after every word; drawn in the same time (12.5-14.3 s both, 2,109 files).
-**The Pages view does not know them yet** (`paged-view`): an empty run before a page break is an empty `<span>` to it (`pagedFlow.ts` isEmptyInline), a break is lifted out of `span, a, sup` only (`INLINE_ELEMENTS`). It gets its HTML
-without marks till both know `<fdv-place>`. Tried with the marks (54 pages, 4,063 marks): one page began 10.7 px lower while empty runs were still written as elements; since they are not (`WordEmptyRunHtml`, which looks through the marks
+The Pages view gets them while it is edited: a break is lifted out of `<fdv-place>` too (`pagedFlow.ts` INLINE_ELEMENTS), an empty one takes no room. Tried with the marks (54 pages, 4,063 marks): one page began 10.7 px lower while empty runs were still written as elements; since they are not (`WordEmptyRunHtml`, which looks through the marks
 too: `PlacesAtEnd`) no page start moves, and characters move by about 0.1 px at most where looked at (33 of 50 pages; read as rounding at an element's edge, not established).
 
 - How: `DocxPlaceMarks.At` puts one character at the place (two where the paragraph is split, one on each side), the ordinary edit is made beside it, the character is taken out. The work is that paragraph's
@@ -7568,10 +7570,23 @@ too: `PlacesAtEnd`) no page start moves, and characters move by about 0.1 px at 
 |---|---|---|
 | text at the place | each thing is a character, the index says the side: ndtxt.cxx `SwTextNode::InsertText` | the count says it |
 | Backspace, Delete beside a thing | one press takes it: delete.cxx `SwWrtShell::DelLeft` (OpenMark, Left(1), Delete), `DelRight` | the same: `ThingBeside` answers, a range over that one place takes it. **Word differs**: at a picture, a note's mark, a ruby or a control its first Backspace selects |
-| a control or an insertion beside | the control's own characters: not read yet | `DocxThingBeside.Kept`: the key takes nothing, no text lost by a guess |
+| a control beside | the control's own two characters: a range with one of them alone is a break of the deletion (DocumentContentOperationsManager.cxx `sw::CalcBreaks`), so nothing goes; `DelLeft` / `DelRight` end in CloseMark(false), which leaves the caret on the other side, inside (run in 24.2, locked or not). Word: the first press deletes nothing and selects it | `DocxThingBeside.Control`: nothing goes and nothing is told. **Differs**: the caret stays, as the text in a control in a line is not edited here and has no place |
+| an insertion beside | - | `DocxThingBeside.Kept`: refused, as before |
+| one that draws nothing (an empty control, hidden text) | an empty control: Delete steps in, then out, then takes the letter | stepped over at once, it stays: what the user sees beside the caret goes (`Beside`). Asked by drawing that one thing (`AloneForDrawing`), never the paragraph: the same with 2,000 notes in it. A table style's hidden text is not known to it |
 | a field mark that ends at the caret | goes whole (`DelLeft`, getFieldmarkAt, GetMarkEnd == caret) | the same: `DocxParagraphRemoveField`, asked first |
 | a variation selector before the caret | goes with its letter (`DelLeft`, isVariationSelector); `DelRight` has no such rule | the same since now: `CharacterLengthBeside` |
 | a paragraph's start beside a table or a cell's edge | nothing (`DelLeft`, pSNdOld != pSNdNew) | the same: `CharacterLengthBeside` gives 0 at a cell's mark, `DocxParagraphJoinNext` refuses a table |
+
+What draws something (`DocxBlockHtmlRenderer.DrawsSomething`): everything but what is hidden and what only holds the rest (an empty `fdv-place`, a span with no class but a holding one, `HoldsOnly`). So a box with an empty
+paragraph, a line, a break in a control are seen, and one press takes them (LibreOffice: a character each). The app's `drawnIn` (notebookDomText.ts) is the same rule on the page.
+
+**An undo or a redo tells its change** (`DocxUndoneChange.Text`, `DocxStepText`): which letters, how many things before both ends, how many it puts there. A page can not read that from the letters: a picture or a note's mark brought
+back changes none. VS Code: an undo is told as content changes (textModel.ts `_applyUndo` -> `_applyUndoRedoEdits`); LibreOffice: undobj.cxx `SwUndRng::SetPaM` keeps node and content index of both ends, a thing being a character of it.
+Among like letters the change ends where the step leaves the caret. Told: a change in one paragraph; one over paragraphs (typing, an Enter, a join, a delete, a paste: `OfParagraphs`), of which the paragraphs are read from both ends up to
+where they differ (5 read for 20,000 put in); in a table one for each cell, paragraphs added to it too. A step that only formats says "none". **Not told** (`IsKnown` false): changes at several places of the body (Replace All, a sort), rows, tables or
+other blocks put in or taken out, a step over paragraphs read back from the journal (its kind is not in it); there the page finds the place by the letters once the row is drawn.
+
+Known: a STYLEREF that shows a heading's text is drawn again with its own block only, not while the heading is typed in.
 
 Check: `--caret-places`: every kind alone, in pairs and in threes, sharing a run, in a link, beside a field: 81,690 edits at every place against a plain walk; then random edits in a document (paragraphs, cells, a
 note, a header), the index against a fresh scan, all undone, redone, replayed from the journal and saved.
@@ -8894,7 +8909,7 @@ The library writes on the table its column widths (`data-grid`, twips, `DocxTabl
 take the cells in place of the paragraphs between the places when both are in different cells of one table (`RowsOfSelectionLocked`), headers and footers, the tables in their content controls too, the same (`CellsBetween`; a control's text in the body is not edited). A range from the body into
 a table, and Replace All, stay by text.
 
-**Told to the other views** (`DocxEditOutcome.TextChanges`, `DocxTableEditor.TextChanges`): an edit over cells is one change for each cell it changed, in order, counted by the text before it; the marks between cells stay, cells left alone are in none.
+**Told to the other views** (`DocxEditOutcome.TextChanges`, `DocxTableEditor.TextChanges`): an edit over cells is one change for each cell it changed, in order, counted by the text before it; the marks between cells stay, cells left alone are in none. What stands in a cell without a length (a picture, a note's mark; "PlacesBefore") is told in each change too: how many are before its start and its end, and how many were put in; a cell whose letters are the same but whose pictures went is a change.
 VS Code tells one change for each edited range (pieceTreeTextBuffer.ts `_doApplyEdits`: `contentChanges`) and moves its tracked places through them from the last to the first (textModel.ts `_doApplyEdits` -> `acceptReplace`, intervalTree.ts `nodeAcceptEdit`);
 the page does the same (`fastDocViewTextChange.ts`), so a letter typed in another window, waiting or not, and its caret stay in their own cell. LibreOffice's views share one document and one thread: no letter waits there.
 - A cell's paragraphs side by side are one change, a table in it is gone into cell by cell, also when the edit was in that one cell from before the table to after it (its cells are emptied, their marks stay); if that is another table now, it and what follows in the cell are one change. Rows a paste adds are one insertion behind the last cell (`IsBehind`: a caret at that cell's end stays).
@@ -8942,12 +8957,15 @@ VS Code read: findController.ts `_start`, `toggleSearchScope`; findModel.ts `res
 | Replace All | the selected cells alone, one undo step; they stay selected (run) | the cursors stay where they were | the cells stay selected; when a query was typed first, its first match is the selection and stays it (VS Code) |
 | Next | the first match in the cells is selected and the selection of cells is gone; "in selection" again then looks in that match (run) | the match is selected, the scope stays | VS Code's: from the first selected cell's start on, around within the cells |
 | Next past the last match, several places searched | - | goes on in the FIRST of the scopes (`getFindScope`) | around all the cells: with VS Code's rule the matches of the other cells would never come again |
-| The scope while the text changes | - | a decoration, kept on its text | the same cells, by which cell of the table's text the two ends stand in: through typing, a replace, rows and columns that come and go, undo, redo and another window's edits (live); the table or all of those cells gone: nothing is left to look in |
+| The scope while the text changes | no scope is kept: "in selection" takes the cells selected then. The two ends stand in their cells, the ones between are read again when an end moved (`UpdateCursor`, `IsCursorMovedUpdate`, `ActualizeSelection`) | a decoration, kept on its text | the same cells: through typing, a replace, rows and columns that come and go, undo, redo and another window's edits (live). The table gone, or not sure which cells they are now: nothing is left to look in, and the user sees 0 matches |
 | Drawn | the cells selected | the scope's lines | each cell by itself, the cells held as selected while the box has the focus too |
 | Letters typed while the box opens | - | the scope is read in the step that opens it | what is typed waits for the selection to be read (before: the first match took its place, and the whole document was searched) |
 
-What tells where the cells went is the table's text before and after (`movedCells`, vsCodeFindPlaces.ts), not the edit: with cells of the same text beside one another that go or come in one step the scope may take in one of them more. More than
-1,000,000 pairs of changed cells (two different edits of a big table in one step): only the unchanged start and end of the table tell.
+The scope never takes in a cell that was not selected. Every change is told with the cells that came and those that went (`DocxBlocksChange.CellsAdded`, `CellsRemoved`: edit, undo, redo; counted in the bytes the change
+replaced, not in the table). None came or went: every cell is where it was, whatever its text. Cells only came, or only went: the others keep their order, and an end of the scope is known when its text can stand at one place
+alone among the table's texts (`movedCells`, vsCodeFindPlaces.ts). In a table with "1" in every cell a column put in before, between or after the cells, and its undo, keep them (the new cells are empty); a column taken out of it,
+cells that came and went in one step, or a text changed together with them before the scope was read again: not known, and the scope ends. A change that replaces over 16 MB is not counted, and is told as both.
+The cells kept as selected while the find has the focus move with the scope (`moveHeldCells`), so Replace All, which reads the selection again, takes the same ones.
 
 Work: only the selected cells' text is searched (`MatchesInCells`), and a limit counts matches in them. In a table of 15,000 cells (harness, on an ordinary Linux machine): one column 43,890 of 128,889 characters, 3 cells 18; 40,000 matches
 outside are not looked at. The table's text is read once a search, 25 ms there, as by every find in that table; the cells' places, by the rows between the two ends once the document has changed: 27 ms for the column, under 0.1 ms for 3 cells
