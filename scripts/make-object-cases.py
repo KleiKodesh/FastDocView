@@ -1,5 +1,6 @@
 """Documents with one red object each, to see where a program puts it: scripts/word-object-places-probe.ps1 (Word), soffice --convert-to pdf (LibreOffice).
-   python scripts/make-object-cases.py <folder>
+   python scripts/make-object-cases.py <folder> [--mode <number>]
+--mode: the .docx alone, in that compatibility mode (14: Word 2010, 15: Word 2013 and later), named <case>-mode<number>; without it they name no mode, which Word takes for mode 12.
 Lines of 15 pt, no space between them. "low" cases: a page 400 pt square, its text from 50 to 350; "high" cases: 595 x 798, its text from 50 to 748.
 Name: <kind>-<case>-<offset from its paragraph>. Kinds: front, behind (a drawing the text runs through), shape, box (with text), pic (a picture), the last three with text beside, between (a picture with text above and below only)."""
 import os, re, struct, sys, zipfile, zlib
@@ -86,7 +87,8 @@ def rtf_cases():
     yield 'rtf-below-against', words('page', 'page', 1), {'fBehindDocument': 0}, 1
 
 folder = sys.argv[1]; os.makedirs(folder, exist_ok=True)
-for name, place, properties, below in rtf_cases():
+MODE = sys.argv[sys.argv.index('--mode') + 1] if '--mode' in sys.argv else ''
+for name, place, properties, below in [] if MODE else rtf_cases():
     line = lambda text, end='\\par': '\\pard\\plain\\sl-300\\slmult0\\fs20 ' + text + end + '\n'
     told = ''.join(f'{{\\sp{{\\sn {key}}}{{\\sv {value}}}}}' for key, value in {'shapeType': 1, 'fillColor': 255, 'fFilled': 1, 'fLine': 0, **properties}.items())
     shape = f'{{\\shp{{\\*\\shpinst\\shpleft600\\shptop400\\shpright2200\\shpbottom1600\\shpfhdr0{place}\\shpwr3\\shpwrk0\\shpfblwtxt{below}\\shpz0\\shplid1026{told}}}}}'
@@ -94,15 +96,17 @@ for name, place, properties, below in rtf_cases():
         file.write('{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Arial;}}\\paperw8000\\paperh8000\\margl1000\\margr1000\\margt1000\\margb1000\\headery0\\footery0\n'
                    + ''.join(line(f'line {i}') for i in range(5)) + line(shape + 'ANCHOR') + line('the last', '') + '}')
 # \shpwr2 with posrelh 3 (from the character), FastDocView.Tests/WrapSidesAndContourFidelityTest.cs' own sample, with and without \shpbxignore, and with text before it in its line
-for name, ignore, before in (('bare', '', ''), ('ignored', '\\shpbxignore', ''), ('bare-text', '', 'some text before '), ('ignored-text', '\\shpbxignore', 'some text before ')):
+for name, ignore, before in () if MODE else (('bare', '', ''), ('ignored', '\\shpbxignore', ''), ('bare-text', '', 'some text before '), ('ignored-text', '\\shpbxignore', 'some text before ')):
     with open(os.path.join(folder, f'rtf-character-{name}.rtf'), 'w', newline='') as file:
         file.write('{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Arial;}}\\paperw12240\\paperh15840\\margl1800\\margr1800\\margt1440\\margb1440\n\\pard first\\par\n\\pard ' + before
                    + f'{{\\shp{{\\*\\shpinst\\shpleft{2000 if before else 6000}\\shptop0\\shpright{3440 if before else 7440}\\shpbottom1440{ignore}\\shpwr2\\shpwrk0{{\\sp{{\\sn shapeType}}{{\\sv 1}}}}{{\\sp{{\\sn posrelh}}{{\\sv 3}}}}{{\\sp{{\\sn fillColor}}{{\\sv 255}}}}}}}}ANCHOR\\par}}')
 for name, (width, height), body in cases():
-    with zipfile.ZipFile(os.path.join(folder, name + '.docx'), 'w', zipfile.ZIP_DEFLATED) as file:
+    with zipfile.ZipFile(os.path.join(folder, name + (f'-mode{MODE}' if MODE else '') + '.docx'), 'w', zipfile.ZIP_DEFLATED) as file:
         file.writestr('[Content_Types].xml', f'{HEAD}<Types xmlns="{PACKAGE}/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-                      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+                      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+                      + ('<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>' if MODE else '') + '</Types>')
         file.writestr('_rels/.rels', f'{HEAD}<Relationships xmlns="{PACKAGE}/relationships"><Relationship Id="rId1" Type="{OFFICE}/officeDocument" Target="word/document.xml"/></Relationships>')
-        file.writestr('word/_rels/document.xml.rels', f'{HEAD}<Relationships xmlns="{PACKAGE}/relationships"><Relationship Id="rId1" Type="{OFFICE}/image" Target="media/image1.png"/></Relationships>')
+        file.writestr('word/_rels/document.xml.rels', f'{HEAD}<Relationships xmlns="{PACKAGE}/relationships"><Relationship Id="rId1" Type="{OFFICE}/image" Target="media/image1.png"/>' + (f'<Relationship Id="rId2" Type="{OFFICE}/settings" Target="settings.xml"/>' if MODE else '') + '</Relationships>')
+        if MODE: file.writestr('word/settings.xml', f'{HEAD}<w:settings {W}><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="{MODE}"/></w:compat></w:settings>')
         file.writestr('word/media/image1.png', RED)
         file.writestr('word/document.xml', f'{HEAD}<w:document {W}><w:body>{body}<w:sectPr><w:pgSz w:w="{width}" w:h="{height}"/><w:pgMar w:top="1000" w:bottom="1000" w:left="1000" w:right="1000" w:header="0" w:footer="0" w:gutter="0"/>{COLUMNED if body.endswith(COLUMNS) else ""}</w:sectPr></w:body></w:document>')

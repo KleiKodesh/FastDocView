@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/word-probe-cases.ps1"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $out = Join-Path $PWD 'probe-out'; New-Item -ItemType Directory -Force $out | Out-Null
-function Show-Places($doc) { foreach ($shape in $doc.Shapes) { "  anchor on page $($shape.Anchor.Information(3)), $($doc.ComputeStatistics(2)) pages; left $($shape.Left) from $($shape.RelativeHorizontalPosition), top $($shape.Top) from $($shape.RelativeVerticalPosition), layout in cell $($shape.LayoutInCell), wrap $($shape.WrapFormat.Type) (3 in front, 5 behind)" } }
+function Show-Places($doc) { foreach ($shape in $doc.Shapes) { "  anchor on page $($shape.Anchor.Information(3)), $($doc.ComputeStatistics(2)) pages; left $($shape.Left) from $($shape.RelativeHorizontalPosition), top $($shape.Top) from $($shape.RelativeVerticalPosition), mode $($doc.CompatibilityMode), layout in cell $($shape.LayoutInCell), wrap $($shape.WrapFormat.Type) (3 in front, 5 behind)" } }
 foreach ($file in Get-ChildItem -Path (Join-Path (Split-Path $PSScriptRoot) 'cases') -File | Sort-Object Name) {
   Invoke-WordCase $file.BaseName {
     param($doc)
