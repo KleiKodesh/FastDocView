@@ -450,7 +450,7 @@ public sealed partial class DocxWindowedDocument
         records.ChangeBlock(blockIndex, change.TextDelta, change.ByteDelta, change.PagesAtStart);
         if (change.Lists is not null) records.ListItemsChangedIn(blockIndex);
         shifted = shifted.WithRecords(records);
-        UseLiveIndexLocked(shifted, DocxBlockXmlReader.OverLiveBody(live, shifted, _parts), (blockIndex, 1, 1));
+        UseLiveIndexLocked(shifted, DocxBlockXmlReader.OverLiveBody(live, shifted, _parts, _blockReader), (blockIndex, 1, 1));
         rows.Replace(change.First, change.Count, change.Rows, change.TextDelta, change.AreScanned);
         HoldTableRowsLocked(rows);
     }
