@@ -133,8 +133,21 @@ internal sealed class DocxJoinedText
         _searched = new DocxSearchedText?[blocks.Count];
         int length = blocks.Count;
         for (int i = 0; i < blocks.Count; i++) length += (_searched[i] = DocxSearchedText.Of(blocks[i].Text.AsSpan(), blocks[i].Marks, dropsHyphens))?.Length ?? blocks[i].Text?.Length ?? 0;
-        var text = new char[length];
-        length = 0;
+        char[] text = System.Buffers.ArrayPool<char>.Shared.Rent(length);
+        try { Text = new string(text, 0, Join(text, hasBefore, from, to)); }
+        finally { System.Buffers.ArrayPool<char>.Shared.Return(text); }
+#if NETFRAMEWORK
+        foreach (char c in Text) if (char.IsSurrogate(c)) { HasPairs = true; break; }
+#else
+        HasPairs = Text.AsSpan().IndexOfAnyInRange('\uD800', '\uDFFF') >= 0;
+#endif
+    }
+
+    /// <summary>The blocks' texts written one after another, and where each begins; how many characters.</summary>
+    private int Join(char[] text, bool hasBefore, int from, int to)
+    {
+        IReadOnlyList<DocxFindBlock> blocks = _blocks;
+        int length = 0;
         bool hasText = hasBefore, goesOn = hasBefore;
         int markup = 0;      // the blocks before this one that are only markup: they stand where the next text begins
         for (int i = 0; i < blocks.Count; i++)
@@ -163,12 +176,7 @@ internal sealed class DocxJoinedText
             length += part.Length;
         }
         for (; markup > 0; markup--) _starts[blocks.Count - markup] = length + 1;
-        Text = new string(text, 0, length);
-#if NETFRAMEWORK
-        foreach (char c in Text) if (char.IsSurrogate(c)) { HasPairs = true; break; }
-#else
-        HasPairs = Text.AsSpan().IndexOfAnyInRange('\uD800', '\uDFFF') >= 0;
-#endif
+        return length;
     }
 
     /// <summary>The text of its own that holds a place, from its start to its end; <paramref name="isEnd"/>: nothing of the range's text goes on after it.</summary>

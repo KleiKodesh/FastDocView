@@ -54,7 +54,8 @@ public sealed partial class DocxWindowedDocument
         DocxNotesPartIndex? footnotes = Moved(old.FootnotesPart);
         DocxNotesPartIndex? endnotes = Moved(old.EndnotesPart);
         int[] totals = (int[])old.TextLengthGroupTotals.Clone();
-        DocxRandomAccessIndex rebased = old.Rebased(saved.Length, saved.LastWriteTicksUtc, body, cursor.Checkpoints, Shift, totals, headings, pageAnchors, footnotes, endnotes);
+        DocxRandomAccessIndex rebased = old.Rebased(saved.Length, saved.LastWriteTicksUtc, body, cursor.Checkpoints, Shift, totals, headings, pageAnchors, footnotes, endnotes)
+            .WithNamed(old.NamedWithoutDefinition);
 
         // The edited blocks' new text lengths, by the same scanner the index uses (in the block's own context).
         // The scanner needs the rebased index, so the totals are fixed up after it: Rebased keeps this very array.

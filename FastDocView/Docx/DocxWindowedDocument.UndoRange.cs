@@ -324,6 +324,7 @@ public sealed partial class DocxWindowedDocument
         if (ReachOfMany(step, now, then, first, last) is { } known) return known;
         bool headers = false;
         if (!step.KeepsSections && !SameSections(now, then, out headers)) return new Reach(IsWhole: true);
+        if (step.KeepsSections && VerifiesTreeBounds && (!SameSections(now, then, out bool others) || others)) throw new InvalidOperationException("An edit said that its section breaks stay as they are, and they do not.");
         if (now.Length + then.Length > ReachScanBytes || ScanRunAlone(now, 0) is not { } before || ScanRunAlone(then, 0) is not { } after)
             return NotRead with { Headers = headers };
         (bool reachesBefore, bool reachesAfter) = BesideReach(now, before, then, after);
@@ -358,7 +359,7 @@ public sealed partial class DocxWindowedDocument
         if (_blocks.BlockStartOffset(first) != step.Start || _blocks.BlockEndOffset(last) != step.Start + now.Length) return null;
         SideFacts? before = now.Length <= FewBytes ? Few(now) : null, after = null;
         if (then.Length <= FewBytes) after = Few(then);
-        else if (step.Taken is { } taken && taken.IsOf(records) && taken.Bytes == then.Length)
+        else if (step.Run is null && step.Taken is { } taken && taken.IsOf(records) && taken.Bytes == then.Length)
         {
             (long firstLength, long lastLength) = records.EndLengthsOf(taken);
             after = new SideFacts(taken.Blocks, taken.ListItems, taken.Footnotes, taken.Endnotes, OfBlock(then.Read(0, checked((int)firstLength))), OfBlock(then.Read(then.Length - lastLength, checked((int)lastLength))));

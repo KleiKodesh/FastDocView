@@ -145,6 +145,9 @@ internal sealed class DocxBodyBlockScanner
     public List<int> BlockTextLengths { get; } = new();
     public List<short> BlockStyleIds { get; } = new();           // index into StyleIdTable, -1 = none
     public List<string> StyleIdTable { get; } = new();
+    /// <summary>Every list a w:numId of the body names, in text boxes and tracked changes of properties too (0, "no list", not).</summary>
+    public HashSet<int> NamedLists { get; } = new();
+    private int _lastNamedList;
     /// <summary>Where each block's list items start in <see cref="ListLabels"/>: they are the ones up to the next block's start (<see cref="ListItemsEnd"/>).</summary>
     public List<int> BlockListStarts { get; } = new();
     internal int ListItemsEnd(int block) => block + 1 < BlockListStarts.Count ? BlockListStarts[block + 1] : ListLabels.End;
@@ -155,7 +158,7 @@ internal sealed class DocxBodyBlockScanner
     internal string? ListContextBefore(int item, int? itemParagraph, int block, int? paragraph)
     {
         int end = ListItemsEnd(item), id = ListLabels.IdAt(BlockListStarts[item], end, itemParagraph ?? 0);
-        return id == end ? null : ListLabels.ContextBefore(ListLabels, id, ListLabels.IdAt(BlockListStarts[block], ListItemsEnd(block), paragraph ?? 0), before: null);
+        return id == end ? null : ListLabels.ContextBefore(ListLabels, id, 0, ListLabels.IdAt(BlockListStarts[block], ListItemsEnd(block), paragraph ?? 0), before: null);
     }
 
     /// <summary>Bookmarks (w:bookmarkStart w:name) and the block each one is in - links, TOC entries and REF fields jump by them.</summary>
@@ -180,6 +183,30 @@ internal sealed class DocxBodyBlockScanner
         _listLabeller = listLabeller;
         ListLabels = new DocxListLabelTable(listLabeller);
         _headingLevelOfStyle = headingLevelOfStyle;
+    }
+
+    /// <summary>A w:tr of a body-level table itself: where it starts, how many paragraphs of its block and what of <see cref="ListLabels"/> stand before it.</summary>
+    internal readonly record struct RowMark(long Offset, int Paragraph, int ListItem);
+
+    /// <summary>The rows of the body-level tables scanned; null: not kept.</summary>
+    internal List<RowMark>? RowMarks { get; init; }
+
+    /// <summary>How many paragraphs of the last block were scanned (<see cref="DocxBlockListLabel.Paragraph"/>).</summary>
+    internal int ParagraphsInBlock => _paragraphInBlock + 1;
+
+    /// <summary>
+    /// The table that starts where this scan stands, between blocks, is not fed: what it holds is told. All that is asked of a scan it is passed in (a span's,
+    /// <see cref="DocxCompactBlockTable"/>) and all that goes on after it: the block, its kind, its length of text, no style, and what it does to the lists.
+    /// Nothing else of a block outlives it here but fields left open, which a span's scan does not know from before it either, and is not asked for.
+    /// </summary>
+    internal void PassTable(long length, int textLength, byte[] listRun)
+    {
+        if (_state != State.Text || _depth != _bodyDepth) throw new InvalidOperationException("A table is passed where a block starts.");
+        (_tag, _tagStartOffset, _closedChoiceDepth) = (KnownTag.Table, _offset, -1);
+        OnBodyChildStarted();
+        BlockTextLengths[BlockTextLengths.Count - 1] = textLength;
+        _listLabeller?.Pass(listRun);
+        _offset += length;
     }
 
     /// <summary>Raised when a body child starts: its index in <see cref="BlockStartOffsets"/> and its offset (before its own content is seen).</summary>
@@ -443,8 +470,8 @@ internal sealed class DocxBodyBlockScanner
         // stand deeper); and note references anywhere inside the body.
         _isCapturingAttributes = _tag switch
         {
-            KnownTag.ParagraphStyle => _paragraphDepth >= 0 && _depth == _paragraphDepth + 2,
-            KnownTag.NumberingId or KnownTag.NumberingLevel => _paragraphDepth >= 0 && _depth == _paragraphDepth + 3,
+            KnownTag.ParagraphStyle or KnownTag.NumberingId => _depth > _bodyDepth,      // all are named (DocxNamedIds); the paragraph's own count
+            KnownTag.NumberingLevel => _paragraphDepth >= 0 && _depth == _paragraphDepth + 3,
             KnownTag.VerticalMerge => _cellDepth >= 0 && _depth == _cellDepth + 2 && _mergedAwayDepth < 0,
             KnownTag.FootnoteReference or KnownTag.EndnoteReference or KnownTag.FieldCharacter or KnownTag.SimpleField => _depth > _bodyDepth,
             KnownTag.Text => _isCountPutOff && _depth > _bodyDepth,      // its xml:space (DocxTextContent)
@@ -583,7 +610,11 @@ internal sealed class DocxBodyBlockScanner
         {
             if (_tag == KnownTag.ParagraphProperties) _openParagraphPropertiesDepth = _depth;
             else if (_tag == KnownTag.Table) _openTables++;
-            else if (_tag == KnownTag.TableRow) _rowDepth = _depth;
+            else if (_tag == KnownTag.TableRow)
+            {
+                _rowDepth = _depth;
+                if (RowMarks is { } marks && _depth == _bodyDepth + 1) marks.Add(new RowMark(_tagStartOffset, ParagraphsInBlock, ListLabels.End));
+            }
             else if (_tag == KnownTag.TableCell && _textBoxContentDepth == 0) _cellDepth = _depth;
             else if (_tag == KnownTag.TableRowProperties && _depth == _rowDepth + 1) _rowPropertiesDepth = _depth;
         }
@@ -670,6 +701,7 @@ internal sealed class DocxBodyBlockScanner
             {
                 if (BlockStyleIds.Count == 0 || !TryAttributeValue(attributes, "w:val="u8, out ReadOnlySpan<byte> value)) return;
                 short tableIndex = InternStyleId(value);
+                if (_paragraphDepth < 0 || _depth != _paragraphDepth + 2) return;
                 _currentStyleId = StyleIdTable[tableIndex];
                 if (_depth != _bodyDepth + 2) return;            // in a cell or a control: the block has no style of its own
                 _currentHeadingLevel = _headingLevelOfStyle?.Invoke(_currentStyleId) ?? 0;
@@ -677,7 +709,11 @@ internal sealed class DocxBodyBlockScanner
                 return;
             }
             case KnownTag.NumberingId:
-                if (BlockStyleIds.Count > 0 && TryAttributeValue(attributes, "w:val="u8, out ReadOnlySpan<byte> numIdText) && TryParseInteger(numIdText, out int numId)) _currentNumId = numId;
+                if (BlockStyleIds.Count > 0 && TryAttributeValue(attributes, "w:val="u8, out ReadOnlySpan<byte> numIdText) && TryParseInteger(numIdText, out int numId))
+                {
+                    if (numId > 0 && numId != _lastNamedList) NamedLists.Add(_lastNamedList = numId);
+                    if (_paragraphDepth >= 0 && _depth == _paragraphDepth + 3) _currentNumId = numId;
+                }
                 return;
             case KnownTag.NumberingLevel:
                 if (BlockStyleIds.Count > 0 && TryAttributeValue(attributes, "w:val="u8, out ReadOnlySpan<byte> levelText) && TryParseInteger(levelText, out int level)) _currentLevel = level;
@@ -695,7 +731,7 @@ internal sealed class DocxBodyBlockScanner
     }
 
     /// <summary>The value bytes of an attribute (up to the closing quote); false when absent or unterminated.</summary>
-    private static bool TryAttributeValue(ReadOnlySpan<byte> attributes, ReadOnlySpan<byte> attributeWithEquals, out ReadOnlySpan<byte> value)
+    internal static bool TryAttributeValue(ReadOnlySpan<byte> attributes, ReadOnlySpan<byte> attributeWithEquals, out ReadOnlySpan<byte> value)
     {
         value = default;
         int valueStart = attributes.IndexOf(attributeWithEquals);
@@ -709,7 +745,7 @@ internal sealed class DocxBodyBlockScanner
     }
 
     /// <summary>int.TryParse (NumberStyles.Integer) over ASCII bytes: surrounding white space and a leading sign allowed, nothing else.</summary>
-    private static bool TryParseInteger(ReadOnlySpan<byte> text, out int value)
+    internal static bool TryParseInteger(ReadOnlySpan<byte> text, out int value)
     {
         value = 0;
         int start = 0, end = text.Length;

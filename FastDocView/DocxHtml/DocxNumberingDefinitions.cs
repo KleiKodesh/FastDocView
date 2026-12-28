@@ -229,22 +229,40 @@ public sealed class DocxNumberingDefinitions
     /// <summary>No list at all (with the lazy source: no w:num with an id — a num without an abstractNumId then resolves to no list, as before).</summary>
     public bool IsEmpty => _abstractIdByNumId.Count == 0 && (_slices is not { } slices || slices.NumsById.Count == 0);
 
-    /// <summary>The highest w:numId and w:abstractNumId the part and <see cref="Add"/> define (0 when none): new lists take ids above them.</summary>
-    public (int NumId, int AbstractNumId) MaxIds
+    /// <summary>Whether the part or <see cref="Add"/> defines the list (a w:num with the id and a w:abstractNumId).</summary>
+    public bool Has(int numId)
     {
-        get
+        EnsureNum(numId);
+        return _abstractIdByNumId.ContainsKey(numId);
+    }
+
+    /// <summary>
+    /// The w:numId and w:abstractNumId of a new list: one above every id the part and <see cref="Add"/> define and <paramref name="named"/> holds
+    /// (lists the document names without having them); the lowest free one when the highest an int holds is taken. (Word gives every list a number
+    /// from 1 on when it saves and opens such an id: scripts/word-dangling-ids-probe.ps1.)
+    /// </summary>
+    public (int NumId, int AbstractNumId) FreeIds(IEnumerable<int> named)
+    {
+        var nums = new HashSet<int>(named);
+        nums.UnionWith(_abstractIdByNumId.Keys);
+        var abstractNums = new HashSet<int>(_abstractIdByNumId.Values);
+        foreach ((int id, int _) in _levels.Keys) abstractNums.Add(id);
+        abstractNums.UnionWith(_numStyleLinkByAbstractId.Keys);
+        if (_slices is { } slices)
         {
-            int num = 0, abstractNum = 0;
-            foreach (int id in _abstractIdByNumId.Keys) num = Math.Max(num, id);
-            foreach ((int id, int _) in _levels.Keys) abstractNum = Math.Max(abstractNum, id);
-            foreach (int id in _numStyleLinkByAbstractId.Keys) abstractNum = Math.Max(abstractNum, id);
-            foreach (int id in _abstractIdByNumId.Values) abstractNum = Math.Max(abstractNum, id);
-            if (_slices is { } slices)
-            {
-                foreach (int id in slices.NumsById.Keys) num = Math.Max(num, id);
-                foreach (int id in slices.AbstractNumsById.Keys) abstractNum = Math.Max(abstractNum, id);
-            }
-            return (num, abstractNum);
+            nums.UnionWith(slices.NumsById.Keys);
+            abstractNums.UnionWith(slices.AbstractNumsById.Keys);
+        }
+        return (Free(nums), Free(abstractNums));
+
+        static int Free(HashSet<int> taken)
+        {
+            int highest = 0;
+            foreach (int id in taken) highest = Math.Max(highest, id);
+            if (highest < int.MaxValue) return highest + 1;
+            int free = 1;
+            while (taken.Contains(free)) free++;
+            return free;
         }
     }
 
@@ -264,7 +282,7 @@ public sealed class DocxNumberingDefinitions
 
     /// <summary>
     /// A list the document gets while it is edited (a pasted list): its w:abstractNum and w:num, known at once to every label
-    /// resolved after this (the save writes them into numbering.xml). Their ids must be free (<see cref="MaxIds"/>).
+    /// resolved after this (the save writes them into numbering.xml). Their ids must be free (<see cref="FreeIds"/>).
     /// </summary>
     /// <exception cref="Docx.DocxEditRefusedException">The save could not write the list into this part (<see cref="TakesLists"/>).</exception>
     public void Add(XElement abstractNum, XElement num)

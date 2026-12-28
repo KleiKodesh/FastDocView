@@ -20,7 +20,7 @@ namespace FastDocView.Docx;
 public sealed class DocxRandomAccessIndex
 {
     private const string Magic = "KHWORDIDX";
-    internal const int FormatVersion = 37;     // 37: the list items in cells and content controls count, in what a span does to its lists; 36: the counted fields and headings (what each does to the counters) in place of the counters at every block; 35: per span, what its paragraphs do to their lists (was: the counters changed before it); 34: an empty list paragraph that ends a section has no label; 33: every block's start (VS Code lineStarts); 32: the footnotes part's separator note (id, range among the notes'); 31: section page borders (w:pgBorders) in the layout table; 30: section vertical alignment (w:vAlign) in the layout flags; 29: both 28 (paged view: section page-number format, header / footer stories) and master's mc:Fallback rule; 28: per section its page number format (w:pgNumType w:fmt) and header / footer story ids (linked-to-previous resolved), the story → part table; 27: each section's whole page layout (paper size, columns, break type, direction, title page, header / footer distance, page number start) and the saved page breaks (w:lastRenderedPageBreak); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists ; master 27: fields, note references and bookmarks in an mc:Fallback after an mc:Choice are not followed (the Choice is shown); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists
+    internal const int FormatVersion = 38;     // 38: the lists and styles named without a definition (DocxNamedIds); 37: the list items in cells and content controls count, in what a span does to its lists; 36: the counted fields and headings (what each does to the counters) in place of the counters at every block; 35: per span, what its paragraphs do to their lists (was: the counters changed before it); 34: an empty list paragraph that ends a section has no label; 33: every block's start (VS Code lineStarts); 32: the footnotes part's separator note (id, range among the notes'); 31: section page borders (w:pgBorders) in the layout table; 30: section vertical alignment (w:vAlign) in the layout flags; 29: both 28 (paged view: section page-number format, header / footer stories) and master's mc:Fallback rule; 28: per section its page number format (w:pgNumType w:fmt) and header / footer story ids (linked-to-previous resolved), the story → part table; 27: each section's whole page layout (paper size, columns, break type, direction, title page, header / footer distance, page number start) and the saved page breaks (w:lastRenderedPageBreak); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists ; master 27: fields, note references and bookmarks in an mc:Fallback after an mc:Choice are not followed (the Choice is shown); 26: a note in a saved result Word replaces (recomputed DATE ...) is not numbered or listed; 25: a separated open field is stored locked ('L') / dirty ('D') / plain ('S') - restored as at its separator; 24: a note reference in a field code is a placeholder in the open-field stacks (the field-type rule); 23: per-section top / bottom margins; 22: per-section footnote / endnote numbering (numFmt / numStart / numRestart); 21: a symbol bullet resolved against the level's Latin font only (not w:cs); 20: list label CSS for both the Latin and the complex-script set; 19: picture bullets (numPicBullet); 18: list labels in every Word number format, symbol-font bullets resolved; 17: gutter placement (w:rtlGutter / w:gutterAtTop) in section widths; 16: section column lefts; 15: XE / TA entries;     // 14: field counters (SEQ / AUTONUM / LISTNUM) in the open-field stacks; 12: compact per-block tables; 13: no per-block tables — span anchors + list counter state, one window store, Elias-Fano block lists
     public const int TextLengthGroupSize = 64;
     /// <summary>Output bytes between span anchors: a random block rescans at most this much (~1-2 ms) on top of the inflate from its checkpoint.</summary>
     public const long AnchorSpanBytes = 256 << 10;
@@ -69,6 +69,15 @@ public sealed class DocxRandomAccessIndex
     private WordDocumentSection[] _sectionLayouts = [];
     /// <summary>The header / footer stories (<see cref="WordDocumentSection.Headers"/>): story id i + 1 is the package part at i.</summary>
     public string[] HeaderFooterParts { get; private set; } = [];
+
+    /// <summary>The lists and styles the file's body and notes name without having them. Of the file as it was read: an index an edit makes has none (<see cref="DocxLiveBody.NamedIds"/>).</summary>
+    internal DocxNamedIds NamedWithoutDefinition { get; private set; } = new();
+
+    internal DocxRandomAccessIndex WithNamed(DocxNamedIds named)
+    {
+        NamedWithoutDefinition = named;
+        return this;
+    }
     /// <summary>The saved page breaks (w:lastRenderedPageBreak) in body order; PageIndex is the anchor's position + 1.</summary>
     public WordDocumentPageAnchor[] PageAnchors
     {
@@ -374,7 +383,7 @@ public sealed class DocxRandomAccessIndex
         // Anchors through the records, O((anchors in the range) · log n): those up to the range's first block stay (the
         // records keep the one at its start), those inside go. New ones in the inserted blocks, a span apart, as the index pass places them.
         int kept = records.AnchorsBefore(first + 1);
-        long nextAnchorAt = kept > 0 ? records.OffsetOf(records.BlockOfAnchor(kept - 1)) + AnchorSpanBytes : long.MaxValue;
+        long nextAnchorAt = added > 1 && kept > 0 ? records.OffsetOf(records.BlockOfAnchor(kept - 1)) + AnchorSpanBytes : long.MaxValue;
         var newAnchors = new List<(int Block, DocxBlockRecordTree.AnchorFacts Facts)>();
         int spanStart = 0;      // the first block of the new span under way
         void EndSpan(int end)
@@ -456,6 +465,29 @@ public sealed class DocxRandomAccessIndex
             Records = records,
         };
     }
+
+    /// <summary>This index without the blank blocks of a Replace All (<see cref="DocxBlockRecordTree.TakeBlank"/>); <paramref name="taken"/> brings them back (<see cref="WithBlankPutBack"/>).</summary>
+    internal DocxRandomAccessIndex WithoutBlank(DocxReplacedRun.BlankOnes[] blank, DocxBlockRecordTree.SumsBefore[]? sums, Func<int, (WordDocumentBlockKind Kind, string? StyleId)> factsOf, out DocxBlockRecordTree.TakenOut taken)
+    {
+        DocxBlockRecordTree records = Records!;
+        taken = records.TakeBlank(blank, sums, factsOf);
+        return WithBlank(records, blank, -taken.Blocks, -taken.Bytes);
+    }
+
+    internal DocxRandomAccessIndex WithBlankPutBack(DocxReplacedRun.BlankOnes[] blank, DocxBlockRecordTree.TakenOut taken, Func<int, (WordDocumentBlockKind Kind, string? StyleId)> factsOf)
+    {
+        DocxBlockRecordTree records = Records!;
+        records.PutBackBlank(blank, taken, factsOf);
+        return WithBlank(records, blank, taken.Blocks, taken.Bytes);
+    }
+
+    private DocxRandomAccessIndex WithBlank(DocxBlockRecordTree records, DocxReplacedRun.BlankOnes[] blank, int blockDelta, long byteDelta) =>
+        new(SourceFileLength, SourceLastWriteTicksUtc, DocumentEntry, RootOpenTag, BodyEndOffset + byteDelta, Checkpoints, BlockCount + blockDelta, null!, null, null, null!, FootnotesPart, EndnotesPart)
+        {
+            // the notes after them stand in other blocks
+            NoteListToken = records.NotesBefore(blank[0].First) < records.Total.Notes ? new object() : NoteListToken,
+            HeaderFooterParts = HeaderFooterParts, _rangeItemsInRecords = RangeItems.All, Records = records,
+        };
 
     /// <summary>
     /// This index after a change of texts only (<see cref="DocxTextOnlyChanges"/>), or after it is taken back: nothing is read. Null
@@ -861,6 +893,9 @@ public sealed class DocxRandomAccessIndex
         Section($"bookmarks ({BookmarkNames.Length})");
         IndexBinaryArrays.WriteCompressedStrings(writer, IndexEntries);
         Section($"index entries ({IndexEntries.Length})");
+        IndexBinaryArrays.WriteVarints(writer, NamedWithoutDefinition.Lists.OrderBy(id => id).ToArray());
+        IndexBinaryArrays.WriteCompressedStrings(writer, NamedWithoutDefinition.Styles.OrderBy(id => id, StringComparer.Ordinal).ToArray());
+        Section("named without a definition");
         bool holdsStarts = BlockCount > 0 && HeldBlockStart(0) is not null;
         writer.Write(holdsStarts);
         if (holdsStarts)
@@ -954,6 +989,7 @@ public sealed class DocxRandomAccessIndex
         if (bookmarkBlocks.Length != bookmarkNames.Length || bookmarkBlocks.Any(block => block < 0 || block > blockCount))
             throw new InvalidDataException("Word index: bookmark table does not match the blocks.");
         string[] indexEntries = IndexBinaryArrays.ReadCompressedStrings(reader);
+        var named = new DocxNamedIds(IndexBinaryArrays.ReadVarints(reader), IndexBinaryArrays.ReadCompressedStrings(reader));
         DocxChunkedBlockStarts? blockStarts = null;
         if (reader.ReadBoolean())
         {
@@ -972,6 +1008,7 @@ public sealed class DocxRandomAccessIndex
             .WithPageAnchors(pageAnchors)
             .WithBookmarks(bookmarkNames, bookmarkBlocks)
             .WithIndexEntries(indexEntries)
+            .WithNamed(named)
             .WithCounts(countBlocks, countIds.Select(id => distinctCounts[id]).ToArray())
             .WithBlockStarts(blockStarts);
     }

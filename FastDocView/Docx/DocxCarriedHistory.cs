@@ -14,14 +14,14 @@ namespace FastDocView.Docx;
 ///   again what is in memory, with its own, and adds to the file only what is new; a file mostly out of use is written anew. So a
 ///   history holds one short text in memory, over any number of saves. Past <see cref="HeldInFileBytes"/>, or on a full disk, the save
 ///   goes on and the history is dropped (<see cref="DocxWindowedDocument.TakeEditHistory"/>: null, which the host tells the user).
-/// Pieces here name the buffers of the tree that takes them: 1 the saved body (its original buffer), then <see cref="Held"/>. Their block
-/// counts are looked up when the step is next (<see cref="DocxLiveBody.NextUndo"/>): a save costs little for a step that is only kept.
+/// Pieces here name the buffers of <see cref="Held"/>, and for the saved body, which no document has opened yet, <see cref="DocxSavedBodyMark"/>. Their block
+/// counts are looked up, and the mark exchanged for the body, when the step is next (<see cref="DocxLiveBody.NextUndo"/>): a save costs little for a step that is only kept.
 /// </summary>
 /// <param name="undo">The steps, the next one first (and <paramref name="redo"/>).</param>
-/// <param name="buffers">What the steps' pieces read.</param>
+/// <param name="held">What the steps' pieces read, but the saved body.</param>
 /// <param name="written">The buffer among the held ones this carrying wrote (the others were held before).</param>
 /// <param name="bodyLength">The saved body's length.</param>
-internal sealed class DocxCarriedHistory(DocxLiveBody.Splice[] undo, DocxLiveBody.Splice[] redo, DocxCarriedBuffers buffers, DocxHeldTextBuffer? written, long bodyLength) : IDisposable
+internal sealed class DocxCarriedHistory(DocxLiveBody.Splice[] undo, DocxLiveBody.Splice[] redo, List<DocxPieceBuffer> held, DocxHeldTextBuffer? written, long bodyLength) : IDisposable
 {
     /// <summary>Text the saved body lacks kept in memory up to this size, in a file above it.</summary>
     internal static int HeldInMemoryBytes = 1 << 20;
@@ -30,11 +30,9 @@ internal sealed class DocxCarriedHistory(DocxLiveBody.Splice[] undo, DocxLiveBod
 
     public DocxLiveBody.Splice[] Undo { get; } = undo;
     public DocxLiveBody.Splice[] Redo { get; } = redo;
-    public List<DocxPieceBuffer> Held => buffers.Held;
+    public List<DocxPieceBuffer> Held { get; } = held;
     public DocxHeldTextBuffer? Written { get; } = written;
     public long BodyLength { get; } = bodyLength;
-    /// <summary>The saved body, in the document that took the history over.</summary>
-    public DocxPieceBuffer? Body { set => buffers.Body = value; }
     /// <summary>The rest of the history as it stood after the save (<see cref="DocxLiveBody.CompleteCarried"/>).</summary>
     public DocxLiveBody.CarriedState State { get; set; }
 
@@ -45,17 +43,22 @@ internal sealed class DocxCarriedHistory(DocxLiveBody.Splice[] undo, DocxLiveBod
 }
 
 /// <summary>
-/// The buffers carried steps read. Every step keeps this for as long as it is not next, so it knows nothing of the body the steps
-/// come from: through that, each saved document of a long history would stay in memory.
+/// Stands in a carried step's pieces for the saved body, until a document has the step next and puts its own body there (<see cref="DocxLiveBody.NextUndo"/>). So a step
+/// that is only kept knows nothing of the body it comes from: through that, each saved document of a long history would stay in memory.
+/// Nothing is read through it: a step read before it is next is an error, and says so.
 /// </summary>
-internal sealed class DocxCarriedBuffers
+internal sealed class DocxSavedBodyMark : DocxPieceBuffer
 {
-    public List<DocxPieceBuffer> Held { get; } = [];
-    /// <summary>The saved body, in the document that took the history over.</summary>
-    public DocxPieceBuffer? Body { get; set; }
+    public static DocxSavedBodyMark Instance { get; } = new();
+    private DocxSavedBodyMark() { }
 
-    public DocxPieceBuffer BufferOf(DocxPieceTree.Piece piece) => piece.BufferIndex > DocxLiveBody.BodyBuffer ? Held[piece.BufferIndex - DocxLiveBody.BodyBuffer - 1]
-        : Body ?? throw new InvalidOperationException("A carried step is read once a document has it.");
+    private static InvalidOperationException Error() => new("A carried step is read before it is the next one of a document.");
+    public override long Length => throw Error();
+    public override int BlockStartCount => throw Error();
+    public override int BlockEndCount => throw Error();
+    public override long BlockStart(int ordinal) => throw Error();
+    public override long BlockEnd(int ordinal) => throw Error();
+    public override void Read(long offset, Span<byte> destination) => throw Error();
 }
 
 /// <summary>The file one document's history holds old text in, shared by its buffers; deleted when the last one closes (the program's end included).</summary>
@@ -142,10 +145,7 @@ internal sealed partial class DocxLiveBody
     /// <summary>Everything of a history but its steps.</summary>
     internal readonly record struct CarriedState(long NextId, long SavedId, Dictionary<(WordDocumentNoteKind, int), string> Notes, Dictionary<string, string?> Styles,
                                                  Dictionary<string, string?> StylesAtStart, Dictionary<string, string?> StylesInFile, int[] MaxNoteIdSeen,
-                                                 Dictionary<DocxPartKey, HeldPart> Parts);
-
-    /// <summary>The tree's buffer over the body as opened (0 is the change buffer).</summary>
-    internal const int BodyBuffer = 1;
+                                                 Dictionary<DocxPartKey, HeldPart> Parts, DocxNamedIds NamedIds, bool AreNamedIdsWhole);
 
     /// <summary>The next step of <paramref name="steps"/>, its pieces this tree's (a carried step's get their block counts here); null when none.</summary>
     private Splice? Next(Stack<Splice> steps)
@@ -158,8 +158,11 @@ internal sealed partial class DocxLiveBody
         return top;
 
         static bool IsMine(DocxPieceRun run) => run.Owner is not null || run.Length == 0;
-        DocxPieceRun Mine(DocxPieceRun run) => IsMine(run) ? run : _tree.RunOf(Array.ConvertAll(run.Pieces, piece => _tree.PieceOf(piece.BufferIndex, piece.Start, piece.Length)));
+        DocxPieceRun Mine(DocxPieceRun run) => IsMine(run) ? run : _tree.RunOf(Array.ConvertAll(run.Pieces, piece => DocxPieceTree.PieceOf(InTree(piece.Buffer), piece.Start, piece.Length)));
     }
+
+    /// <summary>The buffer a step's piece reads: the body as opened where a carried step has its mark.</summary>
+    private DocxPieceBuffer InTree(DocxPieceBuffer buffer) => buffer is DocxSavedBodyMark ? _tree.Original : buffer;
 
     /// <summary>Buffers a carried history brought (<see cref="TakeCarried"/>).</summary>
     private IReadOnlyList<DocxPieceBuffer> _heldBuffers = [];
@@ -186,16 +189,16 @@ internal sealed partial class DocxLiveBody
     {
         Splice[] undo = _undo.ToArray(), redo = _redo.ToArray();
         // where each buffer's bytes stand in the body being saved: ranges in buffer order, none over another
-        var inBody = new List<(long Start, long End, long At)>?[_tree.BufferCount];
+        var inBody = new Dictionary<DocxPieceBuffer, List<(long Start, long End, long At)>>();
         long at = 0;
         foreach (DocxPieceTree.Piece piece in _tree.Snapshot())
         {
-            (inBody[piece.BufferIndex] ??= []).Add((piece.Start, piece.End, at));
+            if (!inBody.TryGetValue(piece.Buffer, out var ranges)) inBody[piece.Buffer] = ranges = [];
+            ranges.Add((piece.Start, piece.End, at));
             at += piece.Length;
         }
-        foreach (List<(long Start, long End, long At)>? ranges in inBody)
+        foreach (List<(long Start, long End, long At)> ranges in inBody.Values)
         {
-            if (ranges is null) continue;
             ranges.Sort((a, b) => a.Start.CompareTo(b.Start));
             long end = 0;
             int kept = 0;
@@ -214,7 +217,7 @@ internal sealed partial class DocxLiveBody
         {
             parts.Clear();
             long from = piece.Start;
-            if (inBody[piece.BufferIndex] is { } ranges)
+            if (inBody.TryGetValue(InTree(piece.Buffer), out var ranges))
             {
                 int low = 0, high = ranges.Count;
                 while (low < high)
@@ -243,7 +246,7 @@ internal sealed partial class DocxLiveBody
                 foreach ((long start, long end, long place) in PartsOf(piece))
                     if (place < 0)
                     {
-                        DocxPieceBuffer buffer = _tree.BufferOf(piece);
+                        DocxPieceBuffer buffer = InTree(piece.Buffer);
                         if (!gone.TryGetValue(buffer, out var ranges)) gone[buffer] = ranges = [];
                         ranges.Add((start, end, 0));
                     }
@@ -277,31 +280,30 @@ internal sealed partial class DocxLiveBody
             }
         DocxHeldTextBuffer? written = total > 0 ? HoldText(gone, total, file, openFile) : null;
 
-        var buffers = new DocxCarriedBuffers();
-        var heldIndex = new Dictionary<DocxPieceBuffer, int>();
-        int IndexOf(DocxPieceBuffer buffer)
+        var held = new List<DocxPieceBuffer>();
+        var isHeld = new HashSet<DocxPieceBuffer>();
+        DocxPieceBuffer Holding(DocxPieceBuffer buffer)
         {
-            if (heldIndex.TryGetValue(buffer, out int index)) return index;
-            buffers.Held.Add(buffer);
-            return heldIndex[buffer] = BodyBuffer + buffers.Held.Count;
+            if (isHeld.Add(buffer)) held.Add(buffer);
+            return buffer;
         }
         var pieces = new List<DocxPieceTree.Piece>();
         DocxPieceRun Carried(DocxPieceRun run)
         {
             if (run.Length == 0) return DocxPieceRun.Empty;
             pieces.Clear();
-            void Add(int buffer, long start, long length)
+            void Add(DocxPieceBuffer buffer, long start, long length)
             {
-                if (pieces.Count > 0 && pieces[pieces.Count - 1] is var last && last.BufferIndex == buffer && last.End == start)
+                if (pieces.Count > 0 && pieces[pieces.Count - 1] is var last && last.Buffer == buffer && last.End == start)
                     pieces[pieces.Count - 1] = last with { Length = last.Length + length };
                 else pieces.Add(new DocxPieceTree.Piece(buffer, start, length, 0, 0, 0, 0));
             }
             foreach (DocxPieceTree.Piece piece in run.Pieces)
             {
-                DocxPieceBuffer buffer = _tree.BufferOf(piece);
+                DocxPieceBuffer buffer = InTree(piece.Buffer);
                 foreach ((long start, long end, long place) in PartsOf(piece))
                 {
-                    if (place >= 0) Add(BodyBuffer, place, end - start);
+                    if (place >= 0) Add(DocxSavedBodyMark.Instance, place, end - start);
                     else if (gone.TryGetValue(buffer, out var ranges))
                     {
                         int low = 0, high = ranges.Count - 1;       // the one range that holds it: the last that starts at or before it
@@ -310,15 +312,15 @@ internal sealed partial class DocxLiveBody
                             int middle = (low + high + 1) >>> 1;
                             if (ranges[middle].Start <= start) low = middle; else high = middle - 1;
                         }
-                        Add(IndexOf(written!), ranges[low].At + (start - ranges[low].Start), end - start);
+                        Add(Holding(written!), ranges[low].At + (start - ranges[low].Start), end - start);
                     }
-                    else Add(IndexOf(buffer), start, end - start);
+                    else Add(Holding(buffer), start, end - start);
                 }
             }
-            return new DocxPieceRun(null, pieces.ToArray(), buffers.BufferOf);
+            return new DocxPieceRun(null, pieces.ToArray());
         }
         Splice Step(Splice splice) => splice with { Removed = Carried(splice.Removed), Inserted = Carried(splice.Inserted), Taken = null };
-        return new DocxCarriedHistory(Array.ConvertAll(undo, Step), Array.ConvertAll(redo, Step), buffers, written, _tree.Length);
+        return new DocxCarriedHistory(Array.ConvertAll(undo, Step), Array.ConvertAll(redo, Step), held, written, _tree.Length);
     }
 
     /// <summary>The bytes written one after another: in memory when short, else at the end of <paramref name="file"/> (a new one when none).</summary>
@@ -376,7 +378,7 @@ internal sealed partial class DocxLiveBody
 
     private void CompleteCarried(DocxCarriedHistory carried, long savedId, Dictionary<string, string?> stylesInFile, Dictionary<DocxPartKey, HeldPart> parts) =>
         carried.State = new CarriedState(_nextId, savedId, new(_notes), new(_styles, StringComparer.Ordinal), new(_stylesAtStart, StringComparer.Ordinal),
-                                         stylesInFile, (int[])_maxNoteIdSeen.Clone(), parts);
+                                         stylesInFile, (int[])_maxNoteIdSeen.Clone(), parts, NamedIds.Copy(), AreNamedIdsWhole);
 
     /// <summary>
     /// Takes over a history (this body: the saved one, no change made yet): its steps read this body and the buffers it brought. All its
@@ -386,9 +388,7 @@ internal sealed partial class DocxLiveBody
     {
         if (_undo.Count > 0 || _redo.Count > 0) throw new InvalidOperationException("The document is already being edited.");
         if (_tree.Length != carried.BodyLength) throw new DocxEditRefusedException("The file is not the one the history was saved to.");
-        if (_tree.AddBuffers(carried.Held) != BodyBuffer + 1) throw new InvalidOperationException("The document is already being edited.");
         _heldBuffers = carried.Held;
-        carried.Body = _tree.BufferOf(new DocxPieceTree.Piece(BodyBuffer, 0, 0, 0, 0, 0, 0));
         for (int i = carried.Undo.Length - 1; i >= 0; i--) _undo.Push(carried.Undo[i]);
         for (int i = carried.Redo.Length - 1; i >= 0; i--) _redo.Push(carried.Redo[i]);
         CarriedState state = carried.State;
@@ -401,6 +401,8 @@ internal sealed partial class DocxLiveBody
         foreach (KeyValuePair<string, string?> style in state.StylesAtStart) _stylesAtStart[style.Key] = style.Value;
         foreach (KeyValuePair<string, string?> style in state.StylesInFile) _stylesInFile[style.Key] = style.Value;
         for (int kind = 0; kind < _maxNoteIdSeen.Length; kind++) _maxNoteIdSeen[kind] = Math.Max(_maxNoteIdSeen[kind], state.MaxNoteIdSeen[kind]);
+        NamedIds.Add(state.NamedIds);
+        AreNamedIdsWhole = state.AreNamedIdsWhole;
         MarkJournalStart();
     }
 }

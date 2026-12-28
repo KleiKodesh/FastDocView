@@ -741,7 +741,11 @@ public sealed partial class DocxWindowedDocument
         // the rows of the table the range starts in, where the caret is left, go on being known: a key there next reads its row
         if (parts[0].Rows is { } start && start.Rows.Block == blockIndex)
         {
-            start.Rows.Replace(start.First, start.Last - start.First + 1, DocxTableRowIndex.RowsOf(DocxTableText.Read(start.Head + parts[0].Xml, keepsCodes: true)));
+            string edited = start.Head + parts[0].Xml;
+            DocxTableRowIndex.Row[] rowsNow = DocxTableRowIndex.RowsOf(DocxTableText.Read(edited, keepsCodes: true));
+            DocxBodyBlockScanner old = ScanRowsLocked(start.Rows, start.Last, start.Bytes), now = ScanTableLocked(Encoding.UTF8.GetBytes(edited));
+            bool areScanned = DocxTableRowIndex.TakeScanned(rowsNow, now, start.Rows.HeadBytes);
+            start.Rows.Replace(start.First, start.Last - start.First + 1, rowsNow, now.BlockTextLengths[0] - old.BlockTextLengths[0], areScanned);
             HoldTableRowsLocked(start.Rows);
         }
         return new DocxEditOutcome(true);
@@ -785,7 +789,7 @@ public sealed partial class DocxWindowedDocument
         ThrowUnlessParagraphOrTable(endBlock);
         bool fromStart = offset == DocxParagraphReplaceRange.DocumentEdge, toEnd = endOffset == DocxParagraphReplaceRange.DocumentEdge;
         if (fromStart) offset = 0;
-        if (toEnd) endOffset = IsTableLocked(endBlock) ? Math.Max(0, (int)TableRowsLocked(live, endBlock).TextTotal - 1) : TextOfBlock(CurrentBlockXmlLocked(endBlock)).Length;
+        if (toEnd) endOffset = IsTableLocked(endBlock) ? Math.Max(0, (int)TableRowsLocked(live, endBlock, isScanned: false).TextTotal - 1) : TextOfBlock(CurrentBlockXmlLocked(endBlock)).Length;
         // Tables in the range (Word): one the range covers whole goes with the text around it; one the range starts or ends in keeps
         // its cells, the covered text in them deleted - the new text then goes into the first of those cells.
         ReplacedPart? startTable = null, endTable = null;
@@ -793,16 +797,16 @@ public sealed partial class DocxWindowedDocument
         if (IsTableLocked(blockIndex) && offset > 0)
         {
             // (its rows from there on alone)
-            TableRowsRead read = RowsOfRangeLocked(live, blockIndex, offset, int.MaxValue, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
+            TableRowsRead read = RowsOfRangeLocked(live, blockIndex, offset, int.MaxValue, keepsCodes: false, isScanned: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
             startTable = RowsPart(read, ReplacedInTableLocked(read.Table, offset - read.TextStart, read.Table.Text.Length, lines, pastedParagraphs, runsIn: false, runsOut: true, new DocxRangeItems(items.Start, null), noteMarksBefore));
             (lines, pastedParagraphs) = ([""], null);
             firstBlock++;
         }
         if (IsTableLocked(endBlock))
         {
-            if (endOffset < TableRowsLocked(live, endBlock).TextTotal - 1)
+            if (endOffset < TableRowsLocked(live, endBlock, isScanned: false).TextTotal - 1)
             {
-                TableRowsRead read = RowsOfRangeLocked(live, endBlock, 0, endOffset, keepsCodes: false)!;
+                TableRowsRead read = RowsOfRangeLocked(live, endBlock, 0, endOffset, keepsCodes: false, isScanned: false)!;
                 endTable = RowsPart(read, DocxTableEditor.ReplaceRange(read.Table.Xml, -read.TextStart, endOffset - read.TextStart, [""], runsIn: true, items: new DocxRangeItems(null, items.End)));
                 lastBlock--;
             }
@@ -1073,9 +1077,7 @@ public sealed partial class DocxWindowedDocument
         if (thisPaste.TryGetValue(kind, out int numId)) return numId;
         if (kind == "bullet" && _pastedBulletNumId > 0) return thisPaste[kind] = _pastedBulletNumId;
         DocxNumberingDefinitions numbering = _parts.Numbering;
-        (int maxNum, int maxAbstract) = numbering.MaxIds;
-        numId = maxNum + 1;
-        int abstractId = maxAbstract + 1;
+        (numId, int abstractId) = FreeListIdsLocked();
         (XElement abstractNum, XElement num) = PastedListDefinition(kind == "bullet", numId, abstractId);
         numbering.Add(abstractNum, num);
         _addedLists.Add((abstractNum, num));
@@ -1675,7 +1677,7 @@ public sealed partial class DocxWindowedDocument
         if (style.Name != w + "style" || (string?)style.Attribute(w + "type") != "paragraph" || string.IsNullOrEmpty(id)
             || !string.Equals((string?)style.Element(w + "name")?.Attribute(w + "val"), name, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException($"The definition is not a w:style of type paragraph named \"{name}\" with an id.", nameof(definition));
-        if (freeId)
+        if (freeId || _styles.StyleTypeOf(id!) is null && NamedIdsLocked().Styles.Contains(id!))
         {
             id = FreeStyleIdLocked(id!);
             style.SetAttributeValue(w + "styleId", id);
@@ -1852,7 +1854,7 @@ public sealed partial class DocxWindowedDocument
             builder.Add(bytes, OneBlock);
         }
         if (!changed) return false;
-        DocxTextOnlyChanges? textsOnly = texts?.Found();
+        DocxTextOnlyChanges? textsOnly = texts?.Found(out _);
         SpliceRunLocked(live, firstBlock, lastBlock, builder, textsOnly, textsOnly is null ? null : changedRanges.Found());
         return true;
     }
@@ -2088,6 +2090,22 @@ public sealed partial class DocxWindowedDocument
             for (int block = 0; block < table.BlockCount; block++)
                 if (Labels(table, block) is var expected && Labels(_blocks, block) is var found && expected != found)
                 { problem = $"block {block}: list labels '{found}', a fresh scan '{expected}'"; return false; }
+            for (int block = 0; block < table.BlockCount; block++)
+                if (table.BlockTextLengthOf(block) != _blocks.BlockTextLengthOf(block)) { problem = $"block {block}: a text length of {_blocks.BlockTextLengthOf(block)}, a fresh scan {table.BlockTextLengthOf(block)}"; return false; }
+            // the numbers of some paragraphs alone, and an item's number as it would be at other places
+            var random = new Random(table.BlockCount);
+            (int Block, DocxBlockListLabel[] Labels)[] items = Enumerable.Range(0, table.BlockCount).Select(block => (block, table.ListLabelsOf(block))).Where(one => one.Item2.Length > 0).ToArray();
+            for (int i = 0; i < 30 && items.Length > 0; i++)
+            {
+                (int block, DocxBlockListLabel[] all) = items[random.Next(items.Length)];
+                int from = random.Next(all[all.Length - 1].Paragraph + 3) - 1, to = from + random.Next(12);
+                if (!_blocks.ListLabelsOf(block, from, to).Select(one => (one.Paragraph, one.Label.Context)).SequenceEqual(all.Where(one => one.Paragraph >= from && one.Paragraph < to).Select(one => (one.Paragraph, one.Label.Context))))
+                { problem = $"block {block}: the list labels of paragraphs {from}..{to} asked for alone"; return false; }
+                (int other, DocxBlockListLabel[] of) = items[random.Next(items.Length)];
+                int item = random.Next(all[all.Length - 1].Paragraph + 2), place = random.Next(of[of.Length - 1].Paragraph + 3);
+                if (_blocks.ListContextBefore(block, item, other, place) is var here && table.ListContextBefore(block, item, other, place) is var there && here != there)
+                { problem = $"paragraph {item} of block {block}, numbered at paragraph {place} of block {other}: '{here}', a fresh scan '{there}'"; return false; }
+            }
             // notes: counts and every reference's label (as drawn in its block and as looked up by id) against the fresh scan's
             int footnotes = scanned.NoteReferences.Count(r => r.Kind == WordDocumentNoteKind.Footnote);
             if (NoteCountsLocked() != (footnotes, scanned.NoteReferences.Length - footnotes))
@@ -2198,6 +2216,7 @@ public sealed partial class DocxWindowedDocument
         {
             _openedIndex = _index;
             _live = NewLiveBodyLocked(body, _index!);
+            _live.NamedIds.Add(_index!.NamedWithoutDefinition);
             TableRowsOfNewBodyLocked();
             TakeCarriedLocked(_live);
             CaptureDefaultDirectionLocked();    // the first edit: a copy that never attached a journal rescues right too
@@ -2229,6 +2248,7 @@ public sealed partial class DocxWindowedDocument
                 _documentHead = head;
             }
             _live = new DocxLiveBody(DocxOriginalBodyBuffer.OverView(view, view.Length, table, index.BlockStarts), BlockStartsOfInserted, view.Inner);
+            _live.NamedIds.Add(index.NamedWithoutDefinition);
             TableRowsOfNewBodyLocked();
             _live.Tree.ChangeLock = _readLock;
             _live.StyleSetter = SetCascadeStyle;
@@ -2327,7 +2347,7 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>For tests: the bytes edits wrote into the live body's buffers so far.</summary>
-    internal long BytesWrittenForTest { get { lock (_readLock) return _live?.Tree.BytesWrittenForTest ?? 0; } }
+    internal long BytesWrittenForTest { get { lock (_readLock) return _live?.Tree.BytesWritten ?? 0; } }
 
     /// <summary>For tests: the bytes the last change (top of the undo stack) took out and put in; (0, 0) when none.</summary>
     internal (long Removed, long Inserted) LastChangeBytesForTest
@@ -2652,7 +2672,8 @@ public sealed partial class DocxWindowedDocument
         _stageWatch.Restart();
     }
 
-    private void SpliceRunLocked(DocxLiveBody live, int first, int last, DocxPieceRunBuilder builder, DocxTextOnlyChanges? texts = null, int[]? changedBlocks = null, bool keepsSections = false)
+    private void SpliceRunLocked(DocxLiveBody live, int first, int last, DocxPieceRunBuilder builder, DocxTextOnlyChanges? texts = null, int[]? changedBlocks = null, bool keepsSections = false, DocxReplacedRun? run = null,
+                                 DocxReplacedRun.Known? known = null)
     {
         long start = _blocks.BlockStartOffset(first), end = _blocks.BlockEndOffset(last);
         CheckTreeBounds(live, first, last, start, end, "range splice");
@@ -2662,14 +2683,15 @@ public sealed partial class DocxWindowedDocument
         bool oldLists = false;
         string? openFields = null;
         CarriedSection[]? oldSections = null;
-        bool local = texts is null && IsLocalLocked(live, first, last, end - start, inserted.Length, out oldLists, out openFields, out oldSections);
+        GroupFacts[]? groups = run is null ? null : FactsOfGroupsLocked(live, run, isUndone: false, known);
+        bool local = texts is null && groups is null && IsLocalLocked(live, first, last, end - start, inserted.Length, out oldLists, out openFields, out oldSections);
         Telling? telling = TellBeforeLocked(live, first, last, start, end, inserted, null, texts, keepsSections);
         long versionBefore = live.Tree.Version;
         Stage("spliceStart");
         live.ReplaceRun(start, end, inserted, first, keepsSections);
         Stage("tree");
         IndexAfterSpliceOrTakeBackLocked(live, first, last, start, end, inserted.Length, local, oldLists, openFields, oldSections,
-                                         failForTest: FailNextRunIndexUpdateForTest, versionBefore: versionBefore, texts: texts);
+                                         failForTest: FailNextRunIndexUpdateForTest, versionBefore: versionBefore, texts: texts, run: run, groups: groups, known: known);
         Stage("index");
         FailNextRunIndexUpdateForTest = false;
         // the builder was told where blocks start: the tree's blocks in the new range must be where the index found them
@@ -2716,9 +2738,9 @@ public sealed partial class DocxWindowedDocument
     {
         DocxPieceTree tree = live.Tree;
         if (tree.BlockCount != _blocks.BlockCount) return false;
-        // after a change of texts only over much of the body: both lists walked once, side by side. A block alone is found in
+        // after a change of texts, or of a few blocks with many texts, over much of the body: both lists walked once, side by side. A block alone is found in
         // O(log n), four descents a block here, so past an eighth of the blocks the walk is the shorter way
-        if (live.NextUndo is { Texts: not null } changed && changed.InsertedBlocks > tree.BlockCount / 8 && _index!.Records is { } records)
+        if (live.NextUndo is { } changed && (changed.Texts is not null || changed.Run is not null) && changed.InsertedBlocks > tree.BlockCount / 8 && _index!.Records is { } records)
         {
             using IEnumerator<long> known = records.BlockStarts().GetEnumerator();
             foreach (long start in tree.BlockStarts())
@@ -2747,7 +2769,8 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private void IndexAfterSpliceOrTakeBackLocked(DocxLiveBody live, int first, int last, long start, long end, long insertedLength, bool local, bool oldLists,
                                                   string? openFields, CarriedSection[]? oldSections,
-                                                  bool failForTest = false, long? versionBefore = null, DocxTextOnlyChanges? texts = null)
+                                                  bool failForTest = false, long? versionBefore = null, DocxTextOnlyChanges? texts = null,
+                                                  DocxReplacedRun? run = null, GroupFacts[]? groups = null, DocxReplacedRun.Known? known = null)
     {
         long versionAfter = live.Tree.Version;
         // the index before: a local update builds a new index (WithBlocksReplaced) but changes the block records it shares in
@@ -2762,6 +2785,11 @@ public sealed partial class DocxWindowedDocument
             {
                 live.MarkLastBlocks(last - first + 1, last - first + 1);
                 live.MarkLastTexts(texts);
+            }
+            else if (groups is not null && IndexAfterRunLocked(live, run!, groups, isUndone: false, first, last, known: known))
+            {
+                live.MarkLastBlocks(last - first + 1, last - first + 1 + run!.BlockDelta);
+                live.MarkLastRun(run);
             }
             else IndexAfterSpliceLocked(live, first, last, start, end, insertedLength, local, oldLists, openFields, oldSections);
         }
@@ -2790,6 +2818,78 @@ public sealed partial class DocxWindowedDocument
         UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, last - first + 1, last - first + 1));
         return true;
     }
+
+    /// <summary>What <see cref="BlocksStayLocalLocked"/> tells of a group's blocks before they are changed.</summary>
+    private readonly record struct GroupFacts(bool ListItems, string? OpenFields, CarriedSection[]? Sections);
+
+    /// <summary>Of each group of <paramref name="run"/>, before the change is made or taken back; null: one of them reaches other blocks.</summary>
+    private GroupFacts[]? FactsOfGroupsLocked(DocxLiveBody live, DocxReplacedRun run, bool isUndone, DocxReplacedRun.Known? known = null)
+    {
+        var facts = new GroupFacts[run.Groups.Length];
+        DocxBlockRecordTree? records = known is null ? null : _index!.RecordsForEdit();
+        int i = 0;
+        foreach (var (now, _, _, removed, _) in run.Steps(isUndone))
+        {
+            if (known?.Groups[i] is { } told && _index!.OpenFieldStackAt(now) is null && records is not null && records.CountsBefore(now).OpenFields == records.CountsBefore(now + removed + 1).OpenFields)
+            {
+                facts[i++] = new GroupFacts(told.ListItems, null, null);
+                continue;
+            }
+            if (!BlocksStayLocalLocked(live, now, now + removed - 1, out bool listItems, out string? openFields, out CarriedSection[]? sections)) return null;
+            facts[i++] = new GroupFacts(listItems, openFields, sections);
+        }
+        return facts;
+    }
+
+    /// <summary>
+    /// The index after <paramref name="run"/> was made (or taken back) in the live body: the texts and the blank ones by their numbers, the groups' new blocks scanned one group after the other. False when a new block
+    /// reaches others after all: the index is to be made anew.
+    /// </summary>
+    private bool IndexAfterRunLocked(DocxLiveBody live, DocxReplacedRun run, GroupFacts[] facts, bool isUndone, int first, int last, DocxBlockRecordTree.TakenOut? taken = null, DocxReplacedRun.Known? known = null)
+    {
+        DocxRandomAccessIndex? index = isUndone ? _index : _index!.WithTextsChanged(run.Texts, isUndone: false);
+        if (index?.RecordsForEdit() is not { } records) return false;
+        if (!isUndone && run.Blank.Length > 0) index = index.WithoutBlank(run.Blank, known?.Blank, FactsOf, out taken);
+        bool sectionMoved = false;
+        int i = 0;
+        long text = records.Total.Text;
+        foreach (var (_, then, at, removed, added) in run.Steps(isUndone))
+        {
+            // (offsets as the index has them on the way: the blank ones and the texts are taken back last)
+            if (known?.Groups[i] is { } told)
+            {
+                long before = told.TextBefore + records.Total.Text - text, from = live.Tree.BlockStartOffset(then);
+                records.CutBefore(at + removed, before + told.Text, from + told.Length);
+                records.CutBefore(at, before, from);
+            }
+            long start = records.OffsetOf(at), end = records.OffsetOf(at + removed);
+            DocxPieceRun blocks = live.Slice(live.Tree.BlockStartOffset(then), live.Tree.BlockEndOffset(then + added - 1));
+            GroupFacts of = facts[i++];
+            if (SplicedLocked(index!, at, removed, start, end, blocks, of.ListItems, of.OpenFields, of.Sections, null, out int found, ref sectionMoved) is not { } next || found != added) return false;
+            index = next;
+            // (made with the first change of an opened file's own)
+            records = next.Records!;
+        }
+        if (isUndone && run.Blank.Length > 0) index = index!.WithBlankPutBack(run.Blank, taken!, FactsOf);
+        if (isUndone) index = index!.WithTextsChanged(run.Texts, isUndone: true)!;
+        UseLiveIndexLocked(index!, DocxBlockXmlReader.OverLiveBody(live, index!, _parts), (first, last - first + 1, last - first + 1 + (isUndone ? -run.BlockDelta : run.BlockDelta)), sectionMoved);
+        live.KeepTaken(undone: isUndone, isUndone ? null : taken);
+        RunsByGroupsForTest++;
+        return true;
+
+        // of a block of the live body, by its place before the change (one in a group: whatever, the group's own splice says it after)
+        (WordDocumentBlockKind, string?) FactsOf(int block)
+        {
+            if (!isUndone) block = run.PlaceAfter(block);
+            long from = live.Tree.BlockStartOffset(block);
+            byte[] bytes = live.Read(from, checked((int)(live.Tree.BlockEndOffset(block) - from)));
+            DocxBodyBlockScanner scanned = ScanBlocksAlone(bytes, 0, bytes.Length) ?? throw new DocxEditRefusedException("The block could not be read.", DocxEditRefusal.Inconsistent);
+            return (scanned.BlockKinds[0], scanned.BlockStyleIds[0] is var style and >= 0 ? scanned.StyleIdTable[style] : null);
+        }
+    }
+
+    /// <summary>For tests: Replace Alls, their undos and redos, whose index followed from their texts and their groups of blocks.</summary>
+    internal static int RunsByGroupsForTest;
 
     /// <summary>The index after blocks first..last (bytes [start, end)) became the live body's bytes [start, start + insertedLength).</summary>
     private void IndexAfterSpliceLocked(DocxLiveBody live, int first, int last, long start, long end, long insertedLength, bool local, bool oldLists,
@@ -2992,25 +3092,8 @@ public sealed partial class DocxWindowedDocument
                 if (held > Tail) return known = false;
                 ReadOnlySpan<byte> bytes = window.AsSpan(0, length);
                 if (bytes.IndexOf(FieldName) >= 0 || bytes.IndexOf(SectionName) >= 0) return known = false;
-                lists = lists || bytes.IndexOf(NumberingName) >= 0;
-                for (int at = 0, found; !lists && (found = bytes.Slice(at).IndexOf(StyleName)) >= 0;)
-                {
-                    at += found;
-                    if (at == cut) break;       // its tag may go on in the next chunk
-                    ReadOnlySpan<byte> tag = bytes.Slice(at);
-                    int end = tag.IndexOf((byte)'>');
-                    if (end >= 0) tag = tag.Slice(0, end);
-                    // the same as the one before, as mostly
-                    if (!tag.SequenceEqual(style))
-                    {
-                        style = tag.ToArray();
-                        string name = Encoding.UTF8.GetString(style);
-                        int value = name.IndexOf("w:val=\"", StringComparison.Ordinal) + 7, close = value < 7 ? -1 : name.IndexOf('"', value);
-                        // (one written in another way: taken for a list item, whose span is then only read again)
-                        lists = close < 0 || name.IndexOf('&') >= 0 || _styles.NumberingOf(name.Substring(value, close - value)).numId >= 0;
-                    }
-                    at += StyleName.Length;
-                }
+                // (a tag that may go on in the next chunk is looked at there)
+                lists = lists || MayHoldListItems(bytes, cut < 0 ? length : cut, ref style);
                 Buffer.BlockCopy(window, length - held, window, 0, held);
                 return true;
             });
@@ -3019,15 +3102,38 @@ public sealed partial class DocxWindowedDocument
         return known ? lists : null;
     }
 
+    /// <summary>Whether blocks may hold a list item: w:numPr, or a style with numbering, its tag from before <paramref name="stylesTo"/> on.</summary>
+    /// <param name="style">The last style's tag looked at, which has none.</param>
+    private bool MayHoldListItems(ReadOnlySpan<byte> bytes, int stylesTo, ref byte[] style)
+    {
+        if (bytes.IndexOf(NumberingName) >= 0) return true;
+        for (int at = 0, found; (found = bytes.Slice(at).IndexOf(StyleName)) >= 0; at += StyleName.Length)
+        {
+            at += found;
+            if (at >= stylesTo) return false;
+            ReadOnlySpan<byte> tag = bytes.Slice(at);
+            int end = tag.IndexOf((byte)'>');
+            if (end >= 0) tag = tag.Slice(0, end);
+            // the same as the one before, as mostly
+            if (tag.SequenceEqual(style)) continue;
+            string name = Encoding.UTF8.GetString(tag.ToArray());
+            int value = name.IndexOf("w:val=\"", StringComparison.Ordinal) + 7, close = value < 7 ? -1 : name.IndexOf('"', value);
+            // (one written in another way: taken for a list item, whose span is then only read again)
+            if (close < 0 || name.IndexOf('&') >= 0 || _styles.NumberingOf(name.Substring(value, close - value)).numId >= 0) return true;
+            style = tag.ToArray();
+        }
+        return false;
+    }
+
     /// <summary>
     /// Blocks scanned on their own, as the index pass reads them (block indexes from 0): the bytes [<paramref name="from"/>,
     /// <paramref name="to"/>) of <paramref name="bytes"/>, or all of it when it holds just those bytes (offsets from <paramref name="from"/>).
     /// </summary>
-    private DocxBodyBlockScanner? ScanBlocksAlone(byte[] bytes, long from, long to)
+    private DocxBodyBlockScanner? ScanBlocksAlone(byte[] bytes, long from, long to, bool marksRows = false)
     {
         byte[] blocks = bytes.LongLength == to - from ? bytes : bytes.AsSpan((int)from, (int)(to - from)).ToArray();
         DocxDocumentParts.DocxListLabeller labeller = _parts.CreateListLabeller();
-        var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, HeaderFooterPartOfLocked);
+        var scanner = new DocxBodyBlockScanner(labeller, _parts.Styles.HeadingLevelOf, _parts.Compatibility, HeaderFooterPartOfLocked) { RowMarks = marksRows ? [] : null };
         scanner.SeedAtBodyLevel(from);
         scanner.Feed(blocks, blocks.Length);
         scanner.Finish();
@@ -3122,12 +3228,37 @@ public sealed partial class DocxWindowedDocument
     private int? TryIndexSpliceLocked(DocxLiveBody live, int first, int removed, long start, long oldEnd, DocxPieceRun inserted, bool oldListItems, string? openFields,
                                       CarriedSection[]? oldSections, bool undone = false)
     {
+        DocxBlockRecordTree.TakenOut? taken = null;
+        bool sectionMoved = false;
+        DocxRandomAccessIndex? index = SplicedLocked(_index!, first, removed, start, oldEnd, inserted, oldListItems, openFields, oldSections,
+                                                     removed >= KeepsTakenFrom && openFields is null && oldSections is null ? given => taken = given : null, out int added, ref sectionMoved);
+        if (index is null) return null;
+        if (FailAfterIndexSpliceForTest) { FailAfterIndexSpliceForTest = false; throw new DocxEditRefusedException("Test: the index update fails after the records changed.", DocxEditRefusal.ChangedOutside); }
+        // passed only once the index is made: a refused or failed splice changes nothing
+        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, removed, added), sectionMoved);
+        live.KeepTaken(undone, taken);
+        if (sectionMoved && oldSections is { } old && SectionPropertiesOf(inserted) is { } newSectPr)
+        {
+            // the sections whose w:sectPr changed: at the end of a step over several places, else now
+            int section = index.Records is { } counted ? counted.CountsBefore(first).Sections : 0;
+            SortedSet<int> changed = _storiesToFollow ?? [];
+            for (int i = 0; i < old.Length; i++) if (!newSectPr[i].AsSpan().SequenceEqual(old[i].Bytes)) changed.Add(section + i);
+            if (_storiesToFollow is null) FollowStoriesLocked(changed);
+        }
+        return added;
+    }
+
+    /// <summary><paramref name="index"/> after the splice (<see cref="TryIndexSpliceLocked"/>), not in use yet; null (nothing changed) when the new blocks reach others.</summary>
+    /// <param name="sectionMoved">Set when a section ends on another block now, or its note rules changed.</param>
+    private DocxRandomAccessIndex? SplicedLocked(DocxRandomAccessIndex index, int first, int removed, long start, long oldEnd, DocxPieceRun inserted, bool oldListItems, string? openFields,
+                                                 CarriedSection[]? oldSections, Action<DocxBlockRecordTree.TakenOut>? taken, out int added, ref bool sectionMoved)
+    {
         DocxBodyBlockScanner scanner = ScanRunAlone(inserted, start) ?? throw new DocxEditRefusedException("The inserted blocks could not be read.", DocxEditRefusal.Inconsistent);
+        added = scanner.BlockStartOffsets.Count;
         if (ReachesOtherBlocks(scanner)) return null;
         CarriedSection[] old = oldSections ?? [];
         if (SectionPropertiesOf(inserted) is not { } newSectPr || newSectPr.Count != old.Length || scanner.SectionLastBlocks.Count != old.Length) return null;
         var carried = new DocxBlockRecordTree.SectionRecord[old.Length];
-        bool sectionMoved = false;
         for (int i = 0; i < old.Length; i++)
         {
             // the same w:sectPr, or one whose note properties, header / footer references or title page alone changed: the record
@@ -3145,25 +3276,9 @@ public sealed partial class DocxWindowedDocument
         }
         if (openFields is not null && HoldsFieldMarkup(inserted)) return null;
         bool listItems = oldListItems || HoldsListItems(scanner) || inserted.Contains("numPr"u8);
-        DocxBlockRecordTree.TakenOut? taken = null;
-        DocxRandomAccessIndex? index = RefuseNextIndexSpliceForTest ? null
-            : _index!.WithBlocksReplaced(first, removed, oldEnd, inserted.Length - (oldEnd - start), scanner, listItems, openFields, carried,
-                                         removed >= KeepsTakenFrom && openFields is null && oldSections is null ? given => taken = given : null);
+        bool isRefused = RefuseNextIndexSpliceForTest;
         RefuseNextIndexSpliceForTest = false;
-        if (index is null) return null;
-        if (FailAfterIndexSpliceForTest) { FailAfterIndexSpliceForTest = false; throw new DocxEditRefusedException("Test: the index update fails after the records changed.", DocxEditRefusal.ChangedOutside); }
-        // passed only once the index is made: a refused or failed splice changes nothing
-        UseLiveIndexLocked(index, DocxBlockXmlReader.OverLiveBody(live, index, _parts), (first, removed, scanner.BlockStartOffsets.Count), sectionMoved);
-        live.KeepTaken(undone, taken);
-        if (sectionMoved)
-        {
-            // the sections whose w:sectPr changed: at the end of a step over several places, else now
-            int section = index.Records is { } counted ? counted.CountsBefore(first).Sections : 0;
-            SortedSet<int> changed = _storiesToFollow ?? [];
-            for (int i = 0; i < old.Length; i++) if (!newSectPr[i].AsSpan().SequenceEqual(old[i].Bytes)) changed.Add(section + i);
-            if (_storiesToFollow is null) FollowStoriesLocked(changed);
-        }
-        return scanner.BlockStartOffsets.Count;
+        return isRefused ? null : index.WithBlocksReplaced(first, removed, oldEnd, inserted.Length - (oldEnd - start), scanner, listItems, openFields, carried, taken);
     }
 
     /// <summary>
@@ -3218,10 +3333,13 @@ public sealed partial class DocxWindowedDocument
         int first = known.CaretBlock, blocks = undo ? known.InsertedBlocks : known.RemovedBlocks;
         DocxPieceRun now = undo ? known.Inserted : known.Removed, then = undo ? known.Removed : known.Inserted;
         int last = first + blocks - 1;
-        if (known.Texts is { } texts && _index!.HasBlockRecords && last < _blocks.BlockCount && _blocks.BlockStartOffset(first) == known.Start && _blocks.BlockEndOffset(last) - known.Start == now.Length)
+        if ((known.Texts is not null || known.Run is not null) && _index!.HasBlockRecords && last < _blocks.BlockCount && _blocks.BlockStartOffset(first) == known.Start && _blocks.BlockEndOffset(last) - known.Start == now.Length)
         {
+            DocxBlockRecordTree.TakenOut? blank = known.Taken is { } went && _index.Records is { } current && went.IsOf(current) ? went : null;
+            // (the records of the blank ones are kept until a save, and the index read after one may have an anchor among them: the body is scanned then)
+            GroupFacts[]? groups = known.Run is { } run && (run.Blank.Length == 0 || (undo ? blank is not null : _index.RecordsForEdit() is { } edited && !run.Blank.Any(these => edited.AnchorsBefore(these.First) != edited.AnchorsBefore(these.First + these.Count)))) ? FactsOfGroupsLocked(live, run, undo) : null;
             int? textBlock = apply();
-            if (!IndexAfterTextsLocked(live, texts, undo, first, last)) ReindexLiveLocked();
+            if (!(known.Texts is { } texts ? IndexAfterTextsLocked(live, texts, undo, first, last) : groups is not null && IndexAfterRunLocked(live, known.Run!, groups, undo, first, last, blank))) ReindexLiveLocked();
             return textBlock;
         }
         bool oldLists = false;
@@ -3248,13 +3366,16 @@ public sealed partial class DocxWindowedDocument
     /// <summary>For tests: undos and redos that put the index's own records back.</summary>
     internal static int BlocksPutBackForTest;
 
+    private static bool NamesList(XElement style) => style.Element(DocxStyleCascade.W + "pPr")?.Element(DocxStyleCascade.W + "numPr")?.Element(DocxStyleCascade.W + "numId") is not null;
+
+    /// <summary>Whether a style's definition names a list, itself or by what it is based on (the document need not have it yet).</summary>
+    private bool NamesListLocked(XElement definition) =>
+        NamesList(definition) || _styles.ChainOf((string?)definition.Element(DocxStyleCascade.W + "basedOn")?.Attribute(DocxStyleCascade.W + "val")).Any(layer => NamesList(layer.Style));
+
     /// <summary>The paragraph style <paramref name="styleId"/>, or the one just made (<paramref name="definition"/>), put on paragraphs of the body or of a header.</summary>
     private DocxStylePut StylePutLocked(string? styleId, XElement? definition)
     {
-        static bool NamesList(XElement of) => of.Element(DocxStyleCascade.W + "pPr")?.Element(DocxStyleCascade.W + "numPr")?.Element(DocxStyleCascade.W + "numId") is not null;
-        // (a style just made is not among the document's yet: what it is based on is)
-        bool hasList = definition is not null && NamesList(definition)
-            || _styles.ChainOf(definition is null ? styleId ?? _styles.DefaultParagraphStyleId : (string?)definition.Element(DocxStyleCascade.W + "basedOn")?.Attribute(DocxStyleCascade.W + "val")).Any(layer => NamesList(layer.Style));
+        bool hasList = definition is not null ? NamesListLocked(definition) : _styles.ChainOf(styleId ?? _styles.DefaultParagraphStyleId).Any(layer => NamesList(layer.Style));
         return new DocxStylePut(styleId, hasList, _styles.DefaultParagraphStyleId);
     }
 
@@ -3317,7 +3438,6 @@ public sealed partial class DocxWindowedDocument
     private void UseLiveIndexLocked(DocxRandomAccessIndex index, DocxBlockXmlReader reader, (int First, int Removed, int Added)? edit = null,
                                    bool carriedSectionMoved = false)
     {
-        HoldTableRowsLocked(null);       // (a change inside its rows holds them again)
         bool notesMoved = _index is null || !ReferenceEquals(_index.NoteListToken, index.NoteListToken);
         // every id the body held at any time (records are append-only bounds; a fresh scan's original buffer its own maximum)
         if (_live is { } seenBy)
@@ -3336,7 +3456,20 @@ public sealed partial class DocxWindowedDocument
         _blockReader.Dispose();
         _blockReader = reader;
         _index = index;
+        IDocxBlockTable before = _blocks;
         _blocks = reader.Table;
+        // the big tables outside the edit, and the one whose rows are held, stay known (a change inside its rows holds them again)
+        DocxTableRowIndex? held = null;
+        if (edit is { } blocks)
+        {
+            if (before is DocxCompactBlockTable was && _blocks is DocxCompactBlockTable now) now.FollowKnown(was, blocks.First, blocks.Removed, blocks.Added);
+            if (_tableRows is { } rows && _live is not null && ReferenceEquals(_tableRowsBody, _live) && (rows.Block < blocks.First || rows.Block >= blocks.First + blocks.Removed))
+            {
+                if (rows.Block >= blocks.First) rows.Block += blocks.Added - blocks.Removed;
+                held = rows;
+            }
+        }
+        HoldTableRowsLocked(held);
         if (VerifiesTreeBounds && _live is { } checkedLive)
         {
             if (checkedLive.Tree.BlockCount != _blocks.BlockCount)
@@ -3879,6 +4012,7 @@ public sealed partial class DocxWindowedDocument
                 if (LiveLocked() is not { } live) return null;
                 var copy = new FileInfo(copyPath);
                 (long Length, long LastWriteTicksUtc) stamp = (copy.Length, copy.LastWriteTimeUtc.Ticks);
+                if (live.Parts.Count > 0) NamedIdsLocked();
                 DocxCarriedHistory carried = live.Carry(OpenHistoryFile, isCopy: true);
                 live.CompleteCopied(carried);
                 return new DocxEditHistory(null, carried, stamp);
@@ -3907,6 +4041,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>A small document's save: the body held is the new document.xml; its history waits for the saved file's copy.</summary>
     private (long Length, long LastWriteTicksUtc) SaveLiveLocked(DocxLiveBody live, DocxRandomAccessIndex opened, (long Length, long Ticks)? expected)
     {
+        if (live.Parts.Count > 0) NamedIdsLocked();      // while the file has the headers as they were: the history may bring them back
         // the body streamed through the pieces in order (VS Code createSnapshot -> read chunks): original pieces read from
         // the held body or the file's inflation view, added pieces from their buffers; never flattened
         using Stream part = BodyStreamForSaveLocked(live);

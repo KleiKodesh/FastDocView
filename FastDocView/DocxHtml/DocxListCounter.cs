@@ -137,4 +137,16 @@ public sealed class DocxListCounter
             if (Restarts(levels[deeper], level)) counters[deeper] = BeforeStart(levels[deeper]);
         return counters;
     }
+
+    /// <summary>Counts a run of paragraphs as <see cref="Count"/> counts them one by one.</summary>
+    internal void Pass(byte[] run)
+    {
+        foreach (DocxListFunction list in DocxListRun.Read(run))
+        {
+            if (!_countersByAbstractId.TryGetValue(list.ListId, out int[]? counters))
+                _countersByAbstractId[list.ListId] = counters = _start?.CountersOf(list.ListId) ?? (int[])list.Starts.Clone();
+            list.Resolve((numId, level) => _appliedStartOverrides.Contains((numId, level)) || _start?.IsUsed(numId, level) == true).ApplyTo(counters);
+            foreach (DocxListFunction.Override used in list.Overrides) _appliedStartOverrides.Add((used.NumId, used.Level));
+        }
+    }
 }

@@ -22,7 +22,10 @@ internal sealed class DocxNotesPartScanner
     private byte _previous;
     private int _markerMatched;
     private readonly DocxDocumentTypeDeclarationSkipper _documentType = new();
-    private readonly MemoryStream _tag = new();       // the current tag's bytes (only kept while at depth ≤ 1)
+    private readonly MemoryStream _tag = new();       // the current tag's bytes (only kept while at depth ≤ 1, and those of a w:numId or w:pStyle)
+    private int _nameAt;                              // the byte of the name to look at, while it can be one of the two; 0: it is neither
+    private bool _isNaming, _isNamingStyle;
+    private byte[] _lastNamedStyle = [];
     private long _noteStart = -1;
     private int _noteId;
     private bool _isSeparator, _isFootnoteSeparator;
@@ -34,6 +37,9 @@ internal sealed class DocxNotesPartScanner
     public int? SeparatorNoteId { get; private set; }
     public List<long> NoteStarts { get; } = new();
     public List<long> NoteEnds { get; } = new();
+
+    /// <summary>The lists and paragraph styles the part names, wherever they stand in it.</summary>
+    public DocxNamedIds Named { get; } = new();
 
     public void Feed(byte[] chunk, int count)
     {
@@ -48,6 +54,8 @@ internal sealed class DocxNotesPartScanner
                     _tagStart = _offset;
                     _isClosing = false;
                     _isFirstTagByte = true;
+                    _isNaming = false;
+                    _nameAt = 1;
                     _tag.SetLength(0);
                     _tag.WriteByte(b);
                     break;
@@ -60,13 +68,14 @@ internal sealed class DocxNotesPartScanner
                         if (b == (byte)'!') { _state = State.Comment; _markerMatched = 0; break; }
                         if (b == (byte)'/') _isClosing = true;
                     }
-                    if (_depth <= 1 && _tag.Length < 4096) _tag.WriteByte(b);
+                    if (_nameAt > 0) LookAtName(b);
+                    if ((_depth <= 1 || _isNaming) && _tag.Length < 4096) _tag.WriteByte(b);
                     if (b is (byte)'"' or (byte)'\'') { _quote = b; _state = State.Quote; }
                     else if (b == (byte)'>') { OnTagEnd(isSelfClosing: _previous == (byte)'/'); _state = State.Text; }
                     break;
 
                 case State.Quote:
-                    if (_depth <= 1 && _tag.Length < 4096) _tag.WriteByte(b);
+                    if ((_depth <= 1 || _isNaming) && _tag.Length < 4096) _tag.WriteByte(b);
                     if (b == _quote) _state = State.Tag;
                     break;
 
@@ -92,8 +101,25 @@ internal sealed class DocxNotesPartScanner
         }
     }
 
+    /// <summary>The next byte of a tag's name: a w:numId's or w:pStyle's attributes are kept from the end of its name on.</summary>
+    private void LookAtName(byte b)
+    {
+        ReadOnlySpan<byte> list = "<w:numId"u8, style = "<w:pStyle"u8;
+        int at = _nameAt++;
+        if (at == 3) _isNamingStyle = b == (byte)'p';
+        ReadOnlySpan<byte> name = at >= 3 && _isNamingStyle ? style : list;
+        if (at < name.Length && b == name[at]) return;
+        _nameAt = 0;
+        _isNaming = at == name.Length && (b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n');
+    }
+
     private void OnTagEnd(bool isSelfClosing)
     {
+        if (_isNaming && DocxBodyBlockScanner.TryAttributeValue(new ReadOnlySpan<byte>(_tag.GetBuffer(), 0, (int)_tag.Length), "w:val="u8, out ReadOnlySpan<byte> named))
+        {
+            if (!_isNamingStyle) { if (DocxBodyBlockScanner.TryParseInteger(named, out int list) && list > 0) Named.Lists.Add(list); }
+            else if (!named.SequenceEqual(_lastNamedStyle)) Named.Styles.Add(Encoding.UTF8.GetString(_lastNamedStyle = named.ToArray()));
+        }
         if (_isClosing)
         {
             _depth--;

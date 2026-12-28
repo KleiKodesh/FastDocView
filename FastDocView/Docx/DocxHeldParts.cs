@@ -244,9 +244,10 @@ internal sealed partial class DocxLiveBody
     public void EndStep()
     {
         long step = _openStep;
-        _openStep = 0;
+        Stack<Splice>? before = _redoBeforeStep;
+        (_openStep, _redoBeforeStep) = (0, null);       // (kept no longer: it holds what its steps wrote)
         if (_undo.Count == 0 || _undo.Peek().Group != step) return;     // nothing was changed
-        if (_redo.Count == 0) _clearedRedo = _redoBeforeStep;
+        if (_redo.Count == 0) _clearedRedo = before;
         Splice last = _undo.Pop();
         _undo.Push(_undo.Count > 0 && _undo.Peek().Group == step ? last : last with { Group = 0 });
     }
@@ -259,7 +260,7 @@ internal sealed partial class DocxLiveBody
         for (; _undo.Count > 0 && _undo.Peek().Group == step; any = true) TakeBackLast();
         _openStep = 0;
         if (_redo.Count == 0 && _redoBeforeStep is { } before) _redo = before;
-        _clearedRedo = null;
+        (_clearedRedo, _redoBeforeStep) = (null, null);
         return any;
     }
 
@@ -283,12 +284,12 @@ internal sealed partial class DocxLiveBody
         }
     }
 
-    /// <summary>The changes of the step on top of a stack, the next one first, their pieces as the stack holds them.</summary>
-    private static Splice[] TopStep(Stack<Splice> steps)
+    /// <summary>The changes of the step on top of a stack, the next one first: that one's pieces are this tree's, the others' as the stack holds them (<see cref="Next"/>).</summary>
+    private Splice[] TopStep(Stack<Splice> steps)
     {
-        if (steps.Count == 0) return [];
-        long group = steps.Peek().Group;
-        return group == 0 ? [steps.Peek()] : steps.TakeWhile(splice => splice.Group == group).ToArray();
+        if (Next(steps) is not { } top) return [];
+        long group = top.Group;
+        return group == 0 ? [top] : steps.TakeWhile(splice => splice.Group == group).ToArray();
     }
 
     public Splice[] NextUndoStep => TopStep(_undo);
