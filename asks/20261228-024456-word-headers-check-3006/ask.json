@@ -1,0 +1,11 @@
+{
+ "script": "scripts/word-headers-check.ps1",
+ "args": [
+  "-From",
+  "headers-word"
+ ],
+ "limit": 10.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
