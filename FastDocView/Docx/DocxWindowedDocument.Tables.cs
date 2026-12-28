@@ -188,9 +188,9 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The rows from place <paramref name="from"/> to place <paramref name="to"/> of a table's text (int.MaxValue: to its last row); null when it draws no text, or the range ends before it starts.</summary>
-    private TableRowsRead? RowsOfRangeLocked(DocxLiveBody live, int blockIndex, int from, int to, bool keepsCodes)
+    private TableRowsRead? RowsOfRangeLocked(DocxLiveBody live, int blockIndex, int from, int to, bool keepsCodes, bool isScanned = true)
     {
-        DocxTableRowIndex rows = TableRowsLocked(live, blockIndex);
+        DocxTableRowIndex rows = TableRowsLocked(live, blockIndex, isScanned);
         if (rows.TextTotal == 0) return null;
         int first = rows.AtText(from).Row, last = to == int.MaxValue ? rows.RowCount - 1 : rows.AtText(to).Row;
         if (last < first) return null;
@@ -294,13 +294,14 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>The rows of a table; read whole when they are not held. Throws what the table is refused for.</summary>
-    private DocxTableRowIndex TableRowsLocked(DocxLiveBody live, int blockIndex)
+    /// <param name="isScanned">False: for an edit after which the rows are let go; the scan of the table, only for edits of its rows, is not made.</param>
+    private DocxTableRowIndex TableRowsLocked(DocxLiveBody live, int blockIndex, bool isScanned = true)
     {
         long start = _blocks.BlockStartOffset(blockIndex), length = _blocks.BlockEndOffset(blockIndex) - start;
-        if (_tableRows is { } held && held.Block == blockIndex && ReferenceEquals(_tableRowsBody, live) && _tableRowsVersion == live.Tree.Version && held.Bytes == length) return held;
+        if (_tableRows is { } held && held.Block == blockIndex && ReferenceEquals(_tableRowsBody, live) && _tableRowsVersion == live.Tree.Version && held.Bytes == length && (held.IsScanned || !isScanned)) return held;
         TablesReadForTest++;
         byte[] bytes = live.Read(start, length);
-        var rows = new DocxTableRowIndex(blockIndex, DocxTableText.Read(Encoding.UTF8.GetString(bytes), keepsCodes: true), ScanTableLocked(bytes));
+        var rows = new DocxTableRowIndex(blockIndex, DocxTableText.Read(Encoding.UTF8.GetString(bytes), keepsCodes: true), isScanned ? ScanTableLocked(bytes) : null);
         if (rows.Bytes != length) throw new DocxEditRefusedException("The table's bytes are not UTF-8 text.");
         HoldTableRowsLocked(rows);
         return rows;

@@ -41,6 +41,7 @@ public static class DocxCellListsTest
         foreach (int seed in new[] { 1, 2, 3 }) RunHeld(seed, 300);
         RunFirstUse();
         RunDefinitions();
+        RunLetGo();
         RunReferences();
         RunNumbers(1000);
         RunCost();
@@ -416,6 +417,24 @@ public static class DocxCellListsTest
             Expect("done again", "2. | 3.q");
             TestReport.Check(isThere && told.Length == 0, $"a style with a list deleted from the paragraph before a table {(isHeld ? "whose rows are held" : "known without its rows")}: its items are counted anew{told}{(isThere ? "" : " (nothing was held)")}");
         }
+    }
+
+    /// <summary>A range from the paragraph before a table into it only asks where its texts are: the table is not scanned for rows let go of with it. Rows edited after a mere check of it are.</summary>
+    private static void RunLetGo()
+    {
+        string body = L("p") + Table(Enumerable.Range(0, 3000).Select(row => Row(Cell(L("a" + row)))).ToArray()) + L("q");
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("cell-lists-let-go.docx", Styles, body, List), InMemory);
+        document.ScanAhead(int.MaxValue);
+        document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "t"));
+        document.CheckDelete(0, 1, 1, 1);
+        bool isPlain = document.HoldsTableRowsForTest && !document.TableRowsMatchFreshRead(1, out _);
+        int read = document.TablesReadForTest;
+        document.ApplyParagraphEdit(1, ListFrom(1, "none", 0, 0));
+        bool isMade = document.TablesReadForTest == read + 1 && document.TableRowsMatchFreshRead(1, out _);
+        bool isFresh = document.LiveIndexMatchesFreshScan(out string problem);
+        string shown = Numbers(document, 1, 2);
+        TestReport.Check(isPlain && isMade && isFresh && shown == "2. | 3001.q",
+                         $"a delete into a table checked, then an item in it taken off its list: not scanned for the check ({isPlain}), read for the edit ({isMade}), the numbers after it {shown}{(isFresh ? "" : "; " + problem)}");
     }
 
     /// <summary>What an edit of items in a table's row costs, in a small and in a big table, at its start and at its end: the rows read, and the bytes scanned for the numbers after them and for those shown, do not grow.</summary>

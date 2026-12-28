@@ -7799,8 +7799,11 @@ An edit that changed an item in a cell had the table's whole span scanned again 
   Enter, list off, undo, redo in the item before the table, with the item after it drawn: 259-398 bytes scanned at 5,000 and at 20,000 rows, mostly 0.1-0.5 ms (two single runs 2.4 and 4.4). Before: 7.9 MB, 80-125 ms, the same on
   master before lists in cells were counted. The first such change since the book was opened still reads the span with the table, once: 7.9 MB at 20,000 rows, 33 ms; the saved index has nothing of this. The numbers of shown rows
   in such a table, asked for after an edit while its rows are not held, read the table once for each body: to be settled with the page's part, which is what will ask.
+- A range from outside a table into it puts another table in its place and lets go of its rows: `TableRowsLocked(isScanned: false)` finds where its texts are and leaves out the scan and the rows' items. From the end of the paragraph
+  before into the first cell of 20,000 rows of items, median of 20, order swapped (local): 380-391 ms with the scan, 229-238 without, 255-278 on master before lists in cells. The undo reads the table once, as there: 32 ms against
+  25, the 20,000 items now counted; the same items as body paragraphs cost a scan the same 6 ms there. (This table is over half the body, so the index is made anew: `IsWorthLocal`.)
 
 Next piece: the table drawn whole after a key. The rows are read alone, the page draws them all again.
 
 Check: `--cell-lists`: 17 bodies in compatibility modes none, 12, 14 and 15; the references above, drawn and searched; 17 commands with undo and redo; 4 x 400 random edits, what is told against a fresh drawing and a fresh scan; 3 x 300 in one table of 150 rows with
-start overrides, whose held rows are compared with a fresh read after each; `ListNumbers`; the rows read and the bytes scanned; the first use of a start override emptied, deleted, moved and taken from its list; a style's list deleted beside a held and a known table. `--list-function`: 9,000 random changes of a table's rows against its rows composed one by one.
+start overrides, whose held rows are compared with a fresh read after each; `ListNumbers`; the rows read and the bytes scanned; the first use of a start override emptied, deleted, moved and taken from its list; a style's list deleted beside a held and a known table; a delete into a table only checked. `--list-function`: 9,000 random changes of a table's rows against its rows composed one by one.

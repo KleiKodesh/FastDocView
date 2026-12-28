@@ -37,6 +37,8 @@ internal sealed class DocxTableRowIndex : IDocxKnownTable
     public int Block { get; set; }
     /// <summary>Whether a scan finds in the table what is held of it here: rows that start where these do, and no paragraph before the first. Else a scan reads it.</summary>
     public bool IsKnownToScan { get; private set; }
+    /// <summary>False: made for an edit that puts another table in this one's place, which asks where its texts are and nothing of a scan.</summary>
+    public bool IsScanned { get; }
     public int ScannedTextLength { get; private set; }
     public byte[] ItemsRun => _items?.Run ?? DocxHtml.DocxListRun.Empty;
     /// <summary>The prefix of the table's tags ("w:").</summary>
@@ -52,8 +54,8 @@ internal sealed class DocxTableRowIndex : IDocxKnownTable
     internal double BytesPerRowForTest => RowCount == 0 ? 0 : (_bytes.Length * 4.0 + _text.Length * 4.0 + _flags.Length + _groupBytes.Length * 12.0 + _many.Count * 8.0 + (_items?.BytesForTest() ?? 0)) / RowCount;
 
     /// <summary>The index of a table just read. Throws what its text is refused for (<see cref="DocxTableText.Text"/>).</summary>
-    /// <param name="scan">The table scanned on its own from offset 0, its rows marked (<see cref="DocxBodyBlockScanner.RowMarks"/>).</param>
-    public DocxTableRowIndex(int block, DocxTableText table, DocxBodyBlockScanner scan)
+    /// <param name="scan">The table scanned on its own from offset 0, its rows marked (<see cref="DocxBodyBlockScanner.RowMarks"/>); null: only its texts' places are asked for (<see cref="IsScanned"/>).</param>
+    public DocxTableRowIndex(int block, DocxTableText table, DocxBodyBlockScanner? scan)
     {
         Block = block;
         Prefix = table.Prefix;
@@ -62,8 +64,9 @@ internal sealed class DocxTableRowIndex : IDocxKnownTable
         HeadBytes = Encoding.UTF8.GetByteCount(head);
         _headHasText = HoldsText(head);
         (_bytes, _text, _flags, _groupBytes, _groupText, _groupParagraphs) = ([], [], [], [], [], []);
-        IsKnownToScan = TakeScanned(rows, scan, HeadBytes);
-        Replace(0, 0, rows, scan.BlockTextLengths.Count > 0 ? scan.BlockTextLengths[0] : 0, IsKnownToScan);
+        IsScanned = scan is not null;
+        IsKnownToScan = scan is not null && TakeScanned(rows, scan, HeadBytes);
+        Replace(0, 0, rows, scan is { BlockTextLengths.Count: > 0 } ? scan.BlockTextLengths[0] : 0, IsKnownToScan);
     }
 
     /// <summary>Puts what a scan of a table with these rows found in each into it. False: the scan did not find these rows, or found paragraphs before them.</summary>
