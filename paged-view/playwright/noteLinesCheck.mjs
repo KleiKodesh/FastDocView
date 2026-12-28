@@ -1,6 +1,7 @@
 // noteLinesCheck.mjs [--seed <first>] [--count <n>] [--only <seed>]: random documents with footnotes, most of them on pages of three to twelve lines: long notes, notes of one paragraph and of many, lines
 // and pictures higher than the page's room, two columns, tables, separators of several heights. Every line of the text and of the notes is drawn once and whole; only one higher than the room of the page
 // it stands on, beside the three lines of the text that widow control may hold together, may be cut, and then its parts make it up; and the layout ends (NOTES.md "Every page takes something").
+// Known: seed 390, in both browsers: two columns of 80 px, a note in the later one; columns have one height here (LibreOffice gives each its own notes), and the page ends at 24 px without a note.
 // Env: PAGED_CHROMIUM, PAGED_VIEW_DEMO_PORT. The documents are made here (no DevServer).
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
