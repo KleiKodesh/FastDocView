@@ -8596,7 +8596,7 @@ elsewhere; no block was told, and the index and the held rows did not know. A ne
   140-156, once when the index is made. An edit: nothing, but for the one that makes a list or a style.
 - Not covered: a prefix other than w for the main namespace, as the scan has it everywhere; an unsaved journal of an earlier build of such a document gives its lists other ids when it is replayed.
 
-## Selecting table cells (2026-12-28; the library part, and in the app selecting by mouse and keys; copying, pasting, find and headers in the page are to come; journal version 19)
+## Selecting table cells (2026-12-28; the library part, and in the app selecting by mouse and keys, typing, deleting and formats; copying, pasting, find and headers in the page are to come; journal version 19)
 
 A selection with its two ends in different cells of one table is a selection of CELLS: a rectangle, each cell whole; not the text between the two places, so a drag down one column
 also takes the other columns, and the first and last cell only in part (so it was before). The library part and the app part land together (`DocxTableEditor.Cells.cs`, `--cell-selection`). LibreOffice core 519be9d0; "run" = LibreOffice 24.2.7.2 by UNO.
@@ -8644,6 +8644,10 @@ Word differs: an end outside takes whole rows, and Delete then removes them.
 | Ctrl+Shift+Home / End | the start / end of that cell's text, a table in it included (run) | not asked |
 | Tab | not over several cells, as now | |
 
+- The app tells each edit which way round the selection was (`PointIsStart`), and puts the caret where the edit says (`DocxEditOutcome.IsOfCells`, `CaretOffset`), never at the end of what it sent. Live: app
+  scenario `cell-selection`, 24 edits and formats, each taken back and made again, in the notebook, the Pages view and a window of its own.
+- The look the ribbon shows and toggles from is the first text's in a selected cell (LibreOffice asks all of them, edattr.cxx `GetPaMAttr` over the ring; ours goes by the first text, as in the body).
+- An IME composes at the end of the selection, in the later cell, the cells' text still there; the word then takes its place (LibreOffice empties the cells first, edtwin.cxx StartExtTextInput: `DelRight`).
 - A covered cell's hidden text (w:vMerge) goes with Delete when the rectangle spans it, as in both (probe scripts/word-covered-cell-probe.ps1); with only the merged cell selected Word deletes it, LibreOffice keeps it: ours keeps.
 - Protected cells are passed over by LibreOffice; .docx has no such mark on a cell. Rows inside a content control are refused, as every table command refuses them now.
 - Our own choices, not run: text for a cell that begins with a table goes into that table's first cell (UNO could not put a selection's end there); a page number over cells goes where Enter does.
