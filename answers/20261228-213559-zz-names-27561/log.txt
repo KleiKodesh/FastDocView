@@ -1,0 +1,26 @@
+[My own] -> [My own] 17
+[a\007B1] -> [Normal] 17
+[a\007D] -> [Normal] 17
+[a\003Bb] -> [Normal] 17
+[a\002Cb] -> [a,b] 17
+[a\,b] -> [a,b] 17
+[a\003Cb] -> [a<b] 17
+[a\003Eb] -> [a>b] 17
+[a\0022b] -> [a"b] 17
+[a\005Cb] -> [Normal] 17
+[a\05D0 b] -> [aא b] 17
+[a{1}] -> [Normal] 17
+[a;b] -> [Normal] 17
+[a\;b] -> [Normal] 17
+[a<b] -> [a<b] 17
+[a'b] -> [a'b] 17
+[a.b] -> [a.b] 17
+[a(b)] -> [a(b)] 17
+[a{1}] refused
+Word writes [a"b] as mso-style-name:"a\0022b";
+	mso-style-unhide:no; :: mso-style-name:"a\0022b"; ~ mso-style-name:"a\0022b Char"; ~ mso-style-name:"Table Normal";
+[a\b] refused
+Word writes [a<b>] as mso-style-name:a<b>;
+	mso-style-unhide:no; :: mso-style-name:a<b>; ~ mso-style-name:"a<b> Char"; ~ mso-style-name:"Table Normal";
+Word writes [a.b] as mso-style-name:"a\.b";
+	mso-style-unhide:no; :: mso-style-name:"a\.b"; ~ mso-style-name:"a\.b Char"; ~ mso-style-name:"Table Normal";
