@@ -7403,12 +7403,17 @@ while all waited; now only from there to the first match the first search found 
 up to it are made again. A batch's search begins once its margin's texts are taken, and that is waited for only for the oldest batch (`TakenFrom`). A paragraph the search handed on is not read again (`TakenOf`). An undo
 step keeps that the edit left the section breaks as they were (`Splice.KeepsSections`): before, undo and redo compared all of them. The sample book, cloud machine, 4 processors, nothing drawn, ms:
 
-| | Replace All | undo | redo |
-| --- | --- | --- | --- |
-| `\n+` to `x\n`, before / now | 755-798 / 663-743 | 674-703 / 260-265 | 569-591 / 237-262 |
-| `(.)\n(.)` to `$1x\n$2`, before / now | 1,074-1,244 / 750-773 | 1,038-1,095 / 263-277 | 1,330-1,418 / 266-274 |
+| | find | Replace All | undo | redo |
+| --- | --- | --- | --- | --- |
+| `\n+` to `x\n`, master / now | 397-487 / 242-303 | 889-966 / 674-795 | 718-793 / 273-303 | 619-660 / 250-294 |
+| `(.)\n(.)` to `$1x\n$2`, master / now | 480-582 / 257-363 | 1,290-1,418 / 766-924 | 1,089-1,211 / 265-379 | 1,418-1,472 / 270-288 |
 
-Of what is left 235-312 ms is the index: the whole body scanned again, because paragraphs came or went (`ReindexLiveLocked`); so are undo and redo. (Six rounds each, the first ones of the program left out.)
+(Two runs of six rounds each, in turns; the first rounds of the program left out.) Counted there: 56 and 154 of the 123,007 paragraphs made again, none read again. A paragraph is read again when a match goes over
+a whole batch, whose bytes are let go of by then. As many batches are held as before (`ReplaceBatches`, at most 6), and nothing after the step.
+Of what is left 250-330 ms is the index: the whole body scanned again, because paragraphs came or went (`ReindexLiveLocked`); so are undo and redo. The find stage still allocates 530-610 MB (plain Replace All: 150):
+a paragraph's bytes read and made 146-176, its text and the joined text 115 and characters 45-55, its tags (`DocxEditXmlTag`) 42-53, .NET's matches and groups 14-50; pauses 28-175 ms.
+What the first search and the one from a match's end have in common is told by the first match both found: .NET's search goes on from its place and length alone. Batches of 1, 3 and 10 paragraphs give the bytes of
+one batch, with empty matches, looks behind over the edge, groups and changed case (`DocxExpressionFindTest.RunSearchedOnceCheck`).
 
 Where the selection is after a Replace All the service tells (`Keep`, `Kept`): it knows which matches were left, where a table's cells stayed, and how many paragraphs came or went.
 

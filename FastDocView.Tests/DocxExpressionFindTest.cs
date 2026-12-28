@@ -108,7 +108,12 @@ internal static class DocxExpressionFindTest
     {
         string path = Path.Combine(folder, "searched-once.docx");
         DocxFindReplaceTest.WritePackage(path, string.Concat(Enumerable.Range(0, 400).Select(i => $"<w:p><w:r><w:t>{(i % 10 is 9 or 0 or 1 && i % 40 > 20 ? "a" : $"text {i}")}</w:t></w:r></w:p>")));
-        foreach ((string source, string with) in new[] { (@"(.)\n(.)", @"$1x\n$2"), (@"\n\w", "-"), (@"(?<=\n)(.)", "$1$1") })
+        foreach ((string source, string with, bool keepsCase, int most) in new[]
+        {
+            (@"(.)\n(.)", @"$1x\n$2", false, 100), (@"\n\w", "-", false, 100), (@"(?<=\n)(.)", "$1$1", false, 0), (@"(\w)\n(\w)", @"\u$1\n\U$2", false, 100), (@"\d\nT", @"ab\ncd", true, 100), (@"T 1\d*9\nTEXT", "abc", true, 20),
+            // empty matches, beside others and alone; a look behind over the end
+            (@"\n?", "-", false, 400), (@"(?=\n)", "$0x", false, 400), (@"\n|(?<=\n)", @"y\n", false, 400), (@"(?<=a\n)a*\n?", @"$0b", false, 400),
+        })
         {
             (string Text, int Replaced, int Again) Made(int? size)
             {
@@ -118,14 +123,17 @@ internal static class DocxExpressionFindTest
                     using DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
                     document.ScanAhead(int.MaxValue);
                     int before = DocxWindowedDocument.MadeAgainForTest;
-                    int replaced = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxExpressionFind(source, true, false), new DocxReplaceText(with, true, false))).Replaced;
+                    int replaced = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxExpressionFind(source, !keepsCase, false), new DocxReplaceText(with, true, keepsCase))).Replaced;
                     return (string.Join("|", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml)), replaced, DocxWindowedDocument.MadeAgainForTest - before);
                 }
                 finally { DocxWindowedDocument.SearchPieceBlocksForTest = null; }
             }
             var once = Made(null);
-            var parted = Made(10);
-            TestReport.Check(once.Replaced > 300 && once.Text == parted.Text && once.Replaced == parted.Replaced && parted.Again <= 100, $"/{source}/ in 40 batches: {parted.Replaced} replaced ({once.Replaced} in one), {(once.Text == parted.Text ? "the same bytes" : "OTHER BYTES")}, {parted.Again} of 400 paragraphs made again");
+            foreach (int size in new[] { 1, 3, 10 })
+            {
+                var parted = Made(size);
+                TestReport.Check(once.Replaced > 0 && once.Text == parted.Text && once.Replaced == parted.Replaced && (size < 10 || parted.Again <= most), $"/{source}/ to '{with}' in batches of {size}: {parted.Replaced} replaced ({once.Replaced} in one), {(once.Text == parted.Text ? "the same bytes" : "OTHER BYTES")}, {parted.Again} of 400 paragraphs made again");
+            }
         }
     }
 

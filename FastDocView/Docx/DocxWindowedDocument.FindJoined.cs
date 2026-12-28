@@ -21,6 +21,19 @@ public sealed partial class DocxWindowedDocument
         public int Steps;
         public bool IsDropped;
         public int Last => First + Count;
+
+        /// <summary>A copy of a block's bytes; null: it has none of it.</summary>
+        public byte[]? BytesOf(int block)
+        {
+            if (block < First || block >= Last || Blocks is null) return null;
+            int low = 0, high = Blocks.Count - 1;
+            while (low < high)
+            {
+                int middle = (low + high) / 2;
+                if (Blocks[middle].blockIndex < block) low = middle + 1; else high = middle;
+            }
+            return low <= high && Blocks[low].blockIndex == block ? Bytes.AsSpan(Blocks[low].start, Blocks[low].length).ToArray() : null;
+        }
     }
 
     /// <summary>For tests: how many blocks were looked at a second time because a match of the batch before ended among them.</summary>
@@ -61,6 +74,13 @@ public sealed partial class DocxWindowedDocument
         public bool IsAtEnd => _live.Count == 0 && _next >= range.End;
         public JoinedGroup Oldest => _live[0].Group!;
         public bool IsLast => _live.Count == Oldest.Slots.Length && _next >= range.End;
+
+        /// <summary><see cref="JoinedSlot.BytesOf"/> of the batches just searched.</summary>
+        public byte[]? BytesOf(int block)
+        {
+            foreach (JoinedSlot slot in Oldest.Slots) if (block < slot.Last) return slot.BytesOf(block);
+            return null;
+        }
 
         /// <summary>Begins at a block of the range: what a match there sees before it is read, a few blocks at a time.</summary>
         public void Begin(int block)
@@ -220,12 +240,15 @@ public sealed partial class DocxWindowedDocument
             DocxExpressionFind.JoinedMatches found = find.MatchesIn(group.Joined ??= find.Joined(group.Blocks, group.Before, range), range, group.First, group.Last, from, isGoingOn, with, limit, stop, known);
             group.Found = found;
             if (!replaces) return;
-            int at = 0, last = found.Known >= 0 ? found.Matches[found.Known].Block : int.MaxValue;
+            // what the first search made stays from the first match on that both found; with none, behind the last one of either
+            int at = 0, last = found.Known >= 0 ? found.Matches[found.Known].Block : known is null ? int.MaxValue : Math.Max(LastOf(found), LastOf(known));
             foreach (JoinedSlot slot in group.Slots)
             {
                 if (slot.First > last) break;
                 at = Make(slot, found.Matches, at, with!, block => group.Blocks[block - group.Before], isAgain, last, stop);
             }
+
+            static int LastOf(DocxExpressionFind.JoinedMatches of) => of.Matches.Count > 0 ? of.Matches[of.Matches.Count - 1].EndBlock : -1;
         });
 
         /// <summary>The paragraphs of a batch with changes of their own replaced (as <see cref="FindPlain(DocxTextFind, int, int, int, int, int, int, DocxReplaceText?, bool, string, DocxFindStart?)"/>'s workers do); what goes over a paragraph's end is left to the build.</summary>
@@ -424,7 +447,7 @@ public sealed partial class DocxWindowedDocument
         {
             steps.Enqueue((slot, index, group));
             Hold(slot);
-            if (group is { } own) { if (!own.Made.TakesOthers) run.Expect(own.Block, own.LastBlock, own.Here.ToArray(), BytesOf(slot, own.Block, own.LastBlock)); }
+            if (group is { } own) { if (!own.Made.TakesOthers) run.Expect(own.Block, own.LastBlock, own.Here.ToArray(), BytesOf(slot, own.Block, own.LastBlock, search)); }
             else if (index < slot.Made.Length && slot.Made[index] is { Left: not null } left && left.Here[left.Here.Length - 1].EndBlock is var end && end > slot.Blocks![index].blockIndex)
                 run.Expect(slot.Blocks[index].blockIndex, slot.Blocks[index].blockIndex, left.Here, [left.Left]);
         }
@@ -437,12 +460,11 @@ public sealed partial class DocxWindowedDocument
             Release(pendingSlot!);
             pending = null;
         }
-        // the blocks of a group as the batch has them; null: another has some
-        static byte[][]? BytesOf(JoinedSlot slot, int first, int last)
+        // the blocks of a group as the batch it begins in has them, and the ones searched now; one of a batch between them, let go of by then, is read again
+        static byte[]?[] BytesOf(JoinedSlot slot, int first, int last, JoinedSearch search)
         {
-            if (first < slot.First || last >= slot.Last) return null;
-            var read = new byte[last - first + 1][];
-            foreach ((int block, int start, int length) in slot.Blocks!) if (block >= first && block <= last) read[block - first] = slot.Bytes.AsSpan(start, length).ToArray();
+            var read = new byte[]?[last - first + 1];
+            for (int i = 0; i < read.Length; i++) read[i] = slot.BytesOf(first + i) ?? search.BytesOf(first + i);
             return read;
         }
         _releasableFile?.BeginHold();

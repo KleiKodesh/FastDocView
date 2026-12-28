@@ -310,7 +310,7 @@ public sealed class DocxExpressionFind : DocxTextFind
                     if (known is not null)
                     {
                         while (next < known.At.Count && known.At[next].CompareTo((from + start, length)) < 0) next++;
-                        if (next < known.At.Count && known.At[next] == (from + start, length))
+                        if (next < known.At.Count && known.At[next] == (from + start, length) && found.Count + known.At.Count - next <= limit)
                         {
                             (into.Known, into.Ended) = (found.Count, known.Ended);
                             found.AddRange(known.Matches.GetRange(next, known.Matches.Count - next));

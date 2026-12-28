@@ -1143,7 +1143,7 @@ public sealed partial class DocxWindowedDocument
         }
 
         /// <summary>The next changes over paragraphs' ends, in order; the first of them being made on other threads (<see cref="MadeAhead"/>).</summary>
-        private readonly Queue<(int Block, int LastBlock, DocxTextChange[] Here, byte[][]? Read)> _expected = new();
+        private readonly Queue<(int Block, int LastBlock, DocxTextChange[] Here, byte[]?[]? Read)> _expected = new();
         private readonly Queue<Paragraphs> _making = new();
         private const int MadeAhead = 32;
         /// <summary>No more is begun while the paragraphs being made are this big together: a section of a book may be one group.</summary>
@@ -1151,10 +1151,10 @@ public sealed partial class DocxWindowedDocument
         private long _makingBytes;
 
         /// <summary>Told before <see cref="Replace"/> asks for them, in order: changes over the ends of paragraphs, made on several threads while the run is built (a paragraph's XML is read and written several times for one).</summary>
-        /// <param name="read">Their bytes, when the find has them.</param>
-        public void Expect(int block, int lastBlock, DocxTextChange[] here, byte[][]? read = null) => _expected.Enqueue((block, lastBlock, here, read));
+        /// <param name="read">Their bytes, those the find has.</param>
+        public void Expect(int block, int lastBlock, DocxTextChange[] here, byte[]?[]? read = null) => _expected.Enqueue((block, lastBlock, here, read));
 
-        private Paragraphs Read(int block, int lastBlock, DocxTextChange[] here, byte[]? first, byte[][]? found = null)
+        private Paragraphs Read(int block, int lastBlock, DocxTextChange[] here, byte[]? first, byte[]?[]? found = null)
         {
             var read = new Paragraphs(document, block, here, DirectionOf);
             for (int next = block; next <= lastBlock; next++)
@@ -1201,7 +1201,7 @@ public sealed partial class DocxWindowedDocument
         {
             while (_making.Count < MadeAhead && (_making.Count == 0 || _makingBytes < MadeAheadBytes) && _expected.Count > 0)
             {
-                (int first, int last, DocxTextChange[] changes, byte[][]? found) = _expected.Peek();
+                (int first, int last, DocxTextChange[] changes, byte[]?[]? found) = _expected.Peek();
                 Paragraphs read;
                 try { read = Read(first, last, changes, first == block ? bytes : null, found); }
                 catch (DocxEditRefusedException) when (first != block) { break; }      // told when its turn comes
@@ -1600,8 +1600,9 @@ public sealed partial class DocxWindowedDocument
             if (after is null && own[i] is { } here)
             {
                 var places = new List<(int From, int To, string Text)>(here.Count);
-                foreach (DocxTextChange change in here)
+                for (int k = 0; k < here.Count; k++)
                 {
+                    DocxTextChange change = here[k];
                     int to = change.EndBlock > change.Block ? length : change.EndOffset, at = change.Offset + now - length;
                     string[] lines = LinesOf(change.Text);
                     for (int line = 0, end = at; line < lines.Length - 1; line++) splits.Add(end += lines[line].Length);
