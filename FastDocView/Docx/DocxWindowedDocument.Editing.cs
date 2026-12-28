@@ -3340,7 +3340,6 @@ public sealed partial class DocxWindowedDocument
     private void UseLiveIndexLocked(DocxRandomAccessIndex index, DocxBlockXmlReader reader, (int First, int Removed, int Added)? edit = null,
                                    bool carriedSectionMoved = false)
     {
-        HoldTableRowsLocked(null);       // (a change inside its rows holds them again)
         bool notesMoved = _index is null || !ReferenceEquals(_index.NoteListToken, index.NoteListToken);
         // every id the body held at any time (records are append-only bounds; a fresh scan's original buffer its own maximum)
         if (_live is { } seenBy)
@@ -3359,7 +3358,20 @@ public sealed partial class DocxWindowedDocument
         _blockReader.Dispose();
         _blockReader = reader;
         _index = index;
+        IDocxBlockTable before = _blocks;
         _blocks = reader.Table;
+        // the big tables outside the edit, and the one whose rows are held, stay known (a change inside its rows holds them again)
+        DocxTableRowIndex? held = null;
+        if (edit is { } blocks)
+        {
+            if (before is DocxCompactBlockTable was && _blocks is DocxCompactBlockTable now) now.FollowKnown(was, blocks.First, blocks.Removed, blocks.Added);
+            if (_tableRows is { } rows && _live is not null && ReferenceEquals(_tableRowsBody, _live) && (rows.Block < blocks.First || rows.Block >= blocks.First + blocks.Removed))
+            {
+                if (rows.Block >= blocks.First) rows.Block += blocks.Added - blocks.Removed;
+                held = rows;
+            }
+        }
+        HoldTableRowsLocked(held);
         if (VerifiesTreeBounds && _live is { } checkedLive)
         {
             if (checkedLive.Tree.BlockCount != _blocks.BlockCount)

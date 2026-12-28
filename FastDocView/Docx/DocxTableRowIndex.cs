@@ -10,7 +10,7 @@ namespace FastDocView.Docx;
 /// What a scan of the body takes from the table (<see cref="DocxBodyBlockScanner.PassTable"/>) is held as well: its text's length, how many paragraphs each row has, and what the
 /// rows with list items do to their lists (<see cref="DocxTableRowItems"/>; a table without items holds none).
 /// </summary>
-internal sealed class DocxTableRowIndex
+internal sealed class DocxTableRowIndex : IDocxKnownTable
 {
     internal const int GroupSize = 64;
 
@@ -33,12 +33,11 @@ internal sealed class DocxTableRowIndex
     private readonly List<(int Row, int Paragraphs)> _many = [];
     private DocxTableRowItems? _items;
 
-    public int Block { get; }
+    /// <summary>Moves when blocks before the table come or go.</summary>
+    public int Block { get; set; }
     /// <summary>Whether a scan finds in the table what is held of it here: rows that start where these do, and no paragraph before the first. Else a scan reads it.</summary>
     public bool IsKnownToScan { get; private set; }
-    /// <summary>The text's length as a scan counts it (<see cref="DocxBodyBlockScanner.BlockTextLengths"/>).</summary>
     public int ScannedTextLength { get; private set; }
-    /// <summary>What the table does to its lists.</summary>
     public byte[] ItemsRun => _items?.Run ?? DocxHtml.DocxListRun.Empty;
     /// <summary>The prefix of the table's tags ("w:").</summary>
     public string Prefix { get; }
@@ -283,9 +282,12 @@ internal sealed class DocxTableRowIndex
 
     /// <summary>For tests: whether two indexes hold the same.</summary>
     internal bool IsSameAs(DocxTableRowIndex other) =>
-        Block == other.Block && Prefix == other.Prefix && HeadBytes == other.HeadBytes && _headHasText == other._headHasText && _bytes.SequenceEqual(other._bytes) && _text.SequenceEqual(other._text) && _flags.SequenceEqual(other._flags)
-        && _groupBytes.SequenceEqual(other._groupBytes) && _groupText.SequenceEqual(other._groupText) && _groupParagraphs.SequenceEqual(other._groupParagraphs) && _many.SequenceEqual(other._many)
-        && IsKnownToScan == other.IsKnownToScan && ScannedTextLength == other.ScannedTextLength && HasSameItems(other);
+        Block == other.Block && Prefix == other.Prefix && HeadBytes == other.HeadBytes && _headHasText == other._headHasText && _bytes.SequenceEqual(other._bytes) && _text.SequenceEqual(other._text)
+        && Enumerable.Range(0, RowCount).All(row => FlagsOf(row) == other.FlagsOf(row)) && _groupBytes.SequenceEqual(other._groupBytes) && _groupText.SequenceEqual(other._groupText)
+        && IsKnownToScan == other.IsKnownToScan
+        // what a scan found in the rows is used, and right, only in a table it can pass over
+        && (!IsKnownToScan || _flags.SequenceEqual(other._flags) && _groupParagraphs.SequenceEqual(other._groupParagraphs) && _many.SequenceEqual(other._many)
+                              && ScannedTextLength == other.ScannedTextLength && HasSameItems(other));
 
     private bool HasSameItems(DocxTableRowIndex other)
     {

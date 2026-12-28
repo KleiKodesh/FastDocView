@@ -6144,8 +6144,8 @@ with direct formatting 281 / 171, 266 / 176, 296 / 126.
 - Typing in a cell, its undo and its redo read the rows they change, not the table (2026-12-25, `DocxTableRowIndex`, `ReplaceTextInTableLocked`, `UndoOrRedoInTableLocked`).
   Held for one table, the caret's: per row its bytes, its text length, two flags and how many paragraphs it has, summed in groups of 64 - 9.2 bytes a row, no text; and what its rows with list items do to their
   lists ("What a table does to its lists" below; nothing for a table without items). Made by the read of the table's text when
-  the caret comes in (`ParagraphText`), or by the first key when none is held; dropped by any other change of the body, a read of another table's text or of a paragraph's (not the
-  one right before the table), and on close. The service is not told that the caret left: a caret moved to a paragraph whose text the page already knows keeps them until then.
+  the caret comes in (`ParagraphText`), or by the first key when none is held; kept through edits of other blocks (only its block's number moves, 2026-12-28);
+  dropped by any other change of the table, an index made anew, a read of another table's text, and on close.
   | Step | VS Code | Ours |
   |---|---|---|
   | find the place | pieceTreeBase.ts `nodeAt`: down the tree by the sums | the groups' sums, then the rows of one group (the groups are 1/64 of the rows) |
@@ -7713,9 +7713,9 @@ An edit that changed an item in a cell had the table's whole span scanned again 
 
 | Step | LibreOffice / VS Code | Ours |
 |---|---|---|
-| what is held | LibreOffice SwNumberTree.hxx: a node per item, in a tree per list | per row with items its `DocxListRun`; up to 32 such rows are a part, the parts a balanced tree, each node with its subtree's runs composed |
+| what is held | LibreOffice list.cxx `SwList` (`maListTrees`): a tree per list, SwNumberTree.cxx a node per item (`mChildren`) | per row with items its `DocxListRun`; up to 32 such rows are a part, the parts a balanced tree, each node with its subtree's runs composed |
 | an item changes | SwNumberTree.cxx `SwNumberTreeNode::NotifyInvalidChildren`: the ones after it are told | its row's run, its part's, and those of the nodes above: at most 45 compositions for an edit at 20,000 rows |
-| a sum on the way up | VS Code pieceTreeBase.ts `updateTreeMetadata` | the same with runs (`Part.Sum`) |
+| a sum on the way up | VS Code rbTreeBase.ts `updateTreeMetadata` | the same with runs (`Part.Sum`) |
 | the numbers after the table | counted on from the last valid one | the span's scan passes over the table: it is told what the table holds (`PassTable`), and scans its other blocks |
 | the number of a shown row | ndtxt.cxx `SwTextNode::GetNumString` when it is drawn | what stands before the table, then the run of the rows before (down the tree), then the shown rows are read |
 
@@ -7724,14 +7724,18 @@ An edit that changed an item in a cell had the table's whole span scanned again 
   table; not looked for in a span), `NoteReferences`, `BookmarkNames` / `BookmarkBlocks`, `PageAnchors`, `Section*`, `HeaderFooterParts`, field counts, `BlockOpenFieldIds` / `OpenFieldStacks`. Open fields are the only state that goes on
   after a table; a span's scan starts without those open before it, so its own were never right and are read by nobody.
 - Scanned as before, by an exact test (`DocxTableRowIndex.IsKnownToScan`, `TakeScanned`): a table in which the scan does not find the rows the editor finds, each at the same byte; one with paragraphs before its first
-  row (rows in a content control at its top); a namespace prefix other than w. And a table whose rows are not held.
-- The same edit that changes the rows changes all that is held of them (`DocxTableRowIndex.Replace`), an undo and a redo too. Any other change of the body, one of the table as a whole and Replace All lets go of them.
+  row (rows in a content control at its top); a namespace prefix other than w.
+- The same edit that changes the rows changes all that is held of them (`DocxTableRowIndex.Replace`), an undo and a redo too. An edit of other blocks keeps them; one of the table as a whole and Replace All let go of them.
 - The start overrides stay open in a run, since what was used before the table can change. A run therefore names each override used in its rows: with a w:num of its own that starts anew in every row, an undo of Enter took 0.9 ms
   at 1,000 rows and 3.3 ms at 5,000. That grows with such nums, as the spans' runs do (`DocxListSpans`); nothing else here grows.
 - Undoing the first list of a document takes back the "List Paragraph" style as well; that read the table whole. A style the step made that names no list is no reason to (`NamesListLocked`).
 - Measured (`--cell-lists`, Linux, one run each; before: 7,878,313 bytes and 30-190 ms at 20,000 rows). Bytes scanned: 225 for Enter, list on, list off, undo and redo, at row 1 and at the last but one, in 100, 1,000 and 20,000
   rows; 0.1-0.6 ms each. The numbers of 40 paragraphs at the end of 20,000 rows: 0.1 ms, was 2.1. Held with two items in each row: 27 bytes a row; without items 9.2, and Enter scans 0 bytes.
-- Not so yet: an item changed in a paragraph beside a big table, in the table's span, scans the table: 80-125 ms at 20,000 rows, the same before lists in cells were counted. The next commit.
+- An item changed in a paragraph beside a big table, in the table's span (`DocxKnownTables`): the table is passed over as well. Its rows are held when the caret was in it last; of any other table longer than a span (256 KB) the last
+  scan of its span leaves four numbers and what the whole table does to its lists, 83 bytes at 20,000 rows of one list, no rows, items or labels. An edit lets go of those in its range, the others move with their blocks.
+  Enter, list off, undo, redo in the item before the table, with the item after it drawn: 259-398 bytes scanned at 5,000 and at 20,000 rows, mostly 0.1-0.5 ms (two single runs 2.4 and 4.4). Before: 7.9 MB, 80-125 ms, the same on
+  master before lists in cells were counted. The first such change since the book was opened still reads the span with the table, once: 7.9 MB at 20,000 rows, 33 ms; the saved index has nothing of this. The numbers of shown rows
+  in such a table, asked for after an edit while its rows are not held, read the table once for each body: to be settled with the page's part, which is what will ask.
 
 Next piece: the table drawn whole after a key. The rows are read alone, the page draws them all again.
 

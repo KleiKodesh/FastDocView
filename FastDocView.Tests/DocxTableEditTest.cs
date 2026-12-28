@@ -205,11 +205,13 @@ public static class DocxTableEditTest
             TestReport.Check(held < 13, FormattableString.Invariant($"and {held:0.0} bytes are held for a row"));
             TestReport.Step(FormattableString.Invariant($"{rows} rows: the read when the caret comes in {entry:0.0} ms, a key's median {times.OrderBy(time => time).ElementAt(times.Count / 2):0.00} ms (longest {times.Max():0.0})"));
             document.ParagraphText(2);
-            TestReport.Check(!document.HoldsTableRowsForTest, "the caret in the paragraph after the table: its rows are let go of");
+            TestReport.Check(document.HoldsTableRowsForTest, "the caret in the paragraph after the table: its rows stay held");
             document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "b"));
-            TestReport.Check(document.TablesReadForTest == tables + 1 && document.TableRowsMatchFreshRead(1, out _), "a key with none held reads the table once");
+            TestReport.Check(document.TablesReadForTest == tables && document.TableRowsMatchFreshRead(1, out _), "and a key in it then reads its row alone");
             document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "b"));
-            TestReport.Check(!document.HoldsTableRowsForTest, "an edit of another block lets go of them");
+            TestReport.Check(document.HoldsTableRowsForTest && document.TableRowsMatchFreshRead(1, out _), "an edit of another block keeps them");
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(0, 0, 0, ["", ""]));
+            TestReport.Check(document.HoldsTableRowsForTest && document.TableRowsMatchFreshRead(2, out _), "a new paragraph before the table moves them with it");
         }
     }
 

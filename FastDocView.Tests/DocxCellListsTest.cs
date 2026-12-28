@@ -293,7 +293,10 @@ public static class DocxCellListsTest
                         _ => new DocxTableEdit(from, from, random.Next(2) == 0 ? DocxTableCommand.InsertRowsAbove : DocxTableCommand.InsertRowBelow),
                     };
                     what = $"{edit}";
-                    document.ApplyParagraphEdit(2, edit);
+                    // now and then in the paragraph before the table (the block count stays: Enter there is another check's)
+                    int block = kind is 5 or 9 && random.Next(3) == 0 ? 1 : 2;
+                    if (block == 1) edit = kind == 5 ? ListFrom(1, random.Next(2) == 0 ? "none" : Decimal, 0, 0) : new DocxParagraphReplaceText(0, 0, "t");
+                    document.ApplyParagraphEdit(block, edit);
                 }
             }
             catch (Exception exception) when (exception is DocxEditRefusedException or ArgumentException) { refused++; continue; }
@@ -372,6 +375,41 @@ public static class DocxCellListsTest
             restarts.Append($"; {rows} rows: an undo of Enter {times.Order().ElementAt(4):F1} ms, {held:F0} bytes held a row{(isFresh && document.LiveIndexMatchesFreshScan(out string problem) ? "" : " WRONG")}");
         }
         TestReport.Check(!restarts.ToString().Contains("WRONG"), $"every row a list that starts anew{restarts}");
+
+        // the paragraphs beside a big table, in its span: an edit of them does not read it, whether its rows are held (the caret was in it) or not
+        var beside = new List<string>();
+        var besideTold = new StringBuilder();
+        foreach (int rows in new[] { 5000, 20000 })
+        foreach (bool isHeld in new[] { false, true })
+        {
+            string body = L("p") + Table(Enumerable.Range(0, rows).Select(row => Row(Cell(L($"a{row:D5}")), Cell(P("b") + L($"c{row:D5}", 1)))).ToArray()) + L("q");
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage($"cell-lists-beside-{rows}.docx", Styles, body, List), InMemory);
+            document.ScanAhead(int.MaxValue);
+            if (isHeld) document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(0, 0, "t"));
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "t"));
+            // the first change of an item since the book was opened reads the span once, the table with it when its rows are not held
+            long first = DocxCompactBlockTable.FedBytesForTest;
+            document.ApplyParagraphEdit(0, ListFrom(0, "none", 0, 0));
+            document.RenderBlocks(document.BlockCount - 1, 1);
+            first = DocxCompactBlockTable.FedBytesForTest - first;
+            document.ApplyParagraphEdit(0, ListFrom(0, Decimal, 0, 0));
+            document.RenderBlocks(document.BlockCount - 1, 1);
+            var counts = new List<string>();
+            var times = new List<string>();
+            foreach (Action act in new Action[] { () => document.ApplyParagraphEdit(0, new DocxParagraphReplaceRange(1, 0, 1, ["", ""])), () => document.ApplyParagraphEdit(0, ListFrom(0, "none", 0, 0)), () => document.Undo(), () => document.Undo(), () => document.Redo(), () => document.Redo() })
+            {
+                long fed = DocxCompactBlockTable.FedBytesForTest;
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                act();
+                document.RenderBlocks(document.BlockCount - 1, 1);
+                times.Add($"{watch.Elapsed.TotalMilliseconds:F1}");
+                counts.Add($"{DocxCompactBlockTable.FedBytesForTest - fed}");
+            }
+            bool isFresh = document.LiveIndexMatchesFreshScan(out string problem) && document.HoldsTableRowsForTest == isHeld;
+            beside.Add(string.Join(" ", counts) + (isFresh ? "" : " WRONG " + problem));
+            besideTold.Append($"\n      {rows} rows{(isHeld ? ", held" : "")}: Enter, list off, 2 undos, 2 redos, each with the item after the table drawn: {string.Join(" / ", times)} ms (the first change: {first} bytes scanned); {document.KnownTablesForTest.Bytes} bytes for {document.KnownTablesForTest.Count} known table");
+        }
+        TestReport.Check(beside.Distinct().Count() == 1 && !beside[0].Contains("WRONG"), $"bytes scanned for edits of the item before a table are the same at 5,000 and 20,000 rows, its rows held or not: {string.Join(" | ", beside.Distinct())}{besideTold}");
 
         // without items nothing is held of them, and nothing is scanned
         using (DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("cell-lists-none.docx", Styles, P("p") + Table(Enumerable.Range(0, 20000).Select(row => Row(Cell(P($"a{row}")), Cell(P("b")))).ToArray()) + P("q"), List), InMemory))

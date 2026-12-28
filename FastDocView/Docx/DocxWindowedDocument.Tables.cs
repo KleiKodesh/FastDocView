@@ -245,8 +245,8 @@ public sealed partial class DocxWindowedDocument
         return edited.StartsWith(read.Head, StringComparison.Ordinal) && string.CompareOrdinal(edited, read.Head.Length, row, 0, row.Length) == 0;
     }
 
-    // The rows of one table, the one the caret is in: made when its text is read there (ParagraphText) or by its first edit, kept true by typing and its undo, dropped by any
-    // other change of the body, by a read of another table's text, or of a paragraph's away from it.
+    // The rows of one table, the one the caret is in: made when its text is read there (ParagraphText) or by its first edit, kept true by the edits
+    // of its rows and their undo, moved by edits of other blocks; dropped by any other change of it, by an index made anew, and by a read of another table's text.
     private DocxTableRowIndex? _tableRows;
     /// <summary>The body and its version <see cref="_tableRows"/> is of; null: the file's, no edited body made yet.</summary>
     private DocxLiveBody? _tableRowsBody;
@@ -279,8 +279,6 @@ public sealed partial class DocxWindowedDocument
             live = _live;
             version = live?.Tree.Version ?? 0;
             isOfFile = live is not null || !_edits.HasEdits;
-            // (the paragraph before the table is read beside a caret in it, for a completion)
-            if (!IsTableXml(xml) && _tableRows is { } held && blockIndex != held.Block && blockIndex != held.Block - 1) HoldTableRowsLocked(null);
         }
         if (!IsTableXml(xml)) return DocxParagraphEditor.Text(xml);
         DocxTableText table = DocxTableText.Read(xml);
@@ -451,7 +449,7 @@ public sealed partial class DocxWindowedDocument
         records.ChangeBlock(blockIndex, change.TextDelta, change.ByteDelta, change.PagesAtStart);
         if (change.Lists is not null) records.ListItemsChangedIn(blockIndex);
         shifted = shifted.WithRecords(records);
-        UseLiveIndexLocked(shifted, DocxBlockXmlReader.OverLiveBody(live, shifted, _parts), (blockIndex, 1, 1));      // (lets go of the held rows)
+        UseLiveIndexLocked(shifted, DocxBlockXmlReader.OverLiveBody(live, shifted, _parts), (blockIndex, 1, 1));
         rows.Replace(change.First, change.Count, change.Rows, change.TextDelta, change.AreScanned);
         HoldTableRowsLocked(rows);
     }
@@ -509,6 +507,9 @@ public sealed partial class DocxWindowedDocument
                    && held.IsSameAs(new DocxTableRowIndex(blockIndex, DocxTableText.Read(xml, keepsCodes: true), ScanTableLocked(Encoding.UTF8.GetBytes(xml))));
         }
     }
+
+    /// <summary>For tests: the big tables known without their rows (<see cref="DocxKnownTables"/>), and their bytes.</summary>
+    internal (int Count, long Bytes) KnownTablesForTest { get { lock (_readLock) return _blocks is DocxCompactBlockTable { KnownTablesForTest: var known } ? (known.CountForTest, known.BytesForTest) : default; } }
 
     /// <summary>For tests: whether any table's rows are held.</summary>
     internal bool HoldsTableRowsForTest { get { lock (_readLock) return _tableRows is not null; } }
