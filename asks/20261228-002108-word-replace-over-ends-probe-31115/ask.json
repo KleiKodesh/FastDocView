@@ -1,0 +1,10 @@
+{
+ "script": "scripts/word-replace-over-ends-probe.ps1",
+ "args": [
+  "-PropertiesOnly"
+ ],
+ "limit": 5.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
