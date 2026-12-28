@@ -177,7 +177,7 @@ export const PAGED_FLOW_CSS = `
 
 /**
  * Added to PAGED_FLOW_CSS where the browser tells rows at a wrong place (misplacesRows): each row a row group of its own. The gap a row leaves at a page's foot by moving whole then
- * stands between the parts of the table, where such a browser counts it. The table lays out the same (NOTES.md "Rows that move in an older Chromium"). Not in a table with a row
+ * stands between the parts of the table, where such a browser counts it. The table lays out the same (NOTES.md "The end of a page in a table"). Not in a table with a row
  * span: no cell reaches over its row group. As weak as `.paged-block tr`: what hides a row wins.
  */
 const ROWS_IN_PLACE_CSS = (() => {

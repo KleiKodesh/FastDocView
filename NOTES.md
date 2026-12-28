@@ -8555,71 +8555,48 @@ which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::Set
   | the columns | the one SwTable's on every page | the widths all rows give, held on every page (`alignColumns`), in the measurer and as drawn. Before: those of the rows left on the page, so a column could be 17 px on one page and 177 on the next |
   | the header rows | made for the follow (`SetRepeatedHeadline`, 1484) | shown in the table itself; over a cut row one copy above it (`repeatedHeader`), kept from page to page |
   | a cut row | a follow flow line (`lcl_InsertNewFollowFlowLine`, 284 and 1522; back by `RemoveFollowFlowLine`, 1003) | the row pulled up under the copy (`standOver`) |
-  | a row that does not fit under the header rows | they are left out on that page (`RowFitsUnderHeadline`, 6864; `bOmitHeadline`, 1330) | the same, see the next point |
+  | a row that does not fit under the header rows | they are left out on that page (`RowFitsUnderHeadline`, 6864; `bOmitHeadline`, 1330) | the same, see the next points |
 
   Rows laid out for a page (`headerHeightsCheck`): one-line rows at most 131 of 200 and 131 of 20,000; rows of eight lines, which pages cut, 19 of 200 and 19 of 2,000. Before, all of them for every page, and once more in the probe.
   To the end of the document (Linux, local, before -> now): 1,000 one-line rows 1,077 -> 181 ms; 1,000 rows the pages cut 110,300 -> 840 (two heights 36,400 -> 850); 20,000 one-line rows no end in 280 s -> 6.2 s.
   Page starts, 23 tables: 19 the same as before. The four others are tables whose columns go by their text (`table-layout` auto), one of them with one wide cell far down, each with one height and with two. With one height they now begin at the rows LibreOffice 24.2.7
-  begins them at, on every page (a .docx of the same rows and column widths); before, on 6 of 17 and 2 of 26 pages. With two heights (even pages with a header of nine lines) the same: 19 and 29 page starts, all LibreOffice's; before, 4 and 2 of them.
+  begins them at, on every page (a .docx of the same rows and column widths); before, on 6 of 17 and 2 of 26 pages. With two heights: not compared with LibreOffice.
   305 documents of `test-data` (paged-*, word-tables, LibreOffice's layout ones), 10 of them with header rows that repeat: every page start as before.
   Drawing: a page has the table's columns from the block cache, beside its height (`PagedBlockCache.columnsOf`), or lays the table out once more to learn them. As before it has the whole table in it, only the rows before it hidden.
-  Why a border at all: LibreOffice has one way for every table (`Split`). Ours lays a table out twice (whole in the probe, then page by page) and gives each of its pages a pass of its own; Chromium lays a small one out in the columns at once, with what stands around it.
-  Page by page for every table, ms to the end of the document, before -> all page by page (Linux, local, 2 runs each): 200 tables of 12 rows 175 -> 253; 60 of 40 rows 175 -> 303; 200 of 5 rows the pages cut 333 -> 514. In the columns the work grows
-  with rows times pages. Both meet at about 34,000 characters (15 tables of 19,000 to 53,000: rows of a line, of eight lines, cut ones, cells over several rows, pictures, footnotes; 3 runs each). From there on page by page is as fast or faster,
-  its longest frame shorter: 360 rows of eight lines 292 -> 271 ms, longest frame 201 -> 42; 130 rows with footnotes 518 -> 166 and 148 -> 59. The page starts are the same either way.
-- NOT BUILT: a drawn page that holds only its rows. It is one piece with places in a table named by row (row + offset in the row's text, as LibreOffice's SwPosition names a node), after command speed and cell selection are on master.
-  Now a page has the whole table in it (`pagedView.ts buildPage`, `buildFlow`), the other rows hidden or above the paper. Elements in three drawn pages, one-line rows with a header row: 200 rows 1,924; 2,000 rows 18,116; 20,000 rows 180,553. 20,000 rows of eight lines run out of memory.
-  What the drawing needs:
-  1. A page start in a table says its row: the number in the whole table, header rows counted (`PageStart.row`, beside offset and y0; the measurer has it, `SplitBlock.placeOf`; stored with the page starts, `pagedLayoutCodec`). A page then takes the rows from its own start's to the next start's
-     and the one after, and from the first row back to one no cell from above reaches into (`spanJoints`).
-  2. Each of the table's own rows drawn carries that number (an attribute on the `tr`). The header rows shown again carry none, whether a copy above a cut row (`.paged-repeated-header`) or, today, the rows themselves: with rows left out they are copies too, and nothing is typed in them.
-     Rows of a table inside a cell carry none: they are their own row's text.
-  3. Beside the column widths in the block's cache entry (`PagedBlockCache.keepColumns`): the rows' tops, px, nothing else; no text starts.
-  4. A row typed in goes back as a row. Today the app hands the whole block's html back (`drawnHtmlOf` -> `PagedView.blocksChanged(..., drawnHtml)`): with rows left out it would lose them. It becomes the row's number and its html, and the library puts it in the block's.
-     Open: where row n stands in the block's html without reading all of it. Either the service sends the table's html as rows, or the entry keeps where each row begins, moved on by an edit.
-  Who counts through a whole block now and must go by row: here the footnote references (`numberFootnotesByPage`, by ordinal in the block), `rowStarts` and the next page's first letter in the pages' own check; in the app `textBefore`, `domPosition`, `domOffset`, `domText` (notebookDomText.ts)
-  and `adoptTypedCopy`, which compares the block's whole text.
-  Proof when built: the elements of the drawn pages and the time of a jump into the table are the same for 200, 2,000 and 20,000 rows; 20,000 rows of eight lines are shown.
-- Which pages repeat the header rows (PAGED_LAYOUT_VERSION 53). Before: a row that did not fit under them began page after page, without end (1,600 pages of a 9-page document in 4.5 s, and on), and so did a table whose header rows fill a page.
+  Known, as before: the first pass that meets a table lays it out whole in columns, for which Chromium keeps the table's rows once a column: 20,000 rows of eight lines (3,900 pages) end the page process out of memory, with or without header rows.
+- Which pages repeat the header rows (PAGED_LAYOUT_VERSION 54). Before: a row that did not fit under them began page after page, without end, and so did a table whose header rows fill a page.
 
   | | LibreOffice (tabfrm.cxx) | ours |
   | --- | --- | --- |
   | a page begins with a row without a letter (empty, a picture alone) | the header rows as over any row: the follow is given them whatever the row holds (`Split`, 1477) | the same: its start is a place in the table (`placeOffset`) with `repeatsHeader` (`splitStart`) |
-  | a row that may not be split and does not fit under them | a page without them; the pages after have them again (`RowFitsUnderHeadline`, `bFollowOmitsHeadline`) | the same: the next page would begin no further on, so the page is laid out again without them (`MeasuredPass.layOutInstead`) |
+  | a row that may not be split and does not fit under them | a page without them; the pages after have them again (`RowFitsUnderHeadline`, `bFollowOmitsHeadline`) | the same: the next page would begin no further on, so the page is laid out again without them (`MeasuredPass.withoutHeaderRows`) |
   | that row is the table's first | the table goes to the next page; there the header rows stay alone, and the row goes on without them (`bOmitHeadline`) | the same, with what keeps with the table before it (`measure`, `isFirstRow`) |
-  | header rows higher than the page | printed once, repeated on no page (`SetRowsToRepeat(0)`, 1297), and the table stays where it stands (tdf#130639) | the same page by page: a page they leave no room on is without them. Differs where odd and even pages have different room: LibreOffice then repeats them on no page, here the higher pages have them |
+  | header rows higher than the page | printed once, repeated on no page (`SetRowsToRepeat(0)`, 1297), and the table stays where it stands (tdf#130639) | the same: a page they leave no room on is without them. Differs where odd and even pages have different room: LibreOffice then repeats them on no page, here the higher pages have them |
 
-  Work: such a page is laid out twice, no other one. Checked with nine .docx against LibreOffice's pages, which rows and whether the header row stand on each (`headerRowPagesCheck`, `make-header-row-fixtures.py`): 9 of 9 the same; before 2, with 3 on other pages
-  and 4 without end. For three of the nine (`too-high*`) the pages expected are derived from the source at 9360d14, not printed by it: 24.2.7 is older and puts the row under the header rows, its foot cut off. Not run in Word.
-  193 of 196 documents of `test-data` have the page starts they had; the other three are new ones of these nine.
-- Rows that all keep with the next, more of them than a page holds. Before: pages without end, each beginning with the same row (9 of 72 documents tried, `table-keep-*`). The only break the browser was free to take
-  lay after a row ABOVE the page's own start, or after its header rows.
+  Work: such a page is laid out twice, no other one. Checked with .docx files against LibreOffice's pages, which rows and whether the header row stand on each (`headerRowPagesCheck`, `make-header-row-fixtures.py`): 12 of 12. For three of them (`too-high*`) the pages expected are derived from the source
+  at 9360d14, not printed by it: 24.2.7 is older and puts the row under the header rows, its foot cut off. Not run in Word.
+
+### The end of a page in a table (`movedRow`, 2026-12-28)
+
+Which row the next page begins with is reckoned from the rows, not left to the browser: with every row kept, the only break Chromium was free to take lay above the page's own first row, page after page the same (pages without end), and 131 tells the place of a row it moved whole, and of all after it, as if it
+had not moved (`misplacesRows`).
 
   | | LibreOffice (tabfrm.cxx) | ours |
   | --- | --- | --- |
-  | a page is full of rows that keep | goes back over them, but not past the table's first row on that page or its header rows: then the page is filled ("loop prevention" in `Split`: `nRowCount == nRepeat && !GetIndPrev()`) | the rows above the page's start keep with the next too, so no page ends after them (`keepRowsAbove`; of a long table `PagedTableRows.markBeforePage`) |
-  | header rows, repeated or the table's own at the top of its page | the same count, `nRepeat` | kept so only where the first row under them fits (`PageStart.holdsHeader`, never stored); where it does not, as in the table above |
-  | a row of a table in a cell | never keeps (`SwRowFrame::ShouldRowKeepWithNext`: "No KeepWithNext if nested in another table") | the same, by CSS |
+  | rows that keep with the next at the page's end | go on with it, back to the first one of them; not past the table's first row on the page or its header rows: then the page is filled ("loop prevention" in `Split`) | `movedRow`, the same |
+  | all rows keep | the table moves where text stands before it, else it is cut as if none did (`bAllowSplitOfRow`); a small table also under a title that keeps with it (`bEmulateTableKeepSplitAllowed`) | the same (`lastFreeRow`, `MOST_KEPT_ROWS`, `isTitled`) |
+  | the text after the table does not fit and the last row keeps | the row goes with it (`bLastRowHasToMoveToFollow`) | the same; the page it left draws neither the row nor the text (`hideRowsHandedOn`) |
+  | a row of a table in a cell | never keeps (`SwRowFrame::ShouldRowKeepWithNext`) | the same, by CSS |
+  | rows tied by a cell over several rows | a keeping row that may be split ends the way back (`bCellSpanCanSplit`) | the way back ends at a row such a cell reaches into, and the row found there is not moved further: a simplification |
+  | a frame formatted again and again | is taken as it stands and the layout goes on after it (layouter.cxx `SwLooping::Control`, `Drastic`) | a page whose next one begins no later (`movesOn`): the layout ends it itself (`measureOn`), counts it (`PagedLayout.endlessAt`) and says so on the console. Every check reads that (`playwright/endless.mjs`) |
 
-  Differs: a keeping row of several lines that crosses the page's end is cut there; LibreOffice cuts no row that keeps (`bSplitRowAllowed` in `Split`). Work: the rows of the page's first table are gone through once a pass, and only a page
-  that begins with header rows and holds nothing else is laid out twice. Checked with three .docx printed by LibreOffice 24.2.7 (`header-rows-kept*`, `headerRowPagesCheck`): 12 of 12 the same with the nine above. Not run in Word.
-  Still other than LibreOffice: a row that may not be split and is higher than a page goes to the next page before it is cut, there it is cut where it stands (`SetForceRowSplitAllowed`, 1237; TABLE-ROWS-DESIGN.md); a row of an exact height is cut by a page here, there never (`IsRowSplitAllowed`, 5928).
-- A long table (`isLongTable`: 35,000 characters) is never whole in the columns of the measuring box. Chromium keeps a table's rows once for every column it reaches; 20,000 rows of eight lines ended the page's process at 10 GB.
-  It is laid out whole once, in the probe's one column, also when it begins in the middle of a pass; the box gets the rows near each page (`PagedTableRows`), with or without header rows, with footnotes too. LibreOffice: a table frame for each page with
-  the rows of that page (`SwTabFrame::Split`, 1171). Work: the whole table once, then each page what it holds (at most 131 one-line rows of 6,000 and of 20,000; 19 rows of eight lines of 2,000 and of 6,000).
-
-  | to the end of the document, one height (Linux, local, one run each, two at a time), before -> now | ms | longest frame |
-  | --- | --- | --- |
-  | 2,000 rows of eight lines, 378 pages | 2,574 -> 1,485 | 1,771 -> 263 |
-  | 1,000 rows the pages cut, 203 pages | 1,495 -> 777 | 1,135 -> 122 |
-  | 6,000 rows of a line, 145 pages | 2,849 -> 1,158 | 2,155 -> 389 |
-  | 560 rows, a footnote in every 40th, 75 pages | 7,325 -> 773 | 623 -> 105 |
-  | 1,000 rows, a footnote in every 40th, 129 pages | no end in 100 s -> 1,952 | 159 |
-  | 20,000 rows of eight lines, 3,734 pages, the table on no page drawn | out of memory at 10 GB -> 12,080, at most 1.5 GB | 1,549 |
-
-  Page starts the same as before in all that the old one finished (11 tables), in the tables of `headerHeightsCheck` made long and not, and in 191 documents of `test-data`.
-  Still so: a DRAWN page has the whole table in it, in columns, so 20,000 rows of eight lines still run out of memory once a page of the table is shown. A table that cannot have rows left out (space between its cells, a height of its own, shapes or floating objects
-  in it, pictures still to come) is laid out whole in the columns.
+- A row moved whole gets a box of its own (`ROWS_IN_PLACE_CSS`: each row a row group, rows a cell ties together in one `tbody`): then 131 tells its place right. Newer engines are not touched (`misplacesRows`).
+- Drawn, the rows handed on are `visibility: collapse`: they take no room, and their columns keep their width.
+- A row as high as the page but for half its table's border was put on the next page, which began with it again: its page is laid out and drawn a pixel lower (`TABLE_EDGE`, as `lastLineGap`). Before, that page was drawn empty.
+- An edit is laid out from one page further back where the edited block begins a page and the page before begins inside a block (`editRestart`): that may be a table's last row, there only because this block did not fit under it.
+- Work: `movedRow` looks at the rows of the page it ends and those that keep before them, not at the table's; `lastFreeRow` goes once over a table when it is first laid out. As before, a drawn page has the whole table in it, and an edit in a table lays out all its pages after the place again (one block).
+- Not right, as before (`keptPagesCheck --only spans`, run only when named): cells over several rows across a page's end show lines twice, and so do tables in a section of columns, where the browser still breaks. A page has one top for all cells of a row: where their lines do not stand level a line shown
+  on the page before is cut by it (`halves` in the check). 131 alone leaves an empty page after a table of one row of just that height (a page less half a border).
 - `PagedLayout.isSectionFirst` goes by the offset alone: a page that begins below rows without text has a place as its offset (`placeOffset`, > 0), and its y0 may be 0 (one row higher than a page). Tried: empty rows, picture rows, one tall row of each.
 - A whole document of 9,000 paragraphs, 621 pages, two heights: 1,686 ms; with equal heights (567 pages) 1,407, the base with two heights 1,624.
 - A page break put in before a section deep in the document, whose first page comes to an even side (`headerEditCheck`): 6 passes, 1 block read, 124 drawn, at 1,000 and at 50,000 paragraphs; the pages after it by the layout as it goes on, those of a document opened that way.
