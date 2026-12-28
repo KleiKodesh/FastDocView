@@ -1,4 +1,5 @@
 import { NumberedPieces } from './numberedPieces'
+import { mergeDirtyRanges, pairsOf, renumberedRanges, type DirtyRange } from './pagedDirtyRanges'
 import type { BlockHeight } from './pagedKeptHeights'
 import type { PagedBlock, PagedDocumentSource, PagedEditReach } from './pagedDocumentSource'
 
@@ -205,6 +206,7 @@ export class PagedBlockCache {
     const added = newLast - oldLast
     for (const { block } of this.held.replace(first, oldLast, newLast)) this.uncount(block)
     this.neighboursChanged(first, newLast)
+    this.provisional = renumberedRanges(this.provisional, { first, oldLast, newLast })
     return this.mayReach(reach) ? this.takeOut(({ block }, index) => isReached(block, index, added, reach)) : []
   }
 
@@ -239,6 +241,16 @@ export class PagedBlockCache {
 
   /** Bumped by every splice: a fetch begun before it brings blocks by the old numbering. */
   private epoch = 0
+  /** Provisional blocks read (PagedBlock.provisional), held or let go since: they were laid out as they were. */
+  private provisional: DirtyRange[] = []
+
+  /** The provisional blocks read so far, asked for once the index is complete: they read otherwise now. */
+  takeProvisional(): DirtyRange[] {
+    const taken = this.provisional
+    this.provisional = []
+    return taken
+  }
+
   /** Bumped by every drop: a fetch begun before a drop brings the dropped blocks' old HTML. */
   private generation = 0
   /** The drops made while fetches were in flight (cleared once none is): only those fetches are checked against them. */
@@ -252,11 +264,13 @@ export class PagedBlockCache {
   private fetch(first: number, count: number): Promise<void> {
     const epoch = this.epoch
     const generation = this.generation
+    const isIndexWhole = this.source.isIndexComplete()
     const request = this.source.renderBlocks(first, count).then(blocks => {
       if (epoch !== this.epoch) return
       for (const block of blocks) {
         if (!this.droppedSince(block, generation)) this.hold(block)
       }
+      if (!isIndexWhole) this.provisional = mergeDirtyRanges(this.provisional, pairsOf(blocks.filter(block => block.provisional).map(block => block.index)))
       this.trim(first, first + count)
     }).finally(() => {
       for (let i = first; i < first + count; i++) if (this.pending.get(i) === request) this.pending.delete(i)

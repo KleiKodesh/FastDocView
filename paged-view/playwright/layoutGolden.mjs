@@ -216,7 +216,8 @@ try {
         const asked = await within(page.evaluate(() => window.__pagedViewTest.state()), remaining())
         if (!asked) { status = 'timeout'; break }
         state = asked.value
-        if (state?.isComplete) break
+        // (blocks read again once the index was whole are laid out by then too)
+        if (state?.isComplete && !state.dirtyBlocks && !state.editsPending) break
         if (state?.isStalled || state?.lastError) { status = state.lastError ? 'error' : 'stalled'; reason = state.lastError ?? ''; break }
         if (Date.now() - began > limitSeconds * 1000) { status = 'timeout'; break }
         await page.waitForTimeout(50)
