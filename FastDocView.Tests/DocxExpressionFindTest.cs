@@ -305,6 +305,16 @@ internal static class DocxExpressionFindTest
         }
         var section = Made(Control(Paragraph("ab") + Paragraph("cd", properties: Section) + Paragraph("ef")), @"\n", " ");
         TestReport.Check(section.Text == "ab cd/ef" && section.Outcome is { Replaced: 1, LeftOutMatches: 1 } && section.Xml.Contains("sectPr"), $"a section that ends in a content control: {section.Text}, {section.Outcome.Replaced} replaced, {section.Outcome.LeftOutMatches} left out");
+        // over the end of the paragraph that ends one, from a control on: left as anywhere else
+        DocxFindReplaceTest.WritePackage(path, Control(Paragraph("ab")) + Paragraph("", properties: Section) + Paragraph("ef"));
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            document.ScanAhead(int.MaxValue);
+            string All() => string.Join("|", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
+            string before = All();
+            DocxEditOutcome beside = document.ApplyParagraphEdit(0, new DocxParagraphReplacePlain(0, document.BlockCount - 1, int.MaxValue, new DocxExpressionFind(@"\n\n", true, false), new DocxReplaceText(@"\n", true, false)));
+            TestReport.Check(All() == before && beside is { Replaced: 0, LeftOutMatches: 1 }, $"a match from a control's end over a section's: {beside.Replaced} replaced, {beside.LeftOutMatches} left out, {(All() == before ? "as before" : All())}");
+        }
         var cells = Made(Table($"<w:tr>{Cell(Paragraph("a") + Paragraph("b"))}{Cell(Paragraph("c") + Paragraph("d"))}</w:tr>"), @"b\nc\n", "X");
         TestReport.Check(cells.Text.TrimEnd('#') == "a/b#c/d" && cells.Outcome is { Replaced: 0, LeftOutMatches: 0 }, $"from one cell to the next no match goes: {cells.Text}");
         foreach (bool isTable in new[] { false, true })

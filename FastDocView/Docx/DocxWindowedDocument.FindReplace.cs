@@ -1896,6 +1896,12 @@ public sealed partial class DocxWindowedDocument
         const string Open = "<w:sdt><w:sdtContent>", Close = "</w:sdtContent></w:sdt>";
         int count = blocks.Count;
         DocxTextChange end = changes[changes.Length - 1];
+        // over the last one's end, and it ends a section: left (Paragraphs.Make; the ends between them: ReplaceInTable)
+        if (end.EndBlock == firstBlock + count && SectionBreakOf(blocks[count - 1]) is not null)
+        {
+            leftOut.Add(end);
+            return changes.Length == 1 ? blocks.ConvertAll(Encoding.UTF8.GetString) : ReplaceOverBlocks(blocks, changes.AsSpan(0, changes.Length - 1).ToArray(), firstBlock, leftOut, inText);
+        }
         // only empty paragraphs go, and their own ends, behind a line end that stays
         if (end.EndBlock == firstBlock + count && end.Text is "\n" or "\r" && end.Block < firstBlock + count - 1 && end.Offset == LengthOf(end.Block)
             && blocks.Skip(end.Block - firstBlock + 1).All(block => LeavesNothing(block) || IsMarkupBlock(block)))
