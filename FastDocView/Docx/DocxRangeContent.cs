@@ -90,7 +90,7 @@ internal static class DocxRangeContent
     internal enum Side : byte { AtStart, Inside, AtEnd }
 
     /// <summary>One end of a bookmark or a permission in the range: the <paramref name="Ordinal"/>-th such end of its paragraph.</summary>
-    internal readonly record struct Mark(int Ordinal, string Key, bool IsStart, Side Side, bool IsKeptInParagraph = false, bool IsOutOfOrder = false);
+    internal readonly record struct Mark(int Ordinal, string Key, bool IsStart, Side Side, bool IsKeptInParagraph = false);
 
     /// <summary>False: the paragraph surely holds none of these (plain text and notes: a search, no tags read).</summary>
     internal static bool MayHoldItems(string xml) =>
@@ -272,7 +272,7 @@ internal static class DocxRangeContent
             tookReference |= item.Kind == ItemKind.NoteReference;
             if (item.Kind != ItemKind.Object)
             {
-                xml = xml.Substring(0, item.Start) + (item.Kind == ItemKind.NoteReference ? "" : MarksIn(xml.Substring(item.Start, item.End - item.Start), withComments: true)) + xml.Substring(item.End);
+                xml = xml.Substring(0, item.Start) + (item.Kind == ItemKind.NoteReference ? "" : MarksIn(xml.Substring(item.Start, item.End - item.Start), withOwnComments: true)) + xml.Substring(item.End);
                 continue;
             }
             // the run's objects together: a run that then holds nothing goes with them
@@ -325,7 +325,6 @@ internal static class DocxRangeContent
     {
         var going = new HashSet<int>();
         var open = new Dictionary<string, List<int>>(StringComparer.Ordinal);
-        var alone = new Dictionary<string, int>(StringComparer.Ordinal);
         void Pair(int start, int end)
         {
             if (isOneParagraph && (marks[start].IsKeptInParagraph || marks[end].IsKeptInParagraph)) return;
@@ -335,14 +334,8 @@ internal static class DocxRangeContent
         for (int i = 0; i < marks.Count; i++)
         {
             if (!open.TryGetValue(marks[i].Key, out List<int>? starts)) open[marks[i].Key] = starts = [];
-            if (marks[i].IsStart)
-            {
-                // (what stood between the paragraphs or in a table is told beside the paragraphs, not in its order)
-                if (alone.TryGetValue(marks[i].Key, out int end) && (marks[i].IsOutOfOrder || marks[end].IsOutOfOrder)) { alone.Remove(marks[i].Key); Pair(i, end); }
-                else starts.Add(i);
-            }
+            if (marks[i].IsStart) starts.Add(i);
             else if (starts.Count > 0) { Pair(starts[starts.Count - 1], i); starts.RemoveAt(starts.Count - 1); }
-            else alone[marks[i].Key] = i;
         }
         return going;
     }
@@ -366,14 +359,14 @@ internal static class DocxRangeContent
     }
 
     /// <summary>All the marks' ends of an XML fragment that lies inside the range.</summary>
-    internal static void MarksInside(string xml, List<Mark> marks, bool isOutOfOrder = false)
+    internal static void MarksInside(string xml, List<Mark> marks)
     {
         if (!MayHoldMarks(xml)) return;
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
         int ordinal = 0;
         foreach (int tag in MarkTags(tags))
         {
-            if (KeyOf(xml, tags[tag]) is { } key) marks.Add(new Mark(ordinal, key, IsStart(tags[tag].LocalName), Side.Inside, IsOutOfOrder: isOutOfOrder));
+            if (KeyOf(xml, tags[tag]) is { } key) marks.Add(new Mark(ordinal, key, IsStart(tags[tag].LocalName), Side.Inside));
             ordinal++;
         }
     }
@@ -406,11 +399,14 @@ internal static class DocxRangeContent
         }
     }
 
-    /// <summary>What stays of a content control, a link or a table that goes: the marks in it, whose other ends may stand outside (<paramref name="withComments"/>: and comments').</summary>
-    internal static string MarksIn(string xml, bool withComments)
+    /// <summary>What stays of a content control, a link or a table that goes: the marks in it, whose other ends may stand outside, and comments' (<paramref name="withOwnComments"/>: also of a comment
+    /// that has its ends and its reference in it, which goes with a table, as in Word: scripts/word-marks-order-probe.ps1, run. One of which a part is outside stays whole, never one end of it alone).</summary>
+    internal static string MarksIn(string xml, bool withOwnComments)
     {
-        if (!MayHoldMarks(xml) && !(withComments && xml.IndexOf("comment", StringComparison.Ordinal) >= 0)) return "";
+        if (!MayHoldMarks(xml) && xml.IndexOf("comment", StringComparison.Ordinal) < 0) return "";
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
+        HashSet<string>? own = withOwnComments ? null : OwnComments(xml, tags);
+        bool Stays(int tag) => own is null || KeyOf(xml, tags[tag]) is not { } key || !own.Contains(key);
         var kept = new StringBuilder();
         int runOpen = -1;
         for (int i = 0; i < tags.Count; i++)
@@ -419,12 +415,47 @@ internal static class DocxRangeContent
             string name = tags[i].LocalName;
             if (HoldsDrawing(name)) { i = DocxEditXmlTags.CloseOf(tags, i); continue; }
             if (name == "r") runOpen = i;
-            if (IsMark(name) || (withComments && name is "commentRangeStart" or "commentRangeEnd"))
+            if (IsMark(name) || (name is "commentRangeStart" or "commentRangeEnd" && Stays(i)))
                 kept.Append(xml, tags[i].Start, tags[DocxEditXmlTags.CloseOf(tags, i)].End - tags[i].Start);
-            else if (withComments && name == "commentReference" && runOpen >= 0)
+            else if (name == "commentReference" && runOpen >= 0 && Stays(i))
                 kept.Append($"<{tags[runOpen].Prefix}r>").Append(xml, tags[i].Start, tags[DocxEditXmlTags.CloseOf(tags, i)].End - tags[i].Start).Append($"</{tags[runOpen].Prefix}r>");
         }
         return kept.ToString();
+    }
+
+    /// <summary>The comments with their reference in the fragment and none of their range's ends alone in it.</summary>
+    private static HashSet<string> OwnComments(string xml, List<DocxEditXmlTag> tags)
+    {
+        HashSet<string> referred = [], oneEnd = [];
+        foreach (DocxEditXmlTag tag in tags)
+        {
+            if (tag.Kind == DocxEditXmlTagKind.Close || !tag.LocalName.StartsWith("comment", StringComparison.Ordinal) || KeyOf(xml, tag) is not { } key) continue;
+            if (tag.LocalName == "commentReference") referred.Add(key);
+            else if (tag.LocalName is "commentRangeStart" or "commentRangeEnd" && !oneEnd.Remove(key)) oneEnd.Add(key);
+        }
+        referred.ExceptWith(oneEnd);
+        return referred;
+    }
+
+    /// <summary>
+    /// What stood between two blocks, both in what is replaced: the marks, which go on in the paragraph that is made, in their order (ECMA-376 Part 1 EG_RunLevelElts holds them beside runs as well as between
+    /// blocks), a proofing mark not; <paramref name="rest"/>: what stands between blocks alone (an w:altChunk).
+    /// </summary>
+    internal static string MarksBetween(string xml, out string rest)
+    {
+        rest = "";
+        if (string.IsNullOrWhiteSpace(xml)) return "";
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
+        string marks = "";
+        for (int i = 0; i < tags.Count; i++)
+        {
+            int close = DocxEditXmlTags.CloseOf(tags, i);
+            string name = tags[i].LocalName, one = xml.Substring(tags[i].Start, tags[close].End - tags[i].Start);
+            if (IsMark(name) || name is "commentRangeStart" or "commentRangeEnd") marks += one;
+            else if (name != "proofErr") rest += one;
+            i = close;
+        }
+        return marks;
     }
 
     private static readonly Regex Id = new(@"\s(?:[A-Za-z_][\w.-]*:)?id\s*=\s*(?:""(?<v>[^""]*)""|'(?<v>[^']*)')", RegexOptions.CultureInvariant);
