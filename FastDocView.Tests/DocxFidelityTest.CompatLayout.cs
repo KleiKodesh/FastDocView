@@ -28,6 +28,16 @@ public static partial class DocxFidelityTest
         TestReport.Check(lines[0].Contains("one<br><br class=\"last-line\"></p>") && lines[1].Contains("one<br><br class=\"last-line\"></span></p>"), "a manual break that ends the paragraph: an empty line in its run (" + lines[1] + ")");
         TestReport.Check(System.Text.RegularExpressions.Regex.IsMatch(lines[2], "<br></span><span class=\"mark-line\" style=\"line-height:[^\"]*font-size:30pt;\"><br class=\"last-line\"></span></p>"), "the empty line of a mark of another size: outside the run, as high as the mark (" + lines[2] + ")");
         TestReport.Check(!lines[3].Contains("last-line") && lines[4].Contains("last-line"), "text after the break: no line more; deleted text after it is none");
+        // the same in a tracked insertion, a content control and a field; after a field and a link the line stands outside, where the text typed there does
+        const string Ending = "<w:r><w:t>one</w:t><w:br/></w:r>", InRun = "one<br><br class=\"last-line\"></p>";
+        string Around(string open, string close) => $"<w:p>{open}{Ending}{close}</w:p>";
+        List<string> around = RenderAll("compat-last-line-around", Around("<w:ins w:id=\"1\" w:author=\"a\">", "</w:ins>") + Around("<w:sdt><w:sdtContent>", "</w:sdtContent></w:sdt>")
+            + Around("<w:ins w:id=\"2\" w:author=\"a\"><w:sdt><w:sdtContent>", "</w:sdtContent></w:sdt></w:ins>") + Around("<w:bookmarkStart w:id=\"3\" w:name=\"place\"/>", "<w:bookmarkEnd w:id=\"3\"/>")
+            + Around("<w:fldSimple w:instr=\" QUOTE x \">", "</w:fldSimple>")
+            + Around("<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> QUOTE x </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>", "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>")
+            + Around("<w:hyperlink w:anchor=\"place\">", "</w:hyperlink>"));
+        for (int i = 0; i < 4; i++) TestReport.Check(around[i].Contains(InRun), "the empty last line inside an insertion, a content control, both, a bookmark: in the break's run (" + around[i] + ")");
+        for (int i = 4; i < 7; i++) TestReport.Check(System.Text.RegularExpressions.Regex.IsMatch(around[i], "</(span|a)><span class=\"mark-line\"[^>]*><br class=\"last-line\"></span></p>$"), "the empty last line after a field, a link: outside it (" + around[i] + ")");
 
         // 3. autospacing: 280 twips (14pt), 100 (5pt) with doNotUseHTMLParagraphAutoSpacing; none before the document's first paragraph
         string auto = "<w:p><w:pPr><w:spacing w:before=\"0\" w:beforeAutospacing=\"1\" w:after=\"0\" w:afterAutospacing=\"1\"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>";

@@ -438,7 +438,7 @@ public sealed class DocxBlockHtmlRenderer
 
     private readonly Dictionary<string, XElement?> _levelParagraphProperties = new(StringComparer.Ordinal);   // one per numbering level
 
-    private WordRunFormatting? _lastBreakRun;                    // the last manual break's run; null: in a link (text typed after it is outside)
+    private WordRunFormatting? _lastBreakRun;                    // the last manual break's run; null: in a link or a field (text typed after it is outside)
 
     /// <summary>Whether text in the two formattings stands in lines of one height, on the baseline.</summary>
     private static bool HasSameLine(WordRunFormatting one, WordRunFormatting other)
@@ -571,7 +571,7 @@ public sealed class DocxBlockHtmlRenderer
         string? linkTag = _activeLinkOpenTag ?? ActiveFieldLink();
         if (linkTag is not null) { html.Append(linkTag); _openInline.Add((linkTag, "</a>")); }
         if (run.Element(W + "br") is not null || run.Element(W + "cr") is not null)
-            _lastBreakRun = linkTag is null ? formatting : null;
+            _lastBreakRun = linkTag is null && _drawnFields.Count == 0 ? formatting : null;
         yield return new(RenderRunChildren(run, html, formatting));
         if (linkTag is not null) { html.Append("</a>"); _openInline.RemoveAt(_openInline.Count - 1); }
         if (hasSpan) { html.Append("</span>"); _openInline.RemoveAt(_openInline.Count - 1); }
