@@ -192,14 +192,14 @@ internal sealed class DocxBodyBlockScanner
     internal int ParagraphsInBlock => _paragraphInBlock + 1;
 
     /// <summary>
-    /// The table that starts where this scan stands, between blocks, is not fed: what it holds is told. All that is asked of a scan it is passed in (a span's,
+    /// The table or content control that starts where this scan stands, between blocks, is not fed: what it holds is told. All that is asked of a scan it is passed in (a span's,
     /// <see cref="DocxCompactBlockTable"/>) and all that goes on after it: the block, its kind, its length of text, no style, and what it does to the lists.
     /// Nothing else of a block outlives it here but fields left open, which a span's scan does not know from before it either, and is not asked for.
     /// </summary>
-    internal void PassTable(long length, int textLength, byte[] listRun)
+    internal void PassTable(WordDocumentBlockKind kind, long length, int textLength, byte[] listRun)
     {
-        if (_state != State.Text || _depth != _bodyDepth) throw new InvalidOperationException("A table is passed where a block starts.");
-        (_tag, _tagStartOffset, _closedChoiceDepth) = (KnownTag.Table, _offset, -1);
+        if (_state != State.Text || _depth != _bodyDepth) throw new InvalidOperationException("A table or a control is passed where a block starts.");
+        (_tag, _tagStartOffset, _closedChoiceDepth) = (kind == WordDocumentBlockKind.Table ? KnownTag.Table : KnownTag.ContentControl, _offset, -1);
         OnBodyChildStarted();
         BlockTextLengths[BlockTextLengths.Count - 1] = textLength;
         _listLabeller?.Pass(listRun);
