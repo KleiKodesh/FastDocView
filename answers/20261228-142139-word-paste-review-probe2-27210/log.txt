@@ -1,0 +1,5 @@
+ParserError: D:\a\_temp\word-open\work\20261228-142139-word-paste-review-probe2-27210\scripts\word-paste-review-probe2.ps1:46
+Line |
+  46 |    foreach ($case in [ordered]@{
+     |                      ~~~~~~~~~~~
+     | The ordered attribute can be specified only on a hash literal node.
