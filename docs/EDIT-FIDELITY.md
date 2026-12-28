@@ -181,7 +181,10 @@ what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-ancho
   of brackets as in UAX #9 N0.
 - Typed text is cut as Word cuts the same text put in whole, not as `TypeText` leaves it: with TypeText's runs Word itself draws the stop or bracket after Latin on the wrong side of it ("של (abc) ועוד"). TypeText
   gave the same runs with the keyboard set to Hebrew by COM; real key presses are not verified (run 52002549131: an unactivated Word saved nothing typed so).
-  What is no letter waits in the run at the caret till a letter or a closing bracket decides it, and goes over in that key's own undo step and journal record. Only what was typed on in one place is turned
+  At the end of the paragraph (or of a line in it) what is no letter waits in the run at the caret till a letter or a closing bracket decides it. Where something stands behind the caret nothing waits
+  (2026-12-28): "word " typed before "לכל" is L "word", R " לכל" at the space, as Word has the same text put in whole; it stayed L "word " when its user stopped there, and Word drew the space on the
+  wrong side of the word (26 cases of the comparison with Word). Every key, Backspace too, decides anew all that was typed since the caret was put there, so key by key gives the runs of the same text typed
+  at once: "x" after that space is L "word x" again. What goes over joins the run beside it when the look is the same. All in the key's own undo step and journal record. Only what was typed on in one place is turned
   (`DocxWindowedDocument.TypedOnLocked`): never what stood in the file, or was typed before another edit, an undo or typing elsewhere. A caret moved away and back to the same place with nothing typed between
   is not known to the document: there it still turns. A save ends nothing: the notebook saves by itself while its user types, and the copy opened after it goes on (`DocxEditHistory.TypedOn`).
 - A closing bracket typed after one that opens in the file (or was typed before) goes to that one's run; one that closes nothing is passed over (UAX #9 BD16). `TypeText` does so after L "abc (def" and leaves it in the caret's run after
@@ -193,8 +196,9 @@ what goes; open for that reason: `-bookmark-exactly`, `-point-at-start`, `-ancho
 - `Selection.RtlRun` / `LtrRun` before `TypeText` (nearer to a changed keyboard than `KeyboardBidi`): what is typed goes into a run of the direction set, digits and signs too. Set only before each letter, the signs stay in the run
   before, as with plain `TypeText`; set before the signs, they go with the letter after them (L " abc (def", R ") ועוד"; R " 12 ועוד" after L "part"; L " 3D"). Word decides nothing there by the text: it saves the keyboard the
   writer had, which the page does not know.
-- Text of the page: typing and one pasted line come as the same edit. One with letters of both directions, and lines, are taken whole; one line of one direction as typed, so a stop at its end waits in the
-  run at the caret where Word's paste gives it the paragraph's direction (`edit-edge-stop`, `edit-edge-words`, `edit-first-space`, `edit-over-stop`, pasted).
+- Text of the page: typing and one pasted line come as the same edit. One with letters of both directions, and lines, are taken whole; one line of one direction as typed, so at the paragraph's end a stop
+  that ends it waits in the run at the caret where Word's paste gives it the paragraph's direction.
+- Named: a sign typed over a selection goes with the paragraph, and a digit typed on after it is then in that run (in one edit: in the run the selection began in).
 - "3D" after Hebrew: Word cuts it itself and draws D3. The page here and LibreOffice draw such a file 3D (both order the paragraph's whole text; the page marks only R runs in a left-to-right paragraph,
   `WordHtmlText.RunDirectionCss`).
 - Other than Word's: a digit typed after a paragraph's first word was deleted has that word's look (Word: the run's after it); a digit typed over a selection of two looks goes into the run the

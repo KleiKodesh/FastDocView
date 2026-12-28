@@ -580,8 +580,7 @@
      "color": "C00000"
     }
    }
-  ],
-  "openTurns": "gap: typing in a paragraph with a field is refused; with the owner of fields in the body"
+  ]
  },
  {
   "name": "bold-table",

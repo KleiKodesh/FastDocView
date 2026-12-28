@@ -1652,7 +1652,7 @@ public sealed partial class DocxWindowedDocument
         DocxDirectionCutter? cutter = null;
         for (int i = 0; i < made.Count && i < lines.Count; i++)
         {
-            if (lines[i].Length == 0) continue;
+            if (lines[i].Length == 0 && (i > 0 || typedBefore == 0)) continue;
             if (i > 0 && (cutter ??= new DocxDirectionCutter(paragraph => ParagraphDirectionLocked(paragraph, ofStyle))).CutLine(made[i], lines[i]) is { } cut) { made[i] = cut; continue; }
             made[i] = DocxTextDirection.Directed(made[i], [i == 0 ? (offset - typedBefore, typedBefore + lines[i].Length) : (0, lines[i].Length)], ParagraphDirectionLocked(made[i], ofStyle), isWhole: lines.Count > 1, i == 0 ? typedBefore : 0);
         }
@@ -1660,7 +1660,7 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>The same for text typed in one paragraph.</summary>
     private string DirectedLocked(string made, int offset, string text, int typedBefore, StyleDirection? ofStyle = null) =>
-        text.Length == 0 ? made : DocxTextDirection.Directed(made, [(offset - typedBefore, typedBefore + text.Length)], ParagraphDirectionLocked(made, ofStyle), isWhole: false, typedBefore);
+        text.Length + typedBefore == 0 ? made : DocxTextDirection.Directed(made, [(offset - typedBefore, typedBefore + text.Length)], ParagraphDirectionLocked(made, ofStyle), isWhole: false, typedBefore);
 
     /// <summary>Text typed on in one place, up to where the last key left the caret: a paragraph of the body (or a table's text), or of a note (its ordinal). <c>Step</c>: the undo step it left.</summary>
     internal readonly record struct TypedOn(int Block, int Note, int Paragraph, int From, int To, long Step);
@@ -1682,7 +1682,8 @@ public sealed partial class DocxWindowedDocument
             bool goesOn = on is { } at && (at.Block, at.Note, at.Paragraph, at.To) == (block, note, paragraph, offset + length) && offset >= at.From && (length == 0 || text.Length == 0);
             int from = goesOn ? on!.Value.From : offset;
             on = new(block, note, paragraph, from, offset + text.Length, 0);
-            return goesOn && DocxTextDirection.MayTurn(text) ? offset - from : 0;
+            // (a digit turns the space before it too, and a Backspace leaves a space last again: all typed since the caret was put there is decided anew)
+            return goesOn ? offset - from : 0;
         }
         switch (edit)
         {

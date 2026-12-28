@@ -183,15 +183,6 @@ public static class DocxTextDirectionTest
     /// <summary>Where ours differs from Word's, with ours: EDIT-FIDELITY.md says why.</summary>
     private static readonly Dictionary<string, string> Named = new()
     {
-        // one line pasted comes from the page as typed text does, so stops and spaces behind its last letter wait in the run at the caret (as Word's own keys leave them)
-        ["edit-edge-stop-pasted"] = "R:של |L:abc,|R: ועוד",
-        ["edit-edge-stop-keys"] = "R:של |L:abc,|R: ועוד",
-        ["edit-edge-words-pasted"] = "R:של |L:abc def, |R: ועוד",
-        ["edit-edge-words-keys"] = "R:של |L:abc def, |R: ועוד",
-        ["edit-first-space-pasted"] = "R: של|L: abc",
-        ["edit-first-space-keys"] = "R: של|L: abc",
-        ["edit-over-stop-pasted"] = "R:של |L:(|R: ועוד",
-        ["edit-over-stop-keys"] = "R:של |L:(|R: ועוד",
         // a paragraph's first run keeps its look when its text goes (as at a caret after a deletion anywhere: LibreOffice)
         ["edit-deleted-first-digit-keys"] = "L:5|R: של",
         ["edit-deleted-first-digit-pasted"] = "L:5|R: של",
@@ -256,6 +247,15 @@ public static class DocxTextDirectionTest
         Is(true, "R:גופן ", 5, "abc def ", "R:גופן |L:abc def ");
         Is(true, "R:גופן |L:abc ", 9, "def", "R:גופן |L:abc def");
         Is(true, "R:של ", 3, "abc, def (ghi) 12.5% ", "R:של |L:abc, def (ghi) 12.5% ");
+        // where something stands behind the caret nothing waits: its user may stop there
+        Is(true, "R:של לכל", 3, "word ", "R:של |L:word|R: לכל");
+        Is(true, "R:של לכל", 3, "two words, ", "R:של |L:two words|R:, לכל");
+        Is(true, "R:של לכל", 3, "part 12 ", "R:של |L:part 12|R: לכל");
+        Is(true, "R:של לכל", 3, "part 12% (a) ", "R:של |L:part 12% (a)|R: לכל");
+        Is(false, "L:one two", 4, "של ", "L:one |R:של|L: two");
+        Is(false, "L:one two", 4, "פרק 12 ", "L:one |R:פרק 12|L: two");
+        Is(false, "L:one two", 4, "(של) ", "L:one (|R:של|L:) two");
+        Is(true, "R:של .", 3, "word ", "R:של |L:word|R: .");
         Is(true, "", 0, "cafe\u0301 ", "L:cafe\u0301 ");
         Is(false, "L:one ", 4, "שָׁלוֹם ", "L:one |R:שָׁלוֹם ");
         Is(true, "R:של ", 3, "\U0001F600 a\U0001D400b", "R:של \U0001F600 |L:a\U0001D400b");
@@ -314,6 +314,50 @@ public static class DocxTextDirectionTest
             Keys(document, 0, "ו");
             Keys(document, 9, "ו");
             Is(document, "R:ושל |L:abc. |R:ו", "typed elsewhere between: they stay");
+        }
+        // before text that stands there: each key as if all had been typed at once, run by run, and one undo for each
+        foreach ((bool isRight, string runs, int at, string text) in new[] { (true, "R:של לכל", 3, "two words, 12 of (them) "), (false, "L:one two", 4, "של לכל, 12 (ועוד) "), (true, "R:של |L:ab|R: לכל", 5, " cd e ") })
+        {
+            string body = P(isRight, runs.Split('|'));
+            using DocxWindowedDocument document = Open(folder, body, "direction-keys.docx");
+            var stood = new List<string>();
+            for (int i = 0; i < text.Length; i++)
+            {
+                stood.Add(document.BlockXmlForTest(0));
+                Keys(document, at + i, text.Substring(i, 1));
+                using DocxWindowedDocument once = Open(folder, body, "direction-once.docx");
+                once.ApplyParagraphEdit(0, new DocxParagraphReplaceText(at, 0, text.Substring(0, i + 1)));
+                string byKey = document.BlockXmlForTest(0), whole = once.BlockXmlForTest(0);
+                if (byKey != whole) TestReport.Check(false, $"\"{text.Substring(0, i + 1)}\" key by key: {Runs(byKey)}, at once {Runs(whole)}");
+            }
+            for (int i = text.Length; --i >= 0;)
+            {
+                document.Undo();
+                if (document.BlockXmlForTest(0) != stood[i]) TestReport.Check(false, $"undone to \"{text.Substring(0, i)}\": {Runs(document.BlockXmlForTest(0))}, was {Runs(stood[i])}");
+            }
+            TestReport.Check(true, $"\"{text}\" in \"{runs}\": after each key as typed at once, and undone key by key");
+        }
+        using (DocxWindowedDocument document = Open(folder, P(true, "R:של לכל")))
+        {
+            Keys(document, 3, "word x");
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(8, 1, ""));
+            Is(document, "R:של |L:word|R: לכל", "a letter taken back with Backspace: the space before it goes over again");
+        }
+        using (DocxWindowedDocument document = Open(folder, P(true, "R:של ", "L:abc", "R: ועוד")))
+        {
+            document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(3, 3, ","));
+            Keys(document, 4, "5");
+            Is(document, "R:של ,5 ועוד", "a stop typed over a selection goes with the paragraph, a digit typed on with it (EDIT-FIDELITY.md)");
+        }
+        using (DocxWindowedDocument document = Open(folder, P(true, "R:של ועוד@לכל").Replace("@", "</w:t><w:br/><w:t>")))
+        {
+            Keys(document, 7, " word ");
+            Is(document, "R:של ועוד |L:word |R:לכל", "at the end of a line in a paragraph it waits, as at the paragraph's");
+        }
+        using (DocxWindowedDocument document = Open(folder, $"<w:tbl><w:tr><w:tc>{P(true, "R:של לכל")}</w:tc></w:tr></w:tbl><w:p/>"))
+        {
+            Keys(document, 3, "word ");
+            Is(document, "R:של |L:word|R: לכל", "a space after Latin before Hebrew, in a cell");
         }
         using (DocxWindowedDocument document = Open(folder, P(true, "R:של (", "L:abc")))
         {
@@ -530,7 +574,7 @@ public static class DocxTextDirectionTest
                 using DocxWindowedDocument document = Open(folder, Line(style, look), ofStyles: styles);
                 document.ApplyParagraphEdit(0, isReplaced ? new DocxParagraphReplaceEach(0, [new(0, 5, 0, 5, text)]) : new DocxParagraphReplaceText(5, 0, text));
                 // (the space after Latin waits there while it is typed)
-                Is(Saved(document.BlockXmlForTest(0)), isReplaced ? expected : expected.Replace("abc|-: ", "abc |-:"), $"\"{text}\" {(isReplaced ? "put in whole" : "typed")} into {(look.Length == 0 ? "a run of a right-to-left paragraph style" : look)}");
+                Is(Saved(document.BlockXmlForTest(0)), expected, $"\"{text}\" {(isReplaced ? "put in whole" : "typed")} into {(look.Length == 0 ? "a run of a right-to-left paragraph style" : look)}");
             }
         // in a cell the table's style counts, for the cells its part is for; Word: ask-table-style-*, ask-first-row-style-*
         static string Row(params string[] runs) => $"<w:tr><w:tc><w:p><w:pPr><w:bidi/></w:pPr>{string.Concat(runs)}</w:p></w:tc></w:tr>";
@@ -546,7 +590,7 @@ public static class DocxTextDirectionTest
                 int at = row + 5;
                 string[] lines = text.Split('\n');
                 document.ApplyParagraphEdit(0, isReplaced ? new DocxParagraphReplaceEach(0, [new(0, at, 0, at, text)]) : lines.Length > 1 ? new DocxParagraphReplaceRange(at, 0, at, lines) : new DocxParagraphReplaceText(at, 0, text));
-                Is(Saved(document.BlockXmlForTest(0)), isReplaced || lines.Length > 1 ? expected : expected.Replace("abc|-: ", "abc |-:"), $"\"{text.Replace("\n", "¶")}\" {(isReplaced ? "put in whole" : "typed")} in row {row} of a table of style {style}");
+                Is(Saved(document.BlockXmlForTest(0)), expected, $"\"{text.Replace("\n", "¶")}\" {(isReplaced ? "put in whole" : "typed")} in row {row} of a table of style {style}");
             }
     }
 
