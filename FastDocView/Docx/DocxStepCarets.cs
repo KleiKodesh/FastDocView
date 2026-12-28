@@ -1,7 +1,10 @@
 namespace FastDocView.Docx;
 
-/// <summary>A caret's place: an offset in the text of a block (<see cref="DocxWindowedDocument.ParagraphText(int)"/>).</summary>
-public readonly record struct DocxCaret(int Block, int Offset);
+/// <summary>
+/// A caret's place: an offset in the text of a block (<see cref="DocxWindowedDocument.ParagraphText(int)"/>), and how many of the things without length there are before it
+/// (<see cref="DocxParagraphEdit.PlacesBefore"/>; null: the edit was not told).
+/// </summary>
+public readonly record struct DocxCaret(int Block, int Offset, int? PlacesBefore = null);
 
 /// <summary>
 /// Where an undo step leaves the caret: <paramref name="Undone"/> when it is taken back, <paramref name="Redone"/> when it is made
@@ -55,13 +58,15 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
     private static DocxStepCarets? PlacesOf(int block, DocxParagraphEdit edit, DocxEditOutcome made, bool isTable) => edit switch
     {
         // unins.cxx SwUndoInsert::UndoImpl: where the text began; undel.cxx SwUndoDelete::UndoImpl -> SwUndRng::SetPaM: the end of what came back
-        DocxParagraphReplaceText typed => new(new(block, typed.Offset + typed.Length), new(block, typed.Offset + typed.Text.Length)),
+        DocxParagraphReplaceText typed => new(new(block, typed.Offset + typed.Length, EndPlacesOf(typed, typed.Length == 0)), AfterLines(block, typed.Offset, [typed.Text], isTable, typed.PlacesBefore)),
         // unspnd.cxx SwUndoSplitNode, as an Enter without a look: where the paragraphs meet, the new one's start (in a cell past the mark between them)
-        DocxParagraphEnter enter => new(new(block, enter.Offset), AfterLines(block, enter.Offset, ["", ""], isTable)),
+        DocxParagraphEnter enter => new(new(block, enter.Offset, enter.PlacesBefore), AfterLines(block, enter.Offset, ["", ""], isTable, enter.PlacesBefore)),
         // the field's two marks have no length here, its text stays: the place of the key, both ways
         DocxParagraphRemoveField field => Both(block, field.Offset),
-        DocxParagraphReplaceRange range => new(new(range.EndBlock, EndOf(range.EndOffset)), AfterLines(block, StartOf(range.Offset), range.Lines, isTable)),
-        DocxParagraphReplaceRangeFormatted range => new(new(range.EndBlock, EndOf(range.EndOffset)), AfterLines(block, StartOf(range.Offset), range.Lines, isTable)),
+        DocxParagraphReplaceRange range => new(new(range.EndBlock, EndOf(range.EndOffset), EndPlacesOf(range, range.EndBlock == block && range.EndOffset == range.Offset)),
+            AfterLines(block, StartOf(range.Offset), range.Lines, isTable, range.PlacesBefore)),
+        DocxParagraphReplaceRangeFormatted range => new(new(range.EndBlock, EndOf(range.EndOffset), EndPlacesOf(range, range.EndBlock == block && range.EndOffset == range.Offset)),
+            AfterLines(block, StartOf(range.Offset), range.Lines, isTable, range.PlacesBefore)),
         // a look over a range: its end, where the caret of the selection was
         DocxParagraphFormatRange format => Both(format.EndBlock, format.EndOffset),
         DocxParagraphSetStyle style => Both(style.EndBlock, style.EndOffset),
@@ -70,8 +75,8 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
         // a typed list marker became the list: it comes back, the caret after it
         DocxParagraphSetFormat { Format.DeleteTextStart: > 0 } marker => new(new(block, marker.Format.DeleteTextStart), new(block, 0)),
         DocxParagraphSetFormat format => Both(format.EndBlock, format.EndOffset),
-        DocxParagraphInsertNote note => Both(block, note.Offset),
-        DocxInsertTable table => new(new(block, table.Offset), new(made.CaretBlock, made.CaretOffset)),
+        DocxParagraphInsertNote note => new(new(block, note.Offset, note.PlacesBefore), new(block, note.Offset, note.PlacesBefore)),
+        DocxInsertTable table => new(new(block, table.Offset, table.PlacesBefore), new(made.CaretBlock, made.CaretOffset)),
         DocxTableEdit table => new(new(block, table.EndOffset), new(made.CaretBlock, made.CaretOffset)),
         DocxSplitCell cell => new(new(block, cell.EndOffset), new(made.CaretBlock, made.CaretOffset)),
         _ => null,
@@ -79,9 +84,9 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
 
     private static DocxCaret? SelectionStartOf(int block, DocxParagraphEdit edit) => edit switch
     {
-        DocxParagraphReplaceText { Length: > 0 } typed => new(block, typed.Offset),
-        DocxParagraphReplaceRange range => StartOf(block, StartOf(range.Offset), range.EndBlock, EndOf(range.EndOffset)),
-        DocxParagraphReplaceRangeFormatted range => StartOf(block, StartOf(range.Offset), range.EndBlock, EndOf(range.EndOffset)),
+        DocxParagraphReplaceText typed => StartOf(block, typed.Offset, block, typed.Offset + typed.Length, typed),
+        DocxParagraphReplaceRange range => StartOf(block, StartOf(range.Offset), range.EndBlock, EndOf(range.EndOffset), range),
+        DocxParagraphReplaceRangeFormatted range => StartOf(block, StartOf(range.Offset), range.EndBlock, EndOf(range.EndOffset), range),
         DocxParagraphFormatRange format => StartOf(block, format.Offset, format.EndBlock, format.EndOffset),
         DocxParagraphSetStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset),
         DocxParagraphCreateStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset),
@@ -95,15 +100,21 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
     private static int EndOf(int offset) => offset == DocxParagraphReplaceRange.DocumentEdge ? int.MaxValue : offset;
 
     /// <summary>The range's start; null: it holds nothing.</summary>
-    private static DocxCaret? StartOf(int block, int offset, int endBlock, int endOffset) => endBlock > block || endOffset > offset ? new DocxCaret(block, offset) : null;
+    private static DocxCaret? StartOf(int block, int offset, int endBlock, int endOffset, DocxParagraphEdit? edit = null) =>
+        endBlock > block || endOffset > offset || edit?.EndPlacesBefore > (edit?.PlacesBefore ?? 0) ? new DocxCaret(block, offset, edit?.PlacesBefore) : null;
+
+    /// <summary>The count at the end of what an edit takes out; <paramref name="isOnePlace"/>: its two ends are at one offset, and with no end told they are one place.</summary>
+    private static int? EndPlacesOf(DocxParagraphEdit edit, bool isOnePlace) => edit.EndPlacesBefore ?? (isOnePlace ? edit.PlacesBefore : edit.PlacesBefore is null ? null : 0);
 
     private static DocxStepCarets Both(int block, int offset) => new(new(block, offset), new(block, offset));
 
-    private static DocxCaret AfterLines(int block, int offset, string[] lines, bool isTable)
+    private static DocxCaret AfterLines(int block, int offset, string[] lines, bool isTable, int? places)
     {
-        if (lines.Length <= 1) return new(block, offset + (lines.Length == 0 ? 0 : lines[0].Length));
+        // past text or a paragraph's end what stands there comes after the caret
+        if (lines.Length > 1 || (lines.Length == 1 && lines[0].Length > 0)) places = places is null ? null : 0;
+        if (lines.Length <= 1) return new(block, offset + (lines.Length == 0 ? 0 : lines[0].Length), places);
         // in a cell: every line's text, and a mark between two paragraphs (DocxTableText)
-        return isTable ? new(block, offset + lines.Sum(line => line.Length) + lines.Length - 1) : new(block + lines.Length - 1, lines[lines.Length - 1].Length);
+        return isTable ? new(block, offset + lines.Sum(line => line.Length) + lines.Length - 1, places) : new(block + lines.Length - 1, lines[lines.Length - 1].Length, places);
     }
 
     /// <summary>
@@ -111,5 +122,6 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
     /// this one's did - past what <paramref name="next"/> took out after this one's text (a Delete key held down); a selection is the first one's.
     /// </summary>
     public DocxStepCarets Continued(DocxStepCarets next) => SelectedFrom is not null ? this with { Redone = next.Redone } :
-        this with { Undone = Undone with { Offset = Undone.Offset + Math.Max(0, next.Undone.Offset - Redone.Offset) }, Redone = next.Redone };
+        new(next.Undone.Offset > Redone.Offset ? new(Undone.Block, Undone.Offset + next.Undone.Offset - Redone.Offset, next.Undone.PlacesBefore)
+            : next.Undone.Offset == Redone.Offset ? Undone with { PlacesBefore = Undone.PlacesBefore + Math.Max(0, next.Undone.PlacesBefore - Redone.PlacesBefore ?? 0) } : Undone, next.Redone, InStory: InStory);
 }
