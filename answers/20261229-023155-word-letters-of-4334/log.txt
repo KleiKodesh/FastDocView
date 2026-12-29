@@ -1,0 +1,42 @@
+Word 16.0.17932
+  05D0: Frank Ruehl Libre / Frank Ruehl Libre, 14 / 14, bold 0 / 0, italic 0 / 0
+--
+  000D: Frank Ruehl Libre / Frank Ruehl Libre, 14 / 14, bold 0 / 0, italic 0 / 0
+--
+  0061: Arial / David, 14 / 17, bold -1 / 0, italic 0 / -1
+  000D: Frank Ruehl Libre / Frank Ruehl Libre, 14 / 14, bold 0 / 0, italic 0 / 0
+--
+  0061: Arial / David, 14 / 17, bold -1 / 0, italic 0 / -1
+--
+  000D: Arial / David, 14 / 17, bold -1 / 0, italic 0 / -1
+--
+  05D0: Frank Ruehl Libre / Frank Ruehl Libre, 14 / 14, bold -1 / -1, italic 0 / 0
+  000D: Arial / David, 14 / 17, bold -1 / 0, italic 0 / -1
+--
+  05E9: Frank Ruehl Libre / Frank Ruehl Libre, 14 / 14, bold 0 / 0, italic 0 / 0
+  000D: Arial / David, 14 / 17, bold -1 / 0, italic 0 / -1
+--
+  05E4: Frank Ruehl Libre / Frank Ruehl Libre, 14 / 14, bold 0 / 0, italic 0 / 0
+  000D: Arial / David, 14 / 17, bold -1 / 0, italic 0 / -1
+--
+  05D0: Frank Ruehl Libre / Frank Ruehl Libre, 14 / 14, bold 0 / 0, italic 0 / 0
+--
+  05DB: Heebo / Heebo, 16 / 16, bold -1 / -1, italic 0 / 0
+--
+  05DB: Heebo / Heebo, 15 / 15, bold -1 / -1, italic 0 / 0
+--
+  05DB: Heebo / Heebo, 14 / 14, bold -1 / -1, italic 0 / 0
+--
+  05EA: Frank Ruehl Libre / Frank Ruehl Libre, 14 / 14, bold -1 / -1, italic 0 / 0
+  000D: Frank Ruehl Libre / Frank Ruehl Libre, 14 / 14, bold 0 / 0, italic 0 / 0
+--
+  05EA: Frank Ruehl Libre / Frank Ruehl Libre, 14 / 14, bold 0 / 0, italic 0 / 0
+--
+  05EA: Frank Ruehl Libre / Frank Ruehl Libre, 14 / 14, bold 0 / 0, italic 0 / 0
+--
+  05DE: Frank Ruehl Libre / Frank Ruehl Libre, 14 / 14, bold 0 / 0, italic 0 / 0
+--
+  05DE: Frank Ruehl Libre / Frank Ruehl Libre, 14 / 14, bold 0 / 0, italic 0 / 0
+--
+  05E1: Frank Ruehl Libre / Frank Ruehl Libre, 14 / 14, bold 0 / 0, italic 0 / 0
+--
