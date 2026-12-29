@@ -1,0 +1,14 @@
+================ CASE rows of 120 pt, exact
+Word 16.0 build 16.0.17932, process 2636
+  may break across pages: -1
+  row 1, page:top of its lines: 1:204 1:216 1:228 1:240 1:252 1:264 1:276 1:288 1:300
+  row 2, page:top of its lines: 2:36 2:48 2:60 2:72 2:84 2:96 2:108 2:120 2:132
+  row 3, page:top of its lines: 2:156 2:168 2:180 2:192 2:204 2:216 2:228 2:240 2:252
+CASE rows of 120 pt, exact made
+================ CASE rows of 120 pt, at least
+  may break across pages: -1
+  row 1, page:top of its lines: 1:204 1:216 1:228 1:240 1:252 1:264 1:276 1:288 1:300
+  row 2, page:top of its lines: 2:36 2:48 2:60 2:72 2:84 2:96 2:108 2:120 2:132
+  row 3, page:top of its lines: 2:156 2:168 2:180 2:192 2:204 2:216 2:228 2:240 2:252
+CASE rows of 120 pt, at least made
+CASES made 2 of 2
