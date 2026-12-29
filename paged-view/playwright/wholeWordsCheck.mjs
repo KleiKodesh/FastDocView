@@ -4,6 +4,7 @@
 // Printed too: how many unmarked paragraphs have such a word (the check would see one), and how many could have been marked.
 //   node playwright/wholeWordsCheck.mjs [--seed <n>] [--documents <n>]          (PAGED_CHROMIUM: another browser; a DevServer already up is used)
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'

@@ -8,6 +8,7 @@
 // --css-zoom: the zoom of the window around the view; --scale: the screen's.
 // --tree: the repository whose DevServer and paged view are run. The same seed always makes the same documents.
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'

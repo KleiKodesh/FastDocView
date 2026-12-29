@@ -6902,7 +6902,7 @@ Check: `--undo-across-save` (also in `--editing`); the note, style and format hi
   locally from npm's @sparticuz/chromium: nine kinds of row, each 150 times at 75 distances from the page's foot: 50-98 lines cut); none in 143, 147 and 159. The app sets no WebView2 version.
   LibreOffice does: a row is cut between lines, and where that fails it is moved whole (tabfrm.cxx SwTabFrame::Split, `bSplitRowAllowed`, lcl_InsertNewFollowFlowLine; lcl_RecalcSplitLine returns
   false: "This will start a new try to split the table, this time we do not try to split the table rows").
-  Now, in such a browser only (`pagedFlow.ts` cutsRowsAnywhere, asked once), every cell has a place to break before its first line (`td::before`): the line goes on whole. Named
+  Now, in such a browser only (`pagedFlow.ts` misplacesRows, asked once), every cell has a place to break before its first line (`td::before`): the line goes on whole. Named
   difference there: the row's empty top, without its bottom border, stays at the page's foot, since nothing makes that browser move a row; in the newer ones the row moves.
 - A cut row that goes on higher or lower in the pass than the page draws it (a row higher than its text whose first line moved on) cuts the table too (`withTableCut`): the page gets a
   layout of its own, also where the table runs on past it. Else the next page began some px elsewhere after an edit than in a fresh layout (131: seeds 12 and 19 of `keptPagesCheck.mjs`,
@@ -7773,7 +7773,8 @@ Chromium breaks the pages, so a page's start is a fact of one browser. The one p
 | old | Playwright 1.49.1, Chromium 131 | WebView2 125 (the least the app runs on: `WebView2Requirement.cs` MinimumMajor) to 137 | `page-checks.yml`, `break-words.yml`; no golden file |
 
 - The two differ: up to 137 no column breaks between two rows of a table and a row's first line is cut in two there; not in 143, 147 and 159 (run locally; 138-142 not looked at).
-- `layoutGolden.mjs` stops at once in a Chromium below 143: `test-data/paged-golden` is the current one's alone.
+- `layoutGolden.mjs` stops at once in a Chromium below 143: `test-data/paged-golden` is the current one's alone. For another browser: `layoutBeside.mjs` lays the corpus out with two trees
+  in it, side by side on this machine, and tells the documents with more letters lost or twice.
 - The current pin moves only together with a new recording: `paged-layout-golden.yml` with sides `["base"]` on the commit the golden files were last compared with (all shards), so
   that every document that differs differs by the browser. Then `DEFAULT_BASE` is that commit. `node playwright/recordGolden.mjs <the logs> [--write]` makes both
   files from the logs, only from a whole run of one browser, and tells for each changed document where its pages part and whether a table's row is cut there, a table stands on
@@ -8590,7 +8591,7 @@ which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::Set
   | the columns | the one SwTable's on every page | the widths all rows give, held on every page (`alignColumns`), in the measurer and as drawn. Before: those of the rows left on the page, so a column could be 17 px on one page and 177 on the next |
   | the header rows | made for the follow (`SetRepeatedHeadline`, 1484) | shown in the table itself; over a cut row one copy above it (`repeatedHeader`), kept from page to page |
   | a cut row | a follow flow line (`lcl_InsertNewFollowFlowLine`, 284 and 1522; back by `RemoveFollowFlowLine`, 1003) | the row pulled up under the copy (`standOver`) |
-  | a row that does not fit under the header rows | they are left out on that page (`RowFitsUnderHeadline`, 6864; `bOmitHeadline`, 1281) | not done, as before |
+  | a row that does not fit under the header rows | they are left out on that page (`RowFitsUnderHeadline`, 6864; `bOmitHeadline`, 1330) | the same, see the next points |
 
   Rows laid out for a page (`headerHeightsCheck`): one-line rows at most 131 of 200 and 131 of 20,000; rows of eight lines, which pages cut, 19 of 200 and 19 of 2,000. Before, all of them for every page, and once more in the probe.
   To the end of the document (Linux, local, before -> now): 1,000 one-line rows 1,077 -> 181 ms; 1,000 rows the pages cut 110,300 -> 840 (two heights 36,400 -> 850); 20,000 one-line rows no end in 280 s -> 6.2 s.
@@ -8598,13 +8599,64 @@ which header it shows or would show (HeaderFooterWin.cxx `SwHeaderFooterWin::Set
   begins them at, on every page (a .docx of the same rows and column widths); before, on 6 of 17 and 2 of 26 pages. With two heights: not compared with LibreOffice.
   305 documents of `test-data` (paged-*, word-tables, LibreOffice's layout ones), 10 of them with header rows that repeat: every page start as before.
   Drawing: a page has the table's columns from the block cache, beside its height (`PagedBlockCache.columnsOf`), or lays the table out once more to learn them. As before it has the whole table in it, only the rows before it hidden.
-  Known, as before: rows without a letter (pictures alone, empty) do not repeat the header rows, LibreOffice repeats them. The first pass that meets a table lays it out whole in columns, for which Chromium keeps the table's rows once a column:
-  20,000 rows of eight lines (3,900 pages) end the page process out of memory, with or without header rows.
+  Known, as before: the first pass that meets a table lays it out whole in columns, for which Chromium keeps the table's rows once a column: 20,000 rows of eight lines (3,900 pages) end the page process out of memory, with or without header rows.
+- Which pages repeat the header rows (PAGED_LAYOUT_VERSION 54). Before: a row that did not fit under them began page after page, without end, and so did a table whose header rows fill a page.
+
+  | | LibreOffice (tabfrm.cxx) | ours |
+  | --- | --- | --- |
+  | a page begins with a row without a letter (empty, a picture alone) | the header rows as over any row: the follow is given them whatever the row holds (`Split`, 1477) | the same: its start is a place in the table (`placeOffset`) with `repeatsHeader` (`splitStart`) |
+  | a row that may not be split and does not fit under them | a page without them; the pages after have them again (`RowFitsUnderHeadline`, `bFollowOmitsHeadline`) | the same: the next page would begin no further on, so the page is laid out again without them (`MeasuredPass.withoutHeaderRows`) |
+  | that row is the table's first | the table goes to the next page; there the header rows stay alone, and the row goes on without them (`bOmitHeadline`) | the same, with what keeps with the table before it (`measure`, `isFirstRow`) |
+  | header rows higher than the page | printed once, repeated on no page (`SetRowsToRepeat(0)`, 1297), and the table stays where it stands (tdf#130639) | the same: a page they leave no room on is without them. Differs where odd and even pages have different room: LibreOffice then repeats them on no page, here the higher pages have them |
+
+  Work: such a page is laid out twice, no other one. Checked with .docx files against LibreOffice's pages, which rows and whether the header row stand on each (`headerRowPagesCheck`, `make-header-row-fixtures.py`): 12 of 12. For three of them (`too-high*`) the pages expected are derived from the source
+  at 9360d14, not printed by it: 24.2.7 is older and puts the row under the header rows, its foot cut off. Not run in Word.
 - `PagedLayout.isSectionFirst` goes by the offset alone: a page that begins below rows without text has a place as its offset (`placeOffset`, > 0), and its y0 may be 0 (one row higher than a page). Tried: empty rows, picture rows, one tall row of each.
 - A whole document of 9,000 paragraphs, 621 pages, two heights: 1,686 ms; with equal heights (567 pages) 1,407, the base with two heights 1,624.
 - A page break put in before a section deep in the document, whose first page comes to an even side (`headerEditCheck`): 6 passes, 1 block read, 124 drawn, at 1,000 and at 50,000 paragraphs; the pages after it by the layout as it goes on, those of a document opened that way.
 - LibreOffice's pages: 12 of 12 documents the same (`headerPagesCheck`, LibreOffice 24.2.7; 1 of 12 before).
 Checks: `headerHeightsCheck`, `headerEditCheck`, `headerPagesCheck`, `hiddenDrawingCheck`.
+
+### The end of a page in a table (`movedRow`, 2026-12-28)
+
+Which row the next page begins with is reckoned from the rows, not left to the browser: with every row kept, the only break Chromium was free to take lay above the page's own first row, page after page the same (pages without end), and 131 tells the place of a row it moved whole, and of all after it, as if it
+had not moved (`misplacesRows`).
+
+  | | LibreOffice (tabfrm.cxx) | ours |
+  | --- | --- | --- |
+  | rows that keep with the next at the page's end | go on with it, back to the first one of them; not past the table's first row on the page or its header rows: then the page is filled ("loop prevention" in `Split`) | `movedRow`, the same |
+  | all rows keep | the table moves where text stands before it, else it is cut as if none did (`bAllowSplitOfRow`); a small table also under a title that keeps with it (`bEmulateTableKeepSplitAllowed`) | the same (`lastFreeRow`, `MOST_KEPT_ROWS`, `isTitled`) |
+  | the text after the table does not fit and the last row keeps | the row goes with it (`bLastRowHasToMoveToFollow`) | the same; the page it left draws neither the row nor the text (`PageStart.handsOnRow`) |
+  | a row of a table in a cell | never keeps (`SwRowFrame::ShouldRowKeepWithNext`) | the same, by CSS |
+  | rows tied by a cell over several rows | a keeping row that may be split ends the way back (`bCellSpanCanSplit`) | the way back ends at a row such a cell reaches into, and the row found there is not moved further: a simplification |
+  | a frame formatted again and again | is taken as it stands and the layout goes on after it (layouter.cxx `SwLooping::Control`, `Drastic`) | a page whose next one begins no later (`movesOn`): the layout ends it itself (`measureOn`), counts it (`PagedLayout.endlessAt`) and says so on the console. Every check reads that (`playwright/endless.mjs`) |
+
+- A row moved whole gets a box of its own (`setRowsApart`: a `tbody` for each row, or for rows a cell ties together): then 131 tells its place right. (Not by `display: table-row-group` on the rows: of a row with a height 131 then tells only the pieces that height reaches to.) In rows tied together it still cuts first lines and leaves lines at the foot: those are sent on as before (`FIRST_LINES_WHOLE_CSS`, `hangsOverFoot`). In a section of columns, where the browser breaks the rows, a table all of whose rows keep is one piece that keeps and the rows' own marks are off: with both, a column that did not hold them was begun again page after page (check "rows that keep in columns"). Newer engines are not touched (`misplacesRows`).
+- A row handed on or only cut: the start says it (`PageStart.handsOnRow`, the row's number, told where the page is ended and kept in the stored layout); drawn, a break stands before that row (`hideRowsHandedOn`), nothing
+  is asked of the table's other rows. It was guessed again at drawing from the start's first letter, which names a row that is only cut too: one with a set height cut below its text, or whose first cell begins empty or
+  with a picture, was taken off the page with its text (9 of 72 random tables whose cells do not end with a space; "pages without end" and "rows with heights" in `keptPagesCheck`). Not by a CSS rule for the rows
+  after it (`~ tr`): the browser looks back over the table's rows from each of them, an edit in 2,000 rows took 10 to 20 % longer. A row handed on begins its page at its own top, not at its first letter (an empty paragraph above that).
+- The same start is the same page only at the same height in the block (`isSamePage`): a page cut lower in a row is named by the same letter, and the old pages after an edit were kept (4 words on no page; on master too).
+- A background pass whose document was edited while it read its blocks is given up (`planExtend`): it measured from a place in the old text, to no end, and was thrown away after. A page of blocks an edit took away, asked
+  for before the layout has taken the edit in, is not filled (`buildPage`).
+- A row as high as the page but for half its table's border was put on the next page, which began with it again: its page is laid out and drawn a pixel lower (`TABLE_EDGE`, as `lastLineGap`). Before, that page was drawn empty.
+- An edit is laid out from one page further back where the edited block begins a page and the page before begins inside a block (`editRestart`): that may be a table's last row, there only because this block did not fit under it.
+- Work: `movedRow` asks of a few rows where the page ends, and of those before them that keep (whether all of the page's rows keep: by one row, the table's last that does not); `lastFreeRow` goes once over a table when it is
+  first laid out. As before, and older than this: a drawn page has the whole table in it, and an edit in a table lays out all its pages after the place again (one block), so the work grows with the table. To be mended with
+  the tables laid out page by page: stop where a page starts as it did, as for paragraphs. An edit in the middle of 2,000 rows, master beside it (Chromium 147, Linux, medians of 6, three runs in turns): plain rows
+  732 / 741 ms to the frame, 1,102 / 1,051 to the end; a header row and three of four rows that keep 679 / 660 and 911 / 866; `getClientRects` and the like 2,724 / 2,945 and 70,287 / 70,193.
+- A table without header rows whose rows keep: a page that begins with a row handed on ends the pass before it, and each such pass laid the whole table out again, in the flow and in the probe (2,000 rows: 51 times; an edit there took up to nine times master's). The table now stays in the
+  box from page to page with only the rows near the page (`isOneByOne`, `isStandingAt`, `PagedTableRows`, as one with header rows does), and a row that came out as in the whole table is not compared again (`isCompared`). Whole once in the flow and twice in the probe, at most 131 rows a page, in 200 rows as in 2,000
+  (`headerHeightsCheck --only "rows laid out"`). Three of four rows keep, no header row, an edit in the middle, to the frame / to the end, and opening, ms, master beside it (local, medians): 2,000 rows 889 / 1,323, 2,564 -> 734 / 1,049, 1,035 in 147, 1,314 / 2,286, 4,788 -> 1,285 / 1,853, 1,782 in 131;
+  500 rows 171 / 223, 464 -> 208 / 268, 268 in 147, 298 / 360, 736 -> 265 / 381, 344 in 131. Slower than master: an edit in 500 rows in 147, by 40 to 70 ms: 26 passes, one a page, where master, which let the browser choose the row, had 3. A second measurer (other documents, local) had also, over master: the first frame at 2,000 rows in 147 by 100 to 215 ms (the end about level), opening 500 rows by 50 to 65 ms in 147 and 17 to 72 in 131, an edit in 500 rows in 131 by 30 to 80 ms; 2,000 rows in 131 twice as fast. Open: can the pages after a row handed on share a pass?
+- The 931 documents of `layout-corpus.txt` beside master (Chromium 147): letters on no page 2,699 and on two pages 154, both as before; no page ended by the layout itself; 922 with the page starts they had. The others, LibreOffice 24.2.7's pages in brackets: wDateValueFormat.docx page 2 begins at the top of the row handed on, no longer at its first letter (355.63, it was 363.02; 21 pages); bug57031.docx page 4 begins with the
+  table's first row (14 pages, the same); tdf142694-1.odt and tdf152106.odt a title or a first row that keeps goes on with its table (there too); tdf158713_footnoteInHeadline.odt, tdf130680.odt the header rows are repeated (2 pages each; the second on that machine only, by a font it lacks: in GitHub Actions its starts are as recorded); fdo74605.docx 44 -> 39 pages (there 2: another fault, as before);
+  tdf38575_fullWidthLine.docx, pages 48 px high, 45 -> 46 (24.2.7 comes to no end with it).
+  In Chromium 131.0.6778: on no page 3,372 -> 3,305, on two 260 -> 154, no document worse; 883 with the same page starts, most others by a start a rounding below its line before (`1e-8`) and at the line now.
+- Known, as before: a picture as high as most of a column, in a section of columns: the page after it is drawn from above its first letter, so lines are there twice (`movesOn` lets such a layout go on).
+- Not right, as before (`keptPagesCheck --only spans`, run only when named): cells over several rows across a page's end show lines twice. Tables in a section of columns, where the browser still breaks, show words twice, up to 300 of them, and one lost 383: 10 of the 56 random documents of a review with two columns of a real width, whose header rows repeat or whose rows keep (master: 14, 12 of which never settle). A page has one top for all cells of a row: where their lines do not stand level a line shown
+  on the page before is cut by it (`halves` in the check). 131 alone leaves an empty page after a table of one row of just that height (a page less half a border).
+Checks: `headerRowPagesCheck`, `keptPagesCheck`, `pageEdgesCheck`, `rowsAfterEditCheck`; the corpus beside another tree in any browser: `layoutBeside.mjs`.
 
 ## A run that draws nothing has no element (2026-12-28)
 
@@ -8876,6 +8928,14 @@ DocumentContentOperationsManager.cxx `CopyImplImpl` (the branch where the copy b
 - The copy has a style sheet of the styles it uses, as Word's own (`DocxClipboardHtml.ClassOf`: `h1`, `p.MsoNormal`, `p.MsoTitle`, any other by `mso-style-name`): each once, all of its look, since what a rule leaves out is HTML's own to Word. Chromium 159
   keeps the sheet in what a page writes, and Word reads it inside the clipboard's fragment, where Chromium puts the whole page (scripts/word-copied-sheet-probe.ps1, run). Before, each paragraph said its style's letters or came in Times New Roman, and a style came
   under our class's name. Other Chromium versions: not checked. A name with `{ } ; \` Word allows no style to have: such a paragraph comes with the look and no name. LibreOffice 24.2 reads the copy too (run).
+- Two sets of letters, Latin and right-to-left, for the font, the size, bold and italic (scripts/word-pasted-letters-probe.ps1, run, every one of the four, on a style and on a run, Hebrew, Latin and mixed, both ways of pasting):
+  a size, bold or italic said plainly Word takes for BOTH sets, a font for the Latin letters alone (the others stay Normal's, or the theme's); `mso-bidi-` and `mso-ansi-` (fonts: `mso-ascii-`, `mso-hansi-`) say one set alone. So the
+  copy names both fonts always, and what a run says of one set is followed by the other's, the run's own or what the paragraph gives it (`AppendRun`; Word's own copy writes `mso-bidi-font-weight:normal` beside a w:b alone). Before, a
+  Latin run with w:b was pasted with w:bCs too, and a style with one font for both lost the right-to-left one: 120 of 224 pasted paragraphs of the check below other than in the file, now none.
+- A right-to-left font that is not on the machine: Word gives Hebrew text Arial for both sets, and Times New Roman where the font has no Hebrew letters, in its OWN copy too (the same probe, the same machine). The check's fonts are
+  therefore ones every Windows has (Arial, Tahoma, Verdana, Courier New); with David, which the runner does not have, 8 lines came out Arial. Not found out: why the same check had none at f4f1dd4e.
+- Our own paste keeps one bold, italic and size for a run and no font of it (fastDocViewPasteHtml.ts): a copy pasted back here loses the second set. Open.
+- Work: each paragraph's and run's own properties are read once by a plain scan. By regular expressions it was more patterns than .NET keeps parsed (15), each parsed again under one lock: 80,000 paragraphs 2.7 s, now 0.5.
 - A paragraph says what is not its style's (`AppendPlacing`; Word writes the same, scripts/word-copied-indents-probe.ps1, run): margins by the PAGE's sides, also right to left (there both sides, the rule's being its style's), `text-indent`, `line-height` (a
   multiple as a percentage: Word does not read `1.5`; an exact one with `mso-line-height-rule:exactly`), its alignment, its style's too where a table's style changes it. Letters in a rule are a set for each kind of script: the style's direction's as plain CSS, the other's as
   `mso-bidi-` or `mso-ansi-`. A run says what it takes off (`font-weight:normal`), and right-to-left text its bCs, iCs, szCs, which it shows.
@@ -8973,10 +9033,21 @@ VS Code read: findController.ts `_start`, `toggleSearchScope`; findModel.ts `res
 | Drawn | the cells selected | the scope's lines | each cell by itself, the cells held as selected while the box has the focus too |
 | Letters typed while the box opens | - | the scope is read in the step that opens it | what is typed waits for the selection to be read (before: the first match took its place, and the whole document was searched) |
 
-The scope never takes in a cell that was not selected. Every change is told with the cells that came and those that went (`DocxBlocksChange.CellsAdded`, `CellsRemoved`: edit, undo, redo; counted in the bytes the change
-replaced, not in the table). None came or went: every cell is where it was, whatever its text. Cells only came, or only went: the others keep their order, and an end of the scope is known when its text can stand at one place
-alone among the table's texts (`movedCells`, vsCodeFindPlaces.ts). In a table with "1" in every cell a column put in before, between or after the cells, and its undo, keep them (the new cells are empty); a column taken out of it,
-cells that came and went in one step, or a text changed together with them before the scope was read again: not known, and the scope ends. A change that replaces over 16 MB is not counted, and is told as both.
+The scope never takes in a cell that was not selected. Every change says which cells came and which went (`DocxBlocksChange.Cells`, `DocxCellsMoved`: edit, undo, redo), each counted for itself and never one against the other;
+null is "not known", and is what a change that says nothing means. None came or went: every cell is where it was, whatever its text. Only came, or only went: the others keep their order, and an end of the scope is known when
+its text can stand at one place alone among the table's texts (`movedCells`, vsCodeFindPlaces.ts). Both, or not known: the scope has ended.
+
+- Who says so: `DocxCellsMoved.KindOf` by the edit's type. Text, looks, styles, lists, notes: none, and nothing is read for it. A command on rows, columns or cells, a table put in, blocks deleted: the rows of the bytes taken
+  out and put in are compared once, when it is made (`Between`: how many cells each row has and which are merged down over; past 16 MB not known). A paste where a table was, cells merged and split in one command, and a type not
+  listed: not known. The undo step keeps the answer (`DocxLiveBody.Splice.Cells`), so an undo or redo reads nothing for it. A table that came or went as a block of its own: the scope in the changed blocks ends.
+- "Ended" is a state (`Scope.isEnded`, useVsCodeFind.ts), asked before every search, count, step, replace and Replace All: 0 matches, `^` too, and nothing is replaced. Only the user leaves it, by moving the caret or selecting
+  (`userMoves`), closing the box or switching "in selection" off; a caret the redrawing left somewhere is not that, nor is an undo that brings the cells back. A difference from VS Code,
+  on purpose: there a scope whose text was deleted is an empty decoration, still searched (findModel.ts `research`), and it grows over whatever is put in at its place, an undo's text too, all of it, also what was not in the scope
+  (findDecorations.ts `_FIND_SCOPE_DECORATION` names no stickiness, so textModel.ts gives it AlwaysGrowsWhenTypingAtEdges; intervalTree.ts `nodeAcceptEdit`). In a table that is every cell of it: cells the user did not select.
+  LibreOffice keeps no scope (the table above).
+- Checks: harness `--cell-selection`, 9,768 random edits, undos and redos on plain, merged and nested tables with a letter of its own in every cell: what is told is true, 8,094 of them say which cells moved. Live: 14 changes by
+  another window under a scope in cells of equal text, then Replace All; no letter outside the selected cells is replaced (4 of the 14 fail with the page's code of before).
+
 The cells kept as selected while the find has the focus move with the scope (`moveHeldCells`), so Replace All, which reads the selection again, takes the same ones.
 
 Work: only the selected cells' text is searched (`MatchesInCells`), and a limit counts matches in them. In a table of 15,000 cells (harness, on an ordinary Linux machine): one column 43,890 of 128,889 characters, 3 cells 18; 40,000 matches

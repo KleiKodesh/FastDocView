@@ -1321,7 +1321,11 @@ public sealed partial class DocxWindowedDocument
         string? edited = isInBody || current.Contains("<w:sectPr", StringComparison.Ordinal) ? DocxRunEditor.Apply(current, edit) : null;
         if (edited is not null && (isInBody || ChangesSectionEndItem(current, edited)) && LiveLocked() is { } live)
         {
-            ReplaceLiveBlockLocked(live, blockIndex, current, edited, continuesUndoStep: false);
+            long? last = live.NextUndo?.Id;
+            _cellsOfEdit = DocxCellsMoved.Kind.Kept;
+            try { ReplaceLiveBlockLocked(live, blockIndex, current, edited, continuesUndoStep: false); }
+            finally { _cellsOfEdit = DocxCellsMoved.Kind.NotKnown; }
+            live.MarkLastStepKeepsCells(last);
             return;
         }
         _edits.Apply(blockIndex, current, edit);
@@ -3647,10 +3651,14 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome ApplyNamedEditLocked(int blockIndex, DocxParagraphEdit edit)
     {
         long? last = _live?.NextUndo?.Id;
-        DocxEditOutcome outcome = ApplyParagraphEditLocked(blockIndex, edit);
+        DocxCellsMoved.Kind cells = _cellsOfEdit = DocxCellsMoved.KindOf(blockIndex, edit);
+        DocxEditOutcome outcome;
+        try { outcome = ApplyParagraphEditLocked(blockIndex, edit); }
+        finally { _cellsOfEdit = DocxCellsMoved.Kind.NotKnown; }
         // (an edit that changes nothing makes no step, and yet takes the steps of before the last save in: the last of those keeps its own name)
         if (outcome.Changed && _live is { } live && live.NextUndo is { } made && made.Id != last)
         {
+            if (cells == DocxCellsMoved.Kind.Kept) live.MarkLastStepKeepsCells(last);
             DocxEditStep step = DocxEditStep.Of(edit);
             if (step.Kind == DocxEditStepKind.Other && outcome.JournalAs is { } journaled) step = DocxEditStep.Of(journaled);
             live.MarkLastStep(step, outcome.Carets ?? DocxStepCarets.Of(blockIndex, edit, outcome, IsTableLocked(blockIndex)));

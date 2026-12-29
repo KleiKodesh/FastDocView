@@ -2,6 +2,7 @@
 // with notes is laid out. Without arguments: a part of samples/dor-hamelaktim-shabbat.docx with 116 footnotes, most on short paragraphs (NOTES.md "Pages left nearly empty by footnotes").
 // Env: PAGED_CHROMIUM, FASTDOCVIEW_DEV_URL, PAGED_VIEW_DEMO_PORT
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { createServer } from 'vite'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'

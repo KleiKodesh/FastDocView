@@ -49,9 +49,10 @@ public static class DocxCellSelectionTest
         RunSaved();
         RunCopiedForWord();
         RunCopiedParagraphsForWord();
+        RunCellsToldTrue();
     }
 
-    /// <summary>An edit, its undo and its redo tell how many cells came and went (<see cref="DocxBlocksChange.CellsAdded"/>): the page's find in selected cells knows by it which cell is which, whatever their texts.</summary>
+    /// <summary>An edit, its undo and its redo tell how many cells came and went (<see cref="DocxBlocksChange.Cells"/>): the page's find in selected cells knows by it which cell is which, whatever their texts.</summary>
     private static void RunCellsTold(string? mode)
     {
         string one = Row(Cell(P("1")), Cell(P("1")), Cell(P("1"))), table = Table(one, one, one);
@@ -60,7 +61,7 @@ public static class DocxCellSelectionTest
         int steps = 0;
         void Tells(string what, IReadOnlyList<DocxBlocksChange> told, int before, int added, int removed)
         {
-            TestReport.Check(told.Sum(change => change.CellsAdded) == added && told.Sum(change => change.CellsRemoved) == removed && Cells() - before == added - removed,
+            TestReport.Check(told.Sum(change => change.Cells?.Added) == added && told.Sum(change => change.Cells?.Removed) == removed && Cells() - before == added - removed,
                              $"{what} tells its cells: {before} -> {Cells()}, told {string.Join(" ", told)}");
         }
         void Made(string what, DocxParagraphEdit edit, int more)
@@ -89,6 +90,68 @@ public static class DocxCellSelectionTest
         Made("a cell split", new DocxSplitCell(0, 0, 1, 3), 2);
         for (int i = 0; i < steps; i++) document.Undo();
         TestReport.Check(document.ParagraphText(0) == string.Join("\x07", Enumerable.Repeat("1", 9)), "all undone: " + document.ParagraphText(0).Replace('\x07', '|'));
+    }
+
+    /// <summary>
+    /// What an edit, an undo or a redo tells of cells is true (<see cref="DocxCellsMoved"/>): random ones on tables with every cell a letter of its own. None told: each letter is in the cell it was in. Cells only came, or only
+    /// went: the letters keep their order, and there are more cells, or fewer. Both, or not known: nothing is promised (the page's find then ends: it never replaces in a cell that was not selected).
+    /// </summary>
+    private static void RunCellsToldTrue()
+    {
+        int edits = 0, promised = 0;
+        var wrong = new List<string>();
+        for (int seed = 1; seed <= 1500; seed++)
+        {
+            var random = new Random(seed);
+            int letter = 0, rows = 3 + seed % 2, columns = 3 + seed / 2 % 2;
+            bool isMerged = seed % 3 == 1, isNested = seed % 3 == 2;
+            string Letter() => ((char)(0x4E00 + letter++)).ToString();
+            string One(int row, int column)
+            {
+                string merge = !isMerged || column != 1 || row > 1 ? "" : row == 0 ? "<w:vMerge w:val=\"restart\"/>" : "<w:vMerge/>";
+                string nested = isNested && row == column ? Table(Row(Cell(P(Letter())), Cell(P(Letter())))) + P(Letter()) : "";
+                return $"<w:tc><w:tcPr><w:tcW w:w=\"900\" w:type=\"dxa\"/>{merge}</w:tcPr>{P(merge == "<w:vMerge/>" ? "" : Letter())}{nested}</w:tc>";
+            }
+            string grid = string.Concat(Enumerable.Repeat("<w:gridCol w:w=\"900\"/>", columns));
+            using DocxWindowedDocument document = Open(P("top") + $"<w:tbl><w:tblPr/><w:tblGrid>{grid}</w:tblGrid>{string.Concat(Enumerable.Range(0, rows).Select(row => $"<w:tr>{string.Concat(Enumerable.Range(0, columns).Select(column => One(row, column)))}</w:tr>"))}</w:tbl>" + P("end"));
+            for (int step = 0; step < 8 && document.BlockXml(1).Contains("tbl>"); step++)
+            {
+                string[] before = document.ParagraphText(1).Split('\x07');
+                int length = document.ParagraphText(1).Length, at = random.Next(length + 1), to = Math.Min(length, at + random.Next(6)), kind = random.Next(17), high = 1 + random.Next(3), wide = 1 + random.Next(3);
+                var cell = new DocxPastedCell([new DocxPastedBlock(new DocxPastedParagraph([new DocxPastedRun("f")]))]);
+                var pasted = new DocxPastedTable([.. Enumerable.Range(0, high).Select(_ => new DocxPastedRow([.. Enumerable.Repeat(cell, wide)]))]);
+                DocxParagraphEdit? edit = kind switch
+                {
+                    < 7 => new DocxTableEdit(at, to, (DocxTableCommand)(kind + 2)), < 9 => new DocxSplitCell(at, to, high, wide), 9 => new DocxParagraphReplaceText(at, 0, "f"), 10 => new DocxInsertTable(at, high, wide),
+                    11 => new DocxPasteTable(at, 1, at, pasted), 12 => new DocxPasteBlocks(at, 1, to, [new DocxPastedBlock(null, pasted)]), 13 => new DocxParagraphReplaceRange(at, 1, to, [""]), _ => null,
+                };
+                IReadOnlyList<DocxBlocksChange> told;
+                DocxUndoneChange? step2 = null;
+                try
+                {
+                    if (edit is null && (kind < 16 ? document.Undo(out step2) : document.Redo(out step2)) is null) continue;
+                    told = edit is null ? step2!.Blocks : document.ApplyParagraphEdit(1, edit).Told;
+                }
+                catch (Exception exception) when (exception is DocxEditRefusedException or DocxPlaceOutsideParagraphException) { continue; }
+                edits++;
+                if (!document.BlockXml(1).Contains("tbl>") || told.Any(change => change.Cells is null)) continue;
+                (int added, int removed) = (told.Sum(change => change.Cells!.Value.Added), told.Sum(change => change.Cells!.Value.Removed));
+                if (added > 0 && removed > 0) continue;
+                promised++;
+                string[] after = document.ParagraphText(1).Split('\x07');
+                // (a text goes on behind a table in its cell: a stretch more for each)
+                string? fault = Math.Sign(after.Length - before.Length) != Math.Sign(added - removed) ? $"{before.Length} -> {after.Length} cells" : null;
+                for (int was = 0, last = -1; was < before.Length; was++)
+                    foreach (char one in before[was].Where(one => one >= 0x4E00))
+                        if (Array.FindIndex(after, text => text.Contains(one)) is >= 0 and int now)
+                        {
+                            if (added + removed == 0 ? now != was : now < last) fault ??= $"the letter of cell {was} is in {now}";
+                            last = now;
+                        }
+                if (fault is not null) wrong.Add($"seed {seed}: {(edit is null ? kind < 16 ? "undo" : "redo" : edit is DocxTableEdit command ? $"{command.Command} {at}-{to}" : $"{edit.GetType().Name} {at}-{to} {high}x{wide}")}, told +{added} -{removed}: {fault}");
+            }
+        }
+        TestReport.Check(wrong.Count == 0 && promised > edits / 2, $"what {edits} random edits, undos and redos tell of cells is true, {promised} of them say which cells came or went{string.Concat(wrong.Take(8).Select(one => "\n      " + one))}{(wrong.Count > 8 ? $"\n      and {wrong.Count - 8} more" : "")}");
     }
 
     /// <summary>Find and Replace All in the selected cells: LibreOffice's own, run (NOTES.md, "Find in selected cells"): table xa|xb|xc / xd|xe xe|xf / xg|xh|xi.</summary>
@@ -268,7 +331,7 @@ public static class DocxCellSelectionTest
     /// </summary>
     private static void RunCopiedParagraphsForWord()
     {
-        const string look = "<w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"David\"/><w:b/><w:color w:val=\"C00000\"/><w:sz w:val=\"28\"/><w:szCs w:val=\"34\"/></w:rPr>";
+        const string look = "<w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Tahoma\"/><w:b/><w:color w:val=\"C00000\"/><w:sz w:val=\"28\"/><w:szCs w:val=\"34\"/></w:rPr>";
         string styles = "<w:docDefaults><w:rPrDefault/><w:pPrDefault/></w:docDefaults>" + Styles + "<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:spacing w:before=\"240\" w:line=\"300\" w:lineRule=\"auto\"/><w:ind w:left=\"200\"/><w:jc w:val=\"center\"/><w:outlineLvl w:val=\"0\"/></w:pPr>" + look + "</w:style>"
             + "<w:style w:type=\"paragraph\" w:styleId=\"Item\"><w:name w:val=\"Item\"/><w:basedOn w:val=\"Normal\"/>" + look + "</w:style>"
             + "<w:style w:type=\"paragraph\" w:styleId=\"Chapter\"><w:name w:val=\"\u05E4\u05E8\u05E7 &quot;1&quot; &lt;a\"/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr></w:style>";
@@ -315,7 +378,7 @@ public static class DocxCellSelectionTest
             }
             string all;
             File.WriteAllText(Path.Combine(Path.GetDirectoryName(path)!, name + ".html"), all = document.SelectionHtml(0, 0, cases.Length - 1, text.Length));
-            const string letters = "font-family:\"Arial\";mso-bidi-font-family:\"David\";font-size:14pt;mso-bidi-font-size:17pt;font-weight:bold;mso-bidi-font-weight:normal;font-style:normal;text-decoration:none;color:#C00000;";
+            const string letters = "font-family:\"Arial\";mso-bidi-font-family:\"Tahoma\";font-size:14pt;mso-bidi-font-size:17pt;font-weight:bold;mso-bidi-font-weight:normal;font-style:normal;text-decoration:none;color:#C00000;";
             TestReport.Check(all.Contains("p.MsoNormal, li.MsoNormal {margin-top:0pt;margin-bottom:0pt;margin-left:0pt;margin-right:0pt;line-height:100%;") && all.Split(["p.MsoNormal"], StringSplitOptions.None).Length == 2
                              && all.Contains("p.fdv-style-4, li.fdv-style-4 {mso-style-name:\"\u05E4\u05E8\u05E7 \\00221\\0022 \\003Ca\";") && all.Contains("h1 {margin-top:12pt;margin-bottom:0pt;margin-left:10pt;margin-right:0pt;line-height:125%;" + letters + "text-align:center;mso-outline-level:1;}")
                              && all.Contains("li.fdv-style-3 {mso-style-name:\"Item\";margin-top:0pt;margin-bottom:0pt;margin-left:0pt;margin-right:0pt;line-height:100%;" + letters + "}"), $"each style once in the copy's sheet, all of its look ({name}): {all}");
@@ -324,9 +387,62 @@ public static class DocxCellSelectionTest
         using DocxWindowedDocument runs = DocxWindowedDocument.Open(runsPath, InMemory);
         runs.ScanAhead(int.MaxValue);
         string heading = runs.SelectionHtml(1, 0, 1, 3);
-        TestReport.Check(heading.Contains("--><h1 dir=\"ltr\"><span style=\"font-weight:normal;\">ab</span><span dir=\"rtl\" style=\"font-size:20pt;\">\u05D0</span></h1><!--"), $"a heading's letters: {heading}");
+        TestReport.Check(heading.Contains("--><h1 dir=\"ltr\"><span style=\"font-weight:normal;\">ab</span><span dir=\"rtl\" style=\"mso-ansi-font-weight:bold;font-size:20pt;mso-ansi-font-size:10pt;\">\u05D0</span></h1><!--"), $"a heading's letters: {heading}");
         string both = runs.SelectionHtml(0, 0, 0, 3);
-        TestReport.Check(both.Contains("<span style=\"font-weight:normal;\">ab</span>") && both.Contains("<span dir=\"rtl\" style=\"font-size:20pt;\">\u05D0</span>"), $"letters say what they take off, and right-to-left ones what they show (szCs, bCs): {both}");
+        TestReport.Check(both.Contains("<span style=\"font-weight:normal;\">ab</span>") && both.Contains("<span dir=\"rtl\" style=\"mso-ansi-font-weight:bold;font-size:20pt;mso-ansi-font-size:10pt;\">\u05D0</span>"), $"letters say what they take off, and right-to-left ones what they show (szCs, bCs): {both}");
+        RunCopiedLettersForWord();
+    }
+
+    /// <summary>
+    /// Word keeps two sets of letters, Latin and right-to-left, for the font, the size, bold and italic (user, 2026-12-29: "Word has the font and font-bi quirk"): a file that says one of them, both the same or both other, on a style and
+    /// on a run, Hebrew and Latin. The copy says the set Word would take otherwise (scripts/word-pasted-letters-probe.ps1, run); the document and its copy are left for scripts/word-paste-ours-check.ps1. The fonts are ones every
+    /// Windows has, with Hebrew letters: for Hebrew text in a font that is not there Word puts another, in its own copy too.
+    /// </summary>
+    private static void RunCopiedLettersForWord()
+    {
+        const string bold = "font-weight:", italic = "font-style:", size = "font-size:";
+        // the w:rPr; what a run of it says in Normal, Latin and Hebrew
+        (string Properties, string Latin, string Hebrew)[] cases =
+        [
+            ("<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/>", "font-family:'Arial';mso-bidi-font-family:'Times New Roman';", "mso-ascii-font-family:'Arial';mso-hansi-font-family:'Arial';"),
+            ("<w:rFonts w:cs=\"Tahoma\"/>", "mso-bidi-font-family:'Tahoma';", "font-family:'Tahoma';mso-ascii-font-family:'Times New Roman';mso-hansi-font-family:'Times New Roman';mso-bidi-font-family:'Tahoma';"),
+            ("<w:rFonts w:ascii=\"Tahoma\" w:hAnsi=\"Tahoma\" w:cs=\"Tahoma\"/>", "font-family:'Tahoma';mso-bidi-font-family:'Tahoma';", "font-family:'Tahoma';mso-bidi-font-family:'Tahoma';"),
+            ("<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Tahoma\"/>", "font-family:'Arial';mso-bidi-font-family:'Tahoma';", "font-family:'Tahoma';mso-ascii-font-family:'Arial';mso-hansi-font-family:'Arial';mso-bidi-font-family:'Tahoma';"),
+            ("<w:b/>", bold + "bold;mso-bidi-" + bold + "normal;", "mso-ansi-" + bold + "bold;"),
+            ("<w:bCs/>", "mso-bidi-" + bold + "bold;", bold + "bold;mso-ansi-" + bold + "normal;"),
+            ("<w:b/><w:bCs/>", bold + "bold;", bold + "bold;"),
+            ("<w:i/>", italic + "italic;mso-bidi-" + italic + "normal;", "mso-ansi-" + italic + "italic;"),
+            ("<w:iCs/>", "mso-bidi-" + italic + "italic;", italic + "italic;mso-ansi-" + italic + "normal;"),
+            ("<w:i/><w:iCs/>", italic + "italic;", italic + "italic;"),
+            ("<w:sz w:val=\"28\"/>", size + "14pt;mso-bidi-" + size + "10pt;", "mso-ansi-" + size + "14pt;"),
+            ("<w:szCs w:val=\"34\"/>", "mso-bidi-" + size + "17pt;", size + "17pt;mso-ansi-" + size + "10pt;"),
+            ("<w:sz w:val=\"28\"/><w:szCs w:val=\"28\"/>", size + "14pt;", size + "14pt;"),
+            ("<w:sz w:val=\"28\"/><w:szCs w:val=\"34\"/>", size + "14pt;mso-bidi-" + size + "17pt;", size + "17pt;mso-ansi-" + size + "14pt;"),
+        ];
+        // a style of its own for each, and one that has every other look, whose runs take a set off or change it
+        const string all = "<w:rFonts w:ascii=\"Verdana\" w:hAnsi=\"Verdana\" w:cs=\"Courier New\"/><w:b/><w:iCs/><w:sz w:val=\"40\"/><w:szCs w:val=\"44\"/>";
+        static string Style(string id, string name, string properties) => $"<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"{id}\"><w:name w:val=\"{name}\"/><w:basedOn w:val=\"Normal\"/><w:rPr>{properties}</w:rPr></w:style>";
+        string styles = "<w:docDefaults><w:rPrDefault/><w:pPrDefault/></w:docDefaults>" + Styles + Style("All", "All of it", all) + string.Concat(cases.Select((one, i) => Style("L" + i, "Letters " + i, one.Properties)));
+        // (w:rtl stands after the size, w:b and the like before it: CT_RPr's order)
+        static string Paragraph(string style, string properties, bool isHebrew) => $"<w:p><w:pPr>{(style.Length > 0 ? $"<w:pStyle w:val=\"{style}\"/>" : "")}{(isHebrew ? "<w:bidi/>" : "")}</w:pPr><w:r><w:rPr>{properties}{(isHebrew ? "<w:rtl/>" : "")}</w:rPr><w:t>{(isHebrew ? "\u05D0\u05D1" : "ab")}</w:t></w:r></w:p>";
+        var paragraphs = new List<(string Xml, string? Says)>();
+        for (int i = 0; i < cases.Length; i++)
+            foreach (bool isHebrew in new[] { false, true })
+            {
+                paragraphs.Add((Paragraph("", cases[i].Properties, isHebrew), $"<span style=\"{(isHebrew ? cases[i].Hebrew : cases[i].Latin).Replace("'", "&#39;")}\">"));
+                paragraphs.Add((Paragraph("L" + i, "", isHebrew), null));
+                paragraphs.Add((Paragraph("All", cases[i].Properties, isHebrew), null));
+                paragraphs.Add((Paragraph("All", cases[i].Properties.Replace("<w:b/>", "<w:b w:val=\"0\"/>").Replace("<w:iCs/>", "<w:iCs w:val=\"0\"/>"), isHebrew), null));
+            }
+        string path = DocxFormatEditTest.WritePackage("cell-selection-copied-letters.docx", styles, string.Concat(paragraphs.Select(one => one.Xml)));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+        document.ScanAhead(int.MaxValue);
+        for (int i = 0; i < paragraphs.Count; i++)
+            if (paragraphs[i].Says is { } says)
+                TestReport.Check(document.SelectionHtml(i, 0, i, 2) is var html && html.Contains(says), $"a run's two sets of letters in the copy ({paragraphs[i].Xml}): {says} in {html.Substring(html.IndexOf("--><p", StringComparison.Ordinal))}");
+        string copied = document.SelectionHtml(0, 0, paragraphs.Count - 1, 2);
+        File.WriteAllText(Path.ChangeExtension(path, ".html"), copied);
+        TestReport.Check(Regex.Matches(copied, @"\{[^}]*font-family:(""[^""]*"");(?:mso-ascii-font-family:[^;]*;mso-hansi-font-family:[^;]*;)?mso-bidi-font-family:").Count == cases.Length + 2, "every style's rule names the font of both kinds of letters");
     }
 
     private static DocxWindowedDocument Open(string body, string? mode = null, string name = "cell-selection.docx")

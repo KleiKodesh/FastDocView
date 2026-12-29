@@ -2,6 +2,7 @@
 // page's first words (or "(blank)"), and compares them with the expected list when one is given.
 //   node playwright/breaksCheck.mjs <file> ["first words of page 1|second|..."]
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'

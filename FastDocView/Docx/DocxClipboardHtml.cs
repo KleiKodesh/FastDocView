@@ -25,6 +25,7 @@ internal sealed class DocxClipboardHtml
     private readonly Func<string?, int, int, (bool IsList, bool IsBullet, int NumId, int Level, System.Xml.Linq.XElement? LevelProperties)> _listOf;
     private readonly Func<string?, bool> _styleIsRightToLeft;
     private bool _isRightToLeft;      // the paragraph being written
+    private Html.WordRunFormatting _letters = new();      // what its runs look like where they say nothing
     private readonly string? _titleStyleId, _subtitleStyleId;
     /// <summary>The rules of the styles used so far, and the class each has, by style id and tag ("": the tag's own rule).</summary>
     private readonly StringBuilder _sheet = new();
@@ -85,6 +86,7 @@ internal sealed class DocxClipboardHtml
         var style = new StringBuilder();
         bool rightToLeft = _isRightToLeft = Value(properties, prefix, "bidi", allowEmpty: true) is { } bidi ? IsOn(bidi) : _styleIsRightToLeft(styleId);
         Html.WordParagraphFormatting look = _tableStyles.ResolveParagraph(styleId, PlacingOf(properties, prefix), tableStyleId, numberingParagraphProperties: levelProperties);
+        _letters = look.RunFormatting;
         // what its style's rule says is not said again
         Html.WordParagraphFormatting ofStyle = StyleLook(styleId);
         string? align = (Value(properties, prefix, "jc") ?? (look.Alignment == ofStyle.Alignment ? null : AlignmentValue(look.Alignment))) switch
@@ -152,11 +154,11 @@ internal sealed class DocxClipboardHtml
 
     /// <summary>
     /// A style's letters. Word reads one set for each kind of script (scripts/word-copied-indents-probe.ps1, run): the style's own direction's as plain CSS, which every program reads,
-    /// the other one's, where it differs, by Word's names (mso-ansi- for Latin letters, mso-bidi- for right-to-left ones).
+    /// the other one's, where it differs, by Word's names (mso-ansi- for Latin letters, mso-bidi- for right-to-left ones). The font always by both: said once Word takes it for the Latin letters
+    /// alone, the others stay Normal's (a size, bold and italic said once are both's; scripts/word-pasted-letters-probe.ps1, run).
     /// </summary>
     private static void AppendLetters(StringBuilder style, Html.WordRunFormatting letters, bool rightToLeft)
     {
-        const int WordsSizeHalfPoints = 20;      // where neither the styles nor the document's defaults have a w:sz (ECMA-376 17.3.2.38)
         string other = rightToLeft ? "mso-ansi-" : "mso-bidi-";
         void Add(string name, string own, string others)
         {
@@ -164,14 +166,7 @@ internal sealed class DocxClipboardHtml
             if (others != own) style.Append(other).Append(name).Append(':').Append(others).Append(';');
         }
         (string Own, string Other) Pair(string latin, string complex) => rightToLeft ? (complex, latin) : (latin, complex);
-        string? latinFont = letters.FontName ?? letters.ComplexScriptFontName, complexFont = letters.ComplexScriptFontName ?? letters.FontName;
-        if (latinFont is not null && complexFont is not null)
-        {
-            (string own, string others) = Pair(Quoted(latinFont), Quoted(complexFont));
-            style.Append("font-family:").Append(own).Append(';');
-            if (others != own) style.Append(rightToLeft ? "mso-ascii-font-family:" + others + ";mso-hansi-font-family:" + others : "mso-bidi-font-family:" + others).Append(';');
-        }
-        static string Size(int halfPoints) => Points((halfPoints > 0 ? halfPoints : WordsSizeHalfPoints) / 2.0);
+        AppendFonts(style, Quoted(letters.FontName ?? WordsFont), Quoted(letters.ComplexScriptFontName ?? WordsFont), rightToLeft);
         (string size, string otherSize) = Pair(Size(letters.FontSizeHalfPoints), Size(letters.ComplexScriptFontSizeHalfPoints));
         Add("font-size", size, otherSize);
         string Toggled(Html.WordToggleProperty property, string on) => letters.Toggles.IsOn(property) ? on : "normal";
@@ -182,6 +177,18 @@ internal sealed class DocxClipboardHtml
         style.Append("text-decoration:").Append(letters.IsUnderlined ? "underline;" : "none;").Append("color:").Append(letters.ColorHex is { Length: 6 } color ? "#" + color : "windowtext").Append(';');
     }
 
+    private const string WordsFont = "Times New Roman";      // where neither the styles nor the document's defaults name one (Word, run)
+    private const int WordsSizeHalfPoints = 20;      // as well for a w:sz (ECMA-376 17.3.2.38)
+    private static string Size(int halfPoints) => Points((halfPoints > 0 ? halfPoints : WordsSizeHalfPoints) / 2.0);
+
+    /// <summary>The fonts of both kinds of letters: the own kind's plain, which every program reads, and both by Word's names.</summary>
+    private static void AppendFonts(StringBuilder style, string latin, string complex, bool isComplex)
+    {
+        style.Append("font-family:").Append(isComplex ? complex : latin).Append(';');
+        if (isComplex && latin != complex) style.Append("mso-ascii-font-family:").Append(latin).Append(";mso-hansi-font-family:").Append(latin).Append(';');
+        style.Append("mso-bidi-font-family:").Append(complex).Append(';');
+    }
+
     /// <summary>What of the paragraph's own properties says where it stands (w:spacing, w:ind, and w:numPr: whether its list is its own or its style's), in a w:pPr.</summary>
     private static System.Xml.Linq.XElement PlacingOf(string properties, string prefix)
     {
@@ -189,9 +196,13 @@ internal sealed class DocxClipboardHtml
         var placing = new System.Xml.Linq.XElement(w + "pPr");
         if (Value(properties, prefix, "numId") is { } numId) placing.Add(new System.Xml.Linq.XElement(w + "numPr", new System.Xml.Linq.XElement(w + "numId", new System.Xml.Linq.XAttribute(w + "val", numId))));
         foreach (string name in new[] { "spacing", "ind" })
-            if (Regex.Match(properties, $@"<{Regex.Escape(prefix)}{name}(?=[\s/>])[^>]*>") is { Success: true } element)
-                placing.Add(new System.Xml.Linq.XElement(w + name, Regex.Matches(element.Value, $@"\s{Regex.Escape(prefix)}(\w+)=""([^""]*)""").Cast<Match>()
-                    .Select(one => new System.Xml.Linq.XAttribute(w + one.Groups[1].Value, WebUtility.HtmlDecode(one.Groups[2].Value)))));
+            if (ElementAt(properties, prefix, name) is var (start, end) && end > 0)
+            {
+                var element = new System.Xml.Linq.XElement(w + name);
+                foreach ((string attribute, string value) in AttributesOf(properties, start, end))
+                    if (attribute.StartsWith(prefix, StringComparison.Ordinal) && attribute.IndexOf(':', prefix.Length) < 0) element.SetAttributeValue(w + attribute.Substring(prefix.Length), value);
+                placing.Add(element);
+            }
         return placing;
     }
 
@@ -386,16 +397,30 @@ internal sealed class DocxClipboardHtml
         var style = new StringBuilder();
         // right-to-left (w:rtl) and complex-script (w:cs) letters go by bCs, iCs, szCs and the cs font alone (DocxStyleCascade.ResolveToggles); what is taken off is said: the style may have it on
         bool isComplex = new[] { "rtl", "cs" }.Any(name => Value(properties, prefix, name, allowEmpty: true) is { } on && IsOn(on));
-        string script = isComplex ? "Cs" : "";
-        if (Value(properties, prefix, "b" + script, allowEmpty: true) is { } bold) style.Append(IsOn(bold) ? "font-weight:bold;" : "font-weight:normal;");
-        if (Value(properties, prefix, "i" + script, allowEmpty: true) is { } italic) style.Append(IsOn(italic) ? "font-style:italic;" : "font-style:normal;");
+        // Word keeps two sets for a run, whatever letters it has. What is said plainly it takes for both, so the other set's is said by its name: the run's, else what the paragraph gives it (as Word's own copy: a w:b alone is
+        // font-weight:bold;mso-bidi-font-weight:normal). What the run says of the other set alone, by that name alone (scripts/word-pasted-letters-probe.ps1, run)
+        void Both(string name, string? latin, string? complex, string latinBefore, string complexBefore)
+        {
+            string? own = isComplex ? complex : latin, others = isComplex ? latin : complex;
+            if (own is not null) { style.Append(name).Append(':').Append(own).Append(';'); others ??= isComplex ? latinBefore : complexBefore; }
+            if (others is not null && others != own) style.Append(isComplex ? "mso-ansi-" : "mso-bidi-").Append(name).Append(':').Append(others).Append(';');
+        }
+        string? Toggle(string name, string on) => Value(properties, prefix, name, allowEmpty: true) is { } value ? IsOn(value) ? on : "normal" : null;
+        string Before(Html.WordToggleProperty property, string on) => _letters.Toggles.IsOn(property) ? on : "normal";
+        Both("font-weight", Toggle("b", "bold"), Toggle("bCs", "bold"), Before(Html.WordToggleProperty.Bold, "bold"), Before(Html.WordToggleProperty.BoldComplexScript, "bold"));
+        Both("font-style", Toggle("i", "italic"), Toggle("iCs", "italic"), Before(Html.WordToggleProperty.Italic, "italic"), Before(Html.WordToggleProperty.ItalicComplexScript, "italic"));
         if (Value(properties, prefix, "u") is { } underline) style.Append(underline != "none" ? "text-decoration:underline;" : "text-decoration:none;");
         if (Value(properties, prefix, "color") is { } color && Regex.IsMatch(color, @"\A[0-9A-Fa-f]{6}\z")) style.Append("color:#").Append(color.ToUpperInvariant()).Append(';');
         if (Value(properties, prefix, "highlight") is { } highlight && HighlightCss.TryGetValue(highlight, out string? css))
             style.Append("background:").Append(css).Append(";mso-highlight:").Append(highlight).Append(';');
-        if (Int(Value(properties, prefix, "sz" + script)) is int halfPoints and > 0)
-            style.Append("font-size:").Append((halfPoints / 2.0).ToString("0.#", CultureInfo.InvariantCulture)).Append("pt;");
-        if (FontOf(properties, prefix, isComplex) is { } font) style.Append("font-family:'").Append(font.Replace("'", "")).Append("';");
+        string? SizeOf(string name) => Int(Value(properties, prefix, name)) is int halfPoints and > 0 ? Size(halfPoints) : null;
+        Both("font-size", SizeOf("sz"), SizeOf("szCs"), Size(_letters.FontSizeHalfPoints), Size(_letters.ComplexScriptFontSizeHalfPoints));
+        (string? latinFont, string? complexFont) = FontsOf(properties, prefix);
+        static string InQuotes(string font) => "'" + font.Replace("'", "") + "'";
+        string latinName = InQuotes(latinFont ?? _letters.FontName ?? WordsFont), complexName = InQuotes(complexFont ?? _letters.ComplexScriptFontName ?? WordsFont);
+        if ((isComplex ? complexFont : latinFont) is not null) AppendFonts(style, latinName, complexName, isComplex);
+        else if (complexFont is not null) style.Append("mso-bidi-font-family:").Append(complexName).Append(';');
+        else if (latinFont is not null) style.Append("mso-ascii-font-family:").Append(latinName).Append(";mso-hansi-font-family:").Append(latinName).Append(';');
         if (style.Length > 0 || turns)
         {
             _html.Append("<span").Append(turns ? " dir=\"rtl\"" : "");
@@ -458,17 +483,49 @@ internal sealed class DocxClipboardHtml
 
     private static int? Int(string? value) => int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) ? number : null;
 
-    /// <summary>The font a run's w:rFonts names: the complex-script one for right-to-left text first, then ASCII / high ANSI (theme fonts not resolved).</summary>
-    private static string? FontOf(string properties, string prefix, bool isComplex)
+    /// <summary>The fonts a run's w:rFonts names for Latin letters (ASCII / high ANSI) and for right-to-left ones; null: it does not say (theme fonts not resolved).</summary>
+    private static (string? Latin, string? Complex) FontsOf(string properties, string prefix)
     {
-        Match element = Regex.Match(properties, $@"<{Regex.Escape(prefix)}rFonts\b[^>]*>");
-        if (!element.Success) return null;
-        foreach (string attribute in isComplex ? new[] { "cs", "ascii", "hAnsi" } : new[] { "ascii", "hAnsi", "cs" })
+        (int start, int end) = ElementAt(properties, prefix, "rFonts");
+        if (end == 0) return default;
+        var fonts = AttributesOf(properties, start, end).ToList();
+        string? Named(string attribute) => fonts.Find(one => one.Name == prefix + attribute).Value is { Length: > 0 } font ? font : null;
+        return (Named("ascii") ?? Named("hAnsi"), Named("cs"));
+    }
+
+    // (no regular expressions for these: a paragraph asks for some twenty names, more patterns than .NET keeps parsed, so that each was parsed again for every paragraph and run: 2.7 s for 80,000 paragraphs)
+    /// <summary>Where the first tag of <paramref name="name"/> in <paramref name="properties"/> begins and ends; (0, 0): there is none.</summary>
+    private static (int Start, int End) ElementAt(string properties, string prefix, string name)
+    {
+        for (int at = properties.IndexOf('<'); at >= 0; at = properties.IndexOf('<', at + 1))
         {
-            Match value = Regex.Match(element.Value, $@"\b{Regex.Escape(prefix)}{attribute}=""([^""]+)""");
-            if (value.Success) return WebUtility.HtmlDecode(value.Groups[1].Value);
+            int over = at + 1 + prefix.Length + name.Length;
+            if (over >= properties.Length) return default;
+            if (string.CompareOrdinal(properties, at + 1, prefix, 0, prefix.Length) != 0 || string.CompareOrdinal(properties, at + 1 + prefix.Length, name, 0, name.Length) != 0) continue;
+            if (properties[over] is not ('/' or '>') && !char.IsWhiteSpace(properties[over])) continue;
+            int end = properties.IndexOf('>', over);
+            return end < 0 ? default : (at, end + 1);
         }
-        return null;
+        return default;
+    }
+
+    /// <summary>The attributes of the tag at [<paramref name="start"/>, <paramref name="end"/>), each by its whole name.</summary>
+    private static IEnumerable<(string Name, string Value)> AttributesOf(string xml, int start, int end)
+    {
+        for (int at = start; ;)
+        {
+            int equals = xml.IndexOf('=', at, end - at);
+            if (equals < 0) yield break;
+            int first = equals, open = equals + 1;
+            while (first > at && char.IsWhiteSpace(xml[first - 1])) first--;
+            int last = first;
+            while (first > at && !char.IsWhiteSpace(xml[first - 1])) first--;
+            while (open < end && xml[open] is not ('"' or '\'')) open++;
+            int close = open < end ? xml.IndexOf(xml[open], open + 1, end - open - 1) : -1;
+            if (close < 0) yield break;
+            yield return (xml.Substring(first, last - first), WebUtility.HtmlDecode(xml.Substring(open + 1, close - open - 1)));
+            at = close + 1;
+        }
     }
 
     /// <summary>
@@ -477,10 +534,11 @@ internal sealed class DocxClipboardHtml
     /// </summary>
     private static string? Value(string properties, string prefix, string name, bool allowEmpty = false)
     {
-        Match element = Regex.Match(properties, $@"<{Regex.Escape(prefix)}{name}(?=[\s/>])[^>]*>");
-        if (!element.Success) return null;
-        Match value = Regex.Match(element.Value, $@"\b{Regex.Escape(prefix)}val=""([^""]*)""");
-        return value.Success ? WebUtility.HtmlDecode(value.Groups[1].Value) : allowEmpty ? "" : null;
+        (int start, int end) = ElementAt(properties, prefix, name);
+        if (end == 0) return null;
+        foreach ((string attribute, string value) in AttributesOf(properties, start, end))
+            if (attribute == prefix + "val") return value;
+        return allowEmpty ? "" : null;
     }
 
     /// <summary>The paragraph's own w:pPr inner XML (its w:rPr - the mark's run properties - left out), "" when it has none.</summary>

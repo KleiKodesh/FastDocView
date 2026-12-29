@@ -35,7 +35,7 @@ public static class DocxUndoRangeTest
                 int blocks = document.BlockCount;
                 DocxEditOutcome outcome = document.ApplyParagraphEdit(block, edit);
                 // (after the range up to the end; which list and levels is seen in the drawing, RunRandom)
-                DocxBlocksChange To(DocxBlocksChange told) => told.Renumbered is null ? told : told with { Renumbered = [told.Renumbered[0] with { End = blocks + told.NewLast - undone.NewLast }] };
+                DocxBlocksChange To(DocxBlocksChange told) => told.Renumbered is null ? told with { Cells = told.Cells ?? new(0, 0) } : told with { Cells = told.Cells ?? new(0, 0), Renumbered = [told.Renumbered[0] with { End = blocks + told.NewLast - undone.NewLast }] };
                 static DocxBlocksChange Plainly(DocxBlocksChange told) => told with { ChangedBlocks = null, IsReadElsewhere = false, Renumbered = told.Renumbered?.Select(one => new DocxListRenumbered(null, 0, one.First, one.End)).ToArray() };
                 undone = To(undone);
                 redone = To(redone);
@@ -58,7 +58,7 @@ public static class DocxUndoRangeTest
             Told("a style on two paragraphs", 20, new DocxParagraphSetStyle(21, "heading 1"), new(19, 22, 22), new(19, 22, 22));      // the ones beside them too: borders, spacing
             Told("a list made", 20, new DocxParagraphSetFormat(21, new DocxParagraphFormat { List = "number:decimal:%1." }), new(19, 22, 22) { Renumbered = ListFrom(23) }, new(19, 22, 22) { Renumbered = ListFrom(23) });
             Told("a footnote", Plain, new DocxParagraphInsertNote(1), One(Plain, notes: true), One(Plain, notes: true));
-            Told("a table", Plain, new DocxInsertTable(3, 2, 2), new(Plain, Plain + 2, Plain) { CellsRemoved = 4 }, new(Plain, Plain, Plain + 2) { CellsAdded = 4 });
+            Told("a table", Plain, new DocxInsertTable(3, 2, 2), new(Plain, Plain + 2, Plain) { Cells = new(0, 4) }, new(Plain, Plain, Plain + 2) { Cells = new(4, 0) });
             Told("a note's text", Note, new DocxParagraphSetNoteText(0, ["other text"]), One(Note), One(Note));
             Told("typing in a section's last paragraph", SectionEnd, new DocxParagraphReplaceText(0, 0, "x"), One(SectionEnd), One(SectionEnd));
             Told("bold there", SectionEnd, new DocxParagraphFormatRange(0, SectionEnd, 4, new DocxRunFormat(Bold: true)), One(SectionEnd), One(SectionEnd));
@@ -211,7 +211,7 @@ public static class DocxUndoRangeTest
         DocxBlocksChange Listed(int first, int oldLast, int newLast, params DocxListRenumbered[] lists) => new(first, oldLast, newLast) { Renumbered = lists };
         var together = new List<DocxBlocksChange>();
         foreach (DocxBlocksChange step in new[] { Listed(5, 5, 5, new DocxListRenumbered(1, 1, 6, 50)), Listed(4, 5, 4, new DocxListRenumbered(1, 4, 5, 20), new DocxListRenumbered(2, 1, 5, 30)) }) DocxBlocksChange.Add(together, step);
-        TestReport.Check(string.Join(" ", together) == "4-5>4 read list 1 levels 5 5..49 list 2 levels 1 5..30", $"a list told twice: once, both levels, its end moved by the blocks taken out ({string.Join(" ", together)})");
+        TestReport.Check(string.Join(" ", together) == "4-5>4 read list 1 levels 5 5..49 list 2 levels 1 5..30".Replace("4 read", "4 cells? read"), $"a list told twice: once, both levels, its end moved by the blocks taken out ({string.Join(" ", together)})");
         TestReport.Check(Of(new(5, 6, 5), new(200, 201, 200)) == "5-6>5 200-201>200", "far from each other: told apart, in order");
     }
 

@@ -3,6 +3,7 @@
 // vertical alignment, notes, repeated table headers. And its references have their page numbers.
 //   node playwright/hiddenDrawingCheck.mjs [file or folder of .docx ...]        (PAGED_CHROMIUM: another browser)
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { createServer } from 'vite'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
