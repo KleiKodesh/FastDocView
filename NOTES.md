@@ -8878,6 +8878,7 @@ The keys: 57 cases in test-data/cell-selection/libreoffice-cell-keys.txt, asked 
 - The page break a table starts with (on its first paragraph, in a table its first cell begins with too) stays its first paragraph's when that cell is filled with a copy, text or a table: it is the table's own (below).
 - Tracked text in such a cell goes too, inserted and deleted, whatever takes the cell's content: Word with tracking off (run), LibreOffice tblcpy.cxx `lcl_CpyBox` deletes the nodes (read; not run with tracked text).
   A comment's marks stay. A tracked change of a paragraph MARK in the table is still refused (`DocxTableText.ThrowIfDrawnWithNext`), by every table command.
+  Nothing is lost by it. A possible step: such a chain of paragraphs counted as the one paragraph it is drawn as, and only an edit that touches it refused. It changes the text every table command counts by, so it goes with the work on tracked changes.
 - Work: the rows from the first to the last one filled, and the copied cells; the last row too when rows are added; every row only when the table style's conditions are written on the cells and rows are added.
 - Word 16 (`Selection.Paste`, run): cells copied from a document that is still open (this one or another) go cell by cell too, from a caret on and over selected cells, again and again or cut, and add rows. Once the document they were copied
   from is closed, Word puts a table of its own at the caret and in every selected cell (scripts/word-paste-cells-from-probe.ps1; word-paste-cells-probe.ps1 always closes it first). Ours goes cell by cell always, as LibreOffice.
@@ -8937,7 +8938,8 @@ DocumentContentOperationsManager.cxx `CopyImplImpl` (the branch where the copy b
   Latin run with w:b was pasted with w:bCs too, and a style with one font for both lost the right-to-left one: 120 of 224 pasted paragraphs of the check below other than in the file, now none.
 - A right-to-left font that is not on the machine: Word gives Hebrew text Arial for both sets, and Times New Roman where the font has no Hebrew letters, in its OWN copy too (the same probe, the same machine). The check's fonts are
   therefore ones every Windows has (Arial, Tahoma, Verdana, Courier New); with David, which the runner does not have, 8 lines came out Arial. Not found out: why the same check had none at f4f1dd4e.
-- Our own paste keeps one bold, italic and size for a run and no font of it (fastDocViewPasteHtml.ts): a copy pasted back here loses the second set. Open.
+- A font said plainly goes to the right-to-left letters too where nothing further out names theirs by `mso-bidi-font-family` (scripts/word-font-said-once-probe.ps1, run); our style sheet always does, so there it is the Latin ones' alone.
+- Our own paste keeps both sets too: "A paste keeps both sets of letters" below.
 - Work: each paragraph's and run's own properties are read once by a plain scan. By regular expressions it was more patterns than .NET keeps parsed (15), each parsed again under one lock: 80,000 paragraphs 2.7 s, now 0.5.
 - A paragraph says what is not its style's (`AppendPlacing`; Word writes the same, scripts/word-copied-indents-probe.ps1, run): margins by the PAGE's sides, also right to left (there both sides, the rule's being its style's), `text-indent`, `line-height` (a
   multiple as a percentage: Word does not read `1.5`; an exact one with `mso-line-height-rule:exactly`), its alignment, its style's too where a table's style changes it. Letters in a rule are a set for each kind of script: the style's direction's as plain CSS, the other's as
@@ -9065,3 +9067,32 @@ document's end: it found the next continuous section, however far on, and the pa
 Now it looks no further than the blocks laid out for the page. The other places that read a missing next page (`footnoteFixpoint`'s callers, `nextAfterNotes`, `appendPages`, `calibrate`, `isLaidOutTo`, the runs an edit cuts,
 `PagedView.pageContent`) were read: there it is missing at the document's end alone, or is asked together with `isEnd`.
 Checks: pageEdgesCheck, seven documents (test-data/paged-footnotes/make-section-after-notes-fixtures.py): six failed before; six have LibreOffice's number of pages, the seventh (400 paragraphs, `far`) 21 before and now, LibreOffice 20 (cause not looked at).
+
+## A paste keeps both sets of letters (2026-12-29; journal version 21)
+
+Word keeps font, size, bold and italic of a run twice, for the Latin letters and for the right-to-left ones. The page's paste knew one size, bold and italic for both and no font at all, so a copy of Word's or of our own lost them.
+
+| | Word (run, 16.0.17932) | LibreOffice (519be9d0) | Ours |
+|---|---|---|---|
+| Said plainly in the HTML | both sets, whatever the text, `lang` or `dir` (word-font-said-once-probe.ps1) | all scripts (svxcss1.cxx `ParseCSS1_font_family`, `_size`, `_weight`, `_style`, read) | both |
+| By Word's names (`mso-ansi-`, `mso-ascii-font-family`, `mso-bidi-`) | that set alone | not known there: nothing of them is read | that set alone |
+| Said plainly inside an element, or over a class, that says two | size, bold, italic: both sets are the new ones; a font: the right-to-left one named by its own name stays (word-font-nested-probe.ps1) | the inner one, all scripts | as Word |
+| Keep Source Formatting | font, size, bold, italic of both sets, underline, colour (word-merged-letters-probe.ps1) | a copy of its own is pasted whole (swdtflvr.cxx `SwTransferable::PrivatePaste`, read) | as Word |
+| Merge Formatting | bold and italic of both sets, underline | none in its list (`aPasteSpecialIds`) | as Word |
+| Keep Text Only | nothing | the plain string (`PasteUnformatted`) | nothing |
+
+- In the format: `DocxRunFormat.SetsApart`; then `Bold`, `Italic`, `FontSizeHalfPoints` and `FontName` are the Latin letters' alone and the `Bidi` ones the others', null not touched. Only a paste says it, and only for a run whose sets differ. Off, every command
+  writes what it wrote.
+- Journal: `WriteRunFormat` has the second set after a bit of its second mask, and a paste's record holds each look once, with its first run, and its number at every other. An application of before finds a journal of version 21 as any newer one: it is not
+  replayed, is kept beside and told (`OtherVersionKept`; up to version 5 it was deleted).
+- Undo: as before, one step.
+- Named differences. Of a list of fonts Word takes the first that is installed; the page does not know which are, and takes the first that is a name and not a generic one (`familyOf`). A name over Word's 31 letters is passed over, the paste goes in. A plain font
+  without Hebrew letters (Georgia) Word gives to the Latin set alone; ours to both, as LibreOffice. What the HTML does not say is Times New Roman 12 to Word; ours leaves it to the paragraph's style. Hebrew text in a font without Hebrew letters comes out
+  Arial in Word; ours keeps the name. The size of a `<font size>` is not read (Word reads it).
+- A bold or italic the HTML takes off is sent off where the paragraph's style may bring it (a heading, a style the paste brings) or the other set has it; not everywhere, as a browser writes `font-weight:400` on all its text.
+- Not asked: Merge Formatting of text that is not bold into bold text. Ours leaves it bold, as before.
+- OPEN: a copy of a part of ONE paragraph is not the service's (`SelectionHtml`) but made of what is drawn (useFastDocViewEditor.ts `isBrowsersToCopy`), where a run shows one set: its font and size go out as both sets', to Word as well.
+- Work: that of the paste. Harness bench on a Linux machine, three runs a line, 130,000 lines: 1.3-1.5 s before, 1.7 s with a font in both sets, 1.7-1.8 s with the sets apart (more XML in each paragraph); journal 10.4 MB before, 9.5 MB now whatever the
+  looks. 10,000 lines: 0.1-0.2 s in all three. The message to the service, 40,000 lines: 7.5 MB with no looks, 12.7 with a font and a size (10.4 before), 25 with every set apart (11.9 before).
+- Checks: harness `--editing` (the XML, undo, redo, the journal's replay, one set over what stands), vitest (Word's answers as its cases), live `notebook-text` "a paste keeps both sets of letters" (Word's HTML, our own copy by the keys, the three options, undo and
+  redo), its saved file opened in Word: both sets as pasted, no repair.
