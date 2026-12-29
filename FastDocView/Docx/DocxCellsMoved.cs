@@ -1,7 +1,7 @@
 namespace FastDocView.Docx;
 
 /// <summary>How many table cells with a text of their own a change put in and how many it took out, each counted for itself, never one against the other. Both none: every cell is where it was among its
-/// table's, whatever its text. Only one: the others keep their order. Both: which cell is where is not told by this.</summary>
+/// table's, whatever its text. Only one: the others keep their order and their text. Both: which cell is where is not told by this.</summary>
 public readonly record struct DocxCellsMoved(int Added, int Removed)
 {
     internal static readonly DocxCellsMoved None = default;
@@ -46,11 +46,17 @@ public readonly record struct DocxCellsMoved(int Added, int Removed)
     /// <summary>
     /// What came and went between two readings of the same rows or blocks, by the rows alone (a cell's text is not looked at): the rows both begin and end with are kept, and of those between,
     /// all are new, or all gone, or each is the row in its place with cells more or fewer. A command's may be more rows too, each old one in its order among them. Else all of them went and came.
-    /// Null: not known, a table that a paste may have put another in the place of.
+    /// Null: not known: a table that a paste may have put another in the place of, or cells that came or went by an edit that may have changed the text of one it left (any but a command).
     /// </summary>
     internal static DocxCellsMoved? Between(ReadOnlySpan<byte> before, ReadOnlySpan<byte> after, Kind kind)
     {
         List<Row> old = RowsIn(before), now = RowsIn(after);
+        bool keepsTexts = kind == Kind.Command || old.Count == 0 || now.Count == 0;
+        return Counted(old, now, kind) is { } moved && (keepsTexts || moved == None) ? moved : null;
+    }
+
+    private static DocxCellsMoved? Counted(List<Row> old, List<Row> now, Kind kind)
+    {
         if (kind == Kind.Paste && old.Exists(row => row.Depth > 0) || kind == Kind.PasteOver && old.Count > 0) return null;
         int first = 0, last = 0, shorter = Math.Min(old.Count, now.Count);
         while (first < shorter && old[first].IsAs(now[first])) first++;

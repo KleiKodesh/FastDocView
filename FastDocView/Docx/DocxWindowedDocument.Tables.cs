@@ -962,17 +962,22 @@ public sealed partial class DocxWindowedDocument
                 return (inner, DocxTableEditor.InsertRowBelow(table, inner, DocxTableEditor.RowOf(table, inner, to)));
             }
             DocxTableEditor.CellRange range = DocxTableEditor.RangeOf(table, from, to);
-            return (range.Table, edit.Command switch
+            bool isStarted = false;
+            (string Xml, int CaretOffset)? made = edit.Command switch
             {
                 DocxTableCommand.InsertRowsAbove => DocxTableEditor.InsertRowsBeside(table, range, above: true),
                 DocxTableCommand.InsertRowsBelow => DocxTableEditor.InsertRowsBeside(table, range, above: false),
                 DocxTableCommand.InsertColumnsBefore => DocxTableEditor.InsertColumns(table, range, before: true),
                 DocxTableCommand.InsertColumnsAfter => DocxTableEditor.InsertColumns(table, range, before: false),
-                DocxTableCommand.DeleteRows => DocxTableEditor.DeleteRows(table, range),
+                DocxTableCommand.DeleteRows => DocxTableEditor.DeleteRows(table, range, out isStarted),
                 DocxTableCommand.DeleteColumns => DocxTableEditor.DeleteColumns(table, range),
                 DocxTableCommand.MergeCells => DocxTableEditor.MergeCells(table, range) ?? throw new DocxEditRefusedException("One cell alone is not merged."),
                 _ => throw new ArgumentException($"Unknown table command {edit.Command}."),
-            });
+            };
+            // (a merge joins texts; a deleted row's merged cell starts in the next, with that one's; the first cell of a table in a cell has the text before that table in its stretch)
+            if (isStarted || edit.Command == DocxTableCommand.MergeCells
+                || range.Table.Parent is not null && edit.Command is not (DocxTableCommand.InsertRowsBelow or DocxTableCommand.InsertColumnsAfter)) _cellsOfEdit = DocxCellsMoved.Kind.NotKnown;
+            return (range.Table, made);
         }, isDeletedWhenNull: true);
     }
 
@@ -1016,6 +1021,7 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome DeleteTableLocked(DocxLiveBody live, int blockIndex, TableRowsRead read, DocxTableText.Table inner)
     {
         if (inner.Parent is null) return DeleteTableBlockLocked(live, blockIndex);
+        _cellsOfEdit = DocxCellsMoved.Kind.NotKnown;      // (the texts before and after it in its cell are one stretch now)
         (string without, int after) = DocxTableEditor.DeleteNested(read.Table, inner);
         PutRowsLocked(live, blockIndex, read, without);
         return new DocxEditOutcome(true) { CaretBlock = blockIndex, CaretOffset = read.TextStart + after };

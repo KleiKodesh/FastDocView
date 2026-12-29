@@ -50,6 +50,7 @@ public static class DocxCellSelectionTest
         RunCopiedForWord();
         RunCopiedParagraphsForWord();
         RunCellsToldTrue();
+        RunScopeStaysOnItsCell();
     }
 
     /// <summary>An edit, its undo and its redo tell how many cells came and went (<see cref="DocxBlocksChange.Cells"/>): the page's find in selected cells knows by it which cell is which, whatever their texts.</summary>
@@ -59,19 +60,20 @@ public static class DocxCellSelectionTest
         using DocxWindowedDocument document = Open(table + P("end"), mode, "cell-selection-told.docx");
         int Cells() => document.BlockXml(0).Contains("tbl>") ? document.ParagraphText(0).Split('\x07').Length : 0;
         int steps = 0;
-        void Tells(string what, IReadOnlyList<DocxBlocksChange> told, int before, int added, int removed)
+        void Tells(string what, IReadOnlyList<DocxBlocksChange> told, int before, int added, int removed, bool isTold)
         {
-            TestReport.Check(told.Sum(change => change.Cells?.Added) == added && told.Sum(change => change.Cells?.Removed) == removed && Cells() - before == added - removed,
+            TestReport.Check((isTold ? told.Sum(change => change.Cells?.Added) == added && told.Sum(change => change.Cells?.Removed) == removed : told.Any(change => change.Cells is null)) && Cells() - before == added - removed,
                              $"{what} tells its cells: {before} -> {Cells()}, told {string.Join(" ", told)}");
         }
-        void Made(string what, DocxParagraphEdit edit, int more)
+        // (`isTold` false: cells came or went and a text beside them changed: not known)
+        void Made(string what, DocxParagraphEdit edit, int more, bool isTold = true)
         {
             int before = Cells();
-            Tells(what, document.ApplyParagraphEdit(0, edit).Told, before, Math.Max(0, more), Math.Max(0, -more));
+            Tells(what, document.ApplyParagraphEdit(0, edit).Told, before, Math.Max(0, more), Math.Max(0, -more), isTold);
             document.Undo(out DocxUndoneChange? undone);
-            Tells($"{what}, undone", undone!.Blocks, before + more, Math.Max(0, -more), Math.Max(0, more));
+            Tells($"{what}, undone", undone!.Blocks, before + more, Math.Max(0, -more), Math.Max(0, more), isTold);
             document.Redo(out DocxUndoneChange? redone);
-            Tells($"{what}, made again", redone!.Blocks, before, Math.Max(0, more), Math.Max(0, -more));
+            Tells($"{what}, made again", redone!.Blocks, before, Math.Max(0, more), Math.Max(0, -more), isTold);
             steps++;
         }
         Made("a letter", new DocxParagraphReplaceText(2, 1, "2"), 0);
@@ -83,10 +85,14 @@ public static class DocxCellSelectionTest
         Made("a row above", new DocxTableEdit(0, 0, DocxTableCommand.InsertRowsAbove), 4);
         Made("a row below", new DocxTableEdit(0, 0, DocxTableCommand.InsertRowsBelow), 4);
         Made("a row gone", new DocxTableEdit(0, 0, DocxTableCommand.DeleteRows), -4);
-        Made("cells side by side merged", new DocxTableEdit(0, 1, DocxTableCommand.MergeCells), -1);
+        Made("cells side by side merged", new DocxTableEdit(0, 1, DocxTableCommand.MergeCells), -1, isTold: false);
         Made("cells below one another merged", new DocxTableEdit(document.ParagraphText(0).Length, document.ParagraphText(0).Length, DocxTableCommand.InsertRowsBelow), 4);
         int last = document.ParagraphText(0).Length;
-        Made("cells below one another merged", new DocxTableEdit(last - 4, last, DocxTableCommand.MergeCells), -1);
+        Made("cells below one another merged", new DocxTableEdit(last - 4, last, DocxTableCommand.MergeCells), -1, isTold: false);
+        var pasted = new DocxPastedRow([new DocxPastedCell([new DocxPastedBlock(new DocxPastedParagraph([new DocxPastedRun("1")]))])]);
+        Made("a cell pasted over the last", new DocxPasteTable(document.ParagraphText(0).Length, 0, document.ParagraphText(0).Length, new DocxPastedTable([pasted])), 0);
+        Made("cells pasted over the last and into a new row", new DocxPasteTable(document.ParagraphText(0).Length, 0, document.ParagraphText(0).Length, new DocxPastedTable([pasted, pasted])), 0 + LastRow(), isTold: false);
+        int LastRow() { document.ApplyParagraphEdit(0, new DocxTableEdit(document.ParagraphText(0).Length, document.ParagraphText(0).Length, DocxTableCommand.InsertRowsBelow)); int more = Cells(); document.Undo(); return more - Cells(); }
         Made("a cell split", new DocxSplitCell(0, 0, 1, 3), 2);
         for (int i = 0; i < steps; i++) document.Undo();
         TestReport.Check(document.ParagraphText(0) == string.Join("\x07", Enumerable.Repeat("1", 9)), "all undone: " + document.ParagraphText(0).Replace('\x07', '|'));
@@ -152,6 +158,111 @@ public static class DocxCellSelectionTest
             }
         }
         TestReport.Check(wrong.Count == 0 && promised > edits / 2, $"what {edits} random edits, undos and redos tell of cells is true, {promised} of them say which cells came or went{string.Concat(wrong.Take(8).Select(one => "\n      " + one))}{(wrong.Count > 8 ? $"\n      and {wrong.Count - 8} more" : "")}");
+    }
+
+    /// <summary>
+    /// A scope of one cell stays on it or ends, never goes to another, where cells read alike: random edits on two documents of the same shape, one with a letter of its own in every cell, which says where each cell went, and one
+    /// of f and g alone, where the page's rule (vsCodeFindPlaces.ts, movedCells, the same here) goes by what is told.
+    /// </summary>
+    private static void RunScopeStaysOnItsCell()
+    {
+        int edits = 0, kept = 0, ended = 0;
+        var wrong = new List<string>();
+        var faults = new SortedDictionary<string, int>();
+        for (int seed = 1; seed <= 3000; seed++)
+        {
+            var random = new Random(seed);
+            int letter = 0, rows = 2 + seed % 2, columns = 2 + seed / 2 % 2;
+            bool isMerged = seed % 3 == 1, isNested = seed % 3 == 2;
+            string own = "", alike = "";
+            void Both(string xml) { own += xml; alike += xml; }
+            void Text()
+            {
+                bool isEmpty = random.Next(6) == 0;
+                own += P(isEmpty ? "" : ((char)(0x4E00 + letter++)).ToString());
+                alike += P(isEmpty ? "" : random.Next(3) > 0 ? "f" : "g");
+            }
+            void One(int row, int column)
+            {
+                string merge = !isMerged || column != 1 || row > 1 ? "" : row == 0 ? "<w:vMerge w:val=\"restart\"/>" : "<w:vMerge/>";
+                Both($"<w:tc><w:tcPr><w:tcW w:w=\"900\" w:type=\"dxa\"/>{merge}</w:tcPr>");
+                if (merge == "<w:vMerge/>") Both(P("")); else Text();
+                if (isNested && row == column) { Both("<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"300\"/><w:gridCol w:w=\"300\"/></w:tblGrid><w:tr><w:tc><w:tcPr/>"); Text(); Both("</w:tc><w:tc><w:tcPr/>"); Text(); Both("</w:tc></w:tr></w:tbl>"); Text(); }
+                Both("</w:tc>");
+            }
+            Both(P("top") + $"<w:tbl><w:tblPr/><w:tblGrid>{string.Concat(Enumerable.Repeat("<w:gridCol w:w=\"900\"/>", columns))}</w:tblGrid>");
+            for (int row = 0; row < rows; row++) { Both("<w:tr>"); for (int column = 0; column < columns; column++) One(row, column); Both("</w:tr>"); }
+            Both("</w:tbl>" + P("end"));
+            using DocxWindowedDocument marked = Open(own, name: "cell-selection-own.docx"), document = Open(alike);
+            for (int step = 0; step < 8 && document.BlockXml(1).Contains("tbl>"); step++)
+            {
+                string[] owns = marked.ParagraphText(1).Split('\x07'), before = document.ParagraphText(1).Split('\x07');
+                int length = document.ParagraphText(1).Length, at = random.Next(length + 1), to = Math.Min(length, at + random.Next(8)), kind = random.Next(19), high = 1 + random.Next(3), wide = 1 + random.Next(3);
+                var pasted = new DocxPastedTable([.. Enumerable.Range(0, high).Select(_ => new DocxPastedRow([.. Enumerable.Range(0, wide).Select(_ => new DocxPastedCell([new DocxPastedBlock(new DocxPastedParagraph([new DocxPastedRun(random.Next(3) > 0 ? "f" : "g")]))]))]))]);
+                DocxParagraphEdit? edit = kind switch
+                {
+                    < 8 => new DocxTableEdit(at, to, (DocxTableCommand)(kind + 1 + (kind + 1 >= 2 ? 1 : 0))), 8 => new DocxTableEdit(at, to, DocxTableCommand.InsertRowBelow), 9 => new DocxSplitCell(at, to, high, wide),
+                    10 => new DocxInsertTable(at, high, wide), 11 => new DocxPasteTable(at, 1, at, pasted), 12 => new DocxPasteTable(at, 1, to, pasted), 13 => new DocxPasteBlocks(at, 1, to, [new DocxPastedBlock(null, pasted)]),
+                    14 => new DocxParagraphReplaceRange(at, 1, to, ["f"]), 15 => new DocxParagraphReplaceRange(at, 1, to, [""]), _ => null,
+                };
+                IReadOnlyList<DocxBlocksChange>? Made(DocxWindowedDocument one)
+                {
+                    try
+                    {
+                        if (edit is not null) return one.ApplyParagraphEdit(1, edit).Told;
+                        return (kind < 18 ? one.Undo(out DocxUndoneChange? undone) : one.Redo(out undone)) is null ? null : undone!.Blocks;
+                    }
+                    catch (Exception exception) when (exception is DocxEditRefusedException or DocxPlaceOutsideParagraphException) { return null; }
+                }
+                IReadOnlyList<DocxBlocksChange>? told = Made(document), toldOfOwn = Made(marked);
+                if (told is null || toldOfOwn is null) { if (told is not null || toldOfOwn is not null) break; continue; }
+                if (!document.BlockXml(1).Contains("tbl>")) break;
+                edits++;
+                string what = edit is null ? kind < 18 ? "undo" : "redo" : edit is DocxTableEdit command ? $"{command.Command}" : edit.GetType().Name;
+                bool isKnown = told.All(change => change.Cells is not null);
+                (int added, int removed) = isKnown ? (told.Sum(change => change.Cells!.Value.Added), told.Sum(change => change.Cells!.Value.Removed)) : (1, 1);
+                string[] ownsNow = marked.ParagraphText(1).Split('\x07'), after = document.ParagraphText(1).Split('\x07');
+                if (ownsNow.Length != after.Length) break;      // (text replaced by the same text in one of them: no step to undo there)
+                for (int cell = 0; cell < before.Length; cell++)
+                {
+                    if (MovedCell(cell, before, after, added, removed) is not { } now) { ended++; continue; }
+                    kept++;
+                    char[] letters = [.. owns[cell].Where(one => one >= 0x4E00)];
+                    if (letters.Length == 0 || added + removed == 0 && letters.All(one => !ownsNow.Any(text => text.Contains(one)))) continue;
+                    if (letters.Any(one => now < ownsNow.Length && ownsNow[now].Contains(one))) continue;
+                    faults[what] = faults.TryGetValue(what, out int count) ? count + 1 : 1;
+                    if (faults[what] <= 2) wrong.Add($"seed {seed}: {what} {at}-{to} {high}x{wide}, told +{added} -{removed}: cell {cell} is taken for {now}: {string.Join("|", owns)} / {string.Join("|", before)} -> {string.Join("|", ownsNow)} / {string.Join("|", after)}".Replace('\r', '~'));
+                    break;
+                }
+            }
+        }
+        TestReport.Check(wrong.Count == 0 && kept > edits, $"{edits} random edits, undos and redos where cells read alike: a scope stays on its cell ({kept}) or ends ({ended}){string.Concat(faults.Select(one => $"\n      {one.Key}: {one.Value}"))}{string.Concat(wrong.Select(one => "\n      " + one))}");
+    }
+
+    /// <summary>movedCells of the page (vsCodeFindPlaces.ts) for a scope of one cell.</summary>
+    private static int? MovedCell(int cell, string[] old, string[] now, int added, int removed)
+    {
+        if (added > 0 && removed > 0) return null;
+        if (old.SequenceEqual(now)) return cell;
+        if (added == 0 && removed == 0) return now.Length == old.Length ? cell : null;
+        if (now.Length == old.Length) return cell;
+        if (now.Length < old.Length ? added > 0 : removed > 0) return null;
+        (string[] few, string[] many) = now.Length > old.Length ? (old, now) : (now, old);
+        int[]? Among(bool isLate)
+        {
+            int[] places = new int[few.Length];
+            int step = isLate ? -1 : 1, at = isLate ? many.Length - 1 : 0;
+            for (int i = isLate ? few.Length - 1 : 0; i >= 0 && i < few.Length; i += step, at += step)
+            {
+                while (at >= 0 && at < many.Length && many[at] != few[i]) at += step;
+                if (at < 0 || at >= many.Length) return null;
+                places[i] = at;
+            }
+            return places;
+        }
+        if (Among(false) is not { } early || Among(true) is not { } late) return null;
+        int place = few == old ? cell : Array.IndexOf(early, cell);
+        return place < 0 || early[place] != late[place] ? null : few == old ? early[place] : place;
     }
 
     /// <summary>Find and Replace All in the selected cells: LibreOffice's own, run (NOTES.md, "Find in selected cells"): table xa|xb|xc / xd|xe xe|xf / xg|xh|xi.</summary>

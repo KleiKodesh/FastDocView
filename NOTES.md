@@ -9041,19 +9041,22 @@ VS Code read: findController.ts `_start`, `toggleSearchScope`; findModel.ts `res
 | Letters typed while the box opens | - | the scope is read in the step that opens it | what is typed waits for the selection to be read (before: the first match took its place, and the whole document was searched) |
 
 The scope never takes in a cell that was not selected. Every change says which cells came and which went (`DocxBlocksChange.Cells`, `DocxCellsMoved`: edit, undo, redo), each counted for itself and never one against the other;
-null is "not known", and is what a change that says nothing means. None came or went: every cell is where it was, whatever its text. Only came, or only went: the others keep their order, and an end of the scope is known when
+null is "not known", and is what a change that says nothing means. None came or went: every cell is where it was, whatever its text. Only came, or only went: the others keep their order and their text, and an end of the scope is known when
 its text can stand at one place alone among the table's texts (`movedCells`, vsCodeFindPlaces.ts). Both, or not known: the scope has ended.
 
 - Who says so: `DocxCellsMoved.KindOf` by the edit's type. Text, looks, styles, lists, notes: none, and nothing is read for it. A command on rows, columns or cells, a table put in, blocks deleted: the rows of the bytes taken
-  out and put in are compared once, when it is made (`Between`: how many cells each row has and which are merged down over; past 16 MB not known). A paste where a table was, cells merged and split in one command, and a type not
-  listed: not known. The undo step keeps the answer (`DocxLiveBody.Splice.Cells`), so an undo or redo reads nothing for it. A table that came or went as a block of its own: the scope in the changed blocks ends.
+  out and put in are compared once, when it is made (`Between`: how many cells each row has and which are merged down over; past 16 MB not known). A paste where a table was, and a type not
+  listed: not known. So is every single edit that brings or takes cells AND may change the text of one that stays, as the search for a text would then find another cell's: a paste over cells with new rows, text or a table put where a
+  table in a cell was or into a cell, cells merged, a deleted row whose merged cell starts in the next one, and what a command does before the first cell of a table in a cell (the text before that table is in one stretch with it).
+  Ours: a scope elsewhere in the table ends then too, where VS Code's, a decoration, stays. The undo step keeps the answer (`DocxLiveBody.Splice.Cells`), so an undo or redo reads nothing for it. A table that came or went as a block of its own: the scope in the changed blocks ends.
 - "Ended" is a state (`Scope.isEnded`, useVsCodeFind.ts), asked before every search, count, step, replace and Replace All: 0 matches, `^` too, and nothing is replaced. Only the user leaves it, by moving the caret or selecting
   (`userMoves`), closing the box or switching "in selection" off; a caret the redrawing left somewhere is not that, nor is an undo that brings the cells back. A difference from VS Code,
   on purpose: there a scope whose text was deleted is an empty decoration, still searched (findModel.ts `research`), and it grows over whatever is put in at its place, an undo's text too, all of it, also what was not in the scope
   (findDecorations.ts `_FIND_SCOPE_DECORATION` names no stickiness, so textModel.ts gives it AlwaysGrowsWhenTypingAtEdges; intervalTree.ts `nodeAcceptEdit`). In a table that is every cell of it: cells the user did not select.
   LibreOffice keeps no scope (the table above).
-- Checks: harness `--cell-selection`, 9,768 random edits, undos and redos on plain, merged and nested tables with a letter of its own in every cell: what is told is true, 8,094 of them say which cells moved. Live: 14 changes by
-  another window under a scope in cells of equal text, then Replace All; no letter outside the selected cells is replaced (4 of the 14 fail with the page's code of before).
+- Checks: harness `--cell-selection`, 9,768 random edits, undos and redos on plain, merged and nested tables with a letter of its own in every cell: what is told is true, 6,524 of them say which cells moved; and 14,141 where the cells read alike, on two
+  documents of one shape, the second with a letter of its own in every cell to say where each went: the page's rule never takes one cell for another (109 did before the last mend, in pastes, merges, deleted rows and text). Live: 17 changes by
+  another window under a scope in cells of equal text, then Replace All; no letter outside the selected cells is replaced (4 of the first 14 fail with the page's code of before, 1 of the 3 pastes with the library's).
 
 The cells kept as selected while the find has the focus move with the scope (`moveHeldCells`), so Replace All, which reads the selection again, takes the same ones.
 
