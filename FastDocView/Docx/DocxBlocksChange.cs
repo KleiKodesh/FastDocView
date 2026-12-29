@@ -80,6 +80,9 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
     /// <summary>The blocks really changed inside the range, [first, last] pairs ascending (the count is kept); null: the whole range.</summary>
     public int[]? ChangedBlocks { get; init; }
 
+    /// <summary>The table cells that came and went; null: NOT KNOWN, any may be another now (a change that says nothing of them: who makes one that moves none says so).</summary>
+    public DocxCellsMoved? Cells { get; init; }
+
     private int Added => NewLast - OldLast;
 
     /// <summary>
@@ -128,6 +131,7 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
             IsReadElsewhere = IsReadElsewhere || next.IsReadElsewhere || !inPlace,
             IsWhole = IsWhole || next.IsWhole,
             HasOtherHeaders = HasOtherHeaders || next.HasOtherHeaders,
+            Cells = DocxCellsMoved.Together(Cells, next.Cells),
             ChangedBlocks = inPlace ? Union(ChangedBlocks ?? [First, OldLast], next.ChangedBlocks ?? [next.First, next.OldLast]) : null,
         };
 
@@ -139,12 +143,12 @@ public readonly record struct DocxBlocksChange(int First, int OldLast, int NewLa
 
     public bool Equals(DocxBlocksChange other) =>
         First == other.First && OldLast == other.OldLast && NewLast == other.NewLast && NotesFrom == other.NotesFrom && RenumbersFrom == other.RenumbersFrom
-        && Counted == other.Counted && IsWhole == other.IsWhole && HasOtherHeaders == other.HasOtherHeaders && IsReadElsewhere == other.IsReadElsewhere && (Renumbered ?? []).SequenceEqual(other.Renumbered ?? []) && (ChangedBlocks ?? []).SequenceEqual(other.ChangedBlocks ?? []);
+        && Counted == other.Counted && IsWhole == other.IsWhole && HasOtherHeaders == other.HasOtherHeaders && Cells == other.Cells && IsReadElsewhere == other.IsReadElsewhere && (Renumbered ?? []).SequenceEqual(other.Renumbered ?? []) && (ChangedBlocks ?? []).SequenceEqual(other.ChangedBlocks ?? []);
 
     public override int GetHashCode() => First * 31 * 31 + OldLast * 31 + NewLast;
 
     public override string ToString() =>
-        $"{First}-{OldLast}>{NewLast}{(IsWhole ? " whole" : "")}{(HasOtherHeaders ? " headers" : "")}{(IsReadElsewhere ? " read" : "")}{(ChangedBlocks is { } blocks ? $"[{string.Join(",", blocks)}]" : "")}"
+        $"{First}-{OldLast}>{NewLast}{(IsWhole ? " whole" : "")}{(HasOtherHeaders ? " headers" : "")}{(Cells is not { } cells ? " cells?" : $"{(cells.Added > 0 ? $" cells+{cells.Added}" : "")}{(cells.Removed > 0 ? $" cells-{cells.Removed}" : "")}")}{(IsReadElsewhere ? " read" : "")}{(ChangedBlocks is { } blocks ? $"[{string.Join(",", blocks)}]" : "")}"
         + $"{string.Concat((Renumbered ?? []).Select(one => $" list {one.List?.ToString() ?? "any"} levels {one.Levels:x} {one.First}..{one.End}"))}"
         + $"{(NotesFrom is { } notes ? $" notes+{notes}" : "")}{(Counted is { } counted ? $" counted {counted.First}..{counted.End}" : "")}{(RenumbersFrom is { } from ? $" all+{from}" : "")}";
 

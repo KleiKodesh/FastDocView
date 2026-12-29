@@ -206,9 +206,9 @@ public static class DocxFormatEditTest
         TestReport.Check(document.BlockXml(1).Contains("\"PastedX\"") && document.BlockXml(2).Contains("\"PastedX\"") && !document.BlockXml(3).Contains("pStyle"),
                          "a pasted style the document lacks is added once; text joined to the destination's keeps the destination's style");
         string html = document.SelectionHtml(0, 0, 3, 3);
-        TestReport.Check(html.Contains("class=\"MsoTitle\"") && html.Split("data-word-style=").Length == 2 && html.Split("class=\"fdv-style-1\"").Length == 3
-                         && html.Contains("mso-style-name:&quot;Mine&quot;") && html.Contains("font-size:20pt") && html.Contains("color:#C00000"),
-                         "the copy names its styles: Title by Word's class, another by its rule on its first paragraph");
+        TestReport.Check(html.Contains("class=\"MsoTitle\"") && html.Split("mso-style-name:\"Mine\"").Length == 2 && html.Split("class=\"fdv-style-3\"").Length == 3
+                         && html.Contains("font-size:20pt") && html.Contains("color:#C00000"),
+                         "the copy names its styles: Title by Word's class, another by its rule in the copy's sheet");
         document.ApplyParagraphEdit(0, new DocxParagraphReplaceRangeFormatted(0, 0, document.ParagraphText(0).Length,
             [new DocxPastedParagraph([new DocxPastedRun(" a  b\t\tc "), new DocxPastedRun("d", new DocxRunFormat(Bold: true)), new DocxPastedRun(" e ")])]));
         html = document.SelectionHtml(0, 0, 0, document.ParagraphText(0).Length);

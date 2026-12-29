@@ -61,10 +61,11 @@ internal static partial class DocxTableEditor
 
     /// <summary>
     /// The range's rows taken out; null when none would be left (the table goes). A cell merged down from a deleted row starts in the
-    /// next row it covers, with that row's own content (swnewtable.cxx PrepareDelBoxes).
+    /// next row it covers, with that row's own content (swnewtable.cxx PrepareDelBoxes): <paramref name="isStarted"/>.
     /// </summary>
-    public static (string Xml, int CaretOffset)? DeleteRows(DocxTableText table, CellRange range)
+    public static (string Xml, int CaretOffset)? DeleteRows(DocxTableText table, CellRange range, out bool isStarted)
     {
+        isStarted = false;
         DocxTableText.Table inner = range.Table;
         if (range.FirstRow == 0 && range.LastRow == inner.Rows.Count - 1) return null;
         var changes = new List<(int start, int end, string xml)>();
@@ -75,7 +76,9 @@ internal static partial class DocxTableEditor
                 if (cell.VerticalMerge != "continue") continue;
                 int start = range.LastRow;
                 while (start >= range.FirstRow && CellAt(inner, start, cell.Column) is { VerticalMerge: "continue" }) start--;
-                if (start >= range.FirstRow) changes.Add(PropertiesOf(table, cell, properties => SetCellProperty(properties, table.Prefix, "vMerge", $"<{table.Prefix}vMerge {table.Prefix}val=\"restart\"/>")));
+                if (start < range.FirstRow) continue;
+                changes.Add(PropertiesOf(table, cell, properties => SetCellProperty(properties, table.Prefix, "vMerge", $"<{table.Prefix}vMerge {table.Prefix}val=\"restart\"/>")));
+                isStarted = true;
             }
         string xml = Splice(table.Xml, changes);
         return (xml, PlaceBesideRows(xml, inner.Start, range.FirstRow, inner.RowsAfter > 0));

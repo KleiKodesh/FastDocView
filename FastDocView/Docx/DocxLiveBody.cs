@@ -67,19 +67,24 @@ internal sealed partial class DocxLiveBody
     /// <param name="Note">A note's content the change set too (a note made, its text edited): undone and redone with the body bytes.</param>
     /// <param name="Removed">The bytes the change took out, and <paramref name="Inserted"/> the bytes it put in, as piece references
     /// into the tree's append-only buffers (<see cref="DocxPieceRun"/>): an undo step never holds a copy of the bytes.</param>
+    /// <param name="Cells">The table cells that came and went when it was made; null: not known.</param>
     /// <param name="KeptFirst">For a change inside one block: how many of the block's bytes stand before <paramref name="Start"/>, and
     /// <paramref name="KeptLast"/> how many after the change, the same in both versions. The step names the bytes between only (VS Code
     /// textChange.ts <c>TextChange</c>: the place and the old and new text of the change). 0 and 0: whole blocks, or none.</param>
     internal readonly record struct Splice(long Start, DocxPieceRun Removed, DocxPieceRun Inserted, int CaretBlock, long Id, bool Joinable = true,
                                            int RemovedBlocks = 0, int InsertedBlocks = 0, NoteChange? Note = null, StyleChange[]? Styles = null,
                                            DocxTextOnlyChanges? Texts = null, DocxEditStep Step = default, int[]? ChangedBlocks = null,
-                                           DocxBlockRecordTree.TakenOut? Taken = null, long KeptFirst = 0, long KeptLast = 0, DocxStepCarets? Carets = null, PartChange[]? Parts = null, long Group = 0, bool KeepsSections = false, DocxReplacedRun? Run = null)
+                                           DocxBlockRecordTree.TakenOut? Taken = null, long KeptFirst = 0, long KeptLast = 0, DocxStepCarets? Carets = null, PartChange[]? Parts = null, long Group = 0, bool KeepsSections = false, DocxReplacedRun? Run = null,
+                                           DocxCellsMoved? Cells = null)
     {
+        /// <summary>The table cells that come and go when it is taken back (<paramref name="undo"/>) or made again; null: not known.</summary>
+        public DocxCellsMoved? CellsBy(bool undo) => undo ? Cells?.Inverted : Cells;
+
         /// <summary>Where the change starts, from the start of the block it is in (whole blocks: of the first).</summary>
         public long BlockStart => Start - KeptFirst;
 
         /// <summary>The change that takes this one back.</summary>
-        public Splice Inverted => this with { Removed = Inserted, Inserted = Removed, Note = Note?.Inverted, Styles = InvertedStyles, Parts = InvertedParts };
+        public Splice Inverted => this with { Removed = Inserted, Inserted = Removed, Cells = Cells?.Inverted, Note = Note?.Inverted, Styles = InvertedStyles, Parts = InvertedParts };
 
         public StyleChange[]? InvertedStyles => Styles?.Select(style => style.Inverted).ToArray();
 
@@ -298,6 +303,22 @@ internal sealed partial class DocxLiveBody
 
     /// <summary>Records on the change on top of the undo stack that it changed texts only: its undo and redo bring the index along by the same numbers.</summary>
     public void MarkLastTexts(DocxTextOnlyChanges texts) => _undo.Push(_undo.Pop() with { Texts = texts });
+
+    /// <summary>Records on the change on top of the undo stack the table cells that came and went by it, with those of the change it goes on in one step with.</summary>
+    public void MarkLastCells(DocxCellsMoved? cells) =>
+        _undo.Push(_undo.Pop() with { Cells = _joinedStep is { } joined ? DocxCellsMoved.Together(joined.Cells, cells) : cells });
+
+    /// <summary>The edit that made the last step's changes after <paramref name="last"/> (null: of the ones that say nothing yet) moved no table cell.</summary>
+    public void MarkLastStepKeepsCells(long? last)
+    {
+        var made = new Stack<Splice>();
+        for (int left = NextUndoStep.Length; left > 0 && _undo.Peek() is { } step && !(step.Id <= last); left--) made.Push(_undo.Pop());
+        while (made.Count > 0)
+        {
+            Splice step = made.Pop();
+            _undo.Push(step with { Cells = step.Cells ?? (made.Count == 0 && _joinedStep is { } joined ? joined.Cells : DocxCellsMoved.None) });
+        }
+    }
 
     /// <summary>The same for <see cref="Splice.Run"/>.</summary>
     public void MarkLastRun(DocxReplacedRun run) => _undo.Push(_undo.Pop() with { Run = run });

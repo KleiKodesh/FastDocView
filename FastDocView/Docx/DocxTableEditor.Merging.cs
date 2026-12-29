@@ -174,11 +174,13 @@ internal static partial class DocxTableEditor
     }
 
     /// <summary>The range's cell split; several cells, and one of w:hMerge with those it goes on over, are merged first (<see cref="Merged"/>), and that cell is split. Null when nothing changes.</summary>
-    public static (string Xml, int CaretOffset)? SplitCells(DocxTableText table, CellRange range, int rows, int columns)
+    public static (string Xml, int CaretOffset)? SplitCells(DocxTableText table, CellRange range, int rows, int columns, out bool isMerged)
     {
         if (range.IsOneCell && AcrossOf(CellAt(range.Table, range.FirstRow, range.FirstColumn)!) is var (left, right) && right - left > range.EndColumn - range.FirstColumn)
             range = range with { FirstColumn = left, EndColumn = right, IsOneCell = false };
+        isMerged = false;
         if (Merged(table, range) is not { } made) return SplitCell(table, range, rows, columns);
+        isMerged = true;
         // found by its row and column: its text may start in a table nested in it
         DocxTableText edited = DocxTableText.Read(made.Xml);
         DocxTableText.Table inner = edited.Root.Start == range.Table.Start ? edited.Root : edited.Tables.First(nested => nested.Start == range.Table.Start);
