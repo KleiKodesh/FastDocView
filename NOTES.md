@@ -8921,7 +8921,7 @@ DocumentContentOperationsManager.cxx `CopyImplImpl` (the branch where the copy b
   copy names both fonts always, and what a run says of one set is followed by the other's, the run's own or what the paragraph gives it (`AppendRun`; Word's own copy writes `mso-bidi-font-weight:normal` beside a w:b alone). Before, a
   Latin run with w:b was pasted with w:bCs too, and a style with one font for both lost the right-to-left one: 120 of 224 pasted paragraphs of the check below other than in the file, now none.
 - A right-to-left font that is not on the machine: Word gives Hebrew text Arial for both sets, and Times New Roman where the font has no Hebrew letters, in its OWN copy too (the same probe, the same machine). The check's fonts are
-  therefore ones every Windows has (Arial, Tahoma, Verdana, Courier New); with David, which the runner does not have, 8 lines came out Arial.
+  therefore ones every Windows has (Arial, Tahoma, Verdana, Courier New); with David, which the runner does not have, 8 lines came out Arial. Not found out: why the same check had none at f4f1dd4e.
 - Our own paste keeps one bold, italic and size for a run and no font of it (fastDocViewPasteHtml.ts): a copy pasted back here loses the second set. Open.
 - Work: each paragraph's and run's own properties are read once by a plain scan. By regular expressions it was more patterns than .NET keeps parsed (15), each parsed again under one lock: 80,000 paragraphs 2.7 s, now 0.5.
 - A paragraph says what is not its style's (`AppendPlacing`; Word writes the same, scripts/word-copied-indents-probe.ps1, run): margins by the PAGE's sides, also right to left (there both sides, the rule's being its style's), `text-indent`, `line-height` (a
