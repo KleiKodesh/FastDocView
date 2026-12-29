@@ -6,7 +6,7 @@ import { numberAfter } from './pagedNumbers'
 import { blockStart, compareStarts, isSamePage, sameStart, textBeforeStart, type FlowItem, type NoteCarry, type PageStart } from './pagedFlow'
 import { PagedHeaderFooters } from './pagedHeaders'
 import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
-import { MeasuredKind, type MeasuredNoteReference, type MeasuredPass, type NoteLine, type PagedMeasurer } from './pagedMeasurer'
+import { MeasuredKind, TABLE_EDGE, type MeasuredNoteReference, type MeasuredPass, type NoteLine, type PagedMeasurer } from './pagedMeasurer'
 import { shortenFlow, type BlockHeight } from './pagedKeptHeights'
 import { PagedPageList, type PagedPageNote } from './pagedPageList'
 
@@ -91,6 +91,18 @@ interface OldPages { oldLast: number; newLast: number; aim: number }
 
 /** What a measuring pass found: its pages, and where the next one starts (null: the document's end). */
 interface MeasuredPages { pages: PagedMeasuredPage[]; next: PageStart | null; end: number }
+
+/**
+ * Whether `next` can be the page after `at`: it begins further on, or at the same place with less left of the footnotes that went on to `at`. Or lower in the block at an earlier letter: a picture as high as
+ * most of a column, whose page is drawn from above its first letter (as before; the lines above are there twice). Such a layout comes to its end, for a block has only its height.
+ */
+function movesOn(at: PageStart, next: PageStart): boolean {
+  const further = compareStarts(next, at)
+  if (further < 0 && next.block === at.block && at.y0 > 0 && next.y0 > at.y0) return true
+  if (further !== 0 || !at.carry?.length) return further > 0
+  const [first] = at.carry, now = next.carry?.[0]
+  return !now || next.carry!.length < at.carry.length || (now.block === first!.block && now.ordinal === first!.ordinal && now.shown > first!.shown)
+}
 
 /** A place numbered as after an edit, by the numbers before it (in blocks the edit added: its last old one). */
 const beforeEdit = (start: PageStart, oldLast: number, newLast: number): PageStart =>
@@ -334,8 +346,8 @@ export class PagedLayout {
     const start = run.next
     const epoch = this.editEpoch
     const inputs = this.inputCount()
-    // decided when the blocks come: a jump asked meanwhile, or a gap scrolled into view, keeps the pass
-    const pass = await this.measurePass(start, this.numberOfNext(run), undefined, () => this.isBackground() && this.inputCount() !== inputs)
+    // decided when the blocks come: a jump asked meanwhile, or a gap scrolled into view, keeps the pass; an edit does not (its blocks are other ones by now: a start in their old text is no place in them)
+    const pass = await this.measurePass(start, this.numberOfNext(run), undefined, () => epoch !== this.editEpoch || (this.isBackground() && this.inputCount() !== inputs))
     // input came while its blocks were read (SwLayAction::CheckIdleEnd -> IsInterrupt): nothing measured; the loop asks again
     if (pass === INTERRUPTED) return () => true
     if (!pass) return null
@@ -524,7 +536,10 @@ export class PagedLayout {
         const middle = (low + high) >> 1
         if (pages.compareStartAt(middle, probe) <= 0) { page = middle; low = middle + 1 } else high = middle - 1
       }
-      const pageIndex = Math.max(0, page - 1)
+      // (the edited block begins its page, and the page before it begins inside a block: that may be a table's last row, there only because this block did not fit under it. Another block may:
+      // measured from the page the row left; pagedFlow.ts movedRow)
+      const isMoved = page > 1 && pages.compareStartAt(page, probe) === 0 && pages.offsetAt(page - 1) > 0
+      const pageIndex = Math.max(0, page - (isMoved ? 2 : 1))
       return { run, pageIndex, start: pages.startAt(pageIndex) }
     }
     return null
@@ -807,13 +822,13 @@ export class PagedLayout {
   private async measurePass(start: PageStart, number?: number, old?: OldPages): Promise<MeasuredPages | null>
   private async measurePass(start: PageStart, number: number, old: undefined, isInterrupted: () => boolean): Promise<MeasuredPages | null | typeof INTERRUPTED>
   private async measurePass(start: PageStart, number = 1, old?: OldPages, isInterrupted?: () => boolean): Promise<MeasuredPages | null | typeof INTERRUPTED> {
-    const pass = await this.measureFrom(start, number, old, isInterrupted)
+    const pass = await this.measureOn(start, number, old, isInterrupted)
     if (!pass || pass === INTERRUPTED) return pass
     // (how many the time below says, not what passes of many pages took)
     const most = this.fitsPassToBudget ? PAGES_PER_PASS : this.pagesPerPass, aim = Math.min(most, old?.aim ?? most), isOneByOne = (at: PageStart) => this.isOneByOne(at)
     // such pages are laid out one by one: as many as a pass may take (the layout of one more like the last)
     for (let took = this.layingTook; pass.next && pass.pages.length < aim && took + this.layingTook <= PASS_BUDGET_MS && isOneByOne(start) && isOneByOne(pass.next); took += this.layingTook) {
-      const more: MeasuredPages | null | typeof INTERRUPTED = await this.measureFrom(pass.next, this.numberAfterPages(pass.pages, pass.next), old, isInterrupted)
+      const more: MeasuredPages | null | typeof INTERRUPTED = await this.measureOn(pass.next, this.numberAfterPages(pass.pages, pass.next), old, isInterrupted)
       if (!more || more === INTERRUPTED) break
       pass.pages.push(...more.pages)
       pass.next = more.next
@@ -822,9 +837,44 @@ export class PagedLayout {
     return pass
   }
 
-  /** A page laid out by itself: beside one of another height (odd and even pages' headers), or one that repeats a table's header rows, whose table stays in the box from page to page (PagedTableRows). */
+  /**
+   * A page laid out by itself: beside one of another height (odd and even pages' headers), or one that begins in a table with its header rows made again or with a row handed on (each ends the flow of the pass
+   * before it), and those after it in that table: it stays in the box from page to page, with the rows near the page (PagedTableRows).
+   */
   private isOneByOne(start: PageStart): boolean {
-    return start.repeatsHeader === true || this.headers.hasOwnHeightsByKind(this.sections[sectionIndexAt(this.sections, start.block)]!)
+    return start.repeatsHeader === true || start.handsOnRow !== undefined || this.measurer.isStandingAt(start) || this.headers.hasOwnHeightsByKind(this.sections[sectionIndexAt(this.sections, start.block)]!)
+  }
+
+  /** Checks: the places where a page took nothing and the layout ended it itself (measureOn). None in a document that is laid out right; each is told on the console, which every check reads (playwright/endless.mjs). */
+  readonly endlessAt: string[] = []
+
+  /**
+   * measureFrom, each page's next one beginning after it (movesOn). One that does not is no page to go on from: the same page would come without end. As LibreOffice, whose loop control takes the frames
+   * of a page that is formatted again and again as they stand and goes on after them (layouter.cxx SwLooping::Control, Drastic: ValidateThisAndAllLowers; for a table's rows tabfrm.cxx Split,
+   * lcl_RecalcRow): the page keeps what it holds and the next one begins below it. One with a table's header rows is laid out again without them first (Split, bOmitHeadline).
+   */
+  private async measureOn(start: PageStart, number: number, old?: OldPages, isInterrupted?: () => boolean): Promise<MeasuredPages | null | typeof INTERRUPTED> {
+    const pass = await this.measureFrom(start, number, old, isInterrupted)
+    if (!pass || pass === INTERRUPTED) return pass
+    const stuck = pass.pages.findIndex((page, i) => { const next = pass.pages[i + 1]?.start ?? pass.next; return next !== null && !movesOn(page.start, next) })
+    if (stuck < 0) return pass
+    // (the pages before it stand; it is laid out again as a pass's first)
+    if (stuck > 0) { pass.next = pass.pages[stuck]!.start; pass.pages.length = stuck; return pass }
+    const page = pass.pages[0]!, onward = pass.pages[1]?.start ?? pass.next!, [block] = await this.cache.get(page.start.block, 1)
+    if (!block) return pass
+    // a row that fits but for half of its table's border was put on the next page, which began with it again: a page may be drawn that much lower than its text (lastLineGap)
+    const items = await this.cache.get(page.start.block, Math.min(this.blockCount, page.start.block + 3) - page.start.block), isEnd = page.start.block + items.length >= this.blockCount && this.source.isIndexComplete()
+    const lower = this.layOut(page.geometry, page.start, items, isEnd, page.bodyHeight + TABLE_EDGE, undefined, MeasuredKind.LastLineGap, 1), following = lower.starts[1] ?? null
+    if (following ? movesOn(page.start, following) : lower.isComplete && isEnd) return { ...pass, pages: [{ ...page, lastLineGap: TABLE_EDGE }], next: following && onward.carry ? { ...following, carry: onward.carry } : following }
+    const below = this.measurer.startBelow({ index: block.index, html: block.html }, this.sections, page.geometry, page.start, page.bodyHeight)
+    if (page.start.repeatsHeader) return this.measureOn(below.start, number, old, isInterrupted)
+    const place = `${page.start.block}:${page.start.offset} -> ${onward.block}:${onward.offset}`
+    this.endlessAt.push(place)
+    console.error(`[paged] endless ${place}`)
+    const after = below.next ?? (block.index + 1 < this.blockCount ? blockStart(block.index + 1) : null)
+    pass.pages.length = 1
+    pass.next = after && onward.carry ? { ...after, carry: onward.carry } : after
+    return pass
   }
 
   /** What the last pass's layout took (ms). */
@@ -918,7 +968,9 @@ export class PagedLayout {
       const laying = performance.now()
       const laidOutBefore = this.keptCounts.blocks
       const bounded = isFirstTry ? this.noteBoundedPass(geometry, start, number, blocks.filter(block => block.index >= start.block), end, previousHtml) : null
+      if (bounded?.pass.withoutHeaderRows) return this.measureFrom(bounded.pass.withoutHeaderRows, number, old, isInterrupted)
       const pass = bounded?.pass ?? this.layOut(geometry, start, items, isEnd, geometry.bodyHeight, previousHtml, MeasuredKind.Pass, isOneByOne ? 1 : undefined)
+      if (pass.withoutHeaderRows) return this.measureFrom(pass.withoutHeaderRows, number, old, isInterrupted)
       // (a flow with kept boxes tells nothing of what a whole one takes, nor one that ended at a table's repeated header rows, with the whole table in it)
       if (!this.wasShortened && !isOneByOne && !pass.starts.at(-1)!.repeatsHeader) this.passTook(performance.now() - laying, pass.starts.length)
       this.layingTook = performance.now() - laying
