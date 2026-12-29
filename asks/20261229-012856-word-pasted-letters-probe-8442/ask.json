@@ -1,0 +1,8 @@
+{
+ "script": "scripts/word-pasted-letters-probe.ps1",
+ "args": [],
+ "limit": 8.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
