@@ -1,5 +1,5 @@
 # OUR copy of a table, and of paragraphs, pasted in Word: the clipboard HTML --cell-selection wrote (as Chromium puts it on the Windows clipboard), against the same as Word reads it in the file.
-#   scripts/ask-word.sh scripts/word-paste-ours-check.ps1 --file TestOutput/package-save/cell-selection-copied.docx --file TestOutput/package-save/cell-selection-copied-left.html --file TestOutput/package-save/cell-selection-copied-hebrew.html --file TestOutput/package-save/cell-selection-copied-lines-left.docx --file TestOutput/package-save/cell-selection-copied-lines-left.html --file TestOutput/package-save/cell-selection-copied-lines-hebrew.docx --file TestOutput/package-save/cell-selection-copied-lines-hebrew.html
+#   scripts/ask-word.sh scripts/word-paste-ours-check.ps1 --limit 6 $(printf -- "--file %s " TestOutput/package-save/cell-selection-copied*.docx TestOutput/package-save/cell-selection-copied*.html)
 # Through the API (Selection.Paste): not a real key press. Exit 1: something of the table is other than in the file, beyond what $known names.
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') { powershell -NoProfile -STA -ExecutionPolicy Bypass -File $PSCommandPath; exit $LASTEXITCODE }
@@ -36,10 +36,10 @@ function Facts($table) {
 }
 function Lines($range) {
   $n = 0
-  foreach ($p in $range.Paragraphs) { $n++; $f = $p.Format; $l = $p.Range.Font
+  foreach ($p in $range.Paragraphs) { $n++; $f = $p.Format; $letters = $p.Range; [void]$letters.MoveEnd(1, -1); $l = $letters.Font      # (without its mark, which a copy does not have)
     $style = $p.Style.NameLocal
     [pscustomobject]@{ Style = $style; Placing = "order $($f.ReadingOrder) alignment $($f.Alignment) left $([math]::Round($f.LeftIndent)) right $([math]::Round($f.RightIndent, 1)) first $([math]::Round($f.FirstLineIndent)) line $($f.LineSpacingRule) $([math]::Round($f.LineSpacing, 1)) before $($f.SpaceBefore) after $($f.SpaceAfter) label '$($p.Range.ListFormat.ListString)'"
-      Letters = "$($l.Name) / $($l.NameBi) $($l.Size) / $($l.SizeBi) bold $($l.Bold) / $($l.BoldBi) italic $($l.Italic) / $($l.ItalicBi) colour $($l.Color)" } }
+      Letters = "$($l.NameAscii) / $($l.NameBi), shown $($l.Name), $($l.Size) / $($l.SizeBi) bold $($l.Bold) / $($l.BoldBi) italic $($l.Italic) / $($l.ItalicBi) colour $($l.Color)" } }
 }
 $known = @('^table style$')      # the style's look comes with the cells (NOTES.md: what its name would take)
 $word = New-Object -ComObject Word.Application; $word.DisplayAlerts = 0; $wrong = 0
@@ -59,13 +59,13 @@ try {
     $new.Close(0)
   }
   $file.Close(0)
-  foreach ($way in 'Ctrl+V', 'Keep Source Formatting') { foreach ($name in 'left', 'hebrew') {
-    $file = $word.Documents.Open((Find "cell-selection-copied-lines-$name.docx"), $false, $true); $wanted = @(Lines $file.Content)
+  foreach ($way in 'Ctrl+V', 'Keep Source Formatting') { foreach ($name in 'lines-left', 'lines-hebrew', 'letters') {
+    $file = $word.Documents.Open((Find "cell-selection-copied-$name.docx"), $false, $true); $wanted = @(Lines $file.Content)
     $new = $word.Documents.Add(); $new.Activate()
     # with Ctrl+V a style the document has is that document's, as with Word's own copy (scripts/word-copied-headings-probe.ps1): made as the file's
     if ($way -eq 'Ctrl+V') { foreach ($id in -1, -2) { $new.Styles.Item($id).ParagraphFormat = $file.Styles.Item($id).ParagraphFormat; $new.Styles.Item($id).Font = $file.Styles.Item($id).Font } }
-    Set-Html ([IO.File]::ReadAllText((Find "cell-selection-copied-lines-$name.html"))); if ($way -eq 'Ctrl+V') { $word.Selection.Paste() } else { $word.Selection.PasteAndFormat(16) }
-    $got = @(Lines $new.Content); "lines, ${name}, ${way}: $($wanted.Count) paragraphs in the file, $($got.Count) pasted"
+    Set-Html ([IO.File]::ReadAllText((Find "cell-selection-copied-$name.html"))); if ($way -eq 'Ctrl+V') { $word.Selection.Paste() } else { $word.Selection.PasteAndFormat(16) }
+    $got = @(Lines $new.Content); "${name}, ${way}: $($wanted.Count) paragraphs in the file, $($got.Count) pasted"
     for ($i = 0; $i -lt $wanted.Count; $i++) {
       if ($way -eq 'Ctrl+V' -and $got[$i].Style -ne $wanted[$i].Style) { $wrong++; "  OTHER style $($i + 1) : in the file $($wanted[$i].Style); pasted $($got[$i].Style)" }
       # (Word reads a list item's space after with Ctrl+V alone: NOTES.md)

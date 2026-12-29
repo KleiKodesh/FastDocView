@@ -331,7 +331,7 @@ public static class DocxCellSelectionTest
     /// </summary>
     private static void RunCopiedParagraphsForWord()
     {
-        const string look = "<w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"David\"/><w:b/><w:color w:val=\"C00000\"/><w:sz w:val=\"28\"/><w:szCs w:val=\"34\"/></w:rPr>";
+        const string look = "<w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Tahoma\"/><w:b/><w:color w:val=\"C00000\"/><w:sz w:val=\"28\"/><w:szCs w:val=\"34\"/></w:rPr>";
         string styles = "<w:docDefaults><w:rPrDefault/><w:pPrDefault/></w:docDefaults>" + Styles + "<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:spacing w:before=\"240\" w:line=\"300\" w:lineRule=\"auto\"/><w:ind w:left=\"200\"/><w:jc w:val=\"center\"/><w:outlineLvl w:val=\"0\"/></w:pPr>" + look + "</w:style>"
             + "<w:style w:type=\"paragraph\" w:styleId=\"Item\"><w:name w:val=\"Item\"/><w:basedOn w:val=\"Normal\"/>" + look + "</w:style>"
             + "<w:style w:type=\"paragraph\" w:styleId=\"Chapter\"><w:name w:val=\"\u05E4\u05E8\u05E7 &quot;1&quot; &lt;a\"/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr></w:style>";
@@ -378,7 +378,7 @@ public static class DocxCellSelectionTest
             }
             string all;
             File.WriteAllText(Path.Combine(Path.GetDirectoryName(path)!, name + ".html"), all = document.SelectionHtml(0, 0, cases.Length - 1, text.Length));
-            const string letters = "font-family:\"Arial\";mso-bidi-font-family:\"David\";font-size:14pt;mso-bidi-font-size:17pt;font-weight:bold;mso-bidi-font-weight:normal;font-style:normal;text-decoration:none;color:#C00000;";
+            const string letters = "font-family:\"Arial\";mso-bidi-font-family:\"Tahoma\";font-size:14pt;mso-bidi-font-size:17pt;font-weight:bold;mso-bidi-font-weight:normal;font-style:normal;text-decoration:none;color:#C00000;";
             TestReport.Check(all.Contains("p.MsoNormal, li.MsoNormal {margin-top:0pt;margin-bottom:0pt;margin-left:0pt;margin-right:0pt;line-height:100%;") && all.Split(["p.MsoNormal"], StringSplitOptions.None).Length == 2
                              && all.Contains("p.fdv-style-4, li.fdv-style-4 {mso-style-name:\"\u05E4\u05E8\u05E7 \\00221\\0022 \\003Ca\";") && all.Contains("h1 {margin-top:12pt;margin-bottom:0pt;margin-left:10pt;margin-right:0pt;line-height:125%;" + letters + "text-align:center;mso-outline-level:1;}")
                              && all.Contains("li.fdv-style-3 {mso-style-name:\"Item\";margin-top:0pt;margin-bottom:0pt;margin-left:0pt;margin-right:0pt;line-height:100%;" + letters + "}"), $"each style once in the copy's sheet, all of its look ({name}): {all}");
@@ -387,9 +387,62 @@ public static class DocxCellSelectionTest
         using DocxWindowedDocument runs = DocxWindowedDocument.Open(runsPath, InMemory);
         runs.ScanAhead(int.MaxValue);
         string heading = runs.SelectionHtml(1, 0, 1, 3);
-        TestReport.Check(heading.Contains("--><h1 dir=\"ltr\"><span style=\"font-weight:normal;\">ab</span><span dir=\"rtl\" style=\"font-size:20pt;\">\u05D0</span></h1><!--"), $"a heading's letters: {heading}");
+        TestReport.Check(heading.Contains("--><h1 dir=\"ltr\"><span style=\"font-weight:normal;\">ab</span><span dir=\"rtl\" style=\"mso-ansi-font-weight:bold;font-size:20pt;mso-ansi-font-size:10pt;\">\u05D0</span></h1><!--"), $"a heading's letters: {heading}");
         string both = runs.SelectionHtml(0, 0, 0, 3);
-        TestReport.Check(both.Contains("<span style=\"font-weight:normal;\">ab</span>") && both.Contains("<span dir=\"rtl\" style=\"font-size:20pt;\">\u05D0</span>"), $"letters say what they take off, and right-to-left ones what they show (szCs, bCs): {both}");
+        TestReport.Check(both.Contains("<span style=\"font-weight:normal;\">ab</span>") && both.Contains("<span dir=\"rtl\" style=\"mso-ansi-font-weight:bold;font-size:20pt;mso-ansi-font-size:10pt;\">\u05D0</span>"), $"letters say what they take off, and right-to-left ones what they show (szCs, bCs): {both}");
+        RunCopiedLettersForWord();
+    }
+
+    /// <summary>
+    /// Word keeps two sets of letters, Latin and right-to-left, for the font, the size, bold and italic (user, 2026-12-29: "Word has the font and font-bi quirk"): a file that says one of them, both the same or both other, on a style and
+    /// on a run, Hebrew and Latin. The copy says the set Word would take otherwise (scripts/word-pasted-letters-probe.ps1, run); the document and its copy are left for scripts/word-paste-ours-check.ps1. The fonts are ones every
+    /// Windows has, with Hebrew letters: for Hebrew text in a font that is not there Word puts another, in its own copy too.
+    /// </summary>
+    private static void RunCopiedLettersForWord()
+    {
+        const string bold = "font-weight:", italic = "font-style:", size = "font-size:";
+        // the w:rPr; what a run of it says in Normal, Latin and Hebrew
+        (string Properties, string Latin, string Hebrew)[] cases =
+        [
+            ("<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/>", "font-family:'Arial';mso-bidi-font-family:'Times New Roman';", "mso-ascii-font-family:'Arial';mso-hansi-font-family:'Arial';"),
+            ("<w:rFonts w:cs=\"Tahoma\"/>", "mso-bidi-font-family:'Tahoma';", "font-family:'Tahoma';mso-ascii-font-family:'Times New Roman';mso-hansi-font-family:'Times New Roman';mso-bidi-font-family:'Tahoma';"),
+            ("<w:rFonts w:ascii=\"Tahoma\" w:hAnsi=\"Tahoma\" w:cs=\"Tahoma\"/>", "font-family:'Tahoma';mso-bidi-font-family:'Tahoma';", "font-family:'Tahoma';mso-bidi-font-family:'Tahoma';"),
+            ("<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Tahoma\"/>", "font-family:'Arial';mso-bidi-font-family:'Tahoma';", "font-family:'Tahoma';mso-ascii-font-family:'Arial';mso-hansi-font-family:'Arial';mso-bidi-font-family:'Tahoma';"),
+            ("<w:b/>", bold + "bold;mso-bidi-" + bold + "normal;", "mso-ansi-" + bold + "bold;"),
+            ("<w:bCs/>", "mso-bidi-" + bold + "bold;", bold + "bold;mso-ansi-" + bold + "normal;"),
+            ("<w:b/><w:bCs/>", bold + "bold;", bold + "bold;"),
+            ("<w:i/>", italic + "italic;mso-bidi-" + italic + "normal;", "mso-ansi-" + italic + "italic;"),
+            ("<w:iCs/>", "mso-bidi-" + italic + "italic;", italic + "italic;mso-ansi-" + italic + "normal;"),
+            ("<w:i/><w:iCs/>", italic + "italic;", italic + "italic;"),
+            ("<w:sz w:val=\"28\"/>", size + "14pt;mso-bidi-" + size + "10pt;", "mso-ansi-" + size + "14pt;"),
+            ("<w:szCs w:val=\"34\"/>", "mso-bidi-" + size + "17pt;", size + "17pt;mso-ansi-" + size + "10pt;"),
+            ("<w:sz w:val=\"28\"/><w:szCs w:val=\"28\"/>", size + "14pt;", size + "14pt;"),
+            ("<w:sz w:val=\"28\"/><w:szCs w:val=\"34\"/>", size + "14pt;mso-bidi-" + size + "17pt;", size + "17pt;mso-ansi-" + size + "14pt;"),
+        ];
+        // a style of its own for each, and one that has every other look, whose runs take a set off or change it
+        const string all = "<w:rFonts w:ascii=\"Verdana\" w:hAnsi=\"Verdana\" w:cs=\"Courier New\"/><w:b/><w:iCs/><w:sz w:val=\"40\"/><w:szCs w:val=\"44\"/>";
+        static string Style(string id, string name, string properties) => $"<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"{id}\"><w:name w:val=\"{name}\"/><w:basedOn w:val=\"Normal\"/><w:rPr>{properties}</w:rPr></w:style>";
+        string styles = "<w:docDefaults><w:rPrDefault/><w:pPrDefault/></w:docDefaults>" + Styles + Style("All", "All of it", all) + string.Concat(cases.Select((one, i) => Style("L" + i, "Letters " + i, one.Properties)));
+        // (w:rtl stands after the size, w:b and the like before it: CT_RPr's order)
+        static string Paragraph(string style, string properties, bool isHebrew) => $"<w:p><w:pPr>{(style.Length > 0 ? $"<w:pStyle w:val=\"{style}\"/>" : "")}{(isHebrew ? "<w:bidi/>" : "")}</w:pPr><w:r><w:rPr>{properties}{(isHebrew ? "<w:rtl/>" : "")}</w:rPr><w:t>{(isHebrew ? "\u05D0\u05D1" : "ab")}</w:t></w:r></w:p>";
+        var paragraphs = new List<(string Xml, string? Says)>();
+        for (int i = 0; i < cases.Length; i++)
+            foreach (bool isHebrew in new[] { false, true })
+            {
+                paragraphs.Add((Paragraph("", cases[i].Properties, isHebrew), $"<span style=\"{(isHebrew ? cases[i].Hebrew : cases[i].Latin).Replace("'", "&#39;")}\">"));
+                paragraphs.Add((Paragraph("L" + i, "", isHebrew), null));
+                paragraphs.Add((Paragraph("All", cases[i].Properties, isHebrew), null));
+                paragraphs.Add((Paragraph("All", cases[i].Properties.Replace("<w:b/>", "<w:b w:val=\"0\"/>").Replace("<w:iCs/>", "<w:iCs w:val=\"0\"/>"), isHebrew), null));
+            }
+        string path = DocxFormatEditTest.WritePackage("cell-selection-copied-letters.docx", styles, string.Concat(paragraphs.Select(one => one.Xml)));
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(path, InMemory);
+        document.ScanAhead(int.MaxValue);
+        for (int i = 0; i < paragraphs.Count; i++)
+            if (paragraphs[i].Says is { } says)
+                TestReport.Check(document.SelectionHtml(i, 0, i, 2) is var html && html.Contains(says), $"a run's two sets of letters in the copy ({paragraphs[i].Xml}): {says} in {html.Substring(html.IndexOf("--><p", StringComparison.Ordinal))}");
+        string copied = document.SelectionHtml(0, 0, paragraphs.Count - 1, 2);
+        File.WriteAllText(Path.ChangeExtension(path, ".html"), copied);
+        TestReport.Check(Regex.Matches(copied, @"\{[^}]*font-family:(""[^""]*"");(?:mso-ascii-font-family:[^;]*;mso-hansi-font-family:[^;]*;)?mso-bidi-font-family:").Count == cases.Length + 2, "every style's rule names the font of both kinds of letters");
     }
 
     private static DocxWindowedDocument Open(string body, string? mode = null, string name = "cell-selection.docx")
