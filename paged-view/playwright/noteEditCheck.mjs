@@ -2,6 +2,7 @@
 // page took the same blocks again without end (PagedLayout.layOutPass, isFirstTry), and the page never answered again.
 //   node playwright/noteEditCheck.mjs
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { createServer } from 'vite'

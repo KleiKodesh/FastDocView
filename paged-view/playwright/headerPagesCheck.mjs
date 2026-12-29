@@ -2,6 +2,7 @@
 // (test-data/paged-headers/libreoffice-pages.txt: the first and last line of each page; make-header-height-fixtures.py asks soffice). Block n is line n.
 //   node playwright/headerPagesCheck.mjs
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'

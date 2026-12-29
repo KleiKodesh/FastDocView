@@ -3,6 +3,7 @@
 // selected over the break has no line end more, the caret goes the same way, and removePageDrawing takes it off again.
 //   node playwright/breakLineCheck.mjs        PAGED_VIEW_BROWSER: another browser's path
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { createServer } from 'vite'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

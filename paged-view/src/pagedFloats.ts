@@ -188,7 +188,7 @@ function moveOn({ block, offset }: LineBreak, passed: number): void {
 }
 
 /**
- * Whether a letter's line does not fit above `foot`, though it stands there: a browser that cuts rows anywhere (pagedFlow.ts cutsRowsAnywhere) now and then leaves such a line at the
+ * Whether a letter's line does not fit above `foot`, though it stands there: a browser that tells rows at a wrong place (pagedFlow.ts misplacesRows), in rows tied by a cell over several of them, now and then leaves such a line at the
  * foot of its cell, its paragraph in two pieces (Chromium 131). By the line's box, not the letter's: those of an exact line may reach over its end. Lengths of the page, no zoom.
  */
 export function hangsOverFoot(top: number, bottom: number, parent: Element | null, foot: number): boolean {
@@ -200,7 +200,7 @@ export function hangsOverFoot(top: number, bottom: number, parent: Element | nul
 /** Sends such lines of the drawn page's last table on, as the measurer has them (pagedMeasurer splitStart begins the next page with them). */
 export function sendHangingLinesOn(container: HTMLElement, block: HTMLElement, height: number, columns: FlowColumns): void {
   const { top } = container.getBoundingClientRect(), inPage = (y: number) => (y - top) / columns.perPixel
-  const cells = [...block.querySelectorAll<HTMLElement>('td, th')].filter(cell => !cell.querySelector('table') && !cell.closest('.paged-repeated-header')
+  const cells = [...block.querySelectorAll<HTMLElement>('td, th')].filter(cell => (cell.closest('tbody')?.rows.length ?? 1) > 1 && !cell.querySelector('table') && !cell.closest('.paged-repeated-header')
     && [...cell.getClientRects()].some(rect => columns.of(rect) === 0 && inPage(rect.bottom) >= height - 1))
   const found: LineBreak[] = []
   for (const { node, start } of textOf(block)) {

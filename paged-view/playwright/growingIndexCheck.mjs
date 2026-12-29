@@ -5,6 +5,7 @@
 //   pages are those of the document opened with its index whole. Before, they kept what came first.
 //   node playwright/growingIndexCheck.mjs
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { createServer } from 'vite'

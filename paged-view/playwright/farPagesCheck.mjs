@@ -3,6 +3,7 @@
 // LibreOffice does: SwLayAction::InternalAction skips every page outside the visible area (layact.cxx IsShortCut), SwLayIdle lays out the rest.
 //   node playwright/farPagesCheck.mjs            exit code 1 on a problem; the document is made here (no file, no DevServer)
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'

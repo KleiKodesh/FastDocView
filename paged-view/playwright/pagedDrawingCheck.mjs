@@ -4,6 +4,7 @@
 // must be the flow of the file's own drawing with that letter in it.
 //   node playwright/pagedDrawingCheck.mjs [name filter]        (PAGED_CHROMIUM: another browser)
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { createServer } from 'vite'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'

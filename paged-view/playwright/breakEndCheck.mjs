@@ -5,6 +5,7 @@
 // A page's lines are read twice: as the view draws them one after the other from the top, and each page gone to on its own
 // (laid out from its own start, no pass before it).
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'

@@ -10,6 +10,7 @@
 //   edge   : the lines at the end of the first page and at the start of the second, down the middle of a cell
 //   node playwright/tablePartsProbe.mjs [--rounds <n>] [--seed <n>]       pictures of the first differences: probe-out/
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 import { mkdirSync, writeFileSync } from 'node:fs'
