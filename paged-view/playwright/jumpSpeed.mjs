@@ -1,4 +1,4 @@
-// How long a jump takes past a table of 2,000 rows (plain, with a header row, a picture in every row, or a page break in every 100th), past 6,000 paragraphs, the layout of a whole document of 500 pages and more ("whole"), and the longest frame, in this tree and in another one, turn about in one browser.
+// How long a jump takes past a table of 2,000 rows (plain, with a header row, rows that keep with the next, a picture in every row, or a page break in every 100th), past 6,000 paragraphs, the layout of a whole document of 500 pages and more ("whole"), and the longest frame, in this tree and in another one, turn about in one browser.
 //   node playwright/jumpSpeed.mjs --base <the other tree's paged-view folder> [--rounds <n>] [--only <regular expression>]        numbers only, nothing judged
 import { chromium } from 'playwright'
 import './endless.mjs'
@@ -17,7 +17,7 @@ await page.goto(vite.resolvedUrls.local[0])
 const headers = lines => ({ hasEvenAndOddHeaders: true, headers: { headerDefault: 1, headerFirst: 0, headerEven: lines, footerDefault: 0, footerFirst: 0, footerEven: 0 } })
 const kinds = { 'no headers': {}, 'odd and even headers of one height': headers(1), 'odd and even headers of two heights': headers(9) }
 const median = list => list.sort((a, b) => a - b)[list.length >> 1]
-for (const content of ['table', 'table with a header row', 'table of pictures', 'table with page breaks', 'paragraphs', 'whole']) for (const [name, setup] of Object.entries(kinds)) {
+for (const content of ['table', 'table with a header row', 'table of rows that keep', 'table of pictures', 'table with page breaks', 'paragraphs', 'whole']) for (const [name, setup] of Object.entries(kinds)) {
   if (!only.test(`${content}, ${name}`)) continue
   const seen = { base: [], now: [] }
   for (let round = 0; round <= rounds; round++) for (const [tree, folder] of round % 2 ? trees : [...trees].reverse()) {
@@ -26,7 +26,7 @@ for (const content of ['table', 'table with a header row', 'table of pictures', 
       const host = document.getElementById('pages'), wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
       host.replaceChildren()
       const picture = '<img width="60" height="30" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=">'
-      const beside = i => content === 'table of pictures' ? picture : content === 'table with page breaks' && i % 100 === 50 ? `<p data-page-break-before>row ${i}</p>` : `row ${i}`
+      const beside = i => content === 'table of pictures' ? picture : content === 'table with page breaks' && i % 100 === 50 ? `<p data-page-break-before>row ${i}</p>` : content === 'table of rows that keep' && i % 5 ? `<p data-keep-next>row ${i}</p>` : `row ${i}`
       const table = `<table style="width:100%;border-collapse:collapse">${content === 'table with a header row' ? '<tr data-header-row><td>head</td><td>of the table</td></tr>' : ''}${Array.from({ length: 2000 }, (_, i) => `<tr><td>${beside(i)}</td><td>some words in the second cell of it</td></tr>`).join('')}</table>`
       const blocks = content.startsWith('table') ? [...Array.from({ length: 20 }, (_, i) => `<p>line ${i}</p>`), table, ...Array.from({ length: 200 }, (_, i) => `<p>line ${i}</p>`)] : content === 'whole' ? Array.from({ length: 9000 }, (_, i) => `<p>${'some words of a paragraph '.repeat(1 + i * 7 % 13)}</p>`) : Array.from({ length: 6000 }, (_, i) => `<p>line ${i} of the paragraphs</p>`)
       let view = null

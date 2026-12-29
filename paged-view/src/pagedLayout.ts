@@ -837,9 +837,12 @@ export class PagedLayout {
     return pass
   }
 
-  /** A page laid out by itself: beside one of another height (odd and even pages' headers), or one that repeats a table's header rows, whose table stays in the box from page to page (PagedTableRows). */
+  /**
+   * A page laid out by itself: beside one of another height (odd and even pages' headers), or one that begins in a table with its header rows made again or with a row handed on (each ends the flow of the pass
+   * before it), and those after it in that table: it stays in the box from page to page, with the rows near the page (PagedTableRows).
+   */
   private isOneByOne(start: PageStart): boolean {
-    return start.repeatsHeader === true || this.headers.hasOwnHeightsByKind(this.sections[sectionIndexAt(this.sections, start.block)]!)
+    return start.repeatsHeader === true || start.handsOnRow !== undefined || this.measurer.isStandingAt(start) || this.headers.hasOwnHeightsByKind(this.sections[sectionIndexAt(this.sections, start.block)]!)
   }
 
   /** Checks: the places where a page took nothing and the layout ended it itself (measureOn). None in a document that is laid out right; each is told on the console, which every check reads (playwright/endless.mjs). */

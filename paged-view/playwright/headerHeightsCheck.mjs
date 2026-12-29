@@ -188,13 +188,13 @@ if (only.test('a table')) await Promise.all([1, 1.25].map(async scale => {
   failures += told.filter(line => line.startsWith('FAIL')).length
   console.log(told.map(line => `${line}, at ${scale}`).join('\n'))
 }))
-// what a page costs that begins in a table with header rows, over whole rows and over cut ones: the rows laid out for it are as many in a long table as in a short one, and none is laid out whole again
-if (only.test('rows laid out')) for (const [name, sizes, lines] of [['rows of a line', [200, 20_000], 1], ['rows the pages cut', [200, 2000], 8]]) {
+// what a page costs that begins in a table with header rows, over whole rows and over cut ones, or in one whose rows keep with the next (each page hands its last rows on): the rows laid out for it are as many in a long table as in a short one, and none is laid out whole again
+if (only.test('rows laid out')) for (const [name, sizes, lines] of [['header rows, rows of a line', [200, 20_000], 1], ['header rows, rows the pages cut', [200, 2000], 8], ['rows that keep, no header rows', [200, 2000], 1]]) {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } }), told = []
   await page.goto(base)
-  for (const size of sizes) told.push(await page.evaluate(async ([source, size, lines]) => {
+  for (const size of sizes) told.push(await page.evaluate(async ([source, size, lines, keeps]) => {
     const { DEFAULT_SECTION, PagedView } = await import(source), { createDemoViewport } = await import('/demoViewport.ts'), host = document.getElementById('pages')
-    const rows = Array.from({ length: size }, (_, i) => `<tr${i === 0 ? ' data-header-row' : ''}><td>row ${i}</td><td>${Array(i === 0 ? 1 : lines).fill('some words').join('<br>')}</td></tr>`).join('')
+    const rows = Array.from({ length: size }, (_, i) => `<tr${i === 0 && !keeps ? ' data-header-row' : ''}><td>${keeps && i % 5 ? '<p data-keep-next>' : '<p>'}row ${i}</p></td><td>${Array(i === 0 ? 1 : lines).fill('some words').join('<br>')}</td></tr>`).join('')
     const blocks = [...Array(20).fill('<p>a line</p>'), `<table style="width:100%;border-collapse:collapse">${rows}</table>`]
     let view = null
     const laidOut = [], whole = [0, 0]
@@ -207,7 +207,7 @@ if (only.test('rows laid out')) for (const [name, sizes, lines] of [['rows of a 
     measurer.measure = function (...given) {
       const pass = measure.apply(this, given), count = [...this.box.querySelectorAll('tr')].filter(isLaidOut).length
       if (count >= size) whole[0]++
-      else if (given[2].repeatsHeader && pass.starts.length > 1) laidOut.push(count)
+      else if ((given[2].repeatsHeader || (keeps && given[2].y0 > 0)) && pass.starts.length > 1) laidOut.push(count)
       return pass
     }
     await view.ready
@@ -215,10 +215,10 @@ if (only.test('rows laid out')) for (const [name, sizes, lines] of [['rows of a 
     while (!view.state().isComplete) await new Promise(resolve => setTimeout(resolve, 20))
     view.dispose()
     return { size, most: Math.max(...laidOut), passes: laidOut.length, whole }
-  }, [source, size, lines]))
+  }, [source, size, lines, name.includes('keep')]))
   const isRight = told[0].most === told[1].most && told.every(({ whole }) => whole[0] <= 1 && whole[1] <= 2) && told[1].passes > told[0].passes
   if (!isRight) failures++
-  console.log(`${isRight ? 'PASS' : 'FAIL'} rows laid out for a page of a table with header rows, ${name}: ${told.map(({ size, most, passes, whole }) => `${size} rows: at most ${most} in ${passes} passes, whole ${whole[0]} times and ${whole[1]} in the probe`).join('; ')}`)
+  console.log(`${isRight ? 'PASS' : 'FAIL'} rows laid out for a page of a table, ${name}: ${told.map(({ size, most, passes, whole }) => `${size} rows: at most ${most} in ${passes} passes, whole ${whole[0]} times and ${whole[1]} in the probe`).join('; ')}`)
   await page.close()
 }
 console.log(failures === 0 ? 'every check passed' : `${failures} failed`)
