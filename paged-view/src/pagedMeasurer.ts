@@ -913,6 +913,8 @@ export class PagedMeasurer {
       const object = letter && (this.columnAt(letter, boxLeft, pitch) === column || isLineInPieces(letter, next)) ? -1 : objects.findIndex(one => [...this.rectsOf(one)].some(rect => rect.height > 0 && this.columnAt(rect, boxLeft, pitch) === column))
       if (object >= 0 && !pictures(next).length) {
         const pieces = [...this.rectsOf(objects[object]!)].filter(rect => rect.height > 0), at = pieces.findIndex(rect => this.columnAt(rect, boxLeft, pitch) === column)
+        // its first one, from its top, with nothing of the block before it: the page begins with the block. (Named by a place, the page would leave that object out as shown before)
+        if (object === 0 && at === 0 && next === 0 && !(index === this.passStart?.block && this.passStart.offset > 0)) return blockStart(index)
         const top = pieces[at]!.top - boxTop - pieces.slice(0, at).reduce((sum, rect) => sum + rect.height, 0)
         const placeIn = (probe: HTMLElement) => { const one = objectsOf(probe)[object]; return one ? this.rectOf(one) : null }
         const y0 = this.probeTop(block, index, sections, nextGeometry, placeIn, top)
@@ -995,7 +997,7 @@ export class PagedMeasurer {
     // (a row that goes on without a letter has the header rows over it too)
     const underHeaders = (start: PageStart): PageStart => row && split.headersBefore(at) > 0 && start.y0 > 0 ? { ...start, repeatsHeader: true } : withTableCut(start)
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
-    const leavesOf = (part: HTMLElement) => [...part.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('col, .paged-repeated-header, .paged-column-passed, .paged-line-moves, .paged-line-under'))
+    const leavesOf = (part: HTMLElement) => [...part.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('col, .paged-repeated-header, .paged-column-passed, .paged-line-moves, .paged-line-under, .paged-line-indent'))
     const leaves = leavesOf(block)
     for (let leaf = 0; leaf < leaves.length; leaf++) {
       const rect = this.rectOf(leaves[leaf]!)
@@ -1183,7 +1185,8 @@ export class PagedMeasurer {
     const rest = clone.querySelector(':scope > .paged-cut-rest')
     if (rest) clone.replaceChildren(...(rest.firstElementChild?.childNodes ?? []))
     removeFloatDrawing(clone)                                 // as the next page draws the block: no line of it moved, no object lifted
-    clone.classList.remove('paged-new-page', 'paged-break-before')
+    // (the page that draws it from a later line has no break above it: its space above counts)
+    clone.classList.remove('paged-new-page', 'paged-break-before', 'paged-after-break')
     if (block.parentElement?.classList.contains('paged-columns')) clone.dir = block.parentElement.dir
     // (whole: with what this pass's own first page hides of it)
     if (from === undefined && clone.querySelector('.paged-goes-on')) for (const name of ['paged-goes-on', 'paged-cut-hidden']) for (const part of clone.querySelectorAll(`.${name}`)) part.classList.remove(name)

@@ -15,6 +15,8 @@ const argv = process.argv.slice(2)
 const option = (name, value) => { const i = argv.indexOf(name); return i >= 0 ? Number(argv[i + 1]) : value }
 // --only <regular expression>: only the checks it names
 const only = new RegExp(argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : '')
+/** Words on an object of their own paragraph in the hard documents 2000-2003: may not grow. */
+const OWN_WORDS = 1e9
 const rounds = option('--rounds', 10), firstSeed = option('--seed', 1)
 // --scale <n>: a screen that draws n device pixels to a pixel (Windows at 125 %)
 const scale = option('--scale', 0)
@@ -698,7 +700,7 @@ try {
         let word = 0
         // (with tabs: one after each seventh word)
         const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)}q${has('tabs') && word % 7 === 0 ? TAB : ' '}`).join('')
-        const object = (o = {}) => real(`<span class="word-picture" style="float:${o.side ?? of('left', 'right')};width:${of(90, 200, 330, 560)}px;height:${of(...[30, 90, 420, 700, 880, 925, 930, 931, 940, 1000, 1900])}px;margin:${of('0', '0 12px 9px', '40px 8px 6px 0')};background:red"></span>`)
+        const object = (o = {}) => real(`<span class="word-picture" style="float:${o.side ?? of('left', 'right')};width:${of(90, 200, 330, 560)}px;height:${of(...has('low') ? [30, 90, 200, 420] : [30, 90, 420, 700, 880, 925, 930, 931, 940, 1000, 1900])}px;margin:${of('0', '0 12px 9px', '40px 8px 6px 0')};background:red"></span>`)
         const some = () => {
           const style = `margin:${of(0, 0, 3, 12)}pt 0 ${of(0, 0, 8, 10.1)}pt;font:12pt/${of(1.15, 1.15, 1.5)} Arial;orphans:2;widows:2;text-align:${of('left', 'justify')}`
           const count = 1 + Math.floor(next() * next() * 110), k = next(), tag = next() < 0.08 ? 'h2' : 'p', p = (attributes, inner, more = '') => ({ html: `<${tag} ${attributes}${inner.includes(TAB) ? TAB_STOPS : ''} style="${style};${more}"${has('rtl') && next() < 0.5 ? ' dir="rtl"' : ''}>${inner}</${tag}>` })
@@ -712,6 +714,7 @@ try {
           if (k < 0.40) return p('data-page-break-before=""', of('', object()) + words(count))
           if (k < 0.43) return p('', words(3) + '<br>' + words(9) + '<br><br>' + words(count))
           if (k < 0.45) return p('', words(of(0, 3)) + '<span class="page-break"></span>' + of('', object()) + words(9))
+          if (k < 0.47 && has('low')) return p('', words(count), 'margin-left:50px;text-indent:-30px')
           if (k < 0.49) return p('', `<span class="list-marker" style="display:inline-block;width:24px;margin-left:-24px">1.</span>` + words(count), 'padding-left:24px')
           if (k < 0.55 && has('note')) return { ...p('', words(count) + '<sup class="note-reference" data-note-kind="footnote">1</sup>' + words(of(0, 9))), note: 1 + Math.floor(next() * 6) }
           if (k < 0.62 && has('table')) return { table: 1, html: `<table style="border-collapse:collapse;width:${of('100%', '120px', '300px')}">${Array.from({ length: 1 + Math.floor(next() * 14) }, () => `<tr><td style="border:1px solid;font:12pt/1.15 Arial">${words(1)}</td><td style="border:1px solid;font:12pt/1.15 Arial">${words(1)}</td></tr>`).join('')}</table>` }
@@ -731,10 +734,15 @@ try {
       }
       const OPT = {}
       window.starts = async view => { await settled(view); return view.layout.regions.flatMap(r => Array.from({ length: r.run.pages.length }, (_, i) => { const s = r.run.pages.startAt(i); return `${s.block}:${s.offset}:${s.y0.toFixed(1)}:${s.beginsAnew ? 'A' : ''}` })) }
-      /** Every word: on how many pages; and those that lie on an object of another paragraph. (Known, NOTES.md: the words of the object's own line, `own`, and in columns an object wider than its column.
-       *  A hanging indent reaches under an object.) */
+      /** Every word: on how many pages; and those, and the lists' numbers, that lie on an object of another paragraph. (Known, NOTES.md: the words of the object's own paragraph, `own`: counted, no more than
+       *  OWN_WORDS; and in columns an object wider than its column.) */
+      // (one wider than its column lies on its neighbour's text: there the words are not asked)
+      const isWiderThanColumn = one => {
+        const wrapper = one.closest('.paged-columns'), count = Number(wrapper?.style.columnCount) || 1
+        return wrapper !== null && one.getBoundingClientRect().width > (wrapper.getClientRects()[0].width - (parseFloat(wrapper.style.columnGap) || 0) * (count - 1)) / count + 1
+      }
       window.lettersOf = async doc => {
-        const { view } = doc, map = new Map(), covered = [], own = [], body = document.createElement('div')
+        const { view } = doc, map = new Map(), covered = [], own = [], numbers = [], body = document.createElement('div')
         await settled(view)
         body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
         doc.viewport.box.append(body)
@@ -745,15 +753,17 @@ try {
           const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
           await element.filled
           const box = element.querySelector('.paged-page-body'), area = box.getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
-          const objects = [...box.querySelectorAll('.word-picture, .word-shape')].filter(one => !one.closest('.paged-columns')).flatMap(one => [...one.getClientRects()].map(rect => ({ rect, block: one.closest('.paged-block') })))
+          const objects = [...box.querySelectorAll('.word-picture, .word-shape')].filter(one => !isWiderThanColumn(one)).flatMap(one => [...one.getClientRects()].map(rect => ({ rect, block: one.closest('.paged-block') })))
+          // (any part of the word across the object: a hanging first line, or a list's number, stands on it by its beginning)
+          const on = at => { const y = (at.top + at.bottom) / 2; return objects.filter(({ rect }) => rect.left < at.right - 1 && rect.right > at.left + 1 && rect.top < y - 1 && rect.bottom > y + 1) }
+          for (const marker of box.querySelectorAll('.list-marker')) { const at = marker.getBoundingClientRect(), block = marker.closest('.paged-block'); if (at.width > 0 && at.left >= area.left - 100 && at.right < area.right && at.top > area.top && at.bottom < area.bottom && on(at).some(one => one.block !== block)) numbers.push(`${block.dataset.block}:number@${pages}`) }
           for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+q/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
             if (![...range.getClientRects()].some(r => r.width > 0 && r.left < area.right && r.right > area.left && (r.top + r.bottom) / 2 > area.top && (r.top + r.bottom) / 2 < area.bottom)) continue
             const w = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
             map.set(w, [...map.get(w) ?? [], pages])
-            const at = range.getBoundingClientRect(), x = (at.left + at.right) / 2, y = (at.top + at.bottom) / 2
-            const block = node.parentElement.closest('.paged-block'), over = objects.filter(({ rect }) => rect.left < x - 1 && rect.right > x + 1 && rect.top < y - 1 && rect.bottom > y + 1)
-            if (over.some(one => one.block === block)) own.push(w); else if (over.length > 0 && !(parseFloat(getComputedStyle(block.firstElementChild).textIndent) < 0)) covered.push(w + '@' + pages)
+            const at = range.getBoundingClientRect(), block = node.parentElement.closest('.paged-block'), over = on(at)
+            if (over.some(one => one.block === block)) own.push(w); else if (over.length > 0) covered.push(w + '@' + pages)
           }
           element.remove()
         }
@@ -785,13 +795,14 @@ try {
         const lying = []
         for (const one of covered) { const [w, page] = one.split('@'); if ((await paintedOn(w, [Number(page)])).length > 0) lying.push(one) }
         const wanted = doc.blocks.flatMap((b, i) => [...(b.html ?? '').replace(/<[^>]*>/g, ' ').matchAll(/w[0-9a-z]+q/g)].map(m => `${i}:${m[0]}`))
-        return { words: wanted.length, lost: wanted.filter(w => !map.get(w)?.length), twice: [...map].filter(([, p]) => p.length > 1).map(([w, p]) => w + '@' + p), covered: lying, own, pages }
+        return { words: wanted.length, lost: wanted.filter(w => !map.get(w)?.length), twice: [...map].filter(([, p]) => p.length > 1).map(([w, p]) => w + '@' + p), covered: [...lying, ...numbers], own, pages }
       }
       window.staticFault = async (blocks, sections) => {
         let doc
         try {
           doc = await openText(blocks, sections, OPT)
           const l = await lettersOf(doc), one = await starts(doc.view); doc.dispose()
+          window.ownWords = (window.ownWords ?? 0) + l.own.length
           if (l.lost.length || l.twice.length || l.covered.length) return { lost: l.lost.length, twice: l.twice.length, covered: l.covered.length, first: [...l.lost, ...l.twice, ...l.covered].slice(0, 3), starts: one.slice(0, 12) }
           for (const pagesPerPass of [1, 3, 12]) {
             const other = await openText(blocks, sections, { ...OPT, pagesPerPass }), s = await starts(other.view); other.dispose()
@@ -871,6 +882,38 @@ try {
         'tabs, a random document': make(2002, 'plain-tabs'),
         'tabs, the paragraph taken along': { blocks: [P(O('left', 560, 420, N)), P('w45q'), P(O('right', 330, 700), 0, 8), P('w4aq w4bq w4cq w4dq w4eq w4fq w4gq', 0, 0, 1.5), P(O('right', 200, 700, M, true), 12, 8),
           P('w4iq w4jq|w4oq w4pq w4qq|w4vq w4wq w4xq|w4yq w4zq w50q w51q w52q w53q w54q|w55q w56q w57q w58q w59q w5aq w5bq|w5cq w5dq w5eq w5fq w5gq w5hq w5iq|w5jq w5kq w5lq w5mq w5nq w5oq w5pq|w5qq w5rq w5sq w5tq w5uq w5vq w5wq|w5xq w5yq w5zq w60q w61q w62q w63q|w64q w65q w66q'.replaceAll('|', TAB), 0, 0, 1.15, 1, J)], sections: S() },
+        'words after two columns, 1': { blocks: [{ html: `<p style="margin:3pt 0 10.1pt;font:12pt/1.15 Arial;orphans:1;widows:1;text-align:left;text-indent:-30px;margin-left:50px">${W(385, 79)}</p>` },
+          { html: `<p style="margin:0pt 0 8pt;font:12pt/1.15 Arial;orphans:1;widows:1;padding-left:24px"><span class="list-marker" style="display:inline-block;width:24px;margin-left:-24px">1.</span></p>` },
+          { html: `<p style="margin:3pt 0 10.1pt;font:12pt/1.5 Arial;orphans:1;widows:1;text-align:left;">${W(558, 15)}</p>` },
+          { html: `<p style="margin:0pt 0 10.1pt;font:12pt/1.5 Arial;orphans:1;widows:1;">${O('left', 90, 200, '40px 8px 6px 0')}${O('left', 200, 420, '40px 8px 6px 0', true)}${W(573, 86)}</p>` },
+          { html: `<p style="margin:0pt 0 0pt;font:12pt/1.5 Arial;orphans:2;widows:2;text-align:justify;">${O('right', 90, 30, '40px 8px 6px 0', true)}${O('right', 560, 200, '0 12px 9px')}${W(816, 10)}</p>` },
+          { html: `<p style="margin:0pt 0 8pt;font:12pt/1.5 Arial;orphans:2;widows:2;text-align:left;border:1px solid;padding:3px">${W(826, 22)}</p>` },
+          { html: `<p style="margin:12pt 0 8pt;font:12pt/1.5 Arial;orphans:2;widows:2;text-align:left;border:1px solid;padding:3px">wnkq wnlq </p>` },
+          { html: `<p style="margin:12pt 0 10.1pt;font:12pt/1.15 Arial;orphans:2;widows:2;text-align:left;border:1px solid;padding:3px">${W(850, 89)}</p>` },
+          { html: `<p style="margin:12pt 0 8pt;font:12pt/1.15 Arial;orphans:2;widows:2;text-align:left;">${W(939, 26)}</p>` },
+          { html: `<p style="margin:0pt 0 0pt;font:12pt/1.5 Arial;orphans:2;widows:2;text-align:justify;">${W(965, 24)}</p>` },
+          { html: `<p style="margin:3pt 0 0pt;font:12pt/1.15 Arial;orphans:2;widows:2;text-align:justify;">${O('left', 200, 30, '40px 8px 6px 0')}${O('left', 330, 90, '40px 8px 6px 0', true)}${W(989, 18)}</p>` },
+          { html: `<p style="margin:3pt 0 10.1pt;font:12pt/1.15 Arial;orphans:2;widows:2;text-align:left;">${W(1007, 37)}</p>` },
+          { html: `<h2 style="margin:0pt 0 10.1pt;font:12pt/1.15 Arial;orphans:2;widows:2;text-align:left;">${W(1044, 5)}${O('right', 200, 200, '40px 8px 6px 0')}${W(1049, 3)}</h2>` },
+          { html: `<p style="margin:3pt 0 0pt;font:12pt/1.15 Arial;orphans:2;widows:2;text-align:justify;">wtcq wtdq </p>` },
+          { html: `<p style="margin:0pt 0 0pt;font:12pt/1.15 Arial;orphans:2;widows:2;text-align:justify;">${W(1058, 16)}</p>` }], sections: S([2, C, 2], [13, C]) },
+        'words after two columns, 2': { blocks: [{ html: `<p style="margin:0;font:12pt/1.15 Arial;orphans:1;widows:1;text-align:left;padding-left:24px"><span class="list-marker" style="display:inline-block;width:24px;margin-left:-24px">1.</span></p>` },
+          { html: `<p style="margin:3pt 0 10.1pt;font:12pt/1.15 Arial;orphans:1;widows:1;">${W(409, 31)}</p>` },
+          { html: `<p style="margin:12pt 0 0pt;font:12pt/1.15 Arial;orphans:1;widows:1;text-align:left;">${W(441, 50)}</p>` },
+          { html: `<p style="margin:3pt 0 8pt;font:12pt/1.15 Arial;orphans:1;widows:1;">${W(496, 7)}</p>` },
+          { html: `<p style="margin:0;font:12pt/1.5 Arial;orphans:2;widows:2;text-indent:30px;margin-left:50px;margin-right:20px">${W(504, 62)}</p>` },
+          { html: `<p style="margin:0pt 0 10.1pt;font:12pt/1.15 Arial;orphans:1;widows:1;">${W(568, 62)}</p>` },
+          { html: `<p style="margin:3pt 0 10.1pt;font:12pt/1.5 Arial;orphans:1;widows:1;text-align:left;">${W(631, 4)}${O('right', 330, 200, '0')}${W(635, 3)}</p>` },
+          { html: `<p style="margin:0;font:12pt/1.5 Arial;orphans:1;widows:1;">${W(638, 42)}</p>` },
+          { html: `<p style="margin:0;font:12pt/1.15 Arial;orphans:1;widows:1;"></p>` },
+          { html: `<h2 style="margin:12pt 0 0pt;font:12pt/1.15 Arial;orphans:1;widows:1;text-align:left;">${O('right', 90, 200, '40px 8px 6px 0', true)}wklq </h2>` }], sections: S([1, X, 2], [8, C]) },
+        'three columns, then two high ones': { blocks: [{ html: `<p style="margin:0;font:12pt/1.15 Arial;orphans:1;widows:1;"></p>` },
+          { html: `<p style="margin:0;font:12pt/1.15 Arial;orphans:1;widows:1;"></p>` },
+          { html: `<p style="margin:0;font:12pt/1.15 Arial;orphans:1;widows:1;text-align:left;">wxsq ${O('right', 560, 931, '40px 8px 6px 0', true)}wxvq</p>` },
+          { html: `<p style="margin:0;font:12pt/1.15 Arial;orphans:1;widows:1;">${O('left', 560, 925, '0 12px 9px')}wxzq ${O('right', 90, 30, '40px 8px 6px 0')}wy0q</p>` }], sections: S([1, C, 3], [2, C]) },
+        'a hanging indent beside a picture': { blocks: [P(O('left', 200, 200, '0 12px 9px 0') + W(0, 6)), { html: `<p style="margin:0 0 0 48px;text-indent:-24px;font:12pt/1.15 Arial">${W(6, 60)}</p>` }, P(W(70, 40))], sections: S() },
+        'a list number beside a picture': { blocks: [P(O('left', 200, 200, '0 12px 9px 0') + W(0, 6)), { html: `<p style="margin:0;padding-left:48px;font:12pt/1.15 Arial"><span class="list-marker" style="display:inline-block;width:24px;margin-left:-24px">1.</span>${W(6, 60)}</p>` }, P(W(70, 40))], sections: S() },
+        'kept with a line that a high object covers': { blocks: [P(), { html: `<p data-keep-next="" style="margin:0;font:12pt/1.15 Arial;orphans:1;widows:1">${W(0, 1)}</p>` }, P(W(1, 1) + O('left', 560, 920, N))], sections: S() },
         'four words between two objects': { blocks: [P(O('left', 560, 200, N) + 'w91q w92q w93q w94q ' + O('right', 560, 700, M) + 'w9dq w9eq w9fq', 0, 0, 1.15, 2)], sections: S() },
         'two that take the page, in the middle': { blocks: [P(W(0, 5)), P(W(5, 60) + O('left', 200, 1000) + O('right', 560, 1000, M) + W(65, 90)), P(W(155, 5))], sections: S() },
         'three columns': { blocks: [P(), P(T(0, 1) + BR + O('right', 560, 931, M) + T(1, 1)), P(O('left', 200, 940, N)), P(T(2, 1)), P()], sections: S([1, C, 3], [4, X]) },
@@ -883,12 +926,17 @@ try {
     }
     tell('hard documents beside objects, cases', Object.keys(wrong).length ? wrong : null)
     const bad = {}
-    let count = 0
-    for (let seed = firstSeed === 1 ? 2000 : firstSeed, last = seed + Math.max(4, rounds); seed < last; seed++) for (const kind of ['plain', 'margins', 'columns', 'columns3', 'columns-note', 'rtl-margins', 'plain-tabs', 'margins-note-tabs']) {
+    let count = 0, ownOfFour = 0
+    await page.evaluate(() => { window.ownWords = 0 })
+    for (let seed = firstSeed === 1 ? 2000 : firstSeed, last = seed + Math.max(4, rounds); seed < last; seed++) for (const kind of ['plain', 'margins', 'columns', 'columns3', 'columns-note', 'rtl-margins', 'plain-tabs', 'margins-note-tabs', 'plain-low', 'columns-low', 'columns3-low-note']) {
       count++
       const fault = await page.evaluate(([seed, kind]) => { const { blocks, sections } = make(seed, kind); return staticFault(blocks, sections) }, [seed, kind])
       if (fault) bad[`${seed} ${kind}`] = fault
+      if (seed < 2004) ownOfFour = await page.evaluate(() => window.ownWords)
     }
+    // (of the first four seeds; the same documents each time)
+    console.log(`      ${await page.evaluate(() => window.ownWords)} words on an object of their own paragraph`)
+    if (firstSeed === 1 && ownOfFour > OWN_WORDS) bad.own = ownOfFour
     tell(`hard documents beside objects, ${count} random`, Object.keys(bad).length ? bad : null)
   }
   await check('a held Enter', (`

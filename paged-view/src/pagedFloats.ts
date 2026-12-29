@@ -70,7 +70,8 @@ function endOfColumns(wrapper: HTMLElement, columns: FlowColumns): number {
   return last
 }
 
-/** Whether an object is higher than the columns balanced to: it juts over their foot, or is cut there and goes on in the next one. */
+/** Whether an object is higher than the columns balanced to: it juts over their foot, or is cut there and goes on in the next one. (LibreOffice asks fly frames only, wsfrm.cxx lcl_IsFlyHeightClipped
+ *  DynCastFlyFrame, not drawn shapes: a named difference, NOTES.md.) */
 function isObjectClipped(wrapper: HTMLElement): boolean {
   const { bottom } = wrapper.getBoundingClientRect()
   return [...wrapper.querySelectorAll<HTMLElement>(FLOATS)].some(float => {
@@ -79,6 +80,16 @@ function isObjectClipped(wrapper: HTMLElement): boolean {
     return pieces.length > 1 || (pieces[0]?.bottom ?? bottom) > bottom + 0.5
   })
 }
+
+/** How far down the objects of the columns go, those cut at the foot whole; with the space below them, without which a float has no room there. */
+function footOfObjects(wrapper: HTMLElement, perPixel: number): number {
+  return Math.max(...[...wrapper.querySelectorAll<HTMLElement>(FLOATS)].filter(float => isObjectBesideText(float) && !float.closest('.text-box-splits')).map(float => {
+    const pieces = [...float.getClientRects()].filter(rect => rect.height > 0)
+    return pieces.length === 0 ? -Infinity : pieces[0]!.top + pieces.reduce((sum, rect) => sum + rect.height, 0) + (parseFloat(getComputedStyle(float).marginBottom) || 0) * perPixel
+  }))
+}
+/** So many times columns grow for an object that moved with the text; then they are filled. */
+const GROWS = 4
 
 /** Where a drawn page ends: the next page's start. Null: with the document. */
 export type NextStart = Pick<PageStart, 'block' | 'offset'> | null
@@ -89,12 +100,13 @@ export type NextStart = Pick<PageStart, 'block' | 'offset'> | null
  * wsfrm.cxx SwLayoutFrame::FormatWidthCols: the least height that holds the text and clips no object, lcl_IsFlyHeightClipped, up to the page's room). Not asked of the balanced flow whether it
  * goes on: its objects are not in their places yet, and Chromium's answer goes by what follows the section.
  * Balanced is only what ends on the flow's first page; `endsOn`: the pages the others end on, which get a flow of their own (pagedLayout.ts ownCut). `next`: of a drawn page, which knows by it what
- * ends on it; the measurer looks.
+ * ends on it; the measurer looks. `ending`: of those the measurer knows it already.
  */
-export function fitColumns(container: HTMLElement, height: number, columns: FlowColumns, decorate: Decorate, end: LineBreak | null = null, next?: NextStart): { cut: number | null; endsOn: number[] } {
+export function fitColumns(container: HTMLElement, height: number, columns: FlowColumns, decorate: Decorate, end: LineBreak | null = null, next?: NextStart, ending: readonly HTMLElement[] = []): { cut: number | null; endsOn: number[] } {
   const filled = [...container.querySelectorAll<HTMLElement>(':scope > .paged-columns')].filter(wrapper => wrapper.querySelector('.paged-beside') !== null)
   const balanced = new Set(filled.filter(wrapper => !wrapper.classList.contains(UNBALANCED)))
   for (const wrapper of balanced) wrapper.classList.add(UNBALANCED)
+  for (const wrapper of filled) { wrapper.style.height = ''; wrapper.style.minHeight = '' }
   const fit = () => fitFloats(container, height, columns, decorate, end)
   let cut: number | null = null, here: HTMLElement[], endsOn: number[] = []
   if (next === undefined) {
@@ -102,7 +114,7 @@ export function fitColumns(container: HTMLElement, height: number, columns: Flow
     cut = fit()
     const ends = filled.map(wrapper => endOfColumns(wrapper, columns))
     // (one the flow ends in was laid out so already, unless it is to be balanced)
-    here = filled.filter((wrapper, i) => ends[i] === 0 && (balanced.has(wrapper) || wrapper.nextElementSibling !== null))
+    here = filled.filter((wrapper, i) => ends[i] === 0 && (balanced.has(wrapper) || wrapper.nextElementSibling !== null) || ending.includes(wrapper))
     endsOn = ends.filter(page => page > 0)
   } else {
     const blocksOf = (wrapper: HTMLElement) => [...wrapper.querySelectorAll<HTMLElement>(':scope > .paged-block')].map(block => Number(block.dataset.block))
@@ -115,11 +127,36 @@ export function fitColumns(container: HTMLElement, height: number, columns: Flow
   if (next === undefined) takeObjectsBack(container)
   for (const wrapper of here) { wrapper.classList.remove(GOES_ON); if (balanced.has(wrapper)) wrapper.classList.remove(UNBALANCED) }
   cut = again()
-  const tooHigh = here.filter(wrapper => balanced.has(wrapper))
-  if (tooHigh.some(wrapper => endOfColumns(wrapper, columns) > 0 || isObjectClipped(wrapper))) {
+  // where an object juts over the foot of the columns they grow until none does, with the text filled into that height; past the page's room they stay filled
+  const grown = here.filter(wrapper => balanced.has(wrapper)), room = height * columns.perPixel
+  for (let round = 0; ; round++) {
+    const top = container.getBoundingClientRect().top, isTooLong = grown.some(wrapper => endOfColumns(wrapper, columns) > 0)
+    const higher = grown.flatMap(wrapper => { const to = isObjectClipped(wrapper) ? footOfObjects(wrapper, columns.perPixel) : null; return to === null ? [] : [{ wrapper, to }] })
+    if (!isTooLong && higher.length === 0) break
     takeObjectsBack(container)
-    for (const wrapper of tooHigh) wrapper.classList.add(UNBALANCED)
+    const isFilled = isTooLong || round === GROWS || higher.some(({ to }) => to - top > room)
+    if (isFilled) for (const wrapper of grown) { wrapper.classList.add(UNBALANCED); wrapper.style.height = '' }
+    else for (const { wrapper, to } of higher) { wrapper.classList.add(UNBALANCED); wrapper.style.height = `${Math.ceil((to - wrapper.getBoundingClientRect().top) / columns.perPixel * columns.units) / columns.units}px` }
     cut = again()
+    if (isFilled) break
+  }
+  // (a filled section is as high as its text: an object in it that goes further down is in it too)
+  const short = here.filter(wrapper => wrapper.classList.contains(UNBALANCED) && !wrapper.style.height && endOfColumns(wrapper, columns) === 0 && isObjectClipped(wrapper))
+  if (short.length > 0) {
+    for (const wrapper of short) wrapper.style.minHeight = `${Math.ceil((footOfObjects(wrapper, columns.perPixel) - wrapper.getBoundingClientRect().top) / columns.perPixel * columns.units) / columns.units}px`
+    takeObjectsBack(container)
+    cut = again()
+  }
+  // (balanced, the first are lower than filled, and those after them may end a page earlier)
+  if (next === undefined) {
+    const others = filled.filter(wrapper => !here.includes(wrapper)), ends = others.map(wrapper => endOfColumns(wrapper, columns)), too = others.filter((wrapper, i) => ends[i] === 0 && wrapper.nextElementSibling !== null)
+    // (on this page now: balanced with them)
+    if (too.length > 0) {
+      takeObjectsBack(container)
+      for (const wrapper of balanced) wrapper.classList.remove(UNBALANCED)
+      return fitColumns(container, height, columns, decorate, end, undefined, [...here, ...too])
+    }
+    endsOn = ends.filter(page => page > 0)
   }
   return { cut, endsOn }
 }
@@ -142,6 +179,9 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   leaveLayout(container)
   keepWordsWhole(container)
   for (const float of floats) takeLine(float, columns.units)
+  const indented = indentedBeside(container, floats)
+  // (forgotten only once the styles are read without it, which neither of these may have done: a flow of columns fitted again, balanced after it was filled, kept an object where it had stood)
+  void getComputedStyle(floats[0]!).display
   takeLayoutBack(container)
   let isFresh = true
   // (whether an object reaches past its block is read only while none did: the reading alone lays out all that changed)
@@ -151,12 +191,15 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   let placed = ''
   const settle = () => {
     for (let pass = 0; ; pass++) {
-      for (const end of container.querySelectorAll('.paged-begins-on')) end.remove()
+      for (const drawn of container.querySelectorAll(`.paged-begins-on, .${LINE_INDENT}`)) drawn.remove()
+      for (const text of container.querySelectorAll<HTMLElement>('.paged-text-below')) raiseText(text)
       if (isPast) { if (!isFresh) forgetLayout(container) }
       else if (floats.some(reachesPast)) { isPast = true; forgetLayout(container) }
-      else { isFresh = false; return }
+      else { isFresh = false; indentFromObjects(container, floats, indented, height, columns); return }
       isFresh = false
       beginWithText(container, floats, height, columns)
+      // (narrower by its indent, a paragraph may have no line beside the object any more, and goes on: the others' indents then stand elsewhere)
+      while (indentFromObjects(container, floats, indented, height, columns) && beginWithText(container, floats, height, columns)) { /* each time a paragraph more goes on */ }
       // a tab's width goes by where its line stands, and that by the objects beside it as they are now (LibreOffice txttab.cxx SwTextFormatter::NewTabPortion: from the line's left edge and the
       // place reached in it, as the line is formatted). What a tab moves may move another: twice at the most
       if (tabbed.length === 0 || pass === 2) return
@@ -195,7 +238,7 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
           const mover = breakLine(container, { block, offset }, height, columns)
           settle()
           const moved = anchorRect(float, block), now = moved && lineOf(float, block, moved, area), isGone = !moved || area.of(moved) > at
-          if (now && isGone && isShownAbove(container, block, now.before, float, area, at, top)) return 0
+          if (now && isGone && (isShownAbove(container, block, now.before, float, area, at, top) || isBlockAbove(block, area, at))) return 0
           removeMover(mover)
           // the lines above are as wide as the page again without the object, and the one before took this one's words: that is its line now, and goes
           if (now && !isGone && now.offset < offset && isShownAbove(container, block, now.before, float, area, at, top)) { offset = now.offset; continue }
@@ -208,7 +251,21 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
       lift(float, area, at, columns, settle)
       continue
     }
-    if (!isAbove && (area.height >= height - 1 || outerHeight(float, columns.perPixel) <= area.height)) { lift(float, area, at, columns, settle); endPagesInColumns(container); settle(); continue }
+    if (!isAbove && (area.height >= height - 1 || outerHeight(float, columns.perPixel) <= area.height)) {
+      const style = float.getAttribute('style')!, isOwn = float.hasAttribute(OWN_STYLE)
+      lift(float, area, at, columns, settle)
+      const lifted = anchorRect(float, block)
+      if (at > 0 && lifted && areaOf(container, block, height, columns).of(lifted) < at) {
+        // the line stood in this column for the object's height alone, and went back without it (Chromium 131), the object over what is above it there: held here
+        if (float.nextElementSibling?.classList.contains('paged-line-under')) float.nextElementSibling.remove()
+        float.setAttribute('style', style)
+        if (!isOwn) float.removeAttribute(OWN_STYLE)
+        moveOn({ block, offset: line.offset }, 1)
+        settle()
+        lift(float, area, at, columns, settle)
+      }
+      endPagesInColumns(container); settle(); continue
+    }
     // from the page's last column, and past columns too low for it, to the next page
     const passed = isAbove ? 1 : area.count - at
     const first = isAbove ? firstOfNext(block, line.offset, anchor, area, at, columns.perPixel, settle) : { block, offset: line.offset }
@@ -313,7 +370,8 @@ function keepWordsWhole(container: HTMLElement): void {
  * first line of a frame with a GetIndPrev makes no split, the frame moves). The browser leaves an empty piece of it there, and Chromium 131 then tells its lines' places from that piece,
  * though it draws them in the next column (a box at the text's start is told right by both).
  */
-function beginWithText(container: HTMLElement, floats: readonly HTMLElement[], height: number, columns: FlowColumns): void {
+function beginWithText(container: HTMLElement, floats: readonly HTMLElement[], height: number, columns: FlowColumns): boolean {
+  let hasMoved = false
   const begins = (block: HTMLElement) => [...block.getClientRects()].find(piece => piece.height > 0)!
   const blocks = [...container.querySelectorAll<HTMLElement>('.paged-block.paged-beside')]
   // one after the other: where a paragraph stands goes by those before it that went on
@@ -330,7 +388,7 @@ function beginWithText(container: HTMLElement, floats: readonly HTMLElement[], h
       marks.push({ at: i, mark })
       text.prepend(mark)
     }
-    if (marks.length === 0) return
+    if (marks.length === 0) return hasMoved
     forgetLayout(container)
     let head: Element | null = null
     for (const { at: i, mark } of marks) {
@@ -356,8 +414,147 @@ function beginWithText(container: HTMLElement, floats: readonly HTMLElement[], h
       head.before(end)
     }
     forgetLayout(container)
-    if (!head) return
+    if (!head) return hasMoved
+    hasMoved = true
   }
+}
+
+/** A paragraph with an indent at the side it begins at, and the objects of that side its lines may stand beside: px, `indent` of its lines, `first` of the first one more, from `edge`. */
+interface Indented { paragraph: HTMLElement; block: HTMLElement; isRight: boolean; indent: number; first: number; edge: number; objects: HTMLElement[] }
+const LINE_INDENT = 'paged-line-indent'
+/** The paragraphs indentFromObjects looks at. Read before the first layout: a margin asked for later lays all out. */
+function indentedBeside(container: HTMLElement, floats: readonly HTMLElement[]): Indented[] {
+  const found: Indented[] = [], number = (length: string) => length.endsWith('%') ? 0 : parseFloat(length) || 0
+  const sides = floats.map(float => getComputedStyle(float).float)
+  if (sides.length === 0) return found
+  for (const paragraph of container.querySelectorAll<HTMLElement>('.paged-block > :is(p, h1, h2, h3, h4, h5, h6):not(.paged-empty-line)')) {
+    const isBeside = paragraph.parentElement!.classList.contains('paged-beside')
+    if (!isBeside && !paragraph.querySelector('[style*="float:"]')) continue
+    const own = getComputedStyle(paragraph), isRight = own.direction === 'rtl', marker = paragraph.querySelector('.list-marker'), at = marker && getComputedStyle(marker)
+    const indent = isRight ? number(own.marginRight) + number(own.paddingRight) + number(own.borderRightWidth) : number(own.marginLeft) + number(own.paddingLeft) + number(own.borderLeftWidth)
+    const first = number(own.textIndent) + (at ? Math.min(0, number(isRight ? at.marginRight : at.marginLeft)) : 0), edge = Math.min(0, indent, indent + first)
+    if (indent - edge < 0.5) continue
+    const objects = floats.filter((float, i) => sides[i] === (isRight ? 'right' : 'left')
+      && (paragraph.contains(float) || (isBeside && (float.compareDocumentPosition(paragraph) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)))
+    // (one that hangs may have no line beside an object of the other side)
+    if (objects.length > 0 || (first < 0 && isBeside)) found.push({ paragraph, block: paragraph.parentElement!, isRight, indent, first, edge, objects })
+  }
+  return found
+}
+
+/**
+ * Beside an object at the side a paragraph begins at, its lines begin with their indents from the object, a hanging first line and a number too (LibreOffice itrform2.cxx
+ * SwTextFormatter::CalcFlyWidth: nAddMar, the line's left margin from the frame's, is added to the object's width; an outdent counts from the outermost line, getFramePrintArea().Left() < 0).
+ * The browser begins them at the object, and a hanging line stood on it. A float without a drawing takes the indent's room beside the object, by its shape only where the paragraph's lines are; a
+ * line's place moves the ones after it, so until nothing changes. An object that ends within the indent takes the first line only, where that hangs over it. No float stands higher than one
+ * before it in the text: so one for the lines above each object that stands lower, before that object, and one for the lines beside and under the last. Returns whether any has one.
+ */
+function indentFromObjects(container: HTMLElement, floats: readonly HTMLElement[], indented: readonly Indented[], height: number, columns: FlowColumns): boolean {
+  if (indented.length === 0) return false
+  const { perPixel, units } = columns, drawn = new Map<string, HTMLElement>(), left = new Map<string, number>(), paddings = new Map<HTMLElement, number>()
+  for (const one of container.querySelectorAll(`.${LINE_INDENT}`)) one.remove()
+  for (const one of container.querySelectorAll<HTMLElement>('.paged-text-below')) raiseText(one)
+  const length = (value: number) => Math.max(0, Math.round(value / perPixel * units)) / units
+  /** A stretch of lines: screen px, `past`: the object's end, `end`: that of the indent; both inwards from the container's side `isRight`. */
+  interface Band { top: number; bottom: number; past: number; end: number }
+  interface Place { put: (one: HTMLElement) => void; isRight: boolean; column: number; bands: Band[] }
+  for (let round = 0; round < 4 * indented.length + 8; round++) {
+    const places = new Map<string, Place>(), downs = new Map<HTMLElement, number>(), box = container.getBoundingClientRect()
+    const inwards = (x: number, isRight: boolean) => isRight ? box.right - x : x - box.left
+    const styles = floats.map(float => getComputedStyle(float))
+    const rects = floats.map(float => [...float.getClientRects()].filter(rect => rect.height > 0))
+    for (const { paragraph, block, isRight, indent, first, edge, objects } of indented) {
+      const area = areaOf(container, block, height, columns), pieces = [...paragraph.getClientRects()].filter(rect => rect.height > 0)
+      if (pieces.length === 0) continue
+      const own = getComputedStyle(paragraph), room = (...lengths: string[]) => lengths.reduce((sum, one) => sum + (parseFloat(one) || 0), 0) * perPixel
+      const padding = isRight ? room(own.paddingRight, own.borderRightWidth) : room(own.paddingLeft, own.borderLeftWidth), other = isRight ? room(own.paddingLeft, own.borderLeftWidth) : room(own.paddingRight, own.borderRightWidth)
+      const before = floats.flatMap((float, i) => {
+        if (rects[i]!.length === 0 || (!paragraph.contains(float) && !(float.compareDocumentPosition(paragraph) & Node.DOCUMENT_POSITION_FOLLOWING))) return []
+        const style = styles[i]!, isBeside = objects.includes(float), last = rects[i]!.length - 1
+        return [{ float, i, isOwn: paragraph.contains(float), pieces: rects[i]!.map((rect, at) => ({
+          column: area.of(rect), top: rect.top - (at === 0 ? room(style.marginTop) : 0), bottom: rect.bottom + (at === last ? room(style.marginBottom) : 0),
+          from: styles[i]!.float === (isRight ? 'left' : 'right') ? inwards(isRight ? rect.right : rect.left, isRight) - room(isRight ? style.marginRight : style.marginLeft) : Infinity,
+          past: isBeside ? inwards(isRight ? rect.left : rect.right, isRight) + room(isRight ? style.marginLeft : style.marginRight) : -Infinity })) }]
+      })
+      pieces.forEach((piece, at) => {
+        const column = area.of(piece), isLower = (one: typeof before[number]) => one.pieces[0]!.column > column || (one.pieces[0]!.column === column && one.pieces[0]!.top > piece.top + 0.5)
+        const lines = inwards(isRight ? piece.right : piece.left, isRight) + padding, room = piece.width - padding - other
+        let begin = piece.top
+        const standing = before.flatMap(one => one.pieces).filter(one => one.column === column && one.past > -Infinity)
+        const lower = before.filter(one => one.isOwn || isLower(one))
+        // a hanging line has its hang as room even where there is none beside the object: the text begins below it (CalcFlyWidth: bFullLine)
+        if (at === 0 && first < 0 && !paragraph.querySelector('[style*="float:"]')) {
+          for (;;) {
+            const beside = before.flatMap(one => one.pieces).filter(one => one.column === column && one.top < begin + perPixel && one.bottom > begin + 0.5)
+            const line = lines + first * perPixel, starts = Math.max(line, ...beside.filter(one => one.past > line).map(one => one.past + (indent + first - edge) * perPixel)), ends = Math.min(lines + room, ...beside.map(one => one.from))
+            if (beside.length === 0 || ends - starts >= LEAST_LINE * perPixel) break
+            begin = Math.min(...beside.map(one => one.bottom))
+          }
+          if (begin > piece.top) { if (!paddings.has(paragraph)) paddings.set(paragraph, parseFloat(own.paddingTop) || 0); downs.set(paragraph, paddings.get(paragraph)! + length(begin - piece.top)) }
+        }
+        for (let part = 0; part <= lower.length; part++) {
+          const above = lower[part - 1], below = lower[part], top = Math.max(begin, above ? (above.pieces[0]!.column > column ? Infinity : above.pieces[0]!.column < column ? -Infinity : above.pieces[0]!.top) : -Infinity)
+          const isBefore = !above?.isOwn && below !== undefined && !below.isOwn, key = isBefore ? `before ${below.i}` : above?.isOwn ? `after ${above.i}` : `in ${indented.findIndex(one => one.paragraph === paragraph)}`
+          // (at first as far as the object goes: the paragraph has all of its lines then, and the next round ends it with them. By the paragraph's end now it took a round for each line more)
+          const lastLine = isBefore || drawn.has(key) || at < pieces.length - 1 ? piece.bottom : Infinity
+          const bottom = Math.min(lastLine, below && below.pieces[0]!.column === column ? below.pieces[0]!.top : below && below.pieces[0]!.column < column ? -Infinity : Infinity)
+          if (top >= bottom - 0.5) continue
+          const beside = standing.filter(one => one.top < top + perPixel && one.bottom > top + 0.5), ends = [...new Set(beside.map(one => Math.min(one.bottom, bottom)))].sort((a, b) => a - b), bands: Band[] = []
+          let from = top
+          for (const to of ends) {
+            const past = Math.max(...beside.filter(one => one.bottom >= to).map(one => one.past))
+            if (past > lines) { const end = Math.min(past + (indent - edge) * perPixel, lines + room); if (end > past) bands.push({ top: from, bottom: to, past, end }) }
+            else if (at === 0 && from === begin && past > lines + Math.min(0, first) * perPixel) bands.push({ top: from, bottom: from + 1 / units * perPixel, past: lines, end: past + (indent - edge) * perPixel })
+            from = to
+          }
+          if (bands.length === 0) continue
+          const known = places.get(key)
+          if (known) { if (known.column === column && known.isRight === isRight) known.bands.push(...bands) }
+          else places.set(key, { put: one => isBefore ? below.float.before(one) : above?.isOwn ? above.float.after(one) : paragraph.prepend(one), isRight, column, bands })
+        }
+      })
+    }
+    // (in columns that balance an indent may send its own paragraph to where it needs none: once taken out and needed again, it stays)
+    for (const key of drawn.keys()) if (!places.has(key)) left.set(key, (left.get(key) ?? 0) + 1)
+    const stays = (key: string) => (left.get(key) ?? 0) > 1
+    let isSame = [...drawn.keys()].every(key => places.has(key) || stays(key))
+    for (const [key, one] of drawn) if (!places.has(key) && !stays(key)) { one.remove(); drawn.delete(key) }
+    for (const [key, { put, isRight, bands }] of places) {
+      let one = drawn.get(key)
+      const at = one?.getBoundingClientRect(), top = Math.min(at?.top ?? Infinity, bands[0]!.top), begins = at ? inwards(isRight ? at.right : at.left, isRight) : Math.max(...bands.map(band => band.past))
+      if (!one) {
+        one = container.ownerDocument.createElement('span')
+        one.className = LINE_INDENT + (isRight ? ' paged-line-indent-right' : '')
+        one.setAttribute('aria-hidden', 'true')
+        put(one)
+        drawn.set(key, one)
+        isSame = false
+      }
+      const widths = bands.map(band => length(band.end - begins)), widest = Math.max(...widths), x = (width: number) => `${isRight ? widest - width : width}px`
+      const corners = bands.flatMap((band, i) => [[0, band.top], [widths[i]!, band.top], [widths[i]!, band.bottom], [0, band.bottom]].map(([width, y]) => `${x(width!)} ${length(y! - top)}px`))
+      const style = `width:${widest}px;height:${length(Math.max(...bands.map(band => band.bottom)) - top)}px;shape-outside:polygon(${corners.join(',')})`
+      if (one.getAttribute('style') !== style) { one.setAttribute('style', style); isSame = false }
+    }
+    for (const { paragraph } of indented) {
+      const down = downs.has(paragraph) ? `${downs.get(paragraph)}px` : ''
+      if (paragraph.style.getPropertyValue(BELOW) === down) continue
+      raiseText(paragraph)
+      if (down) { paragraph.classList.add('paged-text-below'); paragraph.style.setProperty(BELOW, down) }
+      isSame = false
+    }
+    if (isSame) break
+    forgetLayout(container)
+  }
+  return drawn.size > 0 || indented.some(({ paragraph }) => paragraph.classList.contains('paged-text-below'))
+}
+/** Room that is less than this counts as none, px (LibreOffice: MINLAY, 23 twips). */
+const LEAST_LINE = 23 / 15
+const BELOW = '--paged-text-below'
+/** The paragraph's text begins at its top again. */
+function raiseText(paragraph: HTMLElement): void {
+  paragraph.classList.remove('paged-text-below'); paragraph.style.removeProperty(BELOW)
+  if (paragraph.getAttribute('class') === '') paragraph.removeAttribute('class')
+  if (paragraph.getAttribute('style') === '') paragraph.removeAttribute('style')
 }
 
 /** A drawn page's objects as the measurer left them, and its end: before the line of `end`, where an object of that line did not fit. `next`: where the next page begins. */
@@ -571,7 +768,8 @@ export function moveAcross(object: HTMLElement, by: number): void {
 /** The objects and lines as they were before `lift`, `breakLine` and `moveOn`. */
 function takeObjectsBack(copy: Element): void {
   for (const begins of copy.querySelectorAll('.paged-begins-on')) begins.remove()
-  for (const mover of copy.querySelectorAll('.paged-line-moves, .paged-line-on, .paged-line-full, .paged-line-under')) { const parent = mover.parentNode!; mover.remove(); parent.normalize() }
+  for (const mover of copy.querySelectorAll(`.paged-line-moves, .paged-line-on, .paged-line-full, .paged-line-under, .${LINE_INDENT}`)) { const parent = mover.parentNode!; mover.remove(); parent.normalize() }
+  for (const text of copy.querySelectorAll<HTMLElement>('.paged-text-below')) raiseText(text)
   for (const object of copy.querySelectorAll(`.${GOES_ALONG}`)) object.classList.remove(GOES_ALONG)
   for (const float of copy.querySelectorAll(`[${OWN_STYLE}]`)) { float.setAttribute('style', float.getAttribute(OWN_STYLE)!); float.removeAttribute(OWN_STYLE) }
 }
@@ -583,7 +781,7 @@ export function removeFloatDrawing(copy: Element): void {
 }
 
 /** Whether a drawn block holds something of these for its page alone. */
-export const hasFloatDrawing = (block: Element) => block.querySelector(`.paged-line-moves, .paged-line-on, [${OWN_STYLE}]`) !== null
+export const hasFloatDrawing = (block: Element) => block.querySelector(`.paged-line-moves, .paged-line-on, .${LINE_INDENT}, .paged-text-below, [${OWN_STYLE}]`) !== null
 
 const isIn = (element: Element | null, container: Element, selector: string) => { const found = element?.closest(selector); return found !== null && found !== undefined && container.contains(found) }
 
@@ -736,6 +934,18 @@ function isShownAbove(container: HTMLElement, block: HTMLElement, before: DOMRec
     const last = [...textOf(above)].filter(({ node }) => SHOWN.test(node.data) && !isIn(node.parentElement, above, OUT_OF_FLOW)).at(-1)?.node
     if (last) for (let i = last.data.length - 1; i >= 0; i--) if (SHOWN.test(last.data[i]!)) { const rect = letterRect(last, i); if (rect) { if (isHere(rect)) return true; break } }
     if (showsMedia(above)) return true
+  }
+  return false
+}
+
+/**
+ * Whether a paragraph stays in the column above a block that went on with what is kept with it, an empty one too: they may go then, and begin the next page (LibreOffice flowfrm.cxx
+ * SwFlowFrame::IsKeepFwdMoveAllowed: with any frame before the kept ones). Lifted instead, the object covered the kept paragraph.
+ */
+function isBlockAbove(block: HTMLElement, area: Area, at: number): boolean {
+  for (let above = block.previousElementSibling; above; above = above.previousElementSibling) {
+    const last = above.matches('.paged-block, .paged-kept, .paged-columns') ? [...above.getClientRects()].filter(rect => rect.height > 0).at(-1) : undefined
+    if (last) { if (area.of(last) <= at) return area.of(last) === at }
   }
   return false
 }

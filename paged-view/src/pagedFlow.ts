@@ -144,6 +144,10 @@ export const PAGED_FLOW_CSS = `
 .paged-line-on::before, .paged-line-on::after { content: ''; display: block; }
 .paged-line-on::before { height: 1px; margin-bottom: -1px; }
 .paged-line-on::after { break-before: column; }
+/* a paragraph's indent beside an object (pagedFloats.ts indentFromObjects) */
+.paged-line-indent { float: left; }
+.paged-line-indent-right { float: right; }
+.paged-text-below { padding-top: var(--paged-text-below) !important; }
 .paged-line-full { display: inline-block; width: 100%; height: 0; }
 .paged-break-only::before { content: ''; display: block; height: 1px; margin-bottom: -1px; }
 /* none of a break-only paragraph goes past its break: LibreOffice's Word import moves the break to the next paragraph's start
