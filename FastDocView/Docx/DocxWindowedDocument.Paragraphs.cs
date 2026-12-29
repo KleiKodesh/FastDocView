@@ -241,7 +241,7 @@ public sealed partial class DocxWindowedDocument
         {
             if (RowsOfRangeLocked(live, blockIndex, offset, offset, keepsCodes: true) is not { } read) return start;
             int at = read.Table.Paragraphs[read.Table.ParagraphAt(offset - read.TextStart)].Start;
-            return start + read.Rows.StartOf(read.First) + Encoding.UTF8.GetByteCount(read.Table.Xml.Substring(read.Head.Length, at - read.Head.Length));
+            return start + read.Rows.StartOf(read.First) + Encoding.UTF8.GetByteCount(read.Table.Xml.Substring(read.RowsStart, at - read.RowsStart));
         }
         string xml = live.ReadString(start, _blocks.BlockEndOffset(blockIndex) - start);
         DocxTableText control = DocxTableText.Read(xml, keepsCodes: true);

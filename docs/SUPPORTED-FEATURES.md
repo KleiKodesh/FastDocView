@@ -144,7 +144,8 @@ NOTES.md "List numbering" holds the audit of list number formats.
 | Row height (at least / exact, exact clips the cell) | yes | yes | yes | yes | n.a. | no |
 | Cell text direction (vertical text) | yes | yes | yes | yes (T4) | n.a. | n.a. |
 | Big tables split into row blocks (windowed) | yes | yes | yes | yes | n.a. | yes |
-| Tracked row deletion hidden | yes | n.a. | n.a. | n.a. | n.a. | n.a. |
+| Tracked row deletion hidden (a cell merged over it as high as the rows drawn) | yes | n.a. | n.a. | n.a. | n.a. | n.a. |
+| Rows and cells in content controls and custom XML, typed in as any (commands on rows and columns there: refused) | yes | n.a. | n.a. | n.a. | n.a. | n.a. |
 
 T2. RTF and .doc: an outer row is one block, so a cell merged down (\clvmgf / \clvmrg; .doc TC fVertRestart / fVertMerge) is
     drawn as cells without the line between them (which cells go on below is found at index time), not as one rowspan cell;

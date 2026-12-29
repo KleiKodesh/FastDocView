@@ -127,24 +127,31 @@ public static class DocxTableFormatting
         return cell;
     }
 
-    public static string CellMarginCss(XElement? cellMargins)
+    /// <summary>
+    /// The sides that w:tblCellMar or w:tcMar names, as padding; a cell's own go after the table's, side by side (LibreOffice TablePropertiesHandler.cxx, tcMar: only the sides that are there are the
+    /// cell's). They are the page's sides, in a right-to-left table and in a cell of vertical text too (LibreOffice: run; <see cref="CellMargin"/>).
+    /// </summary>
+    public static string CellMarginCss(XElement? cellMargins, bool isRightToLeft)
     {
         if (cellMargins is null) return "";
         var css = new StringBuilder();
-        AppendMargin(css, "padding-top", cellMargins.Element(W + "top"));
-        AppendMargin(css, "padding-bottom", cellMargins.Element(W + "bottom"));
-        AppendMargin(css, "padding-inline-start", cellMargins.Element(W + "start") ?? cellMargins.Element(W + "left"));
-        AppendMargin(css, "padding-inline-end", cellMargins.Element(W + "end") ?? cellMargins.Element(W + "right"));
+        foreach (string side in (string[])["top", "bottom", "left", "right"])
+            if (CellMargin(cellMargins, side, isRightToLeft) is { } twips) css.Append("padding-").Append(side).Append(':').Append(WordParagraphFormatting.TwipsToPt(twips)).Append("pt;");
         return css.ToString();
+    }
+
+    /// <summary>
+    /// The margin at a side of the page, in twips; null: not named. w:left is the page's left in a right-to-left table too: Word's own copy (scripts/word-paste-ours-check.ps1) and LibreOffice
+    /// (CellMarginHandler.cxx lcl_sprm). w:start and w:end go by the table's direction (ECMA-376 17.4.35, 17.4.10); LibreOffice leaves that open ("TODO") and takes them as left and right.
+    /// </summary>
+    internal static int? CellMargin(XElement? margins, string side, bool isRightToLeft)
+    {
+        string? logical = side switch { "left" => isRightToLeft ? "end" : "start", "right" => isRightToLeft ? "start" : "end", _ => null };
+        return DocxStyleCascade.TwipsAttribute(margins?.Element(W + side) ?? (logical is null ? null : margins?.Element(W + logical)), "w");
     }
 
     private static void AppendBorder(StringBuilder css, string property, string? value)
     {
         if (value is not null) css.Append(property).Append(':').Append(value).Append(';');
-    }
-
-    private static void AppendMargin(StringBuilder css, string property, XElement? margin)
-    {
-        if (DocxStyleCascade.TwipsAttribute(margin, "w") is { } twips) css.Append(property).Append(':').Append(WordParagraphFormatting.TwipsToPt(twips)).Append("pt;");
     }
 }

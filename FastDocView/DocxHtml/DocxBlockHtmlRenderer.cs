@@ -788,7 +788,7 @@ public sealed class DocxBlockHtmlRenderer
     private sealed class DocxFieldTable(List<XElement> rows, int row, int column) : Fields.IWordFieldTable
     {
         private readonly Dictionary<int, List<XElement>> _cells = new();
-        private List<XElement> Cells(int r) => _cells.TryGetValue(r, out var cells) ? cells : _cells[r] = rows[r].Elements(W + "tc").ToList();
+        private List<XElement> Cells(int r) => _cells.TryGetValue(r, out var cells) ? cells : _cells[r] = In(rows[r], "tc").ToList();
         public int RowCount => rows.Count;
         public int ColumnCount(int r) => Cells(r).Count;
         public string? CellText(int r, int c) => r < rows.Count && c < Cells(r).Count ? PlainText(Cells(r)[c]) : null;
@@ -1936,6 +1936,24 @@ public sealed class DocxBlockHtmlRenderer
 
     // ── tables ───────────────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// A table's rows ("tr") or a row's cells ("tc"), those in content controls and custom XML around them too (ECMA-376 CT_SdtRow, CT_SdtCell, CT_CustomXmlRow, CT_CustomXmlCell). LibreOffice draws
+    /// each of them as any other row and cell (run).
+    /// </summary>
+    private static IEnumerable<XElement> In(XElement holder, string name)
+    {
+        var open = new Stack<IEnumerator<XElement>>();
+        open.Push(holder.Elements().GetEnumerator());
+        while (open.Count > 0)
+        {
+            if (!open.Peek().MoveNext()) { open.Pop(); continue; }
+            XElement child = open.Peek().Current;
+            if (child.Name == W + name) yield return child;
+            else if (child.Name == W + "customXml") open.Push(child.Elements().GetEnumerator());
+            else if (child.Name == W + "sdt" && child.Element(W + "sdtContent") is { } content) open.Push(content.Elements().GetEnumerator());
+        }
+    }
+
     private IEnumerable<RenderStep> RenderTable(XElement table, StringBuilder html)
     {
         XElement? tblPr = table.Element(W + "tblPr");
@@ -1953,7 +1971,7 @@ public sealed class DocxBlockHtmlRenderer
             tableCss.Append("border-collapse:separate;border-spacing:").Append(WordParagraphFormatting.TwipsToPt(spacing * 2)).Append("pt;");
         if ((string?)Last("tblLayout")?.Attribute(W + "type") == "fixed") tableCss.Append("table-layout:fixed;");
         DocxTableFormatting.Borders tableBorders = DocxTableFormatting.ReadBorders(Last("tblBorders"), _styles.Theme);
-        string cellPadding = DocxTableFormatting.CellMarginCss(Last("tblCellMar"));
+        string cellPadding = DocxTableFormatting.CellMarginCss(Last("tblCellMar"), isRightToLeft);
         string? outerTableStyle = _tableStyleId;
         DocxTableConditions outerConditions = _tableConditions;
         _tableStyleId = tableStyleId;
@@ -1965,7 +1983,7 @@ public sealed class DocxBlockHtmlRenderer
         int rowBandSize = Math.Max(1, DocxStyleCascade.TwipsAttribute(Last("tblStyleRowBandSize"), "val") ?? 1);
         int columnBandSize = Math.Max(1, DocxStyleCascade.TwipsAttribute(Last("tblStyleColBandSize"), "val") ?? 1);
 
-        List<XElement> rows = table.Elements(W + "tr").ToList();
+        List<XElement> rows = In(table, "tr").ToList();
         // the columns' widths, for the page's selection of cells (NOTES.md, "Selecting table cells"); the cells of a text box are not edited
         WordHtmlText.AppendOpenTag(html, "table", tableCss.ToString(), null, isRightToLeft, _textBoxDepth == 0 ? $"data-grid=\"{string.Join(" ", GridOf(table, rows))}\"" : null);
         int headerRowEnd = _textBoxDepth == 0 ? HeaderRowEnd(rows, tableStyleId, look) : 0;   // rows before it repeat on each page
@@ -1990,7 +2008,7 @@ public sealed class DocxBlockHtmlRenderer
             if (gridBefore > 0) AppendGridGap(html, gridBefore, trPr?.Element(W + "wBefore"));
             int column = gridBefore, drawnColumn = gridBefore;
             DocxTableConditions rowConditions = RowConditions(rowIndex, rows.Count, trPr, look, rowBandSize);
-            List<XElement> cells = rows[rowIndex].Elements(W + "tc").ToList();
+            List<XElement> cells = In(rows[rowIndex], "tc").ToList();
             // LibreOffice counts cells, not grid columns, and the gridBefore / gridAfter gaps are cells of their own.
             int cellCount = cells.Count + (gridBefore > 0 ? 1 : 0) + (GridSkip(trPr, "gridAfter") > 0 ? 1 : 0);
             int cellIndex = gridBefore > 0 ? 1 : 0;
@@ -2012,7 +2030,7 @@ public sealed class DocxBlockHtmlRenderer
                 if (column != drawnColumn && _textBoxDepth == 0) html.Append(" data-column=\"").Append(column).Append('"');
                 drawnColumn = column + span;
                 string cellCss = DocxTableFormatting.CellCss(tcPr, tableBorders, _styles.Theme, _styles.TableStyleCellProperties(tableStyleId, conditions))
-                               + (DocxTableFormatting.CellMarginCss(tcPr?.Element(W + "tcMar")) is { Length: > 0 } ownMargins ? ownMargins : cellPadding)
+                               + cellPadding + DocxTableFormatting.CellMarginCss(tcPr?.Element(W + "tcMar"), isRightToLeft)
                                + (tcPr?.Element(W + "noWrap") is { } noWrap && DocxStyleCascade.IsOn(noWrap.Attribute(W + "val")) ? "white-space:nowrap;" : "");
                 if (cellCss.Length > 0) html.Append(" style=\"").Append(cellCss).Append('"');
                 html.Append('>');
@@ -2133,7 +2151,7 @@ public sealed class DocxBlockHtmlRenderer
         if (DocxStyleCascade.TwipsAttribute(indentElement, "w") is not { } indent) return "margin-inline-end:auto;";
         if (_styles.Compatibility.CompatibilityMode < 15)
         {
-            XElement? firstCellMargins = table.Element(W + "tr")?.Element(W + "tc")?.Element(W + "tcPr")?.Element(W + "tcMar");
+            XElement? firstCellMargins = (In(table, "tr").FirstOrDefault() is { } firstRow ? In(firstRow, "tc").FirstOrDefault() : null)?.Element(W + "tcPr")?.Element(W + "tcMar");
             static int? StartMargin(XElement? margins) => DocxStyleCascade.TwipsAttribute(margins?.Element(W + "start") ?? margins?.Element(W + "left"), "w");
             indent -= Math.Max(0, StartMargin(firstCellMargins) ?? StartMargin(tableCellMargins) ?? 0);
         }
@@ -2148,7 +2166,7 @@ public sealed class DocxBlockHtmlRenderer
         static int SpanOf(XElement cell) => DocxStyleCascade.TwipsAttribute(cell.Element(W + "tcPr")?.Element(W + "gridSpan"), "val") ?? 1;
         int columns = 0;
         foreach (XElement row in rows)
-            columns = Math.Max(columns, GridSkip(row.Element(W + "trPr"), "gridBefore") + row.Elements(W + "tc").Sum(SpanOf) + GridSkip(row.Element(W + "trPr"), "gridAfter"));
+            columns = Math.Max(columns, GridSkip(row.Element(W + "trPr"), "gridBefore") + In(row, "tc").Sum(SpanOf) + GridSkip(row.Element(W + "trPr"), "gridAfter"));
         return DocxTableEditor.GridOf(table.Element(W + "tblGrid")?.Elements(W + "gridCol").Select(one => DocxStyleCascade.TwipsAttribute(one, "w") ?? 0) ?? [], columns, OwnWidth);
 
         int OwnWidth(int column)
@@ -2156,7 +2174,7 @@ public sealed class DocxBlockHtmlRenderer
             foreach (XElement row in rows)
             {
                 int at = GridSkip(row.Element(W + "trPr"), "gridBefore");
-                foreach (XElement cell in row.Elements(W + "tc"))
+                foreach (XElement cell in In(row, "tc"))
                 {
                     int span = SpanOf(cell);
                     if (at == column && span == 1 && cell.Element(W + "tcPr")?.Element(W + "tcW") is { } width && (string?)width.Attribute(W + "type") is null or "dxa"
@@ -2169,14 +2187,19 @@ public sealed class DocxBlockHtmlRenderer
         }
     }
 
+    /// <summary>
+    /// How many drawn rows a merged cell goes over: a deleted row is none of them (LibreOffice makes no frame for one while changes are hidden, tabfrm.cxx <c>SwTabFrame::SwTabFrame</c>, "skip lines
+    /// deleted with track changes"), and counted, the cell would push those of the row after the merge aside.
+    /// </summary>
     private static int CountVerticalMergeSpan(List<XElement> rows, int startRow, int targetColumn)
     {
         int span = 1;
         for (int rowIndex = startRow + 1; rowIndex < rows.Count; rowIndex++)
         {
+            if (rows[rowIndex].Element(W + "trPr")?.Element(W + "del") is not null) continue;
             int column = GridSkip(rows[rowIndex].Element(W + "trPr"), "gridBefore");
             bool continues = false;
-            foreach (XElement cell in rows[rowIndex].Elements(W + "tc"))
+            foreach (XElement cell in In(rows[rowIndex], "tc"))
             {
                 XElement? tcPr = cell.Element(W + "tcPr");
                 int cellSpan = DocxStyleCascade.TwipsAttribute(tcPr?.Element(W + "gridSpan"), "val") ?? 1;

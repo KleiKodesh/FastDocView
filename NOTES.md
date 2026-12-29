@@ -6291,6 +6291,18 @@ with direct formatting 281 / 171, 266 / 176, 296 / 126.
 - Measured (`--table-edit`, in memory, one LOCAL run, 2026-12-25; not a GitHub run, not beside Monaco), 10 / 2,000 / 20,000 rows: the read when the caret comes in 0.0 / 5.5 / 116.2 ms,
   a key's, undo's or redo's median 0.11 / 0.34 / 0.11 ms (longest 0.4 / 0.8 / 0.3), one row read each time, 10.6 / 9.3 / 9.3 bytes held a row.
   OPEN: the page draws the whole table again after a key.
+- Rows and cells in a content control or custom XML (`w:sdt`, `w:customXml` around `w:tr` or `w:tc`, one in another too; 2026-12-29). Before, they were not drawn and not in the table's text, while the
+  search and the list numbers counted them. LibreOffice does: draws each as any row or cell (run, 24.2.7: rows in a control, cells in a control, one in another, custom XML). Now they are the table's own rows and
+  cells: drawn, typed in, selected, found; what stands around them stays as it is in the file (saved and read back: `--table-edit`). Real Word was not asked.
+  In `DocxTableRowIndex` each is a row: what opens before it and closes after it alone is its bytes; the tags of a control around several rows are held once and put around the rows read, so a letter in
+  a control around 2,000 rows reads one row, 567 characters, as around 20. With the control read whole it took 24 ms at 2,000 rows and 501 ms at 20,000 (one local run).
+  Not done, as before: commands on rows and columns among such rows, and a paste of cells there, are refused ("Rows in a content control are not edited yet"; LibreOffice has no control left there and does them).
+- A cell merged down over a row deleted as a tracked change is as many rows high as are drawn (2026-12-29; `CountVerticalMergeSpan`). Counted, the deleted row pushed the cells of the row after the merge aside.
+  LibreOffice does: no frame for a deleted row while changes are hidden (tabfrm.cxx `SwTabFrame::SwTabFrame`, read).
+- Cell margins are the page's sides (2026-12-29; `DocxTableFormatting.CellMargin`, the drawing and the copy alike): `w:left` stays left in a right-to-left table (before: drawn at the right) and in a cell of
+  vertical text (before: at its top). LibreOffice does: CellMarginHandler.cxx `lcl_sprm` (read), PDFs of tables in both directions and of a vertical cell (run); Word's own copy says left too
+  (scripts/word-paste-ours-check.ps1). Otherwise than LibreOffice: `w:start` / `w:end` go by the table's direction (ECMA-376 17.4); there it is a "TODO", they are taken as left and right. Not asked of Word.
+  A cell's own margins replace the table's side by side (TablePropertiesHandler.cxx, tcMar: the sides that are valid; read); before, one side of its own dropped the other three.
 - A step names only the bytes it changed, so a big document's edited paragraph is mostly in the file. For the text saved when another program changed that file
   (`DocxWindowedDocument.SaveEditedTextAsCopy`), what the file has of an edited block is held from its first edit on, once (`DocxLiveBody.EditedText.cs`): the paragraph; of a table
   the rows an edit was about. Before (from 2adfa64c on) the copy had the typed letters without their paragraph, so none.
@@ -8675,7 +8687,7 @@ An edit that changed an item in a cell had the table's whole span scanned again 
   table; not looked for in a span), `NoteReferences`, `BookmarkNames` / `BookmarkBlocks`, `PageAnchors`, `Section*`, `HeaderFooterParts`, field counts, `BlockOpenFieldIds` / `OpenFieldStacks`. Open fields are the only state that goes on
   after a table; a span's scan starts without those open before it, so its own were never right and are read by nobody.
 - Scanned as before, by an exact test (`DocxTableRowIndex.IsKnownToScan`, `TakeScanned`): a table in which the scan does not find the rows the editor finds, each at the same byte; one with paragraphs before its first
-  row (rows in a content control at its top); a namespace prefix other than w.
+  row; a namespace prefix other than w.
 - The same edit that changes the rows changes all that is held of them (`DocxTableRowIndex.Replace`), an undo and a redo too. An edit of other blocks keeps them; one of the table as a whole and Replace All let go of them.
 - What a run is made from does not change under it: a w:num or w:abstractNum there is never changed, a new one is only added (`DocxNumberingDefinitions.Add`: FormatListNumIdLocked, PastedListNumIdLocked, AddBuiltInListLocked; "new from" a number
   is a new list too). A style changed or deleted has the index made anew, which lets go of the rows and the known tables: `ChangeStylesLocked` sets `_stylesChanging` (or tells `StylesChangedLocked` to), `UndoOrRedoLocked` and

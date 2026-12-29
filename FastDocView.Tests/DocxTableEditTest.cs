@@ -40,6 +40,9 @@ public static class DocxTableEditTest
         RunRowsReadPerKey();
         RunSmallCutAtTableEdge();
         RunRowsReadPerCommand();
+        RunRowsInControls();
+        RunMergeOverDeletedRow();
+        RunCellMargins();
         RunWrappedRowsFirst();
         foreach (int seed in new[] { 1, 2, 3, 4 }) RunRandomInRows(seed, hasWrappedFirst: false);
         foreach (int seed in new[] { 5, 6, 7, 8 }) RunRandomInRows(seed, hasWrappedFirst: true);
@@ -384,8 +387,136 @@ public static class DocxTableEditTest
     }
 
     /// <summary>
-    /// Rows in a content control at the table's top are no rows of its own: what they hold stands before every row all the same. Text there: a page break in an empty row
-    /// below is not before all text, whatever is typed above it. None there: it is, and typing moves it.
+    /// Rows and cells in content controls and custom XML are drawn and typed in as any (LibreOffice does: run, NOTES.md "Rows in a content control"): what is drawn is the text, a letter there reads
+    /// its row alone and matches a fresh scan, undo gives the bytes back, and what stands around them is saved as it was.
+    /// </summary>
+    private static void RunRowsInControls()
+    {
+        static string Cell(string text) => $"<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr>{P(text)}</w:tc>";
+        static string Row(params string[] cells) => $"<w:tr>{string.Concat(cells)}</w:tr>";
+        static string Control(string content, string properties = "") => $"<w:sdt><w:sdtPr>{properties}</w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>";
+        static string Xml(string content) => $"<w:customXml w:element=\"x\">{content}</w:customXml>";
+        (string Name, string Rows, string Text)[] cases =
+        [
+            ("rows in a control", Row(Cell("a1"), Cell("b1")) + Control(Row(Cell("a2"), Cell("b2")) + Row(Cell("a3"), Cell("b3"))) + Row(Cell("a4"), Cell("b4")), "a1|b1|a2|b2|a3|b3|a4|b4"),
+            ("cells in a control", Row(Cell("a1"), Control(Cell("b1"))) + Row(Control(Cell("a2")), Cell("b2")), "a1|b1|a2|b2"),
+            ("a control in a control, first", Control(Control(Row(Cell("a1"), Cell("b1")))) + Row(Cell("a2"), Cell("b2")), "a1|b1|a2|b2"),
+            ("a control last", Row(Cell("a1"), Cell("b1")) + Control(Row(Cell("a2"), Cell("b2"))), "a1|b1|a2|b2"),
+            ("controls beside one another, one in another, with bookmarks between", Row(Cell("a1"), Cell("b1")) + Control("<w:bookmarkStart w:id=\"1\" w:name=\"k\"/>" + Row(Cell("a2"), Cell("b2")) + Control(Row(Cell("a3"), Cell("b3")) + Row(Cell("a4"), Cell("b4"))) + "<w:bookmarkEnd w:id=\"1\"/>" + Row(Cell("a5"), Cell("b5")))
+                + Control("") + Control(Control(Row(Cell("a6"), Cell("b6"))) + Xml(Row(Cell("a7"), Cell("b7")) + Row(Cell("a8"), Cell("b8")))) + Row(Cell("a9"), Cell("b9")), "a1|b1|a2|b2|a3|b3|a4|b4|a5|b5|a6|b6|a7|b7|a8|b8|a9|b9"),
+            ("custom XML", Row(Cell("a1"), Cell("b1")) + Xml(Row(Cell("a2"), Xml(Cell("b2")))), "a1|b1|a2|b2"),
+            ("a control with a table in its cell", Control(Row($"<w:tc>{P("a1")}<w:tbl><w:tr>{Cell("in")}</w:tr></w:tbl>{P("end")}</w:tc>", Cell("b1"))) + Row(Cell("a2"), Cell("b2")), "a1|in|end|b1|a2|b2"),
+        ];
+        var bySidecar = new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar };
+        foreach ((string name, string rows, string text) in cases)
+        {
+            string table = $"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid>{rows}</w:tbl>";
+            string path = DocxFormatEditTest.WritePackage("table-rows-in-controls-v1.docx", RtlDefaults, P("before") + table + P("after")), wrong = "", problem;
+            string expected = table;
+            using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, bySidecar))
+            {
+                document.ScanAhead(int.MaxValue);
+                string Drawn() => string.Join("|", XElement.Parse(document.RenderBlocks(1, 1)[0].Html.Replace("&nbsp;", " ")).Descendants("p").Select(paragraph => paragraph.Value));
+                string original = document.BlockXml(1);
+                TestReport.Check(Drawn() == text, $"{name}: all drawn: {Drawn()}");
+                TestReport.Check(document.ParagraphText(1).Replace('\a', '|').Replace('\r', '|') == text, $"{name}: all in the table's text: {document.ParagraphText(1).Replace('\a', '|')}");
+                string[] cells = text.Split('|');
+                for (int i = 0, at = 0; i < cells.Length && wrong.Length == 0; at += cells[i].Length + 2, i++)
+                    foreach (Action edit in new Action[] { () => document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(at, 0, "xy")), () => document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(at, 1, "")) })
+                        try
+                        {
+                            edit();
+                            if (!document.LiveIndexMatchesFreshScan(out problem) || !document.LiveTreeMatchesIndex(out problem) || !document.TableRowsMatchFreshRead(1, out _)) wrong = $"typed in {cells[i]}: {problem}";
+                        }
+                        catch (Exception exception) { wrong = $"typed in {cells[i]}: {exception.GetType().Name} {exception.Message}"; }
+                TestReport.Check(wrong.Length == 0 && Drawn() == "y" + text.Replace("|", "|y"), $"{name}: typed and deleted in every cell, each as a fresh scan: {Drawn()} {wrong}");
+                foreach (string cell in cells) expected = expected.Replace($">{cell}<", $">y{cell}<");
+                TestReport.Check(XNode.DeepEquals(XElement.Parse(Named(document.BlockXml(1))), XElement.Parse(Named(expected))), $"{name}: what stands around the rows stays");
+                while (document.CanUndo) { document.Undo(); if (!document.LiveIndexMatchesFreshScan(out problem)) wrong = $"undo: {problem}"; }
+                TestReport.Check(document.BlockXml(1) == original && wrong.Length == 0, $"{name}: undone, the bytes are back {wrong}");
+                while (document.CanRedo) document.Redo();
+                document.SaveEdits();
+            }
+            using DocxWindowedDocument saved = DocxWindowedDocument.Open(path, bySidecar);
+            saved.ScanAhead(int.MaxValue);
+            TestReport.Check(XNode.DeepEquals(XElement.Parse(Named(saved.BlockXml(1))), XElement.Parse(Named(expected))), $"{name}: saved as edited");
+        }
+
+        // a letter reads its row, not the control around all of them; rows put in and deleted above move the control
+        var read = new List<(int Rows, long Characters)>();
+        foreach (int count in new[] { 20, 2000 })
+        {
+            string rows = Row(Cell("top"), Cell("t")) + Row(Cell("above"), Cell("t")) + Row(Cell("beside"), Cell("t")) + Control(string.Concat(Enumerable.Range(0, count).Select(i => Row(Cell("a"), Cell("b")))));
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("table-rows-in-one-control-v1.docx", RtlDefaults, P("before") + $"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid>{rows}</w:tbl>" + P("after")), InMemory);
+            document.ScanAhead(int.MaxValue);
+            string original = document.BlockXml(1), wrong = "", problem;
+            void Do(string what, Action edit)
+            {
+                edit();
+                if (wrong.Length == 0 && (!document.LiveIndexMatchesFreshScan(out problem) || !document.TableRowsMatchFreshRead(1, out _))) wrong = what;
+            }
+            int end = document.ParagraphText(1).Length;
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(end, 0, "x"));
+            (int before, long characters) = (document.TableRowsReadForTest, DocxTableText.CharactersReadForTest);
+            document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(end / 2, 0, "y"));
+            read.Add((document.TableRowsReadForTest - before, DocxTableText.CharactersReadForTest - characters));
+            Do("a row put in above", () => document.ApplyParagraphEdit(1, new DocxTableEdit(0, 0, DocxTableCommand.InsertRowsAbove)));
+            Do("typed after it", () => document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(document.ParagraphText(1).Length - 1, 0, "z")));
+            Do("the row deleted", () => document.ApplyParagraphEdit(1, new DocxTableEdit(0, 0, DocxTableCommand.DeleteRows)));
+            Do("typed after that", () => document.ApplyParagraphEdit(1, new DocxParagraphReplaceText(document.ParagraphText(1).Length - 1, 0, "z")));
+            while (document.CanUndo) Do("undo", () => document.Undo());
+            TestReport.Check(wrong.Length == 0 && document.BlockXml(1) == original, $"{count} rows in one control: rows put in and deleted above, letters in it, undo: each as a fresh read {wrong}");
+        }
+        TestReport.Check(read[0] == read[1] && read[0].Rows == 1, $"a letter in a control around 20 and around 2,000 rows reads one row: {read[0]}, {read[1]}");
+
+        static string Named(string xml) => xml.IndexOf("xmlns:w=", StringComparison.Ordinal) >= 0 ? xml : xml.Insert("<w:tbl".Length, $" xmlns:w=\"{W}\"");
+    }
+
+    /// <summary>A cell merged down over rows of which one is deleted (tracked): it is as many rows high as are drawn.</summary>
+    private static void RunMergeOverDeletedRow()
+    {
+        static string Cell(string text, string merge = "") => $"<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/>{merge}</w:tcPr>{P(text)}</w:tc>";
+        const string begin = "<w:vMerge w:val=\"restart\"/>", on = "<w:vMerge/>", deleted = "<w:trPr><w:del w:id=\"1\" w:author=\"a\" w:date=\"2026-01-01T00:00:00Z\"/></w:trPr>";
+        string first = Cell("m", begin) + Cell("b1"), next = Cell("", on) + Cell("b"), gone = deleted + Cell("", on) + Cell("gone"), last = Cell("a4") + Cell("b4");
+        foreach ((string name, string[] rows, int expected) in new (string, string[], int)[]
+        {
+            ("the middle one", [first, gone, next, last], 2), ("the last one", [first, next, gone, last], 2), ("the only other", [first, gone, last], 1), ("one with a cell of its own there", [first, deleted + last, next, last], 2), ("none", [first, next, next, last], 3),
+        })
+        {
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("table-merge-deleted-v1.docx", RtlDefaults, P("before")
+                + $"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid>{string.Concat(rows.Select(row => $"<w:tr>{row}</w:tr>"))}</w:tbl>" + P("after")), InMemory);
+            string html = document.RenderBlocks(1, 1)[0].Html;
+            int span = Regex.Match(html, "rowspan=\"([0-9]+)\"") is { Success: true } match ? int.Parse(match.Groups[1].Value) : 1;
+            TestReport.Check(span == expected && !html.Contains("gone"), $"a merged cell with a deleted row under it ({name}): {span} rows high, {expected} drawn");
+        }
+    }
+
+    /// <summary>Cell margins: w:left at the page's left in either direction, w:start by the table's; a cell's own sides over the table's, the others the table's.</summary>
+    private static void RunCellMargins()
+    {
+        static string Margins(string name, params (string Side, int Twips)[] sides) => $"<w:{name}>{string.Concat(sides.Select(side => $"<w:{side.Side} w:w=\"{side.Twips}\" w:type=\"dxa\"/>"))}</w:{name}>";
+        string[] Of(bool isRightToLeft, string table, string cell)
+        {
+            using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("table-cell-margins-v1.docx", RtlDefaults, P("before")
+                + $"<w:tbl><w:tblPr>{(isRightToLeft ? "<w:bidiVisual/>" : "")}{table}</w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr><w:tc><w:tcPr>{cell}</w:tcPr>{P("a")}</w:tc></w:tr></w:tbl>" + P("after")), InMemory);
+            // as a browser reads it: the last of a side
+            var sides = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            foreach (Match match in Regex.Matches(Regex.Match(document.RenderBlocks(1, 1)[0].Html, "<td[^>]*>").Value, "padding-([a-z-]+):([0-9.]+)pt")) sides[match.Groups[1].Value] = match.Groups[2].Value;
+            return [.. sides.Select(side => side.Key + " " + side.Value)];
+        }
+        foreach (bool isRightToLeft in new[] { false, true })
+        {
+            string direction = isRightToLeft ? "right-to-left" : "left-to-right";
+            void Check(string what, string[] sides, params string[] expected) => TestReport.Check(sides.SequenceEqual(expected), $"cell margins, {direction}, {what}: {string.Join(", ", sides)}");
+            Check("left and right of the table", Of(isRightToLeft, Margins("tblCellMar", ("left", 200), ("right", 40)), ""), "left 10", "right 2");
+            Check("left and right of the cell", Of(isRightToLeft, "", Margins("tcMar", ("left", 200), ("right", 40))), "left 10", "right 2");
+            Check("start and end", Of(isRightToLeft, Margins("tblCellMar", ("start", 200), ("end", 40)), ""), isRightToLeft ? ["left 2", "right 10"] : ["left 10", "right 2"]);
+            Check("the cell's left over the table's", Of(isRightToLeft, Margins("tblCellMar", ("top", 100), ("left", 200), ("right", 40)), Margins("tcMar", ("left", 0))), "left 0", "right 2", "top 5");
+        }
+    }
+
+    /// <summary>
+    /// Rows in a content control at the table's top. Text there: a page break in an empty row below is not before all text, whatever is typed above it. None there: it is, and typing moves it.
     /// </summary>
     private static void RunWrappedRowsFirst()
     {

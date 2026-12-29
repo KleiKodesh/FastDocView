@@ -9,7 +9,7 @@ namespace FastDocView.Docx;
 /// the next (Word keeps a table in its text the same way, a cell ending in U+0007; here the mark stands only between cells). A
 /// place in a table is an offset into that text, so typing, selections, formatting and undo name places as in a paragraph.
 /// The paragraphs are the ones the renderer draws (DocxBlockHtmlRenderer.RenderTable / RenderBlocks: w:tbl / w:tr / w:tc and the
-/// w:p, nested w:tbl and w:sdt content of a cell; no deleted rows or cells, no cells merged into the one above). Read by tags
+/// w:p, nested w:tbl and w:sdt content of a cell; no deleted rows or cells, no cells merged into the one above; the rows and cells in a content control or custom XML around them are the table's own). Read by tags
 /// with a stack of its own (tables nest without bound). A block-level content control (<c>w:sdt</c>) is read the same way: its paragraphs as
 /// those of one cell, its tables' cells after them.
 /// Positions are in the block's XML, whose bytes outside an edit stay.
@@ -24,9 +24,14 @@ internal sealed class DocxTableText
         public int PropertiesStart = -1, PropertiesEnd = -1, GridStart = -1, GridEnd = -1;
         public Cell? Parent;
         public bool IsDrawn = true;
-        /// <summary>Rows, or cells of a row, inside a content control or other wrapper: not drawn, not counted in <see cref="Rows"/>.</summary>
+        /// <summary>Some of its rows, or of a row's cells, stand in a content control or other element around them: the commands on rows and columns refuse it.</summary>
         public bool HasWrappedRows;
+        /// <summary>All its rows, those in content controls and custom XML too (LibreOffice draws them as any: run, and reads a control around rows as nothing).</summary>
         public readonly List<Row> Rows = [];
+        /// <summary>The content controls and custom XML around several rows, in document order (one around another before it).</summary>
+        public readonly List<Wrapper> Wrappers = [];
+        /// <summary>While it is read: where the first element around the next row starts; -1: none yet.</summary>
+        internal int NextRow = -1;
         /// <summary>How many more rows the table has before and after those read here (an edit reads the rows it is about).</summary>
         public int RowsBefore, RowsAfter;
         public readonly List<int> Grid = [];
@@ -34,8 +39,18 @@ internal sealed class DocxTableText
         public int FirstParagraph, LastParagraph = -1;
     }
 
+    /// <summary>A content control or custom XML around rows: its opening tags (with a control's properties) end at <see cref="ContentStart"/>.</summary>
+    internal sealed class Wrapper(int start, string name)
+    {
+        public readonly int Start = start;
+        public readonly string Name = name;
+        public int ContentStart = -1, FirstRow, LastRow = -1;
+    }
+
     internal sealed class Row(Table table)
     {
+        /// <summary>Where it starts with what opens around it alone or around it and rows after it: <see cref="Start"/>, or an element before that. What closes after it is its own.</summary>
+        public int Lead;
         public readonly Table Table = table;
         public int Start, End, OpenEnd, GridBefore, GridAfter;
         public int PropertiesStart = -1, PropertiesEnd = -1;
@@ -169,7 +184,7 @@ internal sealed class DocxTableText
         return low;
     }
 
-    private enum Element : byte { Table, TableProperties, Grid, Row, RowProperties, Cell, CellProperties, Blocks, ContentControl }
+    private enum Element : byte { Table, TableProperties, Grid, Rows, RowsControl, Row, Cells, CellsControl, RowProperties, Cell, CellProperties, Blocks, ContentControl }
 
     private sealed class Frame(Element kind, string name)
     {
@@ -183,6 +198,7 @@ internal sealed class DocxTableText
         /// <summary>In, or itself, a content control that <see cref="KeepsItsText"/>.</summary>
         public bool IsLocked;
         public Control? Control;
+        public Wrapper? Wrapper;
     }
 
     /// <summary>Markup that draws nothing and may stand between two paragraphs (bookmarks, comment ranges, proofing marks, permissions, move ranges).</summary>
@@ -244,23 +260,47 @@ internal sealed class DocxTableText
             switch (top.Kind)
             {
                 case Element.Table:
+                case Element.Rows:
                     Table table = top.Table!;
-                    if (name == "tblPr") { table.PropertiesStart = tag.Start; child = new Frame(Element.TableProperties, tag.Name) { Table = table }; }
-                    else if (name == "tblGrid") { table.GridStart = tag.Start; child = new Frame(Element.Grid, tag.Name) { Table = table }; }
+                    if (top.Kind == Element.Table && name == "tblPr") { table.PropertiesStart = tag.Start; child = new Frame(Element.TableProperties, tag.Name) { Table = table }; }
+                    else if (top.Kind == Element.Table && name == "tblGrid") { table.GridStart = tag.Start; child = new Frame(Element.Grid, tag.Name) { Table = table }; }
                     else if (name == "tr")
                     {
                         var row = new Row(table) { Start = tag.Start, OpenEnd = tag.End };
+                        row.Lead = table.NextRow < 0 ? tag.Start : table.NextRow;
+                        table.NextRow = -1;
                         table.Rows.Add(row);
                         child = new Frame(Element.Row, tag.Name) { Table = table, Row = row };
                     }
-                    else if (!IsEmptyMarkup(name)) table.HasWrappedRows = true;
+                    else if (!IsEmptyMarkup(name))
+                    {
+                        table.HasWrappedRows = true;
+                        if (name is "sdt" or "customXml")
+                        {
+                            if (table.NextRow < 0) table.NextRow = tag.Start;
+                            var around = new Wrapper(tag.Start, name) { FirstRow = table.Rows.Count };
+                            table.Wrappers.Add(around);
+                            child = new Frame(name == "sdt" ? Element.RowsControl : Element.Rows, tag.Name) { Table = table, Wrapper = around };
+                            if (name == "customXml") around.ContentStart = tag.End;
+                        }
+                    }
+                    break;
+                case Element.RowsControl:
+                case Element.CellsControl:
+                    if (name == "sdtContent")
+                    {
+                        child = new Frame(top.Kind == Element.RowsControl ? Element.Rows : Element.Cells, tag.Name) { Table = top.Table, Row = top.Row };
+                        if (top.Wrapper is { } control) control.ContentStart = tag.End;
+                    }
+                    else if (name == "sdtPr") top.IsLocked |= KeepsItsText(xml, tags, i);
                     break;
                 case Element.Grid:
                     if (name == "gridCol") top.Table!.Grid.Add(NumberOf(xml, tag, "w") ?? 0);
                     break;
                 case Element.Row:
+                case Element.Cells:
                     Row inRow = top.Row!;
-                    if (name == "trPr") { inRow.PropertiesStart = tag.Start; child = new Frame(Element.RowProperties, tag.Name) { Row = inRow }; }
+                    if (top.Kind == Element.Row && name == "trPr") { inRow.PropertiesStart = tag.Start; child = new Frame(Element.RowProperties, tag.Name) { Row = inRow }; }
                     else if (name == "tc")
                     {
                         Cell? last = inRow.Cells.Count > 0 ? inRow.Cells[inRow.Cells.Count - 1] : null;
@@ -268,7 +308,12 @@ internal sealed class DocxTableText
                         inRow.Cells.Add(cell);
                         child = new Frame(Element.Cell, tag.Name) { Table = top.Table, Cell = cell };
                     }
-                    else if (name != "tblPrEx" && !IsEmptyMarkup(name)) top.Table!.HasWrappedRows = true;
+                    else if (name != "tblPrEx" && !IsEmptyMarkup(name))
+                    {
+                        top.Table!.HasWrappedRows = true;
+                        if (name == "sdt") child = new Frame(Element.CellsControl, tag.Name) { Table = top.Table, Row = inRow };
+                        else if (name == "customXml") child = new Frame(Element.Cells, tag.Name) { Table = top.Table, Row = inRow };
+                    }
                     break;
                 case Element.RowProperties:
                     if (name == "gridBefore") top.Row!.GridBefore = Math.Max(0, NumberOf(xml, tag, "val") ?? 0);
@@ -350,7 +395,15 @@ internal sealed class DocxTableText
     {
         switch (frame.Kind)
         {
-            case Element.Table: frame.Table!.End = tag.End; frame.Table.LastParagraph = model.Paragraphs.Count - 1; break;
+            case Element.Table:
+                frame.Table!.End = tag.End;
+                frame.Table.LastParagraph = model.Paragraphs.Count - 1;
+                frame.Table.Wrappers.RemoveAll(around => around.LastRow <= around.FirstRow);
+                break;
+            case Element.Rows or Element.RowsControl when frame.Wrapper is { } around:
+                around.LastRow = frame.Table!.Rows.Count - 1;
+                frame.Table.NextRow = -1;
+                break;
             case Element.TableProperties: frame.Table!.PropertiesEnd = tag.End; break;
             case Element.Grid: frame.Table!.GridEnd = tag.End; break;
             case Element.Row: frame.Row!.End = tag.End; break;

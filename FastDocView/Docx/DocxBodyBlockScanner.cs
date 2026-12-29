@@ -19,7 +19,7 @@ internal sealed class DocxBodyBlockScanner
 
     private enum KnownTag : byte { Other, Body, Paragraph, Table, ContentControl, Text, ParagraphProperties, ParagraphStyle, NumberingId, NumberingLevel, FootnoteReference, EndnoteReference, FieldCharacter, FieldInstruction, SimpleField, DeletedContent, SectionProperties, PageSize, PageMargins, RightToLeftGutter, BookmarkStart, FootnoteProperties, EndnoteProperties, NoteNumberFormat, NoteNumberStart, NoteNumberRestart,
                                   SectionColumns, SectionColumn, SectionType, SectionRightToLeft, SectionTitlePage, SectionVerticalAlignment, PageBorders, PageBorderSide, PageNumberType, LastRenderedPageBreak, TextBoxContent,
-                                  HeaderReference, FooterReference, AlternativeChoice, AlternativeFallback, TableRow, TableRowProperties, TableCell, VerticalMerge }
+                                  HeaderReference, FooterReference, AlternativeChoice, AlternativeFallback, TableRow, TableRowProperties, TableCell, VerticalMerge, CustomXml }
 
     private const int MaxRootTagBytes = 1 << 16;
     private const int MaxHeadingTextBytes = 600;
@@ -185,11 +185,13 @@ internal sealed class DocxBodyBlockScanner
         _headingLevelOfStyle = headingLevelOfStyle;
     }
 
-    /// <summary>A w:tr of a body-level table itself: where it starts, how many paragraphs of its block and what of <see cref="ListLabels"/> stand before it.</summary>
+    /// <summary>A w:tr of a body-level table itself: where it starts, with what opens around it (<see cref="DocxTableText.Row.Lead"/>), how many paragraphs of its block and what of <see cref="ListLabels"/> stand before it.</summary>
     internal readonly record struct RowMark(long Offset, int Paragraph, int ListItem);
 
     /// <summary>The rows of the body-level tables scanned; null: not kept.</summary>
     internal List<RowMark>? RowMarks { get; init; }
+    private RowMark? _nextRow;                  // where the first content control or custom XML before the next row starts
+    private int _outerRowDepth = -1;            // the open w:tr of the body-level table itself
 
     /// <summary>How many paragraphs of the last block were scanned (<see cref="DocxBlockListLabel.Paragraph"/>).</summary>
     internal int ParagraphsInBlock => _paragraphInBlock + 1;
@@ -523,7 +525,7 @@ internal sealed class DocxBodyBlockScanner
                 return KnownTag.Other;
             case 9: return name.SequenceEqual("w:fldChar"u8) ? KnownTag.FieldCharacter : KnownTag.Other;
             case 10: return name.SequenceEqual("w:moveFrom"u8) ? KnownTag.DeletedContent : name.SequenceEqual("w:numStart"u8) ? KnownTag.NoteNumberStart : KnownTag.Other;
-            case 11: return name.SequenceEqual("w:instrText"u8) ? KnownTag.FieldInstruction : name.SequenceEqual("w:fldSimple"u8) ? KnownTag.SimpleField
+            case 11: return name.SequenceEqual("w:customXml"u8) ? KnownTag.CustomXml : name.SequenceEqual("w:instrText"u8) ? KnownTag.FieldInstruction : name.SequenceEqual("w:fldSimple"u8) ? KnownTag.SimpleField
                           : name.SequenceEqual("w:rtlGutter"u8) ? KnownTag.RightToLeftGutter : name.SequenceEqual("w:endnotePr"u8) ? KnownTag.EndnoteProperties : KnownTag.Other;
             case 12: return name.SequenceEqual("w:footnotePr"u8) ? KnownTag.FootnoteProperties : name.SequenceEqual("w:numRestart"u8) ? KnownTag.NoteNumberRestart : KnownTag.Other;
             case 13: return name.SequenceEqual("w:txbxContent"u8) ? KnownTag.TextBoxContent : KnownTag.Other;
@@ -567,6 +569,8 @@ internal sealed class DocxBodyBlockScanner
             if (_tag == KnownTag.AlternativeFallback && _fallbackDepth > 0) _fallbackDepth--;
             _depth--;
             if (_depth == _putOffRunDepth) _putOffRunDepth = -1;
+            if (_outerRowDepth < 0) { if (_tag is KnownTag.ContentControl or KnownTag.CustomXml) _nextRow = null; }
+            else if (_tag == KnownTag.TableRow && _depth == _outerRowDepth) _outerRowDepth = -1;
             if (_tag == KnownTag.AlternativeChoice) _closedChoiceDepth = _depth;
             if (_tag == KnownTag.Body && _bodyDepth >= 0) { CloseHeading(); BodyEndOffset = _tagStartOffset; _bodyDepth = -1; }
             else if (_tag == KnownTag.ParagraphProperties && _paragraphDepth >= 0 && _depth == _paragraphDepth + 1)
@@ -606,6 +610,7 @@ internal sealed class DocxBodyBlockScanner
         // body-level paragraph or one in a body-level content control (sdt > sdtContent > p > pPr).
         // A w:sectPrChange's older w:sectPr is not a pPr child and is not read.
         if (_tag == KnownTag.Paragraph && _bodyDepth >= 0 && _paragraphDepth < 0 && _textBoxContentDepth == 0 && _fallbackDepth == 0) OnParagraphStarted(isSelfClosing);
+        if (RowMarks is not null && !isSelfClosing && _tag is KnownTag.ContentControl or KnownTag.CustomXml && _openTables == 1 && _outerRowDepth < 0) _nextRow ??= new RowMark(_tagStartOffset, ParagraphsInBlock, ListLabels.End);
         if (_bodyDepth >= 0 && !isSelfClosing)
         {
             if (_tag == KnownTag.ParagraphProperties) _openParagraphPropertiesDepth = _depth;
@@ -613,7 +618,11 @@ internal sealed class DocxBodyBlockScanner
             else if (_tag == KnownTag.TableRow)
             {
                 _rowDepth = _depth;
-                if (RowMarks is { } marks && _depth == _bodyDepth + 1) marks.Add(new RowMark(_tagStartOffset, ParagraphsInBlock, ListLabels.End));
+                if (RowMarks is { } marks && _openTables == 1 && _outerRowDepth < 0)
+                {
+                    marks.Add(_nextRow ?? new RowMark(_tagStartOffset, ParagraphsInBlock, ListLabels.End));
+                    (_nextRow, _outerRowDepth) = (null, _depth);
+                }
             }
             else if (_tag == KnownTag.TableCell && _textBoxContentDepth == 0) _cellDepth = _depth;
             else if (_tag == KnownTag.TableRowProperties && _depth == _rowDepth + 1) _rowPropertiesDepth = _depth;

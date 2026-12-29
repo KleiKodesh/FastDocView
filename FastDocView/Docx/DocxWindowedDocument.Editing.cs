@@ -861,10 +861,11 @@ public sealed partial class DocxWindowedDocument
         // the rows of the table the range starts in, where the caret is left, go on being known: a key there next reads its row
         if (parts[0].Rows is { } start && start.Rows.Block == blockIndex)
         {
-            string edited = start.Head + parts[0].Xml;
-            DocxTableRowIndex.Row[] rowsNow = DocxTableRowIndex.RowsOf(DocxTableText.Read(edited, keepsCodes: true));
-            DocxBodyBlockScanner old = ScanRowsLocked(start.Rows, start.Last, start.Bytes), now = ScanTableLocked(Encoding.UTF8.GetBytes(edited));
-            bool areScanned = DocxTableRowIndex.TakeScanned(rowsNow, now, start.Rows.HeadBytes);
+            string edited = start.Head + start.Open + parts[0].Xml;
+            int open = Encoding.UTF8.GetByteCount(start.Open);
+            DocxTableRowIndex.Row[] rowsNow = DocxTableRowIndex.RowsOf(DocxTableText.Read(edited, keepsCodes: true), open);
+            DocxBodyBlockScanner old = ScanRowsLocked(start.Rows, start.First, start.Last, start.Bytes), now = ScanTableLocked(Encoding.UTF8.GetBytes(edited));
+            bool areScanned = DocxTableRowIndex.TakeScanned(rowsNow, now, start.Rows.HeadBytes, open);
             start.Rows.Replace(start.First, start.Last - start.First + 1, rowsNow, now.BlockTextLengths[0] - old.BlockTextLengths[0], areScanned);
             HoldTableRowsLocked(start.Rows);
         }
@@ -879,7 +880,7 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>The rows of a table read, as <paramref name="edited"/> (a table of theirs alone) has them: a part of the range's replacement.</summary>
     private static ReplacedPart RowsPart(TableRowsRead read, string edited) => KeepsHead(read, edited)
-        ? new ReplacedPart(edited.Substring(read.Head.Length, edited.Length - read.Head.Length - EndOfRows(read.Rows, read.Last).Length), true, read)
+        ? new ReplacedPart(edited.Substring(read.RowsStart, edited.Length - read.RowsStart - EndOfRows(read.Rows, read.Last).Length), true, read)
         : throw new InvalidOperationException("Deleting text changed a table's columns.");
 
     /// <summary>A table whose rows <paramref name="read"/> become <paramref name="edited"/>, by reference but for them (VS Code pieceTreeBase.ts delete: the pieces beside the range stay).</summary>
