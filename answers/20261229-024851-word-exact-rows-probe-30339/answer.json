@@ -1,0 +1,14 @@
+{
+  "id": "20261229-024851-word-exact-rows-probe-30339",
+  "script": "scripts/word-exact-rows-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 4.4,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52424574140",
+  "at": "2026-12-29T02:49:00Z",
+  "args": [],
+  "commit": "a61fac03619dc38ee2334903bf1bf7759cae518c",
+  "scriptSeconds": 4.1,
+  "files": [],
+  "leftOut": []
+}
