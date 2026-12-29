@@ -1,0 +1,138 @@
+================ CASE plain 14
+Word 16.0 build 16.0.17932, process 9168
+LINE plain 14 1: 160.5 word1
+LINE plain 14 2: 160.5 word9
+LINE plain 14 3: 160.5 word16
+LINE plain 14 4: 160.5 word23
+LINE plain 14 5: 0 word30
+LINE plain 14 6: 0 word41
+LINE plain 14 7: 0 word52
+LINE plain 14 8: 0 word63
+CASE plain 14 made
+================ CASE indent 14
+LINE indent 14 1: 160.5 word1
+LINE indent 14 2: 160.5 word9
+LINE indent 14 3: 160.5 word16
+LINE indent 14 4: 160.5 word23
+LINE indent 14 5: 0 word30
+LINE indent 14 6: 0 word40
+LINE indent 14 7: 0 word50
+LINE indent 14 8: 0 word60
+LINE indent 14 9: 0 word70
+CASE indent 14 made
+================ CASE hang 14
+LINE hang 14 1: 160.5 word1
+LINE hang 14 2: 160.5 word9
+LINE hang 14 3: 160.5 word16
+LINE hang 14 4: 160.5 word23
+LINE hang 14 5: 0 word30
+LINE hang 14 6: 0 word40
+LINE hang 14 7: 0 word50
+LINE hang 14 8: 0 word60
+LINE hang 14 9: 0 word70
+CASE hang 14 made
+================ CASE first 14
+LINE first 14 1: 160.5 word1
+LINE first 14 2: 160.5 word9
+LINE first 14 3: 160.5 word16
+LINE first 14 4: 160.5 word23
+LINE first 14 5: 0 word30
+LINE first 14 6: 0 word41
+LINE first 14 7: 0 word52
+LINE first 14 8: 0 word63
+CASE first 14 made
+================ CASE list 14
+LINE list 14 1: 178.5 word1
+LINE list 14 2: 160.5 word8
+LINE list 14 3: 160.5 word15
+LINE list 14 4: 160.5 word22
+LINE list 14 5: 0 word29
+LINE list 14 6: 0 word39
+LINE list 14 7: 0 word49
+LINE list 14 8: 0 word59
+LINE list 14 9: 0 word69
+NUMBER '1.'
+CASE list 14 made
+================ CASE wide 14
+LINE wide 14 1: 160.5 word1
+LINE wide 14 2: 160.5 word4
+LINE wide 14 3: 160.5 word11
+LINE wide 14 4: 160.5 word17
+LINE wide 14 5: 0 word23
+LINE wide 14 6: 0 word29
+LINE wide 14 7: 0 word35
+LINE wide 14 8: 0 word41
+LINE wide 14 9: 0 word47
+LINE wide 14 10: 0 word53
+LINE wide 14 11: 0 word59
+LINE wide 14 12: 0 word65
+CASE wide 14 made
+================ CASE plain 15
+LINE plain 15 1: 160.5 word1
+LINE plain 15 2: 160.5 word9
+LINE plain 15 3: 160.5 word16
+LINE plain 15 4: 160.5 word23
+LINE plain 15 5: 0 word30
+LINE plain 15 6: 0 word41
+LINE plain 15 7: 0 word52
+LINE plain 15 8: 0 word63
+CASE plain 15 made
+================ CASE indent 15
+LINE indent 15 1: 160.5 word1
+LINE indent 15 2: 160.5 word9
+LINE indent 15 3: 160.5 word16
+LINE indent 15 4: 160.5 word23
+LINE indent 15 5: 0 word30
+LINE indent 15 6: 0 word40
+LINE indent 15 7: 0 word50
+LINE indent 15 8: 0 word60
+LINE indent 15 9: 0 word70
+CASE indent 15 made
+================ CASE hang 15
+LINE hang 15 1: 160.5 word1
+LINE hang 15 2: 160.5 word9
+LINE hang 15 3: 160.5 word16
+LINE hang 15 4: 160.5 word23
+LINE hang 15 5: 0 word30
+LINE hang 15 6: 0 word40
+LINE hang 15 7: 0 word50
+LINE hang 15 8: 0 word60
+LINE hang 15 9: 0 word70
+CASE hang 15 made
+================ CASE first 15
+LINE first 15 1: 160.5 word1
+LINE first 15 2: 160.5 word9
+LINE first 15 3: 160.5 word16
+LINE first 15 4: 160.5 word23
+LINE first 15 5: 0 word30
+LINE first 15 6: 0 word41
+LINE first 15 7: 0 word52
+LINE first 15 8: 0 word63
+CASE first 15 made
+================ CASE list 15
+LINE list 15 1: 180 word1
+LINE list 15 2: 160.5 word9
+LINE list 15 3: 160.5 word16
+LINE list 15 4: 160.5 word23
+LINE list 15 5: 0 word30
+LINE list 15 6: 0 word40
+LINE list 15 7: 0 word50
+LINE list 15 8: 0 word60
+LINE list 15 9: 0 word70
+NUMBER '1.'
+CASE list 15 made
+================ CASE wide 15
+LINE wide 15 1: 160.5 word1
+LINE wide 15 2: 160.5 word9
+LINE wide 15 3: 160.5 word15
+LINE wide 15 4: 160.5 word21
+LINE wide 15 5: 0 word27
+LINE wide 15 6: 0 word33
+LINE wide 15 7: 0 word39
+LINE wide 15 8: 0 word45
+LINE wide 15 9: 0 word51
+LINE wide 15 10: 0 word57
+LINE wide 15 11: 0 word63
+LINE wide 15 12: 0 word69
+CASE wide 15 made
+CASES made 12 of 12
