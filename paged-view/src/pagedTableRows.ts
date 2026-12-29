@@ -86,6 +86,8 @@ export class PagedTableRows {
   private readonly tops: Float64Array
   private readonly heights: Float64Array
   private readonly cells: number[][]
+  /** The rows that came out as in the whole table: with the columns held they do on the table's next page too. */
+  private readonly isCompared: Uint8Array
   /** Where each row's text begins in the block's, and how many characters the block has. */
   private readonly texts: Float64Array
   readonly textLength: number
@@ -133,6 +135,7 @@ export class PagedTableRows {
     this.heights = Float64Array.from(places, rect => rect.height)
     this.cells = Array.from(laidOut.rows, row => Array.from(row.cells, cell => rectOf(cell).width))
     this.isJoint = spanJoints(this.rows)
+    this.isCompared = new Uint8Array(this.rows.length)
     let headers = 0
     while (headers < this.rows.length && this.rows[headers]!.hasAttribute('data-header-row')) headers++
     this.headers = headers
@@ -250,9 +253,14 @@ export class PagedTableRows {
     }
     this.leftOutBelow = end === count ? 0 : this.tops[count - 1]! + this.heights[count - 1]! - this.tops[end]!
     for (let i = known; i < end - 1; i++) {
-      const row = this.rows[i]!
-      if ([...row.cells].every((cell, k) => cell.getClientRects().length !== 1 || Math.abs(rectOf(cell).width - this.cells[i]![k]!) < SAME)
-        && (row.getClientRects().length !== 1 || Math.abs(rectOf(row).height - this.heights[i]!) < SAME)) continue
+      if (this.isCompared[i]) continue
+      const row = this.rows[i]!, isOne = (part: Element) => part.getClientRects().length === 1
+      let isWhole = isOne(row)
+      if ((!isWhole || Math.abs(rectOf(row).height - this.heights[i]!) < SAME)
+        && [...row.cells].every((cell, k) => { const isWholeCell = isOne(cell); isWhole &&= isWholeCell; return !isWholeCell || Math.abs(rectOf(cell).width - this.cells[i]![k]!) < SAME })) {
+        if (isWhole) this.isCompared[i] = 1
+        continue
+      }
       this.makeWhole()
       return false
     }

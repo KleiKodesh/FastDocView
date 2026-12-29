@@ -203,6 +203,8 @@ export class PagedMeasurer {
 
   /** The first block of the box, when the next page may begin inside it and find it standing (measure `pages`). */
   private standing: DrawnBlock | null = null
+  /** Whether the page that begins at `start`, inside its block, finds that block standing. */
+  isStandingAt(start: PageStart): boolean { return start.y0 > 0 && this.standing?.index === start.block }
 
   /** The rows of the standing table laid out for a page; null: not made yet, or the table is laid out whole every time: its rows alone came out otherwise than in it, or cannot stand alone (`wholeTable`: its html). */
   private tableRows: PagedTableRows | null = null
@@ -1238,7 +1240,7 @@ export class PagedMeasurer {
     const { standing } = this, rectOf = (element: Element) => this.rectOf(element), repeatsHeader = start.repeatsHeader === true
     if (!isAgain) this.tableRows = null
     if (standing && this.wholeTable !== standing.html) {
-      if (!this.tableRows && (repeatsHeader || (isAgain && this.probed?.block === standing.element))) {
+      if (!this.tableRows && (repeatsHeader || start.handsOnRow !== undefined || (isAgain && this.probed?.block === standing.element))) {
         // (the box stays out of the layout the probe takes: it has the whole table too, whose far rows leave before it is laid out)
         const { display } = this.box.style
         this.box.style.display = 'none'
