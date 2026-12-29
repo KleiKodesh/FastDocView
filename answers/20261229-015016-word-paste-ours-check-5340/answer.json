@@ -1,0 +1,14 @@
+{
+  "id": "20261229-015016-word-paste-ours-check-5340",
+  "script": "scripts/word-paste-ours-check.ps1",
+  "exit": 1,
+  "problem": "the script ended with exit code 1",
+  "seconds": 21.9,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52424574140",
+  "at": "2026-12-29T01:50:25Z",
+  "args": [],
+  "commit": "a61fac03619dc38ee2334903bf1bf7759cae518c",
+  "scriptSeconds": 21.5,
+  "files": [],
+  "leftOut": []
+}
