@@ -404,14 +404,52 @@ public static class DocxTableEditTest
             ("a control last", Row(Cell("a1"), Cell("b1")) + Control(Row(Cell("a2"), Cell("b2"))), "a1|b1|a2|b2"),
             ("controls beside one another, one in another, with bookmarks between", Row(Cell("a1"), Cell("b1")) + Control("<w:bookmarkStart w:id=\"1\" w:name=\"k\"/>" + Row(Cell("a2"), Cell("b2")) + Control(Row(Cell("a3"), Cell("b3")) + Row(Cell("a4"), Cell("b4"))) + "<w:bookmarkEnd w:id=\"1\"/>" + Row(Cell("a5"), Cell("b5")))
                 + Control("") + Control(Control(Row(Cell("a6"), Cell("b6"))) + Xml(Row(Cell("a7"), Cell("b7")) + Row(Cell("a8"), Cell("b8")))) + Row(Cell("a9"), Cell("b9")), "a1|b1|a2|b2|a3|b3|a4|b4|a5|b5|a6|b6|a7|b7|a8|b8|a9|b9"),
+            ("an empty control first in a control, two rows in it", Control(Control("") + Row(Cell("a1"), Cell("b1")) + Row(Cell("a2"), Cell("b2"))) + Row(Cell("a3"), Cell("b3")), "a1|b1|a2|b2|a3|b3"),
+            ("the same after a row", Row(Cell("a1"), Cell("b1")) + Control(Control("") + Row(Cell("a2"), Cell("b2")) + Row(Cell("a3"), Cell("b3"))) + Row(Cell("a4"), Cell("b4")), "a1|b1|a2|b2|a3|b3|a4|b4"),
+            ("the same after a row, in a control more", Row(Cell("a1"), Cell("b1")) + Control(Control(Control("") + Row(Cell("a2"), Cell("b2"))) + Row(Cell("a3"), Cell("b3"))) + Row(Cell("a4"), Cell("b4")), "a1|b1|a2|b2|a3|b3|a4|b4"),
+            ("an empty control first in a control in a control", Control(Control(Control("") + Row(Cell("a1"), Cell("b1"))) + Row(Cell("a2"), Cell("b2"))), "a1|b1|a2|b2"),
+            ("empty custom XML first in custom XML, after a row", Row(Cell("a1"), Cell("b1")) + Xml(Xml("") + Row(Cell("a2"), Cell("b2")) + Row(Cell("a3"), Cell("b3"))), "a1|b1|a2|b2|a3|b3"),
             ("custom XML", Row(Cell("a1"), Cell("b1")) + Xml(Row(Cell("a2"), Xml(Cell("b2")))), "a1|b1|a2|b2"),
             ("a control with a table in its cell", Control(Row($"<w:tc>{P("a1")}<w:tbl><w:tr>{Cell("in")}</w:tr></w:tbl>{P("end")}</w:tc>", Cell("b1"))) + Row(Cell("a2"), Cell("b2")), "a1|in|end|b1|a2|b2"),
         ];
+        var random = new Random(20261229);
+        (string, string, string) Nested(int number)
+        {
+            int count = 0;
+            string Some(int depth) => string.Concat(Enumerable.Range(0, random.Next(depth == 0 ? 2 : 0, 4)).Select(_ => random.Next(depth > 3 ? 1 : 3) == 0 ? Row(Cell($"a{++count}"), Cell($"b{count}")) : random.Next(2) == 0 ? Control(Some(depth + 1)) : Xml(Some(depth + 1))));
+            string rows = Some(0) + Row(Cell($"a{++count}"), Cell($"b{count}"));
+            return ($"nested at random {number}", rows, string.Join("|", Enumerable.Range(1, count).Select(row => $"a{row}|b{row}")));
+        }
         var bySidecar = new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar };
-        foreach ((string name, string rows, string text) in cases)
+        foreach ((string name, string rows, string text) in cases.Concat(Enumerable.Range(0, 60).Select(Nested)))
         {
             string table = $"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid>{rows}</w:tbl>";
             string path = DocxFormatEditTest.WritePackage("table-rows-in-controls-v1.docx", RtlDefaults, P("before") + table + P("after")), wrong = "", problem;
+            {
+                string[] shown = text.Split('|');
+                // over several cells: made, or refused by name where a row read has a control around it (LibreOffice makes them)
+                using DocxWindowedDocument ranges = DocxWindowedDocument.Open(path, bySidecar);
+                ranges.ScanAhead(int.MaxValue);
+                int[] starts = new int[shown.Length];
+                for (int i = 1; i < shown.Length; i++) starts[i] = starts[i - 1] + shown[i - 1].Length + 1;
+                var made = new List<string>();
+                foreach (int first in Enumerable.Range(0, shown.Length))
+                    foreach (int last in Enumerable.Range(first, shown.Length - first))
+                        foreach ((string what, DocxParagraphEdit edit) in new (string, DocxParagraphEdit)[] { ("bold", new DocxParagraphFormatRange(starts[first], 1, starts[last] + 1, new DocxRunFormat(Bold: true))),
+                            ("centred", new DocxParagraphSetFormat(1, new DocxParagraphFormat { Alignment = "center" }, starts[first], starts[last] + 1)), ("deleted", new DocxParagraphReplaceRange(starts[first], 1, starts[last] + 1, [""])),
+                                ("a row put in below", new DocxTableEdit(starts[first], starts[last], DocxTableCommand.InsertRowBelow)), ("rows deleted", new DocxTableEdit(starts[first], starts[last], DocxTableCommand.DeleteRows)) })
+                            try
+                            {
+                                ranges.ApplyParagraphEdit(1, edit);
+                                if (!ranges.LiveIndexMatchesFreshScan(out problem) || ranges.BlockXml(1).StartsWith("<w:tbl>", StringComparison.Ordinal) && !ranges.TableRowsMatchFreshRead(1, out _)) wrong = $"{what} {first}-{last}: {problem}";
+                                ranges.Undo();
+                                if (ranges.BlockXml(1) != table) wrong = $"{what} {first}-{last}: undone, other bytes";
+                                made.Add($"{what} {first}-{last}");
+                            }
+                            catch (DocxEditRefusedException exception) when (exception.Message is "Rows in a content control are not edited yet." or "The selection starts in one table and ends in another." or "The selection reaches past the table.") { }
+                            catch (Exception exception) { wrong = $"{what} {first}-{last}: {exception.GetType().Name} {exception.Message}"; }
+                TestReport.Check(wrong.Length == 0, $"{name}: bold, centred, deleted from every cell to every cell, made ({made.Count}) or refused by name {wrong}");
+            }
             string expected = table;
             using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, bySidecar))
             {

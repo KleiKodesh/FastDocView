@@ -402,7 +402,7 @@ internal sealed class DocxTableText
                 break;
             case Element.Rows or Element.RowsControl when frame.Wrapper is { } around:
                 around.LastRow = frame.Table!.Rows.Count - 1;
-                frame.Table.NextRow = -1;
+                if (frame.Table.NextRow == around.Start) frame.Table.NextRow = -1;       // (one in another before its first row: the row starts with that one)
                 break;
             case Element.TableProperties: frame.Table!.PropertiesEnd = tag.End; break;
             case Element.Grid: frame.Table!.GridEnd = tag.End; break;
