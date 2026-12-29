@@ -1243,7 +1243,7 @@ public sealed partial class DocxWindowedDocument
             FontSizeHalfPoints = Size(apart.FontSizeHalfPoints, place.FontSizeHalfPoints), BidiFontSizeHalfPoints = Size(apart.BidiFontSizeHalfPoints, place.ComplexScriptFontSizeHalfPoints),
             FontName = Font(apart.FontName, place.FontName), BidiFontName = Font(apart.BidiFontName, place.ComplexScriptFontName),
             Underline = format.Underline == place.IsUnderlined ? null : format.Underline,
-            Color = string.Equals(format.Color, place.ColorHex, StringComparison.OrdinalIgnoreCase) ? null : format.Color,
+            Color = string.Equals(format.Color, place.ColorHex ?? "auto", StringComparison.OrdinalIgnoreCase) ? null : format.Color,
         };
         // both sets the same: said once, as it came
         bool isOnce = !format.SetsApart && left.Bold == left.BidiBold && left.Italic == left.BidiItalic && left.FontSizeHalfPoints == left.BidiFontSizeHalfPoints && left.FontName == left.BidiFontName;

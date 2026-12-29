@@ -519,7 +519,8 @@ public static class DocxCellSelectionTest
         using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("cell-selection-part.docx", styles,
             P("plain words here") + "<w:p><w:pPr><w:pStyle w:val=\"Big\"/></w:pPr><w:r><w:t xml:space=\"preserve\">one </w:t></w:r><w:r><w:rPr><w:rStyle w:val=\"Strongly\"/><w:b/></w:rPr><w:t>two</w:t></w:r><w:r><w:rPr><w:rtl/></w:rPr><w:t>\u05D0\u05D1</w:t></w:r></w:p>"
             + "<w:p><w:r><w:t xml:space=\"preserve\">see </w:t></w:r><w:hyperlink w:anchor=\"there\"><w:r><w:t>the </w:t></w:r><w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t>place</w:t></w:r></w:hyperlink><w:r><w:t>.</w:t></w:r></w:p>"
-            + Of("Lit") + P("") + Of("Headed") + P("end")), InMemory);
+            + Of("Lit") + P("") + Of("Headed") + P("end")
+            + "<w:p><w:pPr><w:pStyle w:val=\"Big\"/></w:pPr><w:r><w:t xml:space=\"preserve\">red </w:t></w:r><w:r><w:rPr><w:color w:val=\"auto\"/></w:rPr><w:t>auto</w:t></w:r></w:p>"), InMemory);
         document.ScanAhead(int.MaxValue);
         const string normal = "font-family:\"Arial\";mso-bidi-font-family:\"David\";font-size:12pt;mso-bidi-font-size:14pt;font-weight:normal;font-style:normal;text-decoration:none;color:windowtext;",
             big = "font-family:\"Arial\";mso-bidi-font-family:\"David\";font-size:20pt;mso-bidi-font-size:22pt;font-weight:normal;mso-bidi-font-weight:bold;font-style:normal;text-decoration:none;color:#C00000;";
@@ -540,6 +541,8 @@ public static class DocxCellSelectionTest
         All();
         string link = System.Net.WebUtility.HtmlDecode(document.SelectionHtml(2, 0, 2, document.ParagraphText(2).Length));
         TestReport.Check(link.Contains("see <a href=\"#there\">the <span style=\"font-weight:bold;\">place</span></a>.</span>"), $"a copied link says where it leads: {link}");
+        TestReport.Check(document.SelectionHtml(7, 0, 7, 8).Contains("red <span style=\"color:windowtext;\">auto</span>") && WithItsMark(document, 7).Contains("red <span style=\"color:windowtext;\">auto</span>")
+                         && !document.SelectionHtml(0, 0, 0, 5).Contains("<span style=\"color:windowtext;\">"), $"the automatic colour over a style's is said in a copy: {WithItsMark(document, 7)}");
         // for scripts/word-pasted-own-letters-probe.ps1
         string folder = Path.Combine(TestReport.OutputDirectory, "copied-letters");
         Directory.CreateDirectory(folder);
@@ -560,6 +563,8 @@ public static class DocxCellSelectionTest
         Pasted(0, 5, new DocxRunFormat(Clear: true, FontSizeHalfPoints: 28, Color: "FF0000"), "<w:color w:val=\"FF0000\"/><w:sz w:val=\"28\"/>");
         Pasted(1, 2, ofNormal with { BidiBold = false }, "<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"David\"/><w:b w:val=\"0\"/><w:bCs w:val=\"0\"/><w:sz w:val=\"24\"/><w:szCs w:val=\"28\"/>");      // (a character style in the paragraph: all of it)
         Pasted(3, 2, ofNormal, "<w:bCs/><w:sz w:val=\"24\"/>");
+        Pasted(0, 5, new DocxRunFormat(Clear: true, Color: "auto"), "");
+        Pasted(7, 2, new DocxRunFormat(Clear: true, Color: "auto"), "<w:color w:val=\"auto\"/>");
         Pasted(5, 2, ofNormal with { BidiBold = false }, "<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"David\"/><w:b w:val=\"0\"/><w:bCs w:val=\"0\"/><w:sz w:val=\"24\"/><w:szCs w:val=\"28\"/>");
         All();      // the document edited: from its live rows
     }

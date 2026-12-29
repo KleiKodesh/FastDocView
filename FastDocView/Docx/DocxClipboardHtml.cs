@@ -493,7 +493,9 @@ internal sealed class DocxClipboardHtml
         Both("font-weight", Toggle("b", "bold"), Toggle("bCs", "bold"), Before(Html.WordToggleProperty.Bold, "bold"), Before(Html.WordToggleProperty.BoldComplexScript, "bold"));
         Both("font-style", Toggle("i", "italic"), Toggle("iCs", "italic"), Before(Html.WordToggleProperty.Italic, "italic"), Before(Html.WordToggleProperty.ItalicComplexScript, "italic"));
         if (Value(properties, prefix, "u") is { } underline) style.Append(underline != "none" ? "text-decoration:underline;" : "text-decoration:none;");
-        if (Value(properties, prefix, "color") is { } color && Regex.IsMatch(color, @"\A[0-9A-Fa-f]{6}\z")) style.Append("color:#").Append(color.ToUpperInvariant()).Append(';');
+        string? color = Value(properties, prefix, "color");
+        if (color is not null && Regex.IsMatch(color, @"\A[0-9A-Fa-f]{6}\z")) style.Append("color:#").Append(color.ToUpperInvariant()).Append(';');
+        else if (color == "auto" && _letters.ColorHex is not null) style.Append("color:windowtext;");      // over a style with a colour, as Word's own copy (scripts/word-copied-auto-colour-probe.ps1, run)
         if (Value(properties, prefix, "highlight") is { } highlight && HighlightCss.TryGetValue(highlight, out string? css))
             style.Append("background:").Append(css).Append(";mso-highlight:").Append(highlight).Append(';');
         string? SizeOf(string name) => Int(Value(properties, prefix, name)) is int halfPoints and > 0 ? Size(halfPoints) : null;

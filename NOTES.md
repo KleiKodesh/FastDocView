@@ -9094,6 +9094,8 @@ Word keeps font, size, bold and italic of a run twice, for the Latin letters and
   without Hebrew letters (Georgia) Word gives to the Latin set alone; ours to both, as LibreOffice. What the HTML does not say is Times New Roman 12 to Word; ours leaves it to the paragraph's style. Hebrew text in a font without Hebrew letters comes out
   Arial in Word; ours keeps the name. The size of a `<font size>` is not read (Word reads it).
 - A bold or italic the HTML takes off is sent off where the paragraph's style may bring it (a heading, a style the paste brings) or the other set has it; not everywhere, as a browser writes `font-weight:400` on all its text.
+- The automatic colour over a style with a colour (`w:color auto`): Word's own copy says `color:windowtext`, a character style's too (scripts/word-copied-auto-colour-probe.ps1, run), and its paste of such a paragraph with Ctrl+V writes `auto`
+  over the style (scripts/word-pasted-auto-colour-probe.ps1, run). Ours the same, copy and paste, over a style the paste brings and over a heading; in a plain paragraph, and inside a line of a coloured place, nothing is written, as there (run).
 - Not asked: Merge Formatting of text that is not bold into bold text. Ours leaves it bold, as before.
 - Work: that of the paste. Harness bench on a Linux machine, three runs a line, 130,000 lines: 1.3-1.5 s before, 1.7 s with a font in both sets, 1.7-1.8 s with the sets apart (more XML in each paragraph); journal 10.4 MB before, 9.5 MB now whatever the
   looks. 10,000 lines: 0.1-0.2 s in all three. The message to the service, 40,000 lines: 7.5 MB with no looks, 12.7 with a font and a size (10.4 before), 25 with every set apart (11.9 before).
