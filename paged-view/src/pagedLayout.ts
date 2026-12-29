@@ -529,7 +529,9 @@ export class PagedLayout {
       const run = region.run, pages = run.pages
       if (pages.blockAt(0) > oldLast) continue
       if (pages.compareStartAt(0, blockStart(first)) > 0) return { run, pageIndex: 0, start: blockStart(first) }
-      const covers = run.next === null || run.next.block > first || (run.next.block === first && run.next.offset > 0)
+      // (the block the page after the run's last one begins with: smaller now, it may fit on that last page)
+      const beginsNext = run.next !== null && run.next.block === first && run.next.offset === 0
+      const covers = run.next === null || run.next.block >= first
       if (!covers) continue
       // the last page starting at or before the block's start (binary search: the starts are in order)
       const probe = blockStart(first)
@@ -538,9 +540,10 @@ export class PagedLayout {
         const middle = (low + high) >> 1
         if (pages.compareStartAt(middle, probe) <= 0) { page = middle; low = middle + 1 } else high = middle - 1
       }
+      if (beginsNext) page = pages.length
       // (the edited block begins its page, and the page before it begins inside a block: that may be a table's last row, there only because this block did not fit under it. Another block may:
       // measured from the page the row left; pagedFlow.ts movedRow)
-      const isMoved = page > 1 && pages.compareStartAt(page, probe) === 0 && pages.offsetAt(page - 1) > 0
+      const isMoved = page > 1 && (beginsNext || pages.compareStartAt(page, probe) === 0) && pages.offsetAt(page - 1) > 0
       const pageIndex = Math.max(0, page - (isMoved ? 2 : 1))
       return { run, pageIndex, start: pages.startAt(pageIndex) }
     }

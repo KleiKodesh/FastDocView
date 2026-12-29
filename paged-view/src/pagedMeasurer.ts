@@ -4,8 +4,8 @@ import type { PageGeometry } from './pagedGeometry'
 import { pageGeometry, sectionIndexAt } from './pagedGeometry'
 import { alignColumns, PagedTableRows, type TableColumns } from './pagedTableRows'
 import { runPast, textNodes, type TextRun } from './pagedText'
-import { fillColumnsThatGoOn, containerOf, fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, objectPlaces, type ObjectPlace, OUT_OF_FLOW, removeFloatDrawing, unitsPerPixel } from './pagedFloats'
-import { isObjectBesideText, isTextOffset, BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, lastFreeRow, movedRow, ownRows, placeOffset, repeatHeader, rowKeeps, spanJoints, spanningCells, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart } from './pagedFlow'
+import { containerOf, fitColumns, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, objectPlaces, type ObjectPlace, OUT_OF_FLOW, removeFloatDrawing, unitsPerPixel } from './pagedFloats'
+import { objectBeforeText, isObjectBesideText, isTextOffset, BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, lastFreeRow, movedRow, ownRows, placeOffset, repeatHeader, rowKeeps, spanJoints, spanningCells, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart } from './pagedFlow'
 
 /**
  * The room between two pages' columns, px. Half of it belongs to the column on each side (columnsLeft): 22 inches, Word's widest
@@ -48,7 +48,7 @@ export interface MeasuredPass {
   /** The first page (in `starts`) that ends before the line of a floating object that does not fit there (pagedFloats.ts). 0: it ends so in this flow; a later one: only in a flow that begins with it. */
   floatCut?: number
   /**
-   * The first page after this one (its place in `starts`) that begins a pass of its own: one that a section of columns with objects ends on, balanced there (fillColumnsThatGoOn), or one that begins
+   * The first page after this one (its place in `starts`) that begins a pass of its own: one that a section of columns with objects ends on, balanced there (fitColumns), or one that begins
    * where no text does, in a paragraph beside objects: what those left free on it differs when the page is laid out alone, as it is drawn.
    */
   ownCut?: number
@@ -258,10 +258,7 @@ export class PagedMeasurer {
     const pitch = geometry.bodyWidth + COLUMN_GAP
     const columnOf = (rect: DOMRect) => Math.max(0, this.columnAt(rect, boxLeft, pitch))
     const columns = { of: (rect: DOMRect) => columnOf(this.unzoomed(rect)), perPixel: this.cssZoom, units: this.unitsPerPixel() }
-    const filled = fillColumnsThatGoOn(box, columns)
-    const cut = fitFloats(box, bodyHeight, columns, part => this.decorate(part))
-    // the page each of them ends on
-    const filledTo = filled.map(wrapper => Math.max(0, ...[...wrapper.querySelectorAll<HTMLElement>('.paged-block')].slice(-1).flatMap(block => [...this.rectsOf(block)].filter(rect => rect.height > 0).map(columnOf))))
+    const { cut, endsOn } = fitColumns(box, bodyHeight, columns, part => this.decorate(part))
 
     this.objects = objectPlaces(box, columns).map(place => ({ ...place, top: place.top / this.cssZoom, bottom: place.bottom / this.cssZoom }))
 
@@ -406,7 +403,7 @@ export class PagedMeasurer {
     // (a page that hands a row on ends there: the row went with the text after the table, and that text's object is on the next page too)
     const isEndedByRow = handedOn !== null && cut === startColumns.at(-2)
     const isBelowObjects = ({ block, offset }: PageStart) => !isTextOffset(offset) && flow.find(one => Number(one.dataset.block) === block)?.classList.contains('paged-beside') === true
-    const alone = [...filledTo.map(at => startColumns.indexOf(at)), starts.findIndex((one, i) => i > 0 && isBelowObjects(one))].filter(at => at > 0), ownCut = alone.length > 0 ? Math.min(...alone) : undefined
+    const alone = [...endsOn.map(at => startColumns.indexOf(at)), starts.findIndex((one, i) => i > 0 && isBelowObjects(one))].filter(at => at > 0), ownCut = alone.length > 0 ? Math.min(...alone) : undefined
     const floatCut = cut !== null && !isEndedByRow && cut < column && startColumns.includes(cut) ? startColumns.indexOf(cut) : undefined
     const second = starts[1], isStuck = start.repeatsHeader === true && second !== undefined && compareStarts(second, start) <= 0
     const withoutHeaderRows = isStuck ? { ...start, y0: start.y0 > 0 ? start.y0 : this.rowTopAt(start, flow[0]!, sections, geometry) } : undefined
@@ -421,16 +418,25 @@ export class PagedMeasurer {
   /** The objects of the pass laid out that text of another block may go round (objectPlaces). */
   private objects: ObjectPlace[] = []
 
-  /** The block stands beside an object of a block before it, or its own reaches past it, in a column up to `last`. */
+  /** The block stands beside an object of a block before it, or in columns that do (narrower there: .paged-columns), or its own reaches past it, in a column up to `last`. */
   private isBesideObject(block: HTMLElement, last: number, geometry: PageGeometry, isOwnToo = true): boolean {
     // (by their places, not the mark of a block that goes round: an object that went on may stand beside the text after a page break too)
     if (this.objects.length === 0) return false
     const boxLeft = this.columnsLeft(this.box), pitch = geometry.bodyWidth + COLUMN_GAP, parent = containerOf(block), index = Number(block.dataset.block), pieces = [...this.rectsOf(block)].filter(piece => piece.height > 0)
+    if (parent !== this.box && [...this.rectsOf(parent)].some(rect => {
+      const at = this.columnAt(rect, boxLeft, pitch)
+      return at <= last && rect.height > 0 && rect.width < geometry.bodyWidth - 0.5 && pieces.some(piece => this.columnAt(piece, boxLeft, pitch) === at)
+    })) return true
     return this.objects.some(one => one.parent === parent && (one.block === block
       // (or stands alone in the next column: a page this pass does not decide)
       ? isOwnToo && (one.column > last || one.bottom > (pieces.at(-1)?.bottom ?? 0) + 0.5)
       : one.column <= last && Number(one.block.dataset.block) < index
         && pieces.some(piece => this.columnAt(piece, boxLeft, pitch) === one.column && one.bottom > piece.top + 0.5 && one.top < piece.bottom - 0.5)))
+  }
+
+  /** A page that begins at `offset`, in this column, has all of the block's text, and none of the objects before it. */
+  private isPastObjects(block: HTMLElement, offset: number, column: number): boolean {
+    return this.objects.some(one => one.block === block) && !this.objects.some(one => one.block === block && one.column === column) && objectBeforeText(block, offset) !== null
   }
 
   /**
@@ -971,9 +977,12 @@ export class PagedMeasurer {
     }
     // some of its lines above stood beside an object of a block before, or on a page with another text width: whole on the next page, its
     // lines end elsewhere. LibreOffice formats the rest by its own page alone (frmform.cxx SwTextFrame::SplitFrame)
-    const isAnew = rows.length === 0 && (isOtherWidth || (index === this.passStart?.block && this.passStart.beginsAnew === true) || this.isBesideObject(block, column - 1, geometry, false))
+    const isBeside = rows.length === 0 && (isOtherWidth || (index === this.passStart?.block && this.passStart.beginsAnew === true) || this.isBesideObject(block, column - 1, geometry, false))
     if (best && rows.length === 0) {
-      const from = insideOffset(best.offset, best.y0)
+      // (or objects without room beside them took the pages before, all of the text comes after: laid out whole, they would not stand as they were moved there)
+      // (its name: by the height shown before, as below for a place without text; y0 is 0)
+      const isPast = this.isPastObjects(block, insideOffset(best.offset, best.y0), column), isAnew = isBeside || isPast
+      const from = isPast ? placeOffset(textBeforeStart(best.offset), hiddenAbove + [...this.rectsOf(block)].reduce((sum, rect) => inColumn(rect) ? sum : sum + rect.height, 0)) : insideOffset(best.offset, best.y0)
       const y0 = this.goOnTop(block, index, sections, nextGeometry, from, isAnew, probe => this.characterRect(textNodes(probe), best!.offset), firstOffset)
       return { ...best, offset: from, y0: y0 ?? best.y0, ...(isAnew && y0 !== null ? { beginsAnew: true } : {}) }
     }
@@ -984,7 +993,7 @@ export class PagedMeasurer {
     // (a row that goes on without a letter has the header rows over it too)
     const underHeaders = (start: PageStart): PageStart => row && split.headersBefore(at) > 0 && start.y0 > 0 ? { ...start, repeatsHeader: true } : withTableCut(start)
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
-    const leavesOf = (part: HTMLElement) => [...part.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('col, .paged-repeated-header, .paged-column-passed, .paged-line-moves'))
+    const leavesOf = (part: HTMLElement) => [...part.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('col, .paged-repeated-header, .paged-column-passed, .paged-line-moves, .paged-line-under'))
     const leaves = leavesOf(block)
     for (let leaf = 0; leaf < leaves.length; leaf++) {
       const rect = this.rectOf(leaves[leaf]!)
@@ -997,8 +1006,8 @@ export class PagedMeasurer {
       }, rect.top - boxTop)
       const above = textAbove ?? Math.max(near ? near.textStart(near.placeOf(leaves[leaf]!)) : 0, texts.filter(run => leaves[leaf]!.compareDocumentPosition(run.node) & Node.DOCUMENT_POSITION_PRECEDING).at(-1)?.end ?? 0)
       const offset = placeOffset(above, y0 ?? 0), at = [...block.querySelectorAll('*')].filter(isDocument).indexOf(leaves[leaf]!)
-      const goOn = rows.length === 0 ? this.goOnTop(block, index, sections, nextGeometry, offset, isAnew, probe => { const own = [...probe.querySelectorAll('*')].filter(isDocument)[at]; return own ? this.rectOf(own) : null }, rect.top - boxTop) : null
-      return underHeaders({ block: index, offset, y0: goOn ?? y0 ?? 0, ...(isAnew && goOn !== null ? { beginsAnew: true } : {}) })
+      const goOn = rows.length === 0 ? this.goOnTop(block, index, sections, nextGeometry, offset, isBeside, probe => { const own = [...probe.querySelectorAll('*')].filter(isDocument)[at]; return own ? this.rectOf(own) : null }, rect.top - boxTop) : null
+      return underHeaders({ block: index, offset, y0: goOn ?? y0 ?? 0, ...(isBeside && goOn !== null ? { beginsAnew: true } : {}) })
     }
     // no text and no leaf there (an empty paragraph's height is its min-height, which Chromium splits anywhere): the heights
     // of the block's pieces in the columns before, each piece in its column by the same rule as the pass's columns (its
@@ -1024,7 +1033,10 @@ export class PagedMeasurer {
       const whole = this.rectOf(probe)
       return new DOMRect(whole.left, whole.bottom - rest[0]!.height, whole.width, rest[0]!.height)
     }, rest[0]!.top - boxTop) ?? y0
-    return { block: index, offset: placeOffset(textAbove ?? total, hiddenAbove + y0), y0 }
+    const offset = placeOffset(textAbove ?? total, hiddenAbove + y0)
+    // (the empty line of a paragraph whose objects took the pages before)
+    if (rows.length === 0 && this.isPastObjects(block, offset, column)) return { block: index, offset, y0: 0, beginsAnew: true }
+    return { block: index, offset, y0 }
   }
 
   /**

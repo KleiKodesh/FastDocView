@@ -1,4 +1,4 @@
-import { BREAKING, endPagesInColumns, isObjectBesideText, isTextOffset, textBeforeStart } from './pagedFlow'
+import { BREAKING, endPagesInColumns, isObjectBesideText, isTextOffset, type PageStart, textBeforeStart } from './pagedFlow'
 
 /**
  * Floating objects that do not fit where they are anchored. Every Chromium puts such an object into the next column alone and leaves its text beside it, so that page would
@@ -63,18 +63,59 @@ function areaOf(container: HTMLElement, block: HTMLElement, height: number, colu
   } }
 }
 
-/**
- * Balanced columns with an object beside their text that go on to another page: filled on it, not balanced (LibreOffice sectfrm.cxx SwSectionFrame::ToMaximize: a section with a follow takes the page's
- * whole height; only its last page is balanced). Chromium does so itself, but not around objects as high as the page: a page that holds the section's end and one that does not would differ. The
- * page the section ends on begins a flow of its own, balanced there.
- */
-export function fillColumnsThatGoOn(container: HTMLElement, columns: FlowColumns): HTMLElement[] {
-  const balanced = [...container.querySelectorAll<HTMLElement>(':scope > .paged-columns:not(.paged-columns-unbalanced)')].filter(wrapper => wrapper.querySelector('.paged-beside') !== null)
-  if (balanced.length > 0) takeLayoutBack(container)
-  const goOn = balanced.filter(wrapper => new Set([...wrapper.getClientRects()].filter(rect => rect.height > 0).map(rect => columns.of(rect))).size > 1)
-  for (const wrapper of goOn) wrapper.classList.add('paged-columns-unbalanced')
-  return goOn
+/** The page the box of columns ends on: that of the last piece of its blocks and of their objects. */
+function endOfColumns(wrapper: HTMLElement, columns: FlowColumns): number {
+  let last = 0
+  for (const part of wrapper.querySelectorAll(`.paged-block, ${FLOATS}`)) for (const rect of part.getClientRects()) if (rect.height > 0) last = Math.max(last, columns.of(rect))
+  return last
 }
+
+/** Where a drawn page ends: the next page's start. Null: with the document. */
+export type NextStart = Pick<PageStart, 'block' | 'offset'> | null
+
+/**
+ * fitFloats for a flow with sections of columns that balance and have an object beside their text. Such a section takes the page's whole height, its objects in their places, and only the page it
+ * then ends on has it balanced, where all of it, the objects too, still fits there: else it stays filled (LibreOffice sectfrm.cxx SwSectionFrame::ToMaximize: one with a follow is not balanced;
+ * wsfrm.cxx SwLayoutFrame::FormatWidthCols: the least height that holds the text and clips no object, lcl_IsFlyHeightClipped, up to the page's room). Not asked of the balanced flow whether it
+ * goes on: its objects are not in their places yet, and Chromium's answer goes by what follows the section.
+ * Balanced is only what ends on the flow's first page; `endsOn`: the pages the others end on, which get a flow of their own (pagedLayout.ts ownCut). `next`: of a drawn page, which knows by it what
+ * ends on it; the measurer looks.
+ */
+export function fitColumns(container: HTMLElement, height: number, columns: FlowColumns, decorate: Decorate, end: LineBreak | null = null, next?: NextStart): { cut: number | null; endsOn: number[] } {
+  const filled = [...container.querySelectorAll<HTMLElement>(':scope > .paged-columns')].filter(wrapper => wrapper.querySelector('.paged-beside') !== null)
+  const balanced = new Set(filled.filter(wrapper => !wrapper.classList.contains(UNBALANCED)))
+  for (const wrapper of balanced) wrapper.classList.add(UNBALANCED)
+  const fit = () => fitFloats(container, height, columns, decorate, end)
+  let cut: number | null = null, here: HTMLElement[], endsOn: number[] = []
+  if (next === undefined) {
+    for (const wrapper of filled) wrapper.classList.add(GOES_ON)
+    cut = fit()
+    const ends = filled.map(wrapper => endOfColumns(wrapper, columns))
+    // (one the flow ends in was laid out so already, unless it is to be balanced)
+    here = filled.filter((wrapper, i) => ends[i] === 0 && (balanced.has(wrapper) || wrapper.nextElementSibling !== null))
+    endsOn = ends.filter(page => page > 0)
+  } else {
+    const blocksOf = (wrapper: HTMLElement) => [...wrapper.querySelectorAll<HTMLElement>(':scope > .paged-block')].map(block => Number(block.dataset.block))
+    here = filled.filter(wrapper => next === null || next.block > blocksOf(wrapper).at(-1)!)
+    for (const wrapper of filled) if (next !== null && !here.includes(wrapper) && (next.block > blocksOf(wrapper)[0]! || (next.block === blocksOf(wrapper)[0] && next.offset > 0))) wrapper.classList.add(GOES_ON)
+    if (here.length === 0) cut = fit()
+  }
+  if (here.length === 0) return { cut, endsOn }
+  const again = () => { endPagesInColumns(container); return fit() }
+  if (next === undefined) takeObjectsBack(container)
+  for (const wrapper of here) { wrapper.classList.remove(GOES_ON); if (balanced.has(wrapper)) wrapper.classList.remove(UNBALANCED) }
+  cut = again()
+  const tooHigh = here.filter(wrapper => balanced.has(wrapper))
+  if (tooHigh.some(wrapper => endOfColumns(wrapper, columns) > 0)) {
+    takeObjectsBack(container)
+    for (const wrapper of tooHigh) wrapper.classList.add(UNBALANCED)
+    cut = again()
+  }
+  return { cut, endsOn }
+}
+/** Columns that go on past the page, whatever follows them in the flow (pagedFlow.ts). */
+const GOES_ON = 'paged-columns-go-on'
+const UNBALANCED = 'paged-columns-unbalanced'
 
 /**
  * Puts the first page's objects where they belong: lifts those that have nothing above them, moves lines on to the next column with theirs, and ends the page before a line that
@@ -308,12 +349,17 @@ function beginWithText(container: HTMLElement, floats: readonly HTMLElement[], h
   }
 }
 
-/** A drawn page's objects as the measurer left them, and its end: before the line of `end`, where an object of that line did not fit. */
-export function fitPage(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null, decorate: Decorate): void {
-  fillColumnsThatGoOn(container, columns)
+/** A drawn page's objects as the measurer left them, and its end: before the line of `end`, where an object of that line did not fit. `next`: where the next page begins. */
+export function fitPage(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null, next: NextStart, decorate: Decorate): void {
   const isInColumns = end !== null && end.block.parentElement!.closest('.paged-columns') !== null
   // first the objects, as the measurer has them: a line sent on before them took the one above along, with its object. (Not those after the page's end; in columns these too: their height goes by it)
-  fitFloats(container, height, columns, decorate, isInColumns ? null : end)
+  fitColumns(container, height, columns, decorate, isInColumns ? null : end, next)
+  if (!end && next && next.offset > 0 && isTextOffset(next.offset)) {
+    // the line the next page begins with stands here all the same: Chromium sends the last line that has room beside an object on with a single one after it (widows) or keeps it, by how the
+    // flow was laid out before (147 and 131, a screen at 125 %)
+    const block = container.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${next.block}"]`), first = block?.querySelector('table') ? null : block && firstLetterFrom(block, next.offset)
+    if (block && first && columns.of(first) === 0) end = { block, offset: next.offset }
+  }
   if (!end) return
   if (!isInColumns) {
     end.block.classList.add('paged-ends-inside')
@@ -511,11 +557,18 @@ export function moveAcross(object: HTMLElement, by: number): void {
   Object.assign(object.style, { position: 'relative', left: `${(parseFloat(object.style.left) || 0) + by}px` })
 }
 
-/** Takes out of a copy of a drawn block what `lift`, `breakLine` and `moveOn` added. */
-export function removeFloatDrawing(copy: Element): void {
-  for (const mover of copy.querySelectorAll('.paged-line-moves, .paged-line-on, .paged-line-full')) { const parent = mover.parentNode!; mover.remove(); parent.normalize() }
-  for (const object of copy.querySelectorAll(`.${TOO_LOW}, .${GOES_ALONG}`)) object.classList.remove(TOO_LOW, GOES_ALONG)
+/** The objects and lines as they were before `lift`, `breakLine` and `moveOn`. */
+function takeObjectsBack(copy: Element): void {
+  for (const begins of copy.querySelectorAll('.paged-begins-on')) begins.remove()
+  for (const mover of copy.querySelectorAll('.paged-line-moves, .paged-line-on, .paged-line-full, .paged-line-under')) { const parent = mover.parentNode!; mover.remove(); parent.normalize() }
+  for (const object of copy.querySelectorAll(`.${GOES_ALONG}`)) object.classList.remove(GOES_ALONG)
   for (const float of copy.querySelectorAll(`[${OWN_STYLE}]`)) { float.setAttribute('style', float.getAttribute(OWN_STYLE)!); float.removeAttribute(OWN_STYLE) }
+}
+
+/** Takes out of a copy of a drawn block what `lift`, `breakLine` and `moveOn` added, and buildFlow for them (markObjectsTooLow). */
+export function removeFloatDrawing(copy: Element): void {
+  takeObjectsBack(copy)
+  for (const object of copy.querySelectorAll(`.${TOO_LOW}`)) object.classList.remove(TOO_LOW)
 }
 
 /** Whether a drawn block holds something of these for its page alone. */
@@ -710,8 +763,8 @@ function lift(float: HTMLElement, area: Area, at: number, { perPixel, units }: F
   const { room } = area, high = Math.round(tall * units), offset = wholeUnits(above, units), isCut = high > room
   /** A length of whole units (a quarter more, which the browser cuts off: never one less). */
   const px = (whole: number) => `${(whole + Math.sign(whole) / 4) / units}px`
-  /** Placed by the line it stands at, with `sides`: its margins at the sides. */
-  const place = (sides: Partial<CSSStyleDeclaration>) => {
+  /** Placed by the line it stands at, with `sides`: its margins at the sides. Returns that line, in layout units below the column's top. */
+  const place = (sides: Partial<CSSStyleDeclaration>): number => {
     // the line: as wide, with next to no height and no space above
     float.setAttribute('style', own)
     Object.assign(float.style, { boxSizing: 'border-box', width: px(wide), aspectRatio: 'auto', minHeight: '0', height: leastHeight(units), marginTop: '0' }, sides)
@@ -727,14 +780,87 @@ function lift(float: HTMLElement, area: Area, at: number, { perPixel, units }: F
     const left = Math.min(high, room) + down
     if (left < 1) float.style.marginBottom = px((isCut ? 0 : wholeUnits(below, units)) + 1 - left)
     settle()
+    return line
   }
-  place({})
-  if (placeOfFloat(float, area) === at) return
+  /** What it covers, its margins too, of the room the others leave there, in layout units: the text goes round this much more (LibreOffice txtfly.cxx SwTextFly::ForEach: round every object of the line). */
+  const takenBesideOthers = (): number => {
+    const box = pieceHere(), leftEdge = () => { const rect = firstRect(float); return rect && rect.left - (parseFloat(getComputedStyle(float).marginLeft) || 0) * perPixel }
+    if (!box) return 0
+    // (nothing wide, it stands at the end of the room on its side)
+    const here = leftEdge()
+    float.style.cssFloat = isRight ? 'left' : 'right'
+    settle()
+    const there = leftEdge()
+    if (here === null || there === null) return 0
+    const whole = (left + right) * perPixel + width, from = Math.max(isRight ? there : here, isRight ? box.right - whole : box.left), to = Math.min(isRight ? here : there, isRight ? box.right : box.left + whole)
+    return Math.max(0, Math.floor((to - from) / perPixel * units + 0.01))
+  }
+  /** The piece of its paragraph in its column. */
+  const pieceHere = () => [...float.closest('p, h1, h2, h3, h4, h5, h6, .paged-block')!.getClientRects()].find(rect => area.of(rect) === at)
+  const ownSide = isRight ? wholeUnits(right, units) : wholeUnits(left, units)
+  /** It takes no more than this of the line's width, whatever it covers. */
+  const taking = (width: number): Partial<CSSStyleDeclaration> => isRight ? { marginLeft: px(width - wide - ownSide) } : { marginRight: px(width - wide - ownSide) }
+  /** Another object of the column ends at `line` or below: it may stand under that one alone, not at its own line. */
+  const isUnderAnother = (line: number) => [...containerOf(float.closest('.paged-block')!).querySelectorAll<HTMLElement>(FLOATS)].some(other => other !== float && !float.contains(other) && [...other.getClientRects()].some(rect =>
+    rect.height > 0 && area.of(rect) === at && (rect.bottom - area.top) / perPixel * units + (parseFloat(getComputedStyle(other).marginBottom) || 0) * units > line - 1))
+  /** No line of its paragraph has room beside it: its text begins the next column. (Chromium 131 takes an object there with the first of them.) */
+  const end = float.ownerDocument.createElement('span')
+  const sendTextOn = () => {
+    end.className = 'paged-line-on'
+    end.setAttribute('aria-hidden', 'true')
+    float.after(end)
+    settle()
+  }
+  const hasTextBefore = () => {
+    const block = float.closest<HTMLElement>('.paged-block')!
+    return [...textOf(block)].some(({ node }) => SHOWN.test(node.data) && float.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING && !isIn(node.parentElement, block, OUT_OF_FLOW))
+  }
+  const line = place({})
+  if (placeOfFloat(float, area) === at) {
+    // (lifted from under another, the text would go round its foot only)
+    const isLifted = line + offset + Math.min(high, room) > room
+    if (!isLifted || !isUnderAnother(line)) return
+    const ownLine = place(taking(0))
+    if (ownLine >= line) { place({}); return }
+  }
   // no width left beside the page's other objects: at its own side of the column over what stands there, not on a page of its own (LibreOffice: tocntntanchoredobjectposition.cxx
   // CalcOverlap returns where overlap is allowed, the default). Without a width for the others it stands at its line, and its place is found from there
-  place(isRight ? { marginLeft: px(-wide - wholeUnits(right, units)) } : { marginRight: px(-wide - wholeUnits(left, units)) })
-  const box = [...float.closest('p, h1, h2, h3, h4, h5, h6, .paged-block')!.getClientRects()].find(rect => area.of(rect) === at), now = firstRect(float)
+  place(taking(0))
+  const taken = takenBesideOthers()
+  let isTaken = false
+  if (taken > 0) {
+    const stays = () => isTaken = placeOfFloat(float, area) === at
+    place(taking(taken))
+    if (!stays() && !hasTextBefore()) { sendTextOn(); if (!stays()) end.remove() }
+    if (!isTaken) place(taking(0))
+  }
+  const box = pieceHere(), now = firstRect(float)
   if (!box || !now) return
   const across = (isRight ? box.right - right * perPixel - now.right : box.left + left * perPixel - now.left) / perPixel
   if (Math.abs(across) > 0.5) Object.assign(float.style, { position: 'relative', left: `${across}px` })
+  // and the rest of its width from where the others end, down to its own end: nothing that shows, there where all of it has room
+  const rest = Math.min(wide + wholeUnits(left, units) + wholeUnits(right, units), Math.floor(box.width / perPixel * units + 0.01)) - (isTaken ? taken : 0), under = float.ownerDocument.createElement('span')
+  if (rest <= 0) return
+  under.className = 'paged-line-under'
+  under.setAttribute('aria-hidden', 'true')
+  under.style.cssText = `float:${isRight ? 'right' : 'left'};width:${px(rest)};height:${leastHeight(units)}`
+  float.after(under)
+  settle()
+  const top = under.getBoundingClientRect(), bottom = (float.getBoundingClientRect().bottom - top.top) / perPixel + (isCut ? 0 : below), length = Math.floor(bottom * units)
+  if (area.of(top) !== at || length < 2) { under.remove(); settle(); return }
+  under.style.height = px(length)
+  settle()
+  if (placeOfFloat(float, area) === at) return
+  // no line of its paragraph has room there, and the paragraph begins the column with a space above it: Chromium moves both on. Without the space, which nothing follows on this page, it stays
+  under.remove()
+  const paragraph = float.closest<HTMLElement>('p, h1, h2, h3, h4, h5, h6')
+  if (paragraph && box.top - (parseFloat(getComputedStyle(paragraph).marginTop) || 0) * perPixel <= area.top + 1) {
+    const style = paragraph.getAttribute('style') ?? ''
+    if (!paragraph.hasAttribute(OWN_STYLE)) paragraph.setAttribute(OWN_STYLE, style)
+    paragraph.style.marginTop = '0'
+    place({})
+    if (placeOfFloat(float, area) === at) return
+    paragraph.setAttribute('style', style)
+    place(taking(0))
+  } else settle()
 }

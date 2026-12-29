@@ -285,7 +285,7 @@ try {
       if (kind === 'a footnote') blocks[12] = { html: '<p style="margin:0 0 8px;font:16px/20px Arial">lorem<sup class="note-reference" data-note-kind="footnote">1</sup></p>', note: 2 }
       const inColumns = kind.includes('two columns')
       if (kind.startsWith('a picture in two')) blocks[14] = { html: beforePicture(160) }
-      const columns = { ...plainSection, columnCount: 2, textWidthTwips: 4153, start: 'Continuous', firstBlockIndex: 12 }
+      const columns = { ...plainSection, columnCount: 2, textWidthTwips: 9026, start: 'Continuous', firstBlockIndex: 12 }
       const doc = await openText(blocks, inColumns ? [plainSection, columns, { ...plainSection, start: 'Continuous', firstBlockIndex: 40 }] : [plainSection], { pagesPerPass: 6 })
       await settled(doc.view)
       await doc.viewport.showRow(0, 0)
@@ -511,7 +511,7 @@ try {
           return p('', words(count))
         }
         const many = n => Array.from({ length: n }, some), count = 60 + Math.floor(next() * 60), larger = { usesLargerParagraphSpacing: true }, third = Math.floor(count / 3)
-        const sections = [{ ...plainSection, ...of(larger, {}) }, ...(hasColumns ? [{ ...plainSection, columnCount: 2, textWidthTwips: 4153, firstBlockIndex: third, start: of('NextPage', 'Continuous') }, { ...plainSection, firstBlockIndex: 2 * third }] : [])]
+        const sections = [{ ...plainSection, ...of(larger, {}) }, ...(hasColumns ? [{ ...plainSection, columnCount: 2, textWidthTwips: 9026, firstBlockIndex: third, start: of('NextPage', 'Continuous') }, { ...plainSection, firstBlockIndex: 2 * third }] : [])]
         const stories = { 1: '<p style="margin:0;font:16px/20px Arial">odd</p>', 2: '<p style="margin:0;font:16px/20px Arial">even</p>'.repeat(9) }
         if (hasTables ? seed % 2 : seed % 5 === 1) sections.push({ ...plainSection, rightMarginTwips: 3600, firstBlockIndex: third, start: 'Continuous' }, { ...plainSection, firstBlockIndex: 2 * third, start: 'Continuous' })
         if (hasTables && seed % 3 === 0) for (const section of sections) Object.assign(section, { hasEvenAndOddHeaders: true, headers: { headerDefault: 1, headerEven: 2, footerDefault: 0, footerEven: 0, headerFirst: 0, footerFirst: 0 } })
@@ -603,7 +603,7 @@ try {
     const object = (side, width, height, margin) => '<span class="word-shape" style="float:' + side + ';width:' + width + 'px;height:' + height + 'px;margin:' + margin + ';background:red"></span>', source = { stylesheet: '.word-document p { min-height: 1lh; }' }, wrong = {}
     // two columns that begin beside an object with no room for them: below it, every word on one page
     const columns = await openText([p(w(30)), p(object('left', 560, 400, '0 12px 0 0') + w(3)), p(w(40)), p(w(40)), p(w(40)), p(w(30))],
-      [plainSection, { ...plainSection, columnCount: 2, textWidthTwips: 4153, firstBlockIndex: 2, start: 'Continuous' }, { ...plainSection, firstBlockIndex: 5, start: 'Continuous' }], { source })
+      [plainSection, { ...plainSection, columnCount: 2, textWidthTwips: 9026, firstBlockIndex: 2, start: 'Continuous' }, { ...plainSection, firstBlockIndex: 5, start: 'Continuous' }], { source })
     await settled(columns.view)
     wrong.columns = await wordsAstray(columns, true)
     columns.dispose()
@@ -649,7 +649,7 @@ try {
     const w = n => Array.from({ length: n }, () => 'w' + (word++).toString(36) + 'q ').join(''), p = (inner, more = '') => ({ html: '<p style="margin:0;font:12pt/1.15 Arial;' + more + '">' + inner + '</p>' })
     const o = (side, width, height, margin = '0') => '<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%279%27 height=%279%27/%3E" style="float:' + side + ';width:' + width + 'px;height:' + height + 'px;margin:' + margin + '">'
     const low = '40px 8px 6px 0', wide = '0 12px 9px', options = { source: { stylesheet: '.word-document p { min-height: 1lh; }' } }, wrong = {}
-    const columnsFrom = first => [plainSection, { ...plainSection, columnCount: 2, textWidthTwips: 4153, firstBlockIndex: first, start: 'Continuous' }], narrow = [{ ...plainSection, textWidthTwips: 7000 }]
+    const columnsFrom = first => [plainSection, { ...plainSection, columnCount: 2, textWidthTwips: 9026, firstBlockIndex: first, start: 'Continuous' }], narrow = [{ ...plainSection, textWidthTwips: 7000 }]
     const cases = {
       lowered: [[p(o('left', 560, 916) + w(1) + o('right', 200, 200) + w(20), 'margin-top:12pt')]],
       lowerSpaceless: [[p(o('left', 560, 940) + w(1) + o('right', 200, 200) + w(20))]],
@@ -660,7 +660,7 @@ try {
       columnsBoth: [[p(o('right', 560, 930) + o('left', 90, 925) + w(14)), p(w(84))], columnsFrom(0).slice(1)],
       twoOnOne: [[p(o('left', 560, 925, low) + o('left', 330, 90) + w(2))]],
       // (two that take the page's height and one lifted by all of its own: the browser never ended laying it out)
-      endless: [[p('', 'margin-top:3pt;line-height:1.5;orphans:1;widows:1').html.replace('</p>', o('right', 560, 916, low) + o('left', 200, 930) + '</p>'), p(o('left', 560, 940) + w(14) + o('left', 330, 700, low) + '<span class="page-break"></span>' + w(25))].map(one => one.html ? one : { html: one }), [{ ...plainSection, columnCount: 2, textWidthTwips: 4153 }]],
+      endless: [[p('', 'margin-top:3pt;line-height:1.5;orphans:1;widows:1').html.replace('</p>', o('right', 560, 916, low) + o('left', 200, 930) + '</p>'), p(o('left', 560, 940) + w(14) + o('left', 330, 700, low) + '<span class="page-break"></span>' + w(25))].map(one => one.html ? one : { html: one }), [{ ...plainSection, columnCount: 2, textWidthTwips: 9026 }]],
       twoOnOneHigh: [[p(o('left', 560, 1900, low) + o('left', 90, 940) + w(14))]],
     }
     const begun = doc => Array.from({ length: doc.view.strip.length }, (_, entry) => doc.view.strip.isPage(entry) ? doc.view.pageContent(entry).page.start : null).filter(Boolean).map(start => start.block + ':' + Math.round(start.offset * 10) / 10 + (start.y0 ? ' y' + Math.round(start.y0) : ''))
@@ -719,14 +719,17 @@ try {
         const count = 30 + Math.floor(next() * 50), third = Math.floor(count / 3), rtl = has('rtl') ? { isRightToLeft: true } : {}
         const sections = [{ ...plainSection, ...rtl }], wide = of([5000, 1440], [11000, 453], [7000, 1440])
         if (has('margins')) sections.push({ ...plainSection, ...rtl, firstBlockIndex: third, start: 'Continuous', textWidthTwips: wide[0], columnLeftTwips: wide[1] }, { ...plainSection, ...rtl, firstBlockIndex: 2 * third, start: 'Continuous' })
-        if (has('columns')) sections.push({ ...plainSection, ...rtl, columnCount: 2, textWidthTwips: 4153, firstBlockIndex: third, start: of('NextPage', 'Continuous') }, { ...plainSection, ...rtl, firstBlockIndex: 2 * third, start: of('NextPage', 'Continuous') })
-        return { blocks: Array.from({ length: count }, some), sections, some }
+        if (has('columns')) sections.push({ ...plainSection, ...rtl, columnCount: has('columns3') ? 3 : 2, textWidthTwips: 9026, firstBlockIndex: third, start: of('NextPage', 'Continuous') }, { ...plainSection, ...rtl, firstBlockIndex: 2 * third, start: of('NextPage', 'Continuous') })
+        // (every other document: no space after a paragraph's last word)
+        const one = () => { const block = some(); return seed % 2 ? { ...block, html: block.html.replace(/ (<\/(?:p|h2)>)$/, '$1') } : block }
+        return { blocks: Array.from({ length: count }, one), sections, some: one }
       }
       const OPT = { source: { stylesheet: '.word-document p { min-height: 1lh; } .word-document td { vertical-align: top; }' } }
       window.starts = async view => { await settled(view); return view.layout.regions.flatMap(r => Array.from({ length: r.run.pages.length }, (_, i) => { const s = r.run.pages.startAt(i); return `${s.block}:${s.offset}:${s.y0.toFixed(1)}:${s.beginsAnew ? 'A' : ''}` })) }
-      /** Every word: on how many pages. */
+      /** Every word: on how many pages; and those that lie on an object of another paragraph. (Known, NOTES.md: the words of the object's own line, `own`, and in columns: an object wider than its column, or
+       *  one the balanced columns are too low for. A hanging indent reaches under an object.) */
       window.lettersOf = async doc => {
-        const { view } = doc, map = new Map(), body = document.createElement('div')
+        const { view } = doc, map = new Map(), covered = [], own = [], body = document.createElement('div')
         await settled(view)
         body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
         doc.viewport.box.append(body)
@@ -737,18 +740,23 @@ try {
           const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
           await element.filled
           const box = element.querySelector('.paged-page-body'), area = box.getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
+          const objects = [...box.querySelectorAll('.word-picture, .word-shape')].filter(one => !one.closest('.paged-columns')).flatMap(one => [...one.getClientRects()].map(rect => ({ rect, block: one.closest('.paged-block') })))
           for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+q/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
             if (![...range.getClientRects()].some(r => r.width > 0 && r.left < area.right && r.right > area.left && (r.top + r.bottom) / 2 > area.top && (r.top + r.bottom) / 2 < area.bottom)) continue
             const w = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
             map.set(w, [...map.get(w) ?? [], pages])
+            const at = range.getBoundingClientRect(), x = (at.left + at.right) / 2, y = (at.top + at.bottom) / 2
+            const block = node.parentElement.closest('.paged-block'), over = objects.filter(({ rect }) => rect.left < x - 1 && rect.right > x + 1 && rect.top < y - 1 && rect.bottom > y + 1)
+            if (over.some(one => one.block === block)) own.push(w); else if (over.length > 0 && !(parseFloat(getComputedStyle(block.firstElementChild).textIndent) < 0)) covered.push(w + '@' + pages)
           }
           element.remove()
         }
         body.remove()
-        // (Chromium 131 tells the letters of a paragraph that moved whole to the next page at the place it would have had, and paints them moved, as with a table's rows (misplacesRows): a word told twice is
-        // looked for where it is painted)
-        for (const [w, on] of map) if (on.length > 1) {
+        // (Chromium 131 tells the letters of a paragraph that moved whole to the next page at the place it would have had, and paints them moved, as with a table's rows (misplacesRows): a word told twice,
+        // or on an object, is looked for where it is painted)
+        /** The pages of `on` where the word is painted. */
+        const paintedOn = async (w, on) => {
           const painted = []
           for (let entry = 0, page = 0; entry < view.strip.length; entry++) if (view.strip.isPage(entry) && on.includes(++page)) {
             const element = view.buildPage(entry, () => true, () => {}, true, one => document.body.append(one))
@@ -766,17 +774,20 @@ try {
             }
             element.remove()
           }
-          map.set(w, painted)
+          return painted
         }
+        for (const [w, on] of map) if (on.length > 1) map.set(w, await paintedOn(w, on))
+        const lying = []
+        for (const one of covered) { const [w, page] = one.split('@'); if ((await paintedOn(w, [Number(page)])).length > 0) lying.push(one) }
         const wanted = doc.blocks.flatMap((b, i) => [...(b.html ?? '').replace(/<[^>]*>/g, ' ').matchAll(/w[0-9a-z]+q/g)].map(m => `${i}:${m[0]}`))
-        return { words: wanted.length, lost: wanted.filter(w => !map.get(w)?.length), twice: [...map].filter(([, p]) => p.length > 1).map(([w, p]) => w + '@' + p), pages }
+        return { words: wanted.length, lost: wanted.filter(w => !map.get(w)?.length), twice: [...map].filter(([, p]) => p.length > 1).map(([w, p]) => w + '@' + p), covered: lying, own, pages }
       }
       window.staticFault = async (blocks, sections) => {
         let doc
         try {
           doc = await openText(blocks, sections, OPT)
           const l = await lettersOf(doc), one = await starts(doc.view); doc.dispose()
-          if (l.lost.length || l.twice.length) return { lost: l.lost.length, twice: l.twice.length, first: [...l.lost, ...l.twice].slice(0, 3), starts: one.slice(0, 12) }
+          if (l.lost.length || l.twice.length || l.covered.length) return { lost: l.lost.length, twice: l.twice.length, covered: l.covered.length, first: [...l.lost, ...l.twice, ...l.covered].slice(0, 3), starts: one.slice(0, 12) }
           for (const pagesPerPass of [1, 3, 12]) {
             const other = await openText(blocks, sections, { ...OPT, pagesPerPass }), s = await starts(other.view); other.dispose()
             if (s.join() !== one.join()) return { pagesPerPass, one: one.slice(0, 12), other: s.slice(0, 12) }
@@ -819,10 +830,11 @@ try {
       }
       // The cases. W(a, n): n words from number a. O(side, width, height, margin, isShape). P(inner, space before, after, line, widows, more css)
       const W = (a, n) => Array.from({ length: n }, (_, i) => `w${(a + i).toString(36)}q `).join('')
+      const T = (a, n) => W(a, n).trim()
       const M = '40px 8px 6px 0', N = '0 12px 9px', BR = '<span class="page-break"></span>'
       const O = (side, w, h, m = 0, isShape = false) => { const css = ` style="float:${side};width:${w}px;height:${h}px;margin:${m};background:red">`; return isShape ? `<span class="word-shape"${css}</span>` : IMG + css }
       const P = (inner = '', before = 0, after = 0, line = 1.15, ow = 1, css = '') => ({ html: `<p style="margin:${before}pt 0 ${after}pt;font:12pt/${line} Arial;orphans:${ow};widows:${ow};${css}">${inner}</p>` })
-      const S = (...all) => [plainSection, ...all.map(([firstBlockIndex, start, two]) => ({ ...plainSection, firstBlockIndex, start, ...(two === 2 ? { columnCount: 2, textWidthTwips: 4153 } : two ? { textWidthTwips: two } : {}) }))]
+      const S = (...all) => [plainSection, ...all.map(([firstBlockIndex, start, two]) => ({ ...plainSection, firstBlockIndex, start, ...(two === 2 || two === 3 ? { columnCount: two, textWidthTwips: 9026 } : two ? { textWidthTwips: two } : {}) }))]
       const C = 'Continuous', X = 'NextPage', J = 'text-align:justify'
       const one = [P(W(0, 4) + O('left', 90, 300, N, true) + W(4, 3), 0, 0, 1.15, 2), P(W(7, 3) + BR + O('right', 560, 1000, N, true) + W(10, 9), 3, 0, 1.15, 2), P(W(19, 14), 0, 0, 1.15, 2)]
       const four = [P('<span class="list-marker" style="display:inline-block;width:24px;margin-left:-24px">1.</span>' + W(0, 35), 3, 10.1, 1.5, 2, J + ';padding-left:24px'), P(W(730, 15), 12, 0, 1.15, 2, J + ';text-indent:30px;margin-left:50px;margin-right:20px'), P(W(691, 39), 3, 8, 1.15, 2),
@@ -839,6 +851,16 @@ try {
         '5': { blocks: [P(), P(), P('', 0, 0, 1.5), P(O('right', 330, 940, 0, true) + O('right', 330, 1900, N), 0, 0, 1.5), P(O('right', 560, 930, N) + O('left', 90, 925, 0, true) + W(408, 14)), P(W(439, 88), 12), P()], sections: S([3, X, 2], [6, C]) },
         '6': { blocks: [P(O('left', 560, 925, M) + O('left', 330, 90) + W(21, 2)), P(), P()], sections: S([1, C, 2], [2, X]) },
         '6 more': { blocks: [P(O('left', 560, 1900, M) + O('right', 90, 940, M) + W(21, 16)), P('', 0, 0, 1.5), P()], sections: S([1, X, 2], [2, X]) },
+        // (their last words without a space after them)
+        'columns beside an object': { blocks: [P('<br><br><br>' + T(0, 1)), P(O('left', 200, 420, M) + T(1, 48), 3, 10.1), P(T(49, 51)), P(T(100, 1) + ' ' + 'x'.repeat(70) + ' ' + T(101, 49), 0, 0, 1.5), P(T(150, 92), 3, 0, 1.15, 1, 'border:1px solid;padding:3px'), P(T(242, 1) + ' ' + 'x'.repeat(30) + ' ' + T(243, 39), 3),
+          P(T(282, 16), 3, 0, 1.15, 1, 'text-indent:30px;margin-left:50px;margin-right:20px')], sections: S([2, C, 2], [7, X]) },
+        'two that take the page, narrow': { blocks: [P(), P(O('right', 90, 1000, M) + O('right', 560, 1000, N)), P(T(0, 1))], sections: S([1, C, 7000], [2, C]) },
+        'two that take the page': { blocks: [P(O('left', 90, 925) + O('left', 560, 925) + W(0, 20)), P(W(20, 5))], sections: S() },
+        'one that takes the page': { blocks: [P(O('left', 602, 1000) + W(0, 20)), P(W(20, 5))], sections: S() },
+        'one that takes the page, words before': { blocks: [P(W(0, 5) + O('left', 602, 1000) + W(5, 20)), P(W(25, 5))], sections: S() },
+        'two that take the page, words before': { blocks: [P(W(0, 5) + O('left', 200, 1000) + O('right', 560, 1000, M) + W(5, 20)), P(W(25, 5))], sections: S() },
+        'two that take the page, in the middle': { blocks: [P(W(0, 5)), P(W(5, 60) + O('left', 200, 1000) + O('right', 560, 1000, M) + W(65, 90)), P(W(155, 5))], sections: S() },
+        'three columns': { blocks: [P(), P(T(0, 1) + BR + O('right', 560, 931, M) + T(1, 1)), P(O('left', 200, 940, N)), P(T(2, 1)), P()], sections: S([1, C, 3], [4, X]) },
       }
     })
     const wrong = {}
@@ -849,7 +871,7 @@ try {
     tell('hard documents beside objects, cases', Object.keys(wrong).length ? wrong : null)
     const bad = {}
     let count = 0
-    for (let seed = firstSeed === 1 ? 2000 : firstSeed, last = seed + Math.max(4, rounds); seed < last; seed++) for (const kind of ['plain', 'margins', 'columns', 'columns-note', 'rtl-margins']) {
+    for (let seed = firstSeed === 1 ? 2000 : firstSeed, last = seed + Math.max(4, rounds); seed < last; seed++) for (const kind of ['plain', 'margins', 'columns', 'columns3', 'columns-note', 'rtl-margins']) {
       count++
       const fault = await page.evaluate(([seed, kind]) => { const { blocks, sections } = make(seed, kind); return staticFault(blocks, sections) }, [seed, kind])
       if (fault) bad[`${seed} ${kind}`] = fault
@@ -1243,7 +1265,7 @@ try {
       const cases = { many: Array(60).fill(3), 'less than a page': [10, 40, 25, 20, 20], 'one row a column': [44, 44, 44, 44], 'one higher than a column': [10, 60, 10, 30] }, wrong = []
       for (const [name, counts] of Object.entries(cases)) for (const [before, most] of [[5, 5], [300, 6], [1200, 16]]) {
         const doc = await openText([{ words: 5 }, { words: before }, { table: 1, html: `<table style="border-collapse:collapse;width:100%"><tr data-header-row="">${cell('h')}${cell('h')}</tr>${counts.map((count, i) => row(i, count)).join('')}</table>` }, { words: 5 }],
-          [plainSection, { ...plainSection, columnCount: 2, textWidthTwips: 4153, start: 'Continuous', firstBlockIndex: 1 }])
+          [plainSection, { ...plainSection, columnCount: 2, textWidthTwips: 9026, start: 'Continuous', firstBlockIndex: 1 }])
         await settled(doc.view)
         const pages = doc.view.layout.regions[0].run.pages.length
         if (pages > most) wrong.push(`${name} after ${before} words: ${pages} pages`)
@@ -1333,7 +1355,7 @@ try {
     const result = await page.evaluate(async ([seed, isTall]) => {
       const someBlocks = (...of) => window.someBlocks(...of).map(block => block.table ? { ...block, isTall } : block)
       const next = random(seed), count = 300 + Math.floor(next() * 700), third = Math.floor(count / 3)
-      const sections = [plainSection, { ...plainSection, firstBlockIndex: third, columnCount: 2, textWidthTwips: 4153 }, { ...plainSection, firstBlockIndex: 2 * third }]
+      const sections = [plainSection, { ...plainSection, firstBlockIndex: third, columnCount: 2, textWidthTwips: 9026 }, { ...plainSection, firstBlockIndex: 2 * third }]
       const doc = await openText(someBlocks(next, count), sections), log = [], grown = []
       await settled(doc.view)
       for (let step = 0; step < 10; step++) {
@@ -1384,7 +1406,7 @@ try {
         }
         const many = n => Array.from({ length: n }, rich), count = 150 + Math.floor(next() * 250), third = Math.floor(count / 3)
         const larger = { usesLargerParagraphSpacing: true }
-        const doc = await openText(many(count), [{ ...plainSection, ...of(larger, {}) }, { ...plainSection, firstBlockIndex: third, ...(hasColumns ? { columnCount: 2, textWidthTwips: 4153 } : { textWidthTwips: 7000 }), start: of('NextPage', 'Continuous') },
+        const doc = await openText(many(count), [{ ...plainSection, ...of(larger, {}) }, { ...plainSection, firstBlockIndex: third, ...(hasColumns ? { columnCount: 2, textWidthTwips: 9026 } : { textWidthTwips: 7000 }), start: of('NextPage', 'Continuous') },
           { ...plainSection, ...larger, firstBlockIndex: 2 * third }], { verifyKept: true })
         await settled(doc.view)
         const log = [], undos = []
@@ -1437,7 +1459,7 @@ try {
         }
         const many = n => Array.from({ length: n }, rich), count = 60 + Math.floor(next() * 120), third = Math.floor(count / 3), larger = { usesLargerParagraphSpacing: true }
         const headers = { headerDefault: 1, headerFirst: 2, headerEven: 3, footerDefault: 4, footerFirst: 5, footerEven: 6 }
-        const setups = [{}, { headers }, { headers, hasTitlePage: true, hasEvenAndOddHeaders: true }, larger, { verticalAlignment: 'Center' }, { verticalAlignment: 'Justified' }, { columnLeftTwips: 2200, textWidthTwips: 7000 }, { columnLeftTwips: 2200, textWidthTwips: 7000, headers }, { columnCount: 2, textWidthTwips: 4153 }, { hasMirrorMargins: true, columnLeftTwips: 2000 }, { pageFootnotes: { start: 1, format: 'decimal' } },
+        const setups = [{}, { headers }, { headers, hasTitlePage: true, hasEvenAndOddHeaders: true }, larger, { verticalAlignment: 'Center' }, { verticalAlignment: 'Justified' }, { columnLeftTwips: 2200, textWidthTwips: 7000 }, { columnLeftTwips: 2200, textWidthTwips: 7000, headers }, { columnCount: 2, textWidthTwips: 9026 }, { hasMirrorMargins: true, columnLeftTwips: 2000 }, { pageFootnotes: { start: 1, format: 'decimal' } },
           { pageBorders: { display: 'AllPages', isFromPageEdge: true, top: { style: 'single', widthEighths: 8, color: null, spacePoints: 24 } } }]
         // as tab stops are: by the text's width
         // and counted: a paragraph is decorated once for each time it is drawn, and once more only where the text of a page field changed since: its own field, or with

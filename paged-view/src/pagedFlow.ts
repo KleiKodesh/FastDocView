@@ -210,8 +210,8 @@ export const PAGED_FLOW_CSS = `
 .paged-endnotes-separator::after { content: ''; position: absolute; top: 60%; inset-inline-start: 0; width: 144px; border-top: 1px solid currentColor; }
 .paged-columns.paged-columns-unbalanced { column-fill: auto; }
 /* Columns the flow ends in go on past its last page, with nothing: Chromium (131, 147) sends the whole box to the next page beside an object where all that is left of it fits there, and cuts it where more
-   follows, so a page would begin elsewhere by how many blocks its flow holds. */
-.paged-columns.paged-columns-unbalanced:last-child::after { content: ''; display: block; height: calc(var(--paged-body-height) * var(--paged-columns)); }
+   follows, so a page would begin elsewhere by how many blocks its flow holds. The same for those a drawn page ends inside (pagedFloats.ts fitColumns), where the next section is in its flow too. */
+.paged-columns.paged-columns-unbalanced:last-child::after, .paged-columns.paged-columns-go-on::after { content: ''; display: block; height: calc(var(--paged-body-height) * var(--paged-columns)); }
 `
 
 let areRowsMisplaced: boolean | undefined                    // of the browser: the same in every window
@@ -576,7 +576,7 @@ function beginsWithBreak(block: HTMLElement): boolean {
   return true
 }
 
-/** The least room beside an object for text to go there (px): LibreOffice's TEXT_MIN, 1134 twips (txtfly.cxx SwTextFly::GetSurroundForTextWrap). */
+/** The least width of a column that begins beside an object (px), else the columns begin below it. Our own choice, LibreOffice's columns stay as wide: 1134 twips, what its TEXT_MIN asks of a side in dynamic wrap (txtfly.cxx SwTextFly::GetSurroundForTextWrap). */
 const LEAST_TEXT_WIDTH = 1134 / 15
 /** A paragraph with nothing in it that stands in a line: no text, at most its objects (and names: a bookmark's place). Marked places round them (an edited page) change nothing. */
 const isWithoutLine = (root: HTMLElement) => /^(P|H[1-6])$/.test(root.tagName) && [...root.childNodes].every(takesNoLine)
@@ -957,7 +957,7 @@ export function markBreaksDone(block: HTMLElement, offset: number): void {
  */
 export function goOnFrom(block: HTMLElement, offset: number, isAnew = false): boolean {
   if ((!isAnew && !block.querySelector(FLOATS)) || block.querySelector('.text-box-splits')) return false      // (an .odt frame that may split goes on itself)
-  const cut = placeOfCut(block, offset)
+  const passed = isAnew ? objectBeforeText(block, offset) : null, cut = passed ? { node: passed as ChildNode, at: 0 } : placeOfCut(block, offset)
   if (!cut || cut.node.parentElement!.closest('td, th')) return false
   const isBefore = (float: Element) => float === cut.node || (float.compareDocumentPosition(cut.node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
   if (!isAnew && ![...block.querySelectorAll(FLOATS)].some(isBefore)) return false
@@ -965,6 +965,19 @@ export function goOnFrom(block: HTMLElement, offset: number, isAnew = false): bo
   for (let around = cut.node.parentElement; around && around !== block; around = around.parentElement) around.classList.add('paged-goes-on')
   hideNodesBefore(block, cut.node, true)
   return true
+}
+
+/** The last object before the block's first letter, where a page that begins at `offset` has all of its text: the objects took the pages before. Null: something else stands above it, or no object. */
+export function objectBeforeText(block: HTMLElement, offset: number): Element | null {
+  if (isTextOffset(offset) || placeOfCut(block, offset)) return null
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  let last: Element | null = null
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const element = node instanceof Element ? node : node.parentElement!, outside = element.closest(OUT_OF_FLOW)
+    if (outside && block.contains(outside)) { if (outside === node && outside.matches(FLOATS)) last = outside }
+    else if (node instanceof Text ? SHOWN.test(node.data) : element.matches('br, img, svg, canvas, object, table')) break
+  }
+  return last
 }
 
 /**
