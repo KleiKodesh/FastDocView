@@ -9019,7 +9019,11 @@ three; a drag from one table into another and the right button on a cell selecte
 A drag over a page's edge too. Not there yet: a finger's handles.
 What is selected dragged elsewhere: LibreOffice moves cells as cells (swdtflvr.cxx `SwTransferable::PrivateDrop`): whole rows or columns go in before the cell of the drop and leave their place; other cells go in from that cell on (in text:
 as a new table; ndtbl.cxx `SwDoc::InsCopyOfTable`) and are emptied where they were; one undo. Not made here: a drag of cells does not begin (useFastDocViewEditor.ts `onDragStart`; the browser gave the text between the two places as one text, and part of it was lost).
-Letters of one paragraph go to the place of the drop, as plain text, and are two undo steps (VS Code: one, dragAndDropCommand.ts `getEditOperations`).
+Letters of one paragraph go to the place of the drop (`dropText`): put in first, then taken out where they were, so a refused drop (a locked paragraph) loses nothing; what could not be cut is not put in elsewhere.
+Two undo steps, the first brings the letters back where they were (VS Code: one, dragAndDropCommand.ts `getEditOperations`), and plain text: a bold word is not bold there (LibreOffice copies it with its look and then deletes it, one undo:
+`SwTransferable::PrivateDrop`, fecopy.cxx `SwFEShell::Copy`, `DelRight`). For the move command, when there is one.
+Does not begin: over several paragraphs, in a cell too; with a picture, a note's mark, a field or a link in it, or inside a field or link. With Ctrl, and from another window: put in, nothing taken out (Chromium drag_controller.cc `DragIsMove`; the other
+window not run). Dropped on its own selection: nothing (`CanProcessDrag`). On the find box: the letters are written there and stay in the text. A note's or a header's field takes no drop and begins no drag (useFastDocViewNoteField.ts).
 Measured on this path (Chromium, 20,000 rows, one local run, only to find where the time goes): choosing and drawing the cells 39 ms, 38 of them the browser's own `extend`; but every change of ANY selection in such a table, one letter in one cell
 too, reads the whole table's text up to six times (`placeOf`: `domOffset`, `readDrawing`; `captureFormatTarget`, `usersSelection`): 1.5 to 5.6 s. Not from the cells; with the caret path's owner.
 The same on master before cells could be selected (1e58950b4 beside this, two runs each, the page's long tasks for a key, 20,000 rows): an arrow near the table's start 0.13 to 0.17 s and 0.13 to 0.15 s here, near its end 1.2 to 1.4 s and 1.2 to 1.3 s;
