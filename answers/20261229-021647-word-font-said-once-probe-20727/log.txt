@@ -1,0 +1,145 @@
+Word 16.0 16.0.17932
+Source font-family alone, Latin : Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, Latin  lang=HE: Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, Latin  lang=AR-SA: Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, Latin  lang=EN-US: Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, Latin  dir=RTL: Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, Latin  dir=RTL lang=HE: Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, Hebrew: Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, Hebrew lang=HE: Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, Hebrew lang=AR-SA: Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, Hebrew lang=EN-US: Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, Hebrew dir=RTL: Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, Hebrew dir=RTL lang=HE: Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, mixed : Tahoma / Tahoma, 14 / 14, bold -1 / -1  |  Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, mixed  lang=HE: Tahoma / Tahoma, 14 / 14, bold -1 / -1  |  Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, mixed  lang=AR-SA: Tahoma / Tahoma, 14 / 14, bold -1 / -1  |  Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, mixed  lang=EN-US: Tahoma / Tahoma, 14 / 14, bold -1 / -1  |  Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, mixed  dir=RTL: Tahoma / Tahoma, 14 / 14, bold -1 / -1  |  Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source font-family alone, mixed  dir=RTL lang=HE: Tahoma / Tahoma, 14 / 14, bold -1 / -1  |  Tahoma / Tahoma, 14 / 14, bold -1 / -1
+Source two families, Latin : Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, Latin  lang=HE: Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, Latin  lang=AR-SA: Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, Latin  lang=EN-US: Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, Latin  dir=RTL: Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, Latin  dir=RTL lang=HE: Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, Hebrew: Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, Hebrew lang=HE: Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, Hebrew lang=AR-SA: Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, Hebrew lang=EN-US: Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, Hebrew dir=RTL: Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, Hebrew dir=RTL lang=HE: Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, mixed : Tahoma / Tahoma, 12 / 12, bold 0 / 0  |  Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, mixed  lang=HE: Tahoma / Tahoma, 12 / 12, bold 0 / 0  |  Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, mixed  lang=AR-SA: Tahoma / Tahoma, 12 / 12, bold 0 / 0  |  Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, mixed  lang=EN-US: Tahoma / Tahoma, 12 / 12, bold 0 / 0  |  Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, mixed  dir=RTL: Tahoma / Tahoma, 12 / 12, bold 0 / 0  |  Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source two families, mixed  dir=RTL lang=HE: Tahoma / Tahoma, 12 / 12, bold 0 / 0  |  Tahoma / Tahoma, 12 / 12, bold 0 / 0
+Source and the Latin one by name, Latin : Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the Latin one by name, Latin  lang=HE: Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the Latin one by name, Latin  lang=AR-SA: Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the Latin one by name, Latin  lang=EN-US: Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the Latin one by name, Latin  dir=RTL: Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the Latin one by name, Latin  dir=RTL lang=HE: Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the Latin one by name, Hebrew: Arial / Arial, 14 / 17, bold -1 / 0
+Source and the Latin one by name, Hebrew lang=HE: Arial / Arial, 14 / 17, bold -1 / 0
+Source and the Latin one by name, Hebrew lang=AR-SA: Arial / Arial, 14 / 17, bold -1 / 0
+Source and the Latin one by name, Hebrew lang=EN-US: Arial / Arial, 14 / 17, bold -1 / 0
+Source and the Latin one by name, Hebrew dir=RTL: Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the Latin one by name, Hebrew dir=RTL lang=HE: Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the Latin one by name, mixed : Verdana / Tahoma, 14 / 17, bold -1 / 0  |  Arial / Arial, 14 / 17, bold -1 / 0
+Source and the Latin one by name, mixed  lang=HE: Verdana / Tahoma, 14 / 17, bold -1 / 0  |  Arial / Arial, 14 / 17, bold -1 / 0
+Source and the Latin one by name, mixed  lang=AR-SA: Verdana / Tahoma, 14 / 17, bold -1 / 0  |  Arial / Arial, 14 / 17, bold -1 / 0
+Source and the Latin one by name, mixed  lang=EN-US: Verdana / Tahoma, 14 / 17, bold -1 / 0  |  Arial / Arial, 14 / 17, bold -1 / 0
+Source and the Latin one by name, mixed  dir=RTL: Verdana / Tahoma, 14 / 17, bold -1 / 0  |  Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the Latin one by name, mixed  dir=RTL lang=HE: Verdana / Tahoma, 14 / 17, bold -1 / 0  |  Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, Latin : Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, Latin  lang=HE: Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, Latin  lang=AR-SA: Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, Latin  lang=EN-US: Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, Latin  dir=RTL: Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, Latin  dir=RTL lang=HE: Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, Hebrew: Arial / Arial, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, Hebrew lang=HE: Arial / Arial, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, Hebrew lang=AR-SA: Arial / Arial, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, Hebrew lang=EN-US: Arial / Arial, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, Hebrew dir=RTL: Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, Hebrew dir=RTL lang=HE: Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, mixed : Verdana / Tahoma, 14 / 17, bold -1 / 0  |  Arial / Arial, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, mixed  lang=HE: Verdana / Tahoma, 14 / 17, bold -1 / 0  |  Arial / Arial, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, mixed  lang=AR-SA: Verdana / Tahoma, 14 / 17, bold -1 / 0  |  Arial / Arial, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, mixed  lang=EN-US: Verdana / Tahoma, 14 / 17, bold -1 / 0  |  Arial / Arial, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, mixed  dir=RTL: Verdana / Tahoma, 14 / 17, bold -1 / 0  |  Verdana / Tahoma, 14 / 17, bold -1 / 0
+Source and the right-to-left one by name, mixed  dir=RTL lang=HE: Verdana / Tahoma, 14 / 17, bold -1 / 0  |  Verdana / Tahoma, 14 / 17, bold -1 / 0
+Merge  font-family alone, Latin : +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, Latin  lang=HE: +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, Latin  lang=AR-SA: +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, Latin  lang=EN-US: +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, Latin  dir=RTL: +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, Latin  dir=RTL lang=HE: +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, Hebrew: +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, Hebrew lang=HE: +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, Hebrew lang=AR-SA: +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, Hebrew lang=EN-US: +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, Hebrew dir=RTL: +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, Hebrew dir=RTL lang=HE: +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, mixed : +Body / +Body CS, 12 / 12, bold -1 / -1  |  +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, mixed  lang=HE: +Body / +Body CS, 12 / 12, bold -1 / -1  |  +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, mixed  lang=AR-SA: +Body / +Body CS, 12 / 12, bold -1 / -1  |  +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, mixed  lang=EN-US: +Body / +Body CS, 12 / 12, bold -1 / -1  |  +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, mixed  dir=RTL: +Body / +Body CS, 12 / 12, bold -1 / -1  |  +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  font-family alone, mixed  dir=RTL lang=HE: +Body / +Body CS, 12 / 12, bold -1 / -1  |  +Body / +Body CS, 12 / 12, bold -1 / -1
+Merge  two families, Latin : +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, Latin  lang=HE: +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, Latin  lang=AR-SA: +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, Latin  lang=EN-US: +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, Latin  dir=RTL: +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, Latin  dir=RTL lang=HE: +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, Hebrew: +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, Hebrew lang=HE: +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, Hebrew lang=AR-SA: +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, Hebrew lang=EN-US: +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, Hebrew dir=RTL: +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, Hebrew dir=RTL lang=HE: +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, mixed : +Body / +Body CS, 12 / 12, bold 0 / 0  |  +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, mixed  lang=HE: +Body / +Body CS, 12 / 12, bold 0 / 0  |  +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, mixed  lang=AR-SA: +Body / +Body CS, 12 / 12, bold 0 / 0  |  +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, mixed  lang=EN-US: +Body / +Body CS, 12 / 12, bold 0 / 0  |  +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, mixed  dir=RTL: +Body / +Body CS, 12 / 12, bold 0 / 0  |  +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  two families, mixed  dir=RTL lang=HE: +Body / +Body CS, 12 / 12, bold 0 / 0  |  +Body / +Body CS, 12 / 12, bold 0 / 0
+Merge  and the Latin one by name, Latin : +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, Latin  lang=HE: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, Latin  lang=AR-SA: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, Latin  lang=EN-US: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, Latin  dir=RTL: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, Latin  dir=RTL lang=HE: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, Hebrew: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, Hebrew lang=HE: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, Hebrew lang=AR-SA: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, Hebrew lang=EN-US: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, Hebrew dir=RTL: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, Hebrew dir=RTL lang=HE: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, mixed : +Body / +Body CS, 12 / 12, bold -1 / 0  |  +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, mixed  lang=HE: +Body / +Body CS, 12 / 12, bold -1 / 0  |  +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, mixed  lang=AR-SA: +Body / +Body CS, 12 / 12, bold -1 / 0  |  +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, mixed  lang=EN-US: +Body / +Body CS, 12 / 12, bold -1 / 0  |  +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, mixed  dir=RTL: +Body / +Body CS, 12 / 12, bold -1 / 0  |  +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the Latin one by name, mixed  dir=RTL lang=HE: +Body / +Body CS, 12 / 12, bold -1 / 0  |  +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, Latin : +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, Latin  lang=HE: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, Latin  lang=AR-SA: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, Latin  lang=EN-US: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, Latin  dir=RTL: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, Latin  dir=RTL lang=HE: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, Hebrew: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, Hebrew lang=HE: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, Hebrew lang=AR-SA: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, Hebrew lang=EN-US: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, Hebrew dir=RTL: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, Hebrew dir=RTL lang=HE: +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, mixed : +Body / +Body CS, 12 / 12, bold -1 / 0  |  +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, mixed  lang=HE: +Body / +Body CS, 12 / 12, bold -1 / 0  |  +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, mixed  lang=AR-SA: +Body / +Body CS, 12 / 12, bold -1 / 0  |  +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, mixed  lang=EN-US: +Body / +Body CS, 12 / 12, bold -1 / 0  |  +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, mixed  dir=RTL: +Body / +Body CS, 12 / 12, bold -1 / 0  |  +Body / +Body CS, 12 / 12, bold -1 / 0
+Merge  and the right-to-left one by name, mixed  dir=RTL lang=HE: +Body / +Body CS, 12 / 12, bold -1 / 0  |  +Body / +Body CS, 12 / 12, bold -1 / 0
