@@ -171,6 +171,28 @@ function widthOnLine(range: Range, line: Box, flow: Flow, parts: Part[], part: P
   return end > start ? end - start : 0
 }
 
+/**
+ * Where the text of the tab's line begins, after the tab before it at the earliest: the place in the text, not on the page.
+ * What an earlier tab's width sends down to this line begins it anew, and moves the tab along it.
+ */
+function lineBegin(paragraph: HTMLElement, tab: HTMLElement, line: Box, flow: Flow, previous: HTMLElement | undefined): string {
+  const range = document.createRange(), walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT)
+  const isOnLine = (node: Text, from: number) => {
+    range.setStart(node, from); range.setEnd(node, node.length)
+    return [...range.getClientRects()].every((rect) => { const box = boxOf(rect, flow); return box.lineEnd > line.lineStart + 1 && box.lineStart < line.lineEnd - 1 })
+  }
+  let before = 0
+  walker.currentNode = tab
+  for (let node = walker.previousNode() as Text | null; node && !previous?.contains(node); node = walker.previousNode() as Text | null) {
+    if (node.parentElement?.closest(OWNER_SELECTOR) !== paragraph) continue
+    if (isOnLine(node, 0)) { before += node.length; continue }
+    let from = 0, to = node.length
+    while (to - from > 1) { const middle = (from + to) >> 1; if (isOnLine(node, middle)) to = middle; else from = middle }
+    return `${before + node.length - to}`
+  }
+  return `${before} from the start`
+}
+
 // Not the run text after a tab: what sits inside the paragraph's text but is not part of it (note marks, fields shown as
 // placeholders, shapes and text boxes, list labels, nested cells, equations) - a decimal point there does not count
 const NOT_RUN_TEXT = '.note-reference, .note-mark, .field-page-placeholder, .text-box, .word-shape, .word-picture-missing, .list-marker, td, math, sup, sub'
@@ -240,9 +262,10 @@ function isTabBreak(node: Node | null): node is HTMLElement {
 
 /**
  * Lays out the tabs of every marked paragraph inside `root`: wrap and zero (writes), measure (one layout), set widths (writes),
- * then once more for each paragraph where a tab or its text landed on another line than it was measured on - from that tab
- * on, measured on its new line, as Word measures a tab on the line it ends up on. Each round fixes at least one more tab (a
- * tab's own place depends only on what comes before it), so it ends after at most one round per tab.
+ * then once more for each paragraph where a tab or its text landed on another line than it was measured on, or its line begins
+ * with other words now (they moved the tab along it) - from that tab on, measured where it stands, as Word measures a tab on the
+ * line it ends up on (LibreOffice: as the line is formatted, from the place reached in it, NewTabPortion). Each round fixes at least one more tab (a
+ * tab's own place depends only on what comes before it), so it ends after at most two rounds per tab (moved, then to the next line).
  */
 export function placeTabs(root: Element) {
   const paragraphs: Paragraph[] = []
@@ -258,9 +281,15 @@ export function placeTabs(root: Element) {
   }
   if (!paragraphs.length) return
 
+  // a justified line is measured as it is before its spaces are stretched (LibreOffice: the tab from the width reached as the line is formatted, txttab.cxx NewTabPortion rInf.X(), the stretching after
+  // the whole line, itradj.cxx CalcNewBlock). Read stretched, a tab after another one stood too far on: the first one's width takes that much of the stretching. Lines break the same either way
+  const stretched = paragraphs.filter(({ element }) => { const { textAlign, textAlignLast } = getComputedStyle(element); return textAlign === 'justify' || textAlignLast === 'justify' })
+    .map(({ element }) => ({ element, own: element.getAttribute('style') }))
+  for (const { element } of stretched) Object.assign(element.style, { textAlign: 'start', textAlignLast: 'auto' })
+
   let jobs: Job[] = paragraphs.map((paragraph) => ({ paragraph, from: 0 }))
   let pixelsPerPoint = 0
-  const rounds = Math.max(...paragraphs.map((p) => p.tabs.length)) + 1
+  const rounds = 2 * Math.max(...paragraphs.map((p) => p.tabs.length)) + 1
   for (let round = 0; round < rounds && jobs.length; round++) {
     for (const { paragraph, from, wrapped } of jobs)
       paragraph.tabs.slice(from).forEach(({ span }, k) => {
@@ -310,12 +339,18 @@ export function placeTabs(root: Element) {
       const { paragraph, from } = jobs[j]!
       const wrapped = result.findIndex((r) => r.wraps)
       if (wrapped === 0 && jobs[j]!.wrapped === from) return     // already on its own line: no stop fits there either
-      if (wrapped >= 0) { next.push({ paragraph, from: from + wrapped, wrapped: from + wrapped }); return }
-      const moved = result.findIndex(({ span, line }, k) => k > 0 && Math.abs(boxOf(span.getBoundingClientRect(), paragraph.flow).lineStart - line) > 1)
-      if (moved > 0) next.push({ paragraph, from: from + moved })
+      const moved = result.findIndex(({ span, line, begin }, k) => {
+        if (k === 0) return false
+        const box = boxOf(span.getBoundingClientRect(), paragraph.flow)
+        return Math.abs(box.lineStart - line) > 1 || begin !== null && lineBegin(paragraph.element, span, box, paragraph.flow, result[k - 1]!.span) !== begin
+      })
+      // (the first of them; a tab that goes to the next line has moved by the break before it)
+      if (wrapped >= 0 && (moved < 0 || moved >= wrapped)) next.push({ paragraph, from: from + wrapped, wrapped: from + wrapped })
+      else if (moved > 0) next.push({ paragraph, from: from + moved })
     })
     jobs = next
   }
+  for (const { element, own } of stretched) if (own === null) element.removeAttribute('style'); else element.setAttribute('style', own)
 }
 
 /** Widths of the job's tabs (from its first one on; the ones before keep theirs), from one measuring pass - reads only. */
@@ -331,12 +366,15 @@ function planTabs({ paragraph, from }: Job, pixelsPerPoint: number) {
   // widths, line by line (a tab moves everything after it on its line); positions read live, so earlier tabs count as set
   let shift = 0, lineAt = NaN, partAt: Part | null = null
   const lineStart = data.start + Math.max(0, data.firstLine) + 0.5
-  const planned: { span: HTMLElement; line: number; width: number; leader: string; underline: Underline | null; wraps: boolean }[] = []
+  const planned: { span: HTMLElement; line: number; begin: string | null; width: number; leader: string; underline: Underline | null; wraps: boolean }[] = []
   for (let i = from; i < tabs.length; i++) {
     const tab = tabs[i]!
     const line = boxOf(tab.span.getBoundingClientRect(), flow)
     const part = parts.length > 1 ? partOf(tab.span, line, parts, element, flow) : parts[0]!
-    if (part !== partAt || Math.abs(line.lineStart - lineAt) > 1) { shift = 0; lineAt = line.lineStart; partAt = part }
+    const isFirst = part !== partAt || Math.abs(line.lineStart - lineAt) > 1
+    if (isFirst) { shift = 0; lineAt = line.lineStart; partAt = part }
+    // (those after it on the line move with it)
+    const begin = isFirst && i > from ? lineBegin(element, tab.span, line, flow, tabs[i - 1]!.span) : null
     const toPoints = (x: number) => (x - part.start - insetStart) / pixelsPerPoint + data.start
     const right = toPoints(part.end - insetEnd)
     const x = toPoints(line.start) + shift
@@ -347,7 +385,7 @@ function planTabs({ paragraph, from }: Job, pixelsPerPoint: number) {
       stop = { position: alignment === 'r' ? right : alignment === 'c' ? (start + right) / 2 : start, alignment, leader: leader === '-' ? '' : leader }
     } else stop = nextStop(data, x, right)
     if (!tab.ptab && stop.alignment === 'l' && stop.position >= right - 0.01 && x > lineStart) {   // bFull: Width() <= X + PrtWidth()
-      planned.push({ span: tab.span, line: line.lineStart, width: 0, leader: '', underline: null, wraps: true })
+      planned.push({ span: tab.span, line: line.lineStart, begin, width: 0, leader: '', underline: null, wraps: true })
       break                                    // the rest is laid out after the break, on the next line
     }
     // the text after the tab is measured only for a stop that needs it (right / centre / decimal)
@@ -357,7 +395,7 @@ function planTabs({ paragraph, from }: Job, pixelsPerPoint: number) {
     const decimal = beforePoint ? widthOnLine(beforePoint, line, flow, parts, part) / pixelsPerPoint : null
     const width = tabWidth(stop, x, segment, decimal, right)
     shift += width
-    planned.push({ span: tab.span, line: line.lineStart, width, leader: width > 0 ? stop.leader : '', underline: width > 0 ? underlineOf(tab.span, element) : null, wraps: false })
+    planned.push({ span: tab.span, line: line.lineStart, begin, width, leader: width > 0 ? stop.leader : '', underline: width > 0 ? underlineOf(tab.span, element) : null, wraps: false })
   }
   return planned
 }

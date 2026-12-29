@@ -93,6 +93,41 @@ try {
     check(cut === whole, `${direction} a paragraph over two columns: ${cut}; whole ${whole}`)
     for (const [i, [columns, one]] of lapped.entries()) check(columns === one, `${direction} a paragraph whose parts in two columns ${i === 0 ? 'lie over each other' : 'touch'}: ${columns}; whole ${one}`)
   }
+  // tabs on many lines: a word that an earlier tab sends down to a tab's line moves it along that line; each still ends at a stop (LibreOffice counts it from the place reached as the line is
+  // formatted, txttab.cxx NewTabPortion), and the widths do not hang on those that stood before
+  for (const direction of ['ltr', 'rtl']) for (const look of ['', 'text-align:justify', 'object']) {
+    const { off, apart, other, all } = await page.evaluate(async ({ source, css, direction, look }) => {
+      const { placeTabs } = await import(source)
+      let state = 7
+      const next = n => (state = state * 48271 % 2147483647) % n
+      const text = Array.from({ length: 60 }, () => Array.from({ length: 50 + next(60) }, () => 'wordsofalllengths'.slice(0, 1 + next(17)) + (next(6) ? ' ' : '\t')).join('') + 'end')
+      const object = look === 'object' ? `<img style="float:${direction === 'rtl' ? 'right' : 'left'};width:90pt;height:40pt">` : ''
+      document.body.innerHTML = `<style>${css} body { font: 12pt "Liberation Sans", Arial, sans-serif } p { margin: 0; white-space: pre-wrap; inline-size: 400pt }</style><div class="word-document">${text.map(one => `<p dir="${direction}" data-tabs="36 0 0 0" style="${look === 'object' ? 'display:flow-root' : look}">${object}${one}</p>`).join('')}</div>`
+      const widths = () => [...document.querySelectorAll('.tab-space')].map(span => `${span.style.paddingInlineEnd}${span.previousSibling?.classList?.contains('tab-break') ? '!' : ''}`)
+      placeTabs(document.body)
+      const first = widths(), off = []
+      // a justified paragraph has the tabs of the same one not justified: its lines are stretched after
+      let apart = 0
+      if (look === 'text-align:justify') {
+        for (const p of document.querySelectorAll('p')) p.style.textAlign = 'start'
+        placeTabs(document.body)
+        apart = widths().filter((width, i) => width !== first[i]).length
+        for (const p of document.querySelectorAll('p')) p.style.textAlign = 'justify'
+      }
+      for (const span of document.querySelectorAll('.tab-space')) {
+        const line = span.getBoundingClientRect(), edge = span.closest('p').getBoundingClientRect()
+        // (where Chromium stretches the tab itself its end tells nothing: a justified line)
+        const at = (direction === 'rtl' ? edge.right - line.left : line.right - edge.left) * 0.75, away = Math.abs(at - Math.round(at / 36) * 36)
+        if (away > 0.3 && at < 399) off.push(+at.toFixed(1))
+      }
+      for (const span of document.querySelectorAll('.tab-space')) span.style.paddingInlineEnd = `${next(40)}pt`
+      placeTabs(document.body)
+      return { off, apart, other: widths().filter((width, i) => width !== first[i]).length, all: first.length }
+    }, { source, css, direction, look })
+    if (look !== 'text-align:justify') check(off.length === 0, `${direction} ${look} tabs on many lines: ${off.length} of ${all} end beside their stop: ${off.slice(0, 8)}`)
+    if (look === 'text-align:justify') check(apart === 0, `${direction} justified tabs on many lines: ${apart} of ${all} other widths than not justified`)
+    check(other === 0, `${direction} ${look} tabs on many lines, placed again: ${other} of ${all} other widths`)
+  }
   for (const scale of [1, 1.5]) for (const direction of ['ltr', 'rtl']) for (const [name, one] of Object.entries(CASES)) {
     const shown = await page.evaluate(async ({ source, css, one, direction, modes, scale }) => {
       const { placeTabs } = await import(source)
