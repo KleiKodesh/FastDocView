@@ -70,6 +70,16 @@ function endOfColumns(wrapper: HTMLElement, columns: FlowColumns): number {
   return last
 }
 
+/** Whether an object is higher than the columns balanced to: it juts over their foot, or is cut there and goes on in the next one. */
+function isObjectClipped(wrapper: HTMLElement): boolean {
+  const { bottom } = wrapper.getBoundingClientRect()
+  return [...wrapper.querySelectorAll<HTMLElement>(FLOATS)].some(float => {
+    if (!isObjectBesideText(float) || float.closest('.text-box-splits')) return false
+    const pieces = [...float.getClientRects()].filter(rect => rect.height > 0)
+    return pieces.length > 1 || (pieces[0]?.bottom ?? bottom) > bottom + 0.5
+  })
+}
+
 /** Where a drawn page ends: the next page's start. Null: with the document. */
 export type NextStart = Pick<PageStart, 'block' | 'offset'> | null
 
@@ -106,7 +116,7 @@ export function fitColumns(container: HTMLElement, height: number, columns: Flow
   for (const wrapper of here) { wrapper.classList.remove(GOES_ON); if (balanced.has(wrapper)) wrapper.classList.remove(UNBALANCED) }
   cut = again()
   const tooHigh = here.filter(wrapper => balanced.has(wrapper))
-  if (tooHigh.some(wrapper => endOfColumns(wrapper, columns) > 0)) {
+  if (tooHigh.some(wrapper => endOfColumns(wrapper, columns) > 0 || isObjectClipped(wrapper))) {
     takeObjectsBack(container)
     for (const wrapper of tooHigh) wrapper.classList.add(UNBALANCED)
     cut = again()
