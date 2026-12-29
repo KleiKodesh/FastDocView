@@ -42,7 +42,7 @@ export const wholeUnits = (length: number, units: number) => Math.floor(length *
 /** The host's decoration of a part of the flow: its tab stops among other things. */
 export type Decorate = (part: HTMLElement) => void
 /** What the decoration gives a width that goes by where its line stands. */
-const PLACED_BY_LINE = '[data-tab], [data-tabs], [data-ptab]'
+const PLACED_BY_LINE = '[data-tabs], [data-ptab]'
 
 /** The columns a block's lines stand in: the page's one, or those of its section. A place is a column counted through the pages. */
 interface Area { wrapper: HTMLElement | null; count: number; of: (rect: DOMRect, side?: 'left' | 'right') => number; top: number; height: number; /** Its height in whole layout units. */ room: number }
@@ -141,6 +141,7 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   // (read before the first layout, or that one was made for the paragraphs' margins alone and thrown away)
   leaveLayout(container)
   keepWordsWhole(container)
+  for (const float of floats) takeLine(float, columns.units)
   takeLayoutBack(container)
   let isFresh = true
   // (whether an object reaches past its block is read only while none did: the reading alone lays out all that changed)
@@ -159,7 +160,7 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
       // a tab's width goes by where its line stands, and that by the objects beside it as they are now (LibreOffice txttab.cxx SwTextFormatter::NewTabPortion: from the line's left edge and the
       // place reached in it, as the line is formatted). What a tab moves may move another: twice at the most
       if (tabbed.length === 0 || pass === 2) return
-      const now = tabbed.flatMap(block => [...block.querySelectorAll(PLACED_BY_LINE)].map(tab => { const { left, top } = tab.getBoundingClientRect(); return `${left.toFixed(2)},${top.toFixed(2)}` })).join(' ')
+      const now = tabbed.flatMap(block => [...block.querySelectorAll('.tab-space')].map(tab => { const { left, top } = tab.getBoundingClientRect(); return `${left.toFixed(2)},${top.toFixed(2)}` })).join(' ')
       if (now === placed) return
       placed = now
       const before = tabbed.map(block => block.innerHTML)
@@ -749,11 +750,34 @@ const outerHeight = (float: HTMLElement, perPixel: number) => [...float.getClien
  */
 const leastHeight = (units: number) => `${1.25 / units}px`
 
+/**
+ * The least an object in columns takes with its margins, in layout units: its line's height, but for a unit (the line may end at the column's very foot). The line stands beside it all the same.
+ * In columns Chromium (131 and 147) never ends laying out where an object leaves less than a line's room at the foot, one after it fits in there, and a line comes after both. So it takes
+ * no less than that line. Our own way round the browser (NOTES.md): LibreOffice has no such need.
+ */
+function leastTaken(float: HTMLElement, units: number): number {
+  if (!float.closest('.paged-columns')) return 1
+  const { lineHeight, fontSize } = float.ownerDocument.defaultView!.getComputedStyle(float.parentElement!)
+  return Math.max(1, wholeUnits(parseFloat(lineHeight) || parseFloat(fontSize), units) - 1)
+}
+
+/** An object after another one in its paragraph, in columns, takes its line's height (`leastTaken`). Before the first layout: that one would not end. */
+function takeLine(float: HTMLElement, units: number): void {
+  if (!float.closest('.paged-columns')) return
+  const others = [...float.closest('p, h1, h2, h3, h4, h5, h6, .paged-block')!.querySelectorAll<HTMLElement>(FLOATS)]
+  if (others[0] === float) return
+  const style = float.ownerDocument.defaultView!.getComputedStyle(float), below = parseFloat(style.marginBottom) || 0
+  const taken = wholeUnits((parseFloat(style.marginTop) || 0) + parseFloat(style.height) + below, units), least = leastTaken(float, units)
+  if (!(taken < least)) return
+  if (!float.hasAttribute(OWN_STYLE)) float.setAttribute(OWN_STYLE, float.getAttribute('style') ?? '')
+  float.style.marginBottom = `${(wholeUnits(below, units) + least - taken + 0.25) / units}px`
+}
+
 /** Whether the object, with an offset below its line, fits in its column right under the line's top. */
 function fitsUnderLine(float: HTMLElement, area: Area, at: number, { perPixel, units }: FlowColumns, settle: () => void): boolean {
   if (!(parseFloat(float.ownerDocument.defaultView!.getComputedStyle(float).marginTop) > 0)) return false
-  const own = float.getAttribute('style'), tall = outerHeight(float, perPixel)
-  Object.assign(float.style, { width: `${float.getClientRects()[0]!.width / perPixel}px`, boxSizing: 'border-box', aspectRatio: 'auto', minHeight: '0', height: leastHeight(units), marginTop: '0' })
+  const own = float.getAttribute('style'), tall = outerHeight(float, perPixel), least = leastTaken(float, units)
+  Object.assign(float.style, { width: `${float.getClientRects()[0]!.width / perPixel}px`, boxSizing: 'border-box', aspectRatio: 'auto', minHeight: '0', height: leastHeight(units), marginTop: '0', ...(least > 1 ? { marginBottom: `${least / units}px` } : {}) })
   settle()
   const fits = placeOfFloat(float, area) === at && Math.round((float.getBoundingClientRect().top - area.top) / perPixel * units) + Math.round(tall * units) <= area.room
   if (own === null) float.removeAttribute('style'); else float.setAttribute('style', own)
@@ -767,9 +791,10 @@ function lift(float: HTMLElement, area: Area, at: number, { perPixel, units }: F
   const isRight = style.float === 'right' || style.float === 'inline-end', left = parseFloat(style.marginLeft) || 0, right = parseFloat(style.marginRight) || 0
   // (Chromium 131 cuts one higher than the page: its width is a piece's, its height all pieces')
   const { width } = float.getClientRects()[0]!, wide = Math.round(width / perPixel * units), own = float.getAttribute('style') ?? '', tall = outerHeight(float, perPixel)
-  float.setAttribute(OWN_STYLE, own)
+  if (!float.hasAttribute(OWN_STYLE)) float.setAttribute(OWN_STYLE, own)
   // in the browser's whole layout units: a rectangle far down the strip is told only to a thousandth of a pixel, and a length is cut to a whole unit. Read so, an object as high as
   // its column stood a unit too low for it (a screen at 125 %: 1/80 px), and at 90 % one was a unit narrower on the page than measured: a word fitted beside it there alone
+  const least = leastTaken(float, units), belowUnits = wholeUnits(below, units)
   const { room } = area, high = Math.round(tall * units), offset = wholeUnits(above, units), isCut = high > room
   /** A length of whole units (a quarter more, which the browser cuts off: never one less). */
   const px = (whole: number) => `${(whole + Math.sign(whole) / 4) / units}px`
@@ -777,7 +802,7 @@ function lift(float: HTMLElement, area: Area, at: number, { perPixel, units }: F
   const place = (sides: Partial<CSSStyleDeclaration>): number => {
     // the line: as wide, with next to no height and no space above
     float.setAttribute('style', own)
-    Object.assign(float.style, { boxSizing: 'border-box', width: px(wide), aspectRatio: 'auto', minHeight: '0', height: leastHeight(units), marginTop: '0' }, sides)
+    Object.assign(float.style, { boxSizing: 'border-box', width: px(wide), aspectRatio: 'auto', minHeight: '0', height: leastHeight(units), marginTop: '0' }, belowUnits + 1 < least ? { marginBottom: px(least - 1) } : {}, sides)
     settle()
     const line = Math.round((float.getBoundingClientRect().top - area.top) / perPixel * units)
     if (isCut) Object.assign(float.style, float.matches('img') ? { objectFit: 'cover', objectPosition: 'top' } : { overflow: 'clip' }, { height: px(room), marginBottom: '0' })
@@ -785,10 +810,10 @@ function lift(float: HTMLElement, area: Area, at: number, { perPixel, units }: F
     // (a unit more: never a hair too low)
     const down = offset - Math.min(line + offset, Math.max(0, line + offset + Math.min(high, room) - room + 1))
     // below its line by an offset, the room above it kept free under it: Chromium 147 moves one with a large margin on though it fits (at-char-image-copy.odt)
-    Object.assign(float.style, down > 0 ? { position: 'relative', top: px(down), marginTop: '0', marginBottom: px((isCut ? 0 : wholeUnits(below, units)) + down) } : { marginTop: px(down) })
-    // lifted by its whole height (its line stands at the foot): a layout unit is left of it (leastHeight)
+    Object.assign(float.style, down > 0 ? { position: 'relative', top: px(down), marginTop: '0', marginBottom: px((isCut ? 0 : belowUnits) + down) } : { marginTop: px(down) })
+    // lifted by its whole height (its line stands at the foot): a layout unit is left of it (leastHeight), in columns its line's height (leastTaken)
     const left = Math.min(high, room) + down
-    if (left < 1) float.style.marginBottom = px((isCut ? 0 : wholeUnits(below, units)) + 1 - left)
+    if (left < least) float.style.marginBottom = px((isCut ? 0 : belowUnits) + (down > 0 ? down : 0) + least - left)
     settle()
     return line
   }
@@ -853,12 +878,12 @@ function lift(float: HTMLElement, area: Area, at: number, { perPixel, units }: F
   if (rest <= 0) return
   under.className = 'paged-line-under'
   under.setAttribute('aria-hidden', 'true')
-  under.style.cssText = `float:${isRight ? 'right' : 'left'};width:${px(rest)};height:${leastHeight(units)}`
+  under.style.cssText = `float:${isRight ? 'right' : 'left'};width:${px(rest)};height:${leastHeight(units)};margin-bottom:${(least - 1) / units}px`
   float.after(under)
   settle()
   const top = under.getBoundingClientRect(), bottom = (float.getBoundingClientRect().bottom - top.top) / perPixel + (isCut ? 0 : below), length = Math.floor(bottom * units)
   if (area.of(top) !== at || length < 2) { under.remove(); settle(); return }
-  under.style.height = px(length)
+  Object.assign(under.style, { height: px(length), marginBottom: `${Math.max(0, least - length) / units}px` })
   settle()
   if (placeOfFloat(float, area) === at) return
   // no line of its paragraph has room there, and the paragraph begins the column with a space above it: Chromium moves both on. Without the space, which nothing follows on this page, it stays

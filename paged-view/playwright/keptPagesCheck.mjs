@@ -5,6 +5,7 @@
 // The document is made here (no file, no DevServer); the rows are windowed as the app's scroller windows them.
 import { chromium } from 'playwright'
 import './endless.mjs'
+import { appStylesheet } from './appForm.mjs'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
@@ -33,8 +34,11 @@ try {
   page.on('pageerror', error => { console.log('page error', error.message); failures++ })
   page.on('console', message => { if (message.type() === 'error' && !message.text().includes('Failed to load resource')) { console.log('console', message.text().slice(0, 400)); failures++ } })
   await page.goto(vite.resolvedUrls.local[0])
-  await page.evaluate(async source => {
-    const { PagedView } = await import(source)
+  await page.evaluate(async ({ source, appStylesheet }) => {
+    const { PagedView, placeTabs } = await import(source)
+    // (appForm.mjs; a paragraph with tabs: a stop every 45 pt)
+    window.placeTabs = placeTabs
+    window.TAB_STOPS = ' data-tabs="45 0 0 0"'
     const host = document.getElementById('pages')
     const plain = { firstBlockIndex: 0, textWidthTwips: 9026, columnLeftTwips: 1440, topMarginTwips: 1440, bottomMarginTwips: 1440, pageWidthTwips: 11906,
       pageHeightTwips: 16838, columnCount: 1, columnSpacingTwips: 720, hasColumnSeparator: false, start: 'NextPage', isRightToLeft: false, hasTitlePage: false,
@@ -114,7 +118,10 @@ try {
         rowsReplaced(_, whole) { sizes = whole; showAround() } }
     }
     const lines = n => Array.from({ length: n }, (_, i) => `line ${i}`).join('<br>')
-    const htmlOf = block => block.html ?? (block.table
+    // in a block that holds an object the library marks the paragraphs whose words all fit their line: beside it a word goes below, whole (WordWholeWords.cs Mark). No line here is narrower than 20 letters
+    const markWholeWords = html => !/float:(left|right)/.test(html) || /<table/.test(html) ? html
+      : html.replace(/<p\b((?:[^>"]|"[^"]*")*)>([\s\S]*?)<\/p>/g, (all, attributes, inner) => /[^\s<>]{21}/.test(inner.replace(/<[^>]*>/g, '')) ? all : `<p${attributes} data-whole-words>${inner}</p>`)
+    const htmlOf = block => block.html !== undefined ? markWholeWords(block.html) : (block.table
       ? `<table style="border-collapse:collapse;width:100%">${Array.from({ length: block.table }, (_, i) => `<tr><td style="border:1px solid;font:16px/20px Arial;${block.isTall ? 'vertical-align:top' : ''}">cell ${i}</td><td style="border:1px solid;${block.isTall ? 'height:40px' : ''}">b</td></tr>`).join('')}</table>`
       : `<p${block.id ? ` data-id="${block.id}"` : ''} style="margin:0 0 8px;font:16px/20px Arial;orphans:2;widows:2">${'lorem ipsum '.repeat(block.words)}</p>`)
     /** A paragraph with a tall floating picture `words` words into it: the page ends before that line when it does not fit (pagedFloats.ts). */
@@ -123,7 +130,7 @@ try {
       const doc = { blocks: blocks.slice(), sections: sections.map(section => ({ ...section })) }
       const draws = first => (block, i) => ({ index: first + i, html: htmlOf(block), ...(block.note ? { notes: [{ kind: 'footnote', number: 1, html: block.noteHtml ?? `<p style="margin:0;font:16px/20px Arial">${lines(block.note)}</p>` }] } : {}),
         showsCounter: block.showsCounter, readsOtherBlocks: block.readsOtherBlocks })
-      const documentSource = { knownBlockCount: () => doc.blocks.length, isIndexComplete: () => true, scan: async () => doc.blocks.length, stylesheet: '',
+      const documentSource = { knownBlockCount: () => doc.blocks.length, isIndexComplete: () => true, scan: async () => doc.blocks.length, stylesheet: appStylesheet,
         isRightToLeft: false, sections: doc.sections, weights: null, ...options.source,
         renderBlocks: async (first, count) => { await new Promise(resolve => setTimeout(resolve, 2)); return doc.blocks.slice(first, first + count).map(draws(first)) } }
       const weigh = () => { documentSource.weights = Int32Array.from(doc.blocks, block => block.html ? block.html.replace(/<[^>]*>/g, '').length : block.table ? block.table * 60 : block.words * 12) }
@@ -131,7 +138,7 @@ try {
       const viewport = windowedViewport(() => doc.view)
       doc.viewport = viewport
       // (the layout behind an edit goes on at once: the checks wait for it)
-      doc.view = new PagedView(host, documentSource, { viewport, quietMs: 0, ...options })
+      doc.view = new PagedView(host, documentSource, { viewport, quietMs: 0, decorate: placeTabs, ...options })
       options.prepare?.(doc.view)                                    // before anything is drawn
       await doc.view.ready
       return Object.assign(doc, { dispose: () => { doc.view.dispose(); viewport.dispose() },
@@ -213,7 +220,7 @@ try {
       observer.disconnect()
       return { result, before, after: rows.size, came: doc.view.rowCount - pagesBefore, made, pages, kept: [...rows.values()].filter(row => elements.has(row)).length }
     }
-  }, `/@fs/${path.join(here, '../src/index.ts').replaceAll('\\', '/').replace(/^\//, '')}`)
+  }, { source: `/@fs/${path.join(here, '../src/index.ts').replaceAll('\\', '/').replace(/^\//, '')}`, appStylesheet })
 
   const tell = (name, detail) => { console.log(`${detail === null ? 'PASS' : 'FAIL'}  ${name}${detail === null ? '' : ' ' + JSON.stringify(detail)}`); if (detail !== null) failures++ }
 
@@ -504,7 +511,7 @@ try {
           if (kind < 0.47) return p('', words(3) + '<span class="page-break"></span>' + of('', object()) + words(9))
           if (kind < 0.49) return p('', '<span class="page-break" data-break-waits=""></span>')
           if (kind < 0.54) return { html: p('', words(count)).html.replace(/margin:[^ ]*/, 'margin:-8pt') }
-          if (kind < 0.62) return { html: p('', `${words(of(1, 14))}<span class="word-tab" data-tab="">	</span>${words(4)}`).html }
+          if (kind < 0.62) return { html: p('', `${words(of(1, 14))}\t${words(4)}`).html.replace('<p', `<p${TAB_STOPS}`) }
           if (kind < 0.68) return { ...p('', words(count) + '<sup class="note-reference" data-note-kind="footnote">1</sup>' + words(of(0, 9))), note: 1 + Math.floor(next() * 4) }
           if (kind < 0.72) return { table: 1, html: `<table style="border-collapse:collapse;width:${of('100%', '120px')}">${`<tr><td style="border:1px solid;font:12pt/1.15 Arial">${words(4)}</td><td style="border:1px solid;font:12pt/1.15 Arial">${words(1)}</td></tr>`.repeat(1 + Math.floor(next() * 9))}</table>` }
           if (kind < 0.75) return p('', words(count), 'border:1px solid;padding:3px')
@@ -515,10 +522,7 @@ try {
         const stories = { 1: '<p style="margin:0;font:16px/20px Arial">odd</p>', 2: '<p style="margin:0;font:16px/20px Arial">even</p>'.repeat(9) }
         if (hasTables ? seed % 2 : seed % 5 === 1) sections.push({ ...plainSection, rightMarginTwips: 3600, firstBlockIndex: third, start: 'Continuous' }, { ...plainSection, firstBlockIndex: 2 * third, start: 'Continuous' })
         if (hasTables && seed % 3 === 0) for (const section of sections) Object.assign(section, { hasEvenAndOddHeaders: true, headers: { headerDefault: 1, headerEven: 2, footerDefault: 0, footerEven: 0, headerFirst: 0, footerFirst: 0 } })
-        // tab stops as the host's: by where the line stands
-        const decorate = root => { for (const tab of root.querySelectorAll('[data-tab]')) { tab.style.paddingInlineEnd = '0px'; const paragraph = tab.closest('p').getBoundingClientRect(), left = tab.getBoundingClientRect().right - paragraph.left; tab.style.paddingInlineEnd = `${(60 - left % 60).toFixed(1)}px` } }
-        // (every paragraph a line high, cells filled from the top, as the reader's own stylesheet has it: WordDocumentHtmlStylesheet.cs)
-        const options = { decorate, source: { stylesheet: '.word-document p { min-height: 1lh; } .word-document td { vertical-align: top; }', renderHeaderFooter: async id => stories[id] ?? null } }
+        const options = { source: { renderHeaderFooter: async id => stories[id] ?? null } }
         const doc = await openText(many(count), sections, { ...options, verifyKept: true }), { view } = doc, log = [], undos = [], wrong = []
         await settled(view)
         let pages = 0, beside = 0
@@ -588,7 +592,7 @@ try {
       'alone in its paragraph': [p(w(12), '', 'data-keep-next=""'), p(object('right', 90, 925, '40px 8px 6px 0')), p(w(5)), p(w(3) + pageBreak + w(9)), p(object('left', 200, 1000)), p(w(13)), p(object('left', 330, 700) + w(3)), p(w(60))],
     }
     for (const [name, blocks] of Object.entries(cases)) for (const pagesPerPass of [undefined, 1]) {
-      const doc = await openText(blocks, [plainSection], { source: { stylesheet: '.word-document p { min-height: 1lh; }' }, ...(pagesPerPass ? { pagesPerPass } : {}) })
+      const doc = await openText(blocks, [plainSection], pagesPerPass ? { pagesPerPass } : {})
       const starts = await settled(doc.view), astray = await wordsAstray(doc, true)
       ;(counts[name] ??= []).push(starts.length)
       if (astray) wrong.push([name, pagesPerPass, astray, starts])
@@ -600,17 +604,17 @@ try {
   await check('objects at a page\'s end and beside columns', `
     let word = 0
     const w = n => Array.from({ length: n }, () => 'w' + (word++).toString(36) + ' ').join(''), p = (inner, at = '') => ({ html: '<p ' + at + ' style="margin:0;font:12pt/1.15 Arial;orphans:1;widows:1">' + inner + '</p>' })
-    const object = (side, width, height, margin) => '<span class="word-shape" style="float:' + side + ';width:' + width + 'px;height:' + height + 'px;margin:' + margin + ';background:red"></span>', source = { stylesheet: '.word-document p { min-height: 1lh; }' }, wrong = {}
+    const object = (side, width, height, margin) => '<span class="word-shape" style="float:' + side + ';width:' + width + 'px;height:' + height + 'px;margin:' + margin + ';background:red"></span>', wrong = {}
     // two columns that begin beside an object with no room for them: below it, every word on one page
     const columns = await openText([p(w(30)), p(object('left', 560, 400, '0 12px 0 0') + w(3)), p(w(40)), p(w(40)), p(w(40)), p(w(30))],
-      [plainSection, { ...plainSection, columnCount: 2, textWidthTwips: 9026, firstBlockIndex: 2, start: 'Continuous' }, { ...plainSection, firstBlockIndex: 5, start: 'Continuous' }], { source })
+      [plainSection, { ...plainSection, columnCount: 2, textWidthTwips: 9026, firstBlockIndex: 2, start: 'Continuous' }, { ...plainSection, firstBlockIndex: 5, start: 'Continuous' }])
     await settled(columns.view)
     wrong.columns = await wordsAstray(columns, true)
     columns.dispose()
     // an object placed on the page (--page-top), its place between the last line of one page and the first of the next: drawn on one of them, with a letter in it or without
     for (const inner of ['', 'box']) for (const [end, length] of [['<br>', 0], ['', 50], ['', 65]]) for (const lines of [49, 50, 51]) {
       const placed = '<span class="word-shape" style="width:90px;height:40px;display:block;--page-left:300;--page-left-origin:page;--page-top:20;--page-top-origin:page;--text-through:front">' + inner + '</span>'
-      const doc = await openText([p(Array.from({ length: lines }, () => w(1)).join('<br>') + placed + end + (end ? '' : 'w' + 'x'.repeat(length) + ' ') + w(20)), p(w(200))], [plainSection], { source })
+      const doc = await openText([p(Array.from({ length: lines }, () => w(1)).join('<br>') + placed + end + (end ? '' : 'w' + 'x'.repeat(length) + ' ') + w(20)), p(w(200))], [plainSection])
       await settled(doc.view)
       let drawn = 0
       for (let entry = 0; entry < doc.view.strip.length; entry++) if (doc.view.strip.isPage(entry)) { const page = doc.view.buildPage(entry, () => true, () => {}, true, one => doc.viewport.box.append(one)); await page.filled; drawn += page.querySelectorAll(':scope > .paged-on-page').length; page.remove() }
@@ -618,14 +622,13 @@ try {
       doc.dispose()
     }
     // tabs beside an object that is moved up into its page: by where their line stands then
-    const decorate = root => { for (const tab of root.querySelectorAll('[data-tab]')) { tab.style.paddingInlineEnd = '0px'; const left = tab.getBoundingClientRect().right - tab.closest('p').getBoundingClientRect().left; tab.style.paddingInlineEnd = (60 - left % 60).toFixed(1) + 'px' } }
-    const tabs = await openText([p(w(5)), p(w(2) + '<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%279%27 height=%279%27/%3E" style="float:right;width:200px;height:900px;margin:40px 8px 6px 0">' + w(20), 'data-page-break-before=""'), ...[3, 11, 14, 17].map(n => p(w(n) + '<span class="word-tab" data-tab="">	</span>' + w(4)))], [plainSection], { source, decorate })
+    const tabs = await openText([p(w(5)), p(w(2) + '<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%279%27 height=%279%27/%3E" style="float:right;width:200px;height:900px;margin:40px 8px 6px 0">' + w(20), 'data-page-break-before=""'), ...[3, 11, 14, 17].map(n => p(w(n) + '\\t' + w(4), TAB_STOPS))], [plainSection])
     await settled(tabs.view)
     for (let entry = 0; entry < tabs.view.strip.length; entry++) if (tabs.view.strip.isPage(entry)) {
       const page = tabs.view.buildPage(entry, () => true, () => {}, true, one => tabs.viewport.box.append(one))
       await page.filled
       // (not one its line ends after: its space takes no room there)
-      const ends = [...page.querySelectorAll('[data-tab]')].filter(tab => { const range = document.createRange(); range.setStart(tab.nextSibling, 0); range.setEnd(tab.nextSibling, 1); return Math.abs(range.getBoundingClientRect().top - tab.getBoundingClientRect().top) < 5 }).map(tab => tab.getBoundingClientRect().right - tab.closest('p').getBoundingClientRect().left)
+      const ends = [...page.querySelectorAll('.tab-space')].filter(tab => { const range = document.createRange(); range.setStart(tab.nextSibling, 0); range.setEnd(tab.nextSibling, 1); return Math.abs(range.getBoundingClientRect().top - tab.getBoundingClientRect().top) < 5 }).map(tab => tab.getBoundingClientRect().right - tab.closest('p').getBoundingClientRect().left)
       if (ends.some(end => Math.abs(end / 60 - Math.round(end / 60)) > 0.02)) wrong.tabs = ends
       page.remove()
     }
@@ -634,7 +637,7 @@ try {
     const heights = []
     for (const [open, end] of [['', ''], ['<fdv-place>', '</fdv-place>']]) {
       const bare = '<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%279%27 height=%279%27/%3E" style="float:left;width:90px;height:30px">'
-      const doc = await openText([p(object('left', 511, 300, '0') + 'a'), p(open + bare + end + open + end), p('b b')], [plainSection], { source })
+      const doc = await openText([p(object('left', 511, 300, '0') + 'a'), p(open + bare + end + open + end), p('b b')], [plainSection])
       await settled(doc.view)
       const page = doc.view.buildPage(0, () => true, () => {}, true, one => doc.viewport.box.append(one))
       await page.filled
@@ -648,7 +651,7 @@ try {
     let word = 0
     const w = n => Array.from({ length: n }, () => 'w' + (word++).toString(36) + 'q ').join(''), p = (inner, more = '') => ({ html: '<p style="margin:0;font:12pt/1.15 Arial;' + more + '">' + inner + '</p>' })
     const o = (side, width, height, margin = '0') => '<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%279%27 height=%279%27/%3E" style="float:' + side + ';width:' + width + 'px;height:' + height + 'px;margin:' + margin + '">'
-    const low = '40px 8px 6px 0', wide = '0 12px 9px', options = { source: { stylesheet: '.word-document p { min-height: 1lh; }' } }, wrong = {}
+    const low = '40px 8px 6px 0', wide = '0 12px 9px', wrong = {}
     const columnsFrom = first => [plainSection, { ...plainSection, columnCount: 2, textWidthTwips: 9026, firstBlockIndex: first, start: 'Continuous' }], narrow = [{ ...plainSection, textWidthTwips: 7000 }]
     const cases = {
       lowered: [[p(o('left', 560, 916) + w(1) + o('right', 200, 200) + w(20), 'margin-top:12pt')]],
@@ -665,18 +668,18 @@ try {
     }
     const begun = doc => Array.from({ length: doc.view.strip.length }, (_, entry) => doc.view.strip.isPage(entry) ? doc.view.pageContent(entry).page.start : null).filter(Boolean).map(start => start.block + ':' + Math.round(start.offset * 10) / 10 + (start.y0 ? ' y' + Math.round(start.y0) : ''))
     for (const [name, [blocks, sections = [plainSection]]] of Object.entries(cases)) {
-      const doc = await openText(blocks, sections, options)
+      const doc = await openText(blocks, sections)
       await settled(doc.view)
       const astray = await wordsAstray(doc, true)
       if (astray) wrong[name] = { counts: astray.counts, seen: astray.seen, wanted: astray.wanted, starts: begun(doc) }
       doc.dispose()
     }
     // an Enter after an object higher than the page
-    const edited = await openText([p(w(4) + o('left', 90, 300, wide) + w(3)), p(w(3) + '<span class="page-break"></span>' + o('right', 560, 1000, wide) + w(9)), p(w(14))], [plainSection], options)
+    const edited = await openText([p(w(4) + o('left', 90, 300, wide) + w(3)), p(w(3) + '<span class="page-break"></span>' + o('right', 560, 1000, wide) + w(9)), p(w(14))], [plainSection])
     await settled(edited.view)
     await edited.edit(2, 2, [p(w(8)), p(w(6))])
     await settled(edited.view)
-    const fresh = await openText(edited.blocks, edited.sections, options)
+    const fresh = await openText(edited.blocks, edited.sections)
     await settled(fresh.view)
     const astray = await wordsAstray(edited, true)
     if (astray || String(begun(edited)) !== String(begun(fresh))) wrong.edited = { counts: astray?.counts, kept: begun(edited), fresh: begun(fresh) }
@@ -687,16 +690,18 @@ try {
   if (only.test('hard documents beside objects')) {
     await page.evaluate(() => {
       const IMG = `<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10' fill='red'/%3E%3C/svg%3E"`
+      const TAB = '\t'
       let objectNo = 0
       const real = html => ++objectNo % 3 ? html.replace('<span class="word-picture"', IMG).replace('</span>', '') : html.replace('class="word-picture"', 'class="word-shape"')
       window.make = (seed, kind) => { objectNo = 0
         const next = random(seed * 7919 + kind.length), of = (...all) => all[Math.floor(next() * all.length)], has = k => kind.includes(k)
         let word = 0
-        const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)}q `).join('')
+        // (with tabs: one after each seventh word)
+        const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)}q${has('tabs') && word % 7 === 0 ? TAB : ' '}`).join('')
         const object = (o = {}) => real(`<span class="word-picture" style="float:${o.side ?? of('left', 'right')};width:${of(90, 200, 330, 560)}px;height:${of(...[30, 90, 420, 700, 880, 925, 930, 931, 940, 1000, 1900])}px;margin:${of('0', '0 12px 9px', '40px 8px 6px 0')};background:red"></span>`)
         const some = () => {
           const style = `margin:${of(0, 0, 3, 12)}pt 0 ${of(0, 0, 8, 10.1)}pt;font:12pt/${of(1.15, 1.15, 1.5)} Arial;orphans:2;widows:2;text-align:${of('left', 'justify')}`
-          const count = 1 + Math.floor(next() * next() * 110), k = next(), tag = next() < 0.08 ? 'h2' : 'p', p = (attributes, inner, more = '') => ({ html: `<${tag} ${attributes} style="${style};${more}"${has('rtl') && next() < 0.5 ? ' dir="rtl"' : ''}>${inner}</${tag}>` })
+          const count = 1 + Math.floor(next() * next() * 110), k = next(), tag = next() < 0.08 ? 'h2' : 'p', p = (attributes, inner, more = '') => ({ html: `<${tag} ${attributes}${inner.includes(TAB) ? TAB_STOPS : ''} style="${style};${more}"${has('rtl') && next() < 0.5 ? ' dir="rtl"' : ''}>${inner}</${tag}>` })
           if (k < 0.16) return p('', words(of(0, 0, 5, count)) + object() + words(of(3, count)))
           if (k < 0.21) return p('', object() + object() + words(count))
           if (k < 0.23) return p('', object({ side: 'left' }) + words(4) + object({ side: 'right' }) + words(count))
@@ -724,7 +729,7 @@ try {
         const one = () => { const block = some(); return seed % 2 ? { ...block, html: block.html.replace(/ (<\/(?:p|h2)>)$/, '$1') } : block }
         return { blocks: Array.from({ length: count }, one), sections, some: one }
       }
-      const OPT = { source: { stylesheet: '.word-document p { min-height: 1lh; } .word-document td { vertical-align: top; }' } }
+      const OPT = {}
       window.starts = async view => { await settled(view); return view.layout.regions.flatMap(r => Array.from({ length: r.run.pages.length }, (_, i) => { const s = r.run.pages.startAt(i); return `${s.block}:${s.offset}:${s.y0.toFixed(1)}:${s.beginsAnew ? 'A' : ''}` })) }
       /** Every word: on how many pages; and those that lie on an object of another paragraph. (Known, NOTES.md: the words of the object's own line, `own`, and in columns an object wider than its column.
        *  A hanging indent reaches under an object.) */
@@ -833,7 +838,7 @@ try {
       const T = (a, n) => W(a, n).trim()
       const M = '40px 8px 6px 0', N = '0 12px 9px', BR = '<span class="page-break"></span>'
       const O = (side, w, h, m = 0, isShape = false) => { const css = ` style="float:${side};width:${w}px;height:${h}px;margin:${m};background:red">`; return isShape ? `<span class="word-shape"${css}</span>` : IMG + css }
-      const P = (inner = '', before = 0, after = 0, line = 1.15, ow = 1, css = '') => ({ html: `<p style="margin:${before}pt 0 ${after}pt;font:12pt/${line} Arial;orphans:${ow};widows:${ow};${css}">${inner}</p>` })
+      const P = (inner = '', before = 0, after = 0, line = 1.15, ow = 1, css = '') => ({ html: `<p${inner.includes(TAB) ? TAB_STOPS : ''} style="margin:${before}pt 0 ${after}pt;font:12pt/${line} Arial;orphans:${ow};widows:${ow};${css}">${inner}</p>` })
       const S = (...all) => [plainSection, ...all.map(([firstBlockIndex, start, two]) => ({ ...plainSection, firstBlockIndex, start, ...(two === 2 || two === 3 ? { columnCount: two, textWidthTwips: 9026 } : two ? { textWidthTwips: two } : {}) }))]
       const C = 'Continuous', X = 'NextPage', J = 'text-align:justify'
       const one = [P(W(0, 4) + O('left', 90, 300, N, true) + W(4, 3), 0, 0, 1.15, 2), P(W(7, 3) + BR + O('right', 560, 1000, N, true) + W(10, 9), 3, 0, 1.15, 2), P(W(19, 14), 0, 0, 1.15, 2)]
@@ -859,6 +864,14 @@ try {
         'one that takes the page': { blocks: [P(O('left', 602, 1000) + W(0, 20)), P(W(20, 5))], sections: S() },
         'one that takes the page, words before': { blocks: [P(W(0, 5) + O('left', 602, 1000) + W(5, 20)), P(W(25, 5))], sections: S() },
         'two that take the page, words before': { blocks: [P(W(0, 5) + O('left', 200, 1000) + O('right', 560, 1000, M) + W(5, 20)), P(W(25, 5))], sections: S() },
+        'tabs beside an object': { blocks: [P(O('left', 90, 700, N, true) + O('right', 560, 90, M)), P(W(1084, 53).replace(/(ujq|uqq|uxq|v4q|vbq|viq) /g, `$1${TAB}`) + O('left', 90, 420, N) + T(1137, 3), 0, 0, 1.15, 2)], sections: S() },
+        // (Chromium never ended laying these out: an object that leaves less than a line's room at a column's foot, one that fits in there, and a line after both)
+        ...Object.fromEntries([[904, 1], [908, 1], [912, 14], [916, 1], [920, 1], [924, 3]].map(([high, thin]) => [`${thin} px under ${high} px in columns`, { blocks: [P(W(0, 5)), P(O('left', 560, high) + O('right', 200, thin, 0, true) + W(5, 30)), P(W(35, 200)), P(W(235, 5))], sections: S([1, X, 2], [3, C]) }])),
+        // (a word that a tab sends down to the next tab's line moved that one along it, and it kept the width of its old place: tabs.ts)
+        'tabs, a random document': make(2002, 'plain-tabs'),
+        'tabs, the paragraph taken along': { blocks: [P(O('left', 560, 420, N)), P('w45q'), P(O('right', 330, 700), 0, 8), P('w4aq w4bq w4cq w4dq w4eq w4fq w4gq', 0, 0, 1.5), P(O('right', 200, 700, M, true), 12, 8),
+          P('w4iq w4jq|w4oq w4pq w4qq|w4vq w4wq w4xq|w4yq w4zq w50q w51q w52q w53q w54q|w55q w56q w57q w58q w59q w5aq w5bq|w5cq w5dq w5eq w5fq w5gq w5hq w5iq|w5jq w5kq w5lq w5mq w5nq w5oq w5pq|w5qq w5rq w5sq w5tq w5uq w5vq w5wq|w5xq w5yq w5zq w60q w61q w62q w63q|w64q w65q w66q'.replaceAll('|', TAB), 0, 0, 1.15, 1, J)], sections: S() },
+        'four words between two objects': { blocks: [P(O('left', 560, 200, N) + 'w91q w92q w93q w94q ' + O('right', 560, 700, M) + 'w9dq w9eq w9fq', 0, 0, 1.15, 2)], sections: S() },
         'two that take the page, in the middle': { blocks: [P(W(0, 5)), P(W(5, 60) + O('left', 200, 1000) + O('right', 560, 1000, M) + W(65, 90)), P(W(155, 5))], sections: S() },
         'three columns': { blocks: [P(), P(T(0, 1) + BR + O('right', 560, 931, M) + T(1, 1)), P(O('left', 200, 940, N)), P(T(2, 1)), P()], sections: S([1, C, 3], [4, X]) },
       }
@@ -871,7 +884,7 @@ try {
     tell('hard documents beside objects, cases', Object.keys(wrong).length ? wrong : null)
     const bad = {}
     let count = 0
-    for (let seed = firstSeed === 1 ? 2000 : firstSeed, last = seed + Math.max(4, rounds); seed < last; seed++) for (const kind of ['plain', 'margins', 'columns', 'columns3', 'columns-note', 'rtl-margins']) {
+    for (let seed = firstSeed === 1 ? 2000 : firstSeed, last = seed + Math.max(4, rounds); seed < last; seed++) for (const kind of ['plain', 'margins', 'columns', 'columns3', 'columns-note', 'rtl-margins', 'plain-tabs', 'margins-note-tabs']) {
       count++
       const fault = await page.evaluate(([seed, kind]) => { const { blocks, sections } = make(seed, kind); return staticFault(blocks, sections) }, [seed, kind])
       if (fault) bad[`${seed} ${kind}`] = fault
