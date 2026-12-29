@@ -62,7 +62,7 @@ public sealed partial class DocxWindowedDocument
     private string? ParagraphXmlLocked(int block) => block >= 0 && block < _blocks.BlockCount && _blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph ? CurrentBlockXmlLocked(block) : null;
 
     /// <summary>What a change of blocks is told by, taken before it is made: the change is told once it is (<see cref="AfterChangeLocked"/>).</summary>
-    private readonly record struct Telling(Reach Reach, int CountBefore, int First, int OldLast, string? FieldsBefore, Fields.WordFieldSequenceCounters? CountersBefore, bool IsTextsOnly, int? Recounted, int? CellsMore);
+    private readonly record struct Telling(Reach Reach, int CountBefore, int First, int OldLast, string? FieldsBefore, Fields.WordFieldSequenceCounters? CountersBefore, bool IsTextsOnly, int? Recounted, DocxCellsMoved? Cells);
 
     /// <summary>
     /// What changing the blocks <paramref name="first"/>..<paramref name="last"/> (<paramref name="now"/>, to <paramref name="then"/>) will do outside them: one
@@ -75,41 +75,30 @@ public sealed partial class DocxWindowedDocument
         if (reach.Before && BesideLocked(first, -1) is >= 0 and var above) first = above;
         if (reach.After) last = DrawnToLocked(BesideLocked(last, 1) is var below && below < count ? below : last);
         return new Telling(reach, count, first, last, OpenFieldsAfter(last), CountersAfter(last), step.Texts is not null, step.Texts is { Recounted: { Length: > 0 } recounted } ? recounted[0] : null,
-                           step.Texts is not null || step.ChangesNoBlocks ? 0 : CellsMoreIn(live, step.Start, now, then));
+                           step.Texts is not null || step.ChangesNoBlocks ? DocxCellsMoved.None : step.CellsBy(undo));
     }
 
-    /// <summary>Past so many bytes a change's cells are not counted: a table that big is written whole by its column commands alone, and a change of many paragraphs is told as not counted.</summary>
+    /// <summary>Past so many bytes a change's cells are not counted, and are told as not known: a table that big is written whole by its column commands alone.</summary>
     private const long MostCountedBytes = 1 << 24;
 
-    /// <summary>How many table cells <paramref name="then"/> has more than <paramref name="now"/>, which stands at <paramref name="start"/>; null: not counted. A tag that is cut by an end of the change is read with the few bytes beside it.</summary>
-    private static int? CellsMoreIn(DocxLiveBody live, long start, DocxPieceRun now, DocxPieceRun then)
-    {
-        if (now.Length + then.Length > MostCountedBytes) return null;
-        const int Beside = 64;
-        long from = Math.Max(0, start - Beside), end = start + now.Length;
-        byte[] before = live.Read(from, start - from), after = live.Read(end, Math.Min(Beside, live.Tree.Length - end));
-        return DrawnCellsIn([.. before, .. then.ToArray(), .. after]) - DrawnCellsIn([.. before, .. now.ToArray(), .. after]);
-    }
+    /// <summary>What the edit being made may do to table cells, by its kind; between edits not known.</summary>
+    private DocxCellsMoved.Kind _cellsOfEdit;
 
-    /// <summary>How many cells with a text of their own these bytes hold, whatever the namespace's prefix: the w:tc elements that end there, without those a cell above is merged down over (w:vMerge, not "restart").</summary>
-    private static int DrawnCellsIn(ReadOnlySpan<byte> bytes)
+    /// <summary>The cells an edit puts in and takes out by making whole rows or blocks <paramref name="now"/> into <paramref name="then"/>; null: not known. Read once, when it is made: its step keeps the answer for its undo and
+    /// redo (<see cref="DocxLiveBody.Splice"/>), and an edit of text or looks reads nothing for it.</summary>
+    private DocxCellsMoved? CellsMovedByEdit(DocxPieceRun now, DocxPieceRun then) => _cellsOfEdit switch
     {
-        int count = 0;
-        for (int at; (at = bytes.IndexOf((byte)'<')) >= 0;)
-        {
-            bytes = bytes.Slice(at + 1);
-            int end = bytes.IndexOf((byte)'>');
-            if (end < 0) break;
-            ReadOnlySpan<byte> tag = bytes.Slice(0, end), name = tag.IndexOfAny((byte)' ', (byte)'\t', (byte)'\n') is >= 0 and var space ? tag.Slice(0, space) : tag;
-            bytes = bytes.Slice(end + 1);
-            if (name.Length < 3) continue;
-            bool isEnd = name[0] == '/';
-            name = name.Slice(name.IndexOf((byte)':') is >= 0 and var colon ? colon + 1 : isEnd ? 1 : 0);
-            if (isEnd) { if (name.SequenceEqual("tc"u8)) count++; }
-            else if ((name.SequenceEqual("vMerge"u8) || name.SequenceEqual("vMerge/"u8)) && tag.IndexOf("restart"u8) < 0) count--;
-        }
-        return count;
-    }
+        DocxCellsMoved.Kind.Kept => DocxCellsMoved.None,
+        DocxCellsMoved.Kind.NotKnown => null,
+        _ => now.Length + then.Length > MostCountedBytes ? null : DocxCellsMoved.Between(now.ToArray(), then.ToArray(), _cellsOfEdit),
+    };
+
+    private DocxCellsMoved? CellsMovedByEdit(byte[] before, byte[] after) => _cellsOfEdit switch
+    {
+        DocxCellsMoved.Kind.Kept => DocxCellsMoved.None,
+        DocxCellsMoved.Kind.NotKnown => null,
+        _ => before.LongLength + after.Length > MostCountedBytes ? null : DocxCellsMoved.Between(before, after, _cellsOfEdit),
+    };
 
     /// <summary>The block drawn above (-1) or below (1) a block: a bookmark or other markup between the two draws nothing. -1 or the block count: none.</summary>
     private int BesideLocked(int block, int direction)
@@ -202,7 +191,7 @@ public sealed partial class DocxWindowedDocument
         if (before.Reach.IsWhole) return Told(new DocxBlocksChange(0, Math.Max(0, before.CountBefore - 1), Math.Max(0, count - 1)) { IsWhole = true });
         // blocks taken out reach the ones beside them (ReachOf), so the range holds one on both sides, unless the document is empty now
         int newLast = Math.Max(before.First, before.OldLast + count - before.CountBefore), next = newLast + 1;
-        DocxBlocksChange Told(DocxBlocksChange one) => before.CellsMore is { } more ? one.WithCells(more) : one with { CellsAdded = 1, CellsRemoved = 1 };
+        DocxBlocksChange Told(DocxBlocksChange one) => one with { Cells = before.Cells };
         DocxBlocksChange change = Told(new DocxBlocksChange(before.First, before.OldLast, newLast) { IsReadElsewhere = before.Reach.ReadElsewhere, HasOtherHeaders = before.Reach.Headers });
         if (before.IsTextsOnly) change = change with { ChangedBlocks = changedBlocks };
         // texts alone: from the first block that counts otherwise on, the ones between it and the last changed too
@@ -246,12 +235,13 @@ public sealed partial class DocxWindowedDocument
     {
         if (_told is null) return null;
         DocxPieceRun removed = live.Slice(start, end), put = inserted ?? DocxPieceRun.OfBytes(Encoding.UTF8.GetBytes(bytes!));
-        return BeforeChangeLocked(live, new DocxLiveBody.Splice(start, removed, put, first, 0, Texts: texts, KeepsSections: keepsSections), removed, put, undo: false, first, last);
+        return BeforeChangeLocked(live, new DocxLiveBody.Splice(start, removed, put, first, 0, Texts: texts, KeepsSections: keepsSections, Cells: CellsMovedByEdit(removed, put)), removed, put, undo: false, first, last);
     }
 
     private void TellAfterLocked(DocxLiveBody live, Telling? telling, int[]? changedBlocks = null)
     {
         if (_told is not { } told || telling is not { } before) return;
+        live.MarkLastCells(before.Cells);
         DocxBlocksChange.Add(told, AfterChangeLocked(live, before, changedBlocks));
     }
 
@@ -260,7 +250,7 @@ public sealed partial class DocxWindowedDocument
     {
         if (_told is not { } told) return;
         int last = DrawnToLocked(block, edited);
-        DocxBlocksChange.Add(told, new DocxBlocksChange(block, last, last));
+        DocxBlocksChange.Add(told, new DocxBlocksChange(block, last, last) { Cells = DocxCellsMoved.None });
     }
 
     /// <summary>What an edit that changed something tells: its splices' changes; whole when it changed a style others are in; its block when no body byte changed (a note's text).</summary>
@@ -270,7 +260,7 @@ public sealed partial class DocxWindowedDocument
         List<DocxBlocksChange> told = _told!;
         int count = _blocks.BlockCount;
         if (_live?.NextUndo is { Styles: { } styles } step && step.Id != stepBefore && ChangesOthers(styles))
-            return [new DocxBlocksChange(0, Math.Max(0, countBefore - 1), Math.Max(0, count - 1)) { IsWhole = true, CellsAdded = told.Sum(one => one.CellsAdded), CellsRemoved = told.Sum(one => one.CellsRemoved) }];
+            return [new DocxBlocksChange(0, Math.Max(0, countBefore - 1), Math.Max(0, count - 1)) { IsWhole = true, Cells = told.Select(one => one.Cells).Aggregate((DocxCellsMoved?)DocxCellsMoved.None, DocxCellsMoved.Together) }];
         if (told.Count == 0) TellLettersLocked(blockIndex);
         return told.ToArray();
     }
@@ -283,7 +273,7 @@ public sealed partial class DocxWindowedDocument
         string? textBefore = CaretTextLocked(block), before = ParagraphXmlLocked(block);
         apply();
         int last = DrawnToLocked(block);
-        _undoRedoChange = new DocxBlocksChange(block, last, last);
+        _undoRedoChange = new DocxBlocksChange(block, last, last) { Cells = DocxCellsMoved.None };
         (_undoRedoCaret, _undoRedoSelectedFrom) = (EndOfChange(block, textBefore, CaretTextLocked(block)), null);
         _undoRedoText = before is not null && ParagraphXmlLocked(block) is { } after ? DocxStepText.Of(block, before, after, _undoRedoCaret) : DocxStepText.Unknown;
         return block;

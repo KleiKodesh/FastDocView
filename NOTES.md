@@ -8961,10 +8961,21 @@ VS Code read: findController.ts `_start`, `toggleSearchScope`; findModel.ts `res
 | Drawn | the cells selected | the scope's lines | each cell by itself, the cells held as selected while the box has the focus too |
 | Letters typed while the box opens | - | the scope is read in the step that opens it | what is typed waits for the selection to be read (before: the first match took its place, and the whole document was searched) |
 
-The scope never takes in a cell that was not selected. Every change is told with the cells that came and those that went (`DocxBlocksChange.CellsAdded`, `CellsRemoved`: edit, undo, redo; counted in the bytes the change
-replaced, not in the table). None came or went: every cell is where it was, whatever its text. Cells only came, or only went: the others keep their order, and an end of the scope is known when its text can stand at one place
-alone among the table's texts (`movedCells`, vsCodeFindPlaces.ts). In a table with "1" in every cell a column put in before, between or after the cells, and its undo, keep them (the new cells are empty); a column taken out of it,
-cells that came and went in one step, or a text changed together with them before the scope was read again: not known, and the scope ends. A change that replaces over 16 MB is not counted, and is told as both.
+The scope never takes in a cell that was not selected. Every change says which cells came and which went (`DocxBlocksChange.Cells`, `DocxCellsMoved`: edit, undo, redo), each counted for itself and never one against the other;
+null is "not known", and is what a change that says nothing means. None came or went: every cell is where it was, whatever its text. Only came, or only went: the others keep their order, and an end of the scope is known when
+its text can stand at one place alone among the table's texts (`movedCells`, vsCodeFindPlaces.ts). Both, or not known: the scope has ended.
+
+- Who says so: `DocxCellsMoved.KindOf` by the edit's type. Text, looks, styles, lists, notes: none, and nothing is read for it. A command on rows, columns or cells, a table put in, blocks deleted: the rows of the bytes taken
+  out and put in are compared once, when it is made (`Between`: how many cells each row has and which are merged down over; past 16 MB not known). A paste where a table was, cells merged and split in one command, and a type not
+  listed: not known. The undo step keeps the answer (`DocxLiveBody.Splice.Cells`), so an undo or redo reads nothing for it. A table that came or went as a block of its own: the scope in the changed blocks ends.
+- "Ended" is a state (`Scope.isEnded`, useVsCodeFind.ts), asked before every search, count, step, replace and Replace All: 0 matches, `^` too, and nothing is replaced. Only the user leaves it, by moving the caret or selecting
+  (`userMoves`), closing the box or switching "in selection" off; a caret the redrawing left somewhere is not that, nor is an undo that brings the cells back. A difference from VS Code,
+  on purpose: there a scope whose text was deleted is an empty decoration, still searched (findModel.ts `research`), and it grows over whatever is put in at its place, an undo's text too, all of it, also what was not in the scope
+  (findDecorations.ts `_FIND_SCOPE_DECORATION` names no stickiness, so textModel.ts gives it AlwaysGrowsWhenTypingAtEdges; intervalTree.ts `nodeAcceptEdit`). In a table that is every cell of it: cells the user did not select.
+  LibreOffice keeps no scope (the table above).
+- Checks: harness `--cell-selection`, 9,768 random edits, undos and redos on plain, merged and nested tables with a letter of its own in every cell: what is told is true, 8,094 of them say which cells moved. Live: 14 changes by
+  another window under a scope in cells of equal text, then Replace All; no letter outside the selected cells is replaced (4 of the 14 fail with the page's code of before).
+
 The cells kept as selected while the find has the focus move with the scope (`moveHeldCells`), so Replace All, which reads the selection again, takes the same ones.
 
 Work: only the selected cells' text is searched (`MatchesInCells`), and a limit counts matches in them. In a table of 15,000 cells (harness, on an ordinary Linux machine): one column 43,890 of 128,889 characters, 3 cells 18; 40,000 matches

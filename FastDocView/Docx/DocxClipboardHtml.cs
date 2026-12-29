@@ -189,9 +189,13 @@ internal sealed class DocxClipboardHtml
         var placing = new System.Xml.Linq.XElement(w + "pPr");
         if (Value(properties, prefix, "numId") is { } numId) placing.Add(new System.Xml.Linq.XElement(w + "numPr", new System.Xml.Linq.XElement(w + "numId", new System.Xml.Linq.XAttribute(w + "val", numId))));
         foreach (string name in new[] { "spacing", "ind" })
-            if (Regex.Match(properties, $@"<{Regex.Escape(prefix)}{name}(?=[\s/>])[^>]*>") is { Success: true } element)
-                placing.Add(new System.Xml.Linq.XElement(w + name, Regex.Matches(element.Value, $@"\s{Regex.Escape(prefix)}(\w+)=""([^""]*)""").Cast<Match>()
-                    .Select(one => new System.Xml.Linq.XAttribute(w + one.Groups[1].Value, WebUtility.HtmlDecode(one.Groups[2].Value)))));
+            if (ElementAt(properties, prefix, name) is var (start, end) && end > 0)
+            {
+                var element = new System.Xml.Linq.XElement(w + name);
+                foreach ((string attribute, string value) in AttributesOf(properties, start, end))
+                    if (attribute.StartsWith(prefix, StringComparison.Ordinal) && attribute.IndexOf(':', prefix.Length) < 0) element.SetAttributeValue(w + attribute.Substring(prefix.Length), value);
+                placing.Add(element);
+            }
         return placing;
     }
 
@@ -461,14 +465,47 @@ internal sealed class DocxClipboardHtml
     /// <summary>The font a run's w:rFonts names: the complex-script one for right-to-left text first, then ASCII / high ANSI (theme fonts not resolved).</summary>
     private static string? FontOf(string properties, string prefix, bool isComplex)
     {
-        Match element = Regex.Match(properties, $@"<{Regex.Escape(prefix)}rFonts\b[^>]*>");
-        if (!element.Success) return null;
+        (int start, int end) = ElementAt(properties, prefix, "rFonts");
+        if (end == 0) return null;
+        var fonts = AttributesOf(properties, start, end).ToList();
         foreach (string attribute in isComplex ? new[] { "cs", "ascii", "hAnsi" } : new[] { "ascii", "hAnsi", "cs" })
-        {
-            Match value = Regex.Match(element.Value, $@"\b{Regex.Escape(prefix)}{attribute}=""([^""]+)""");
-            if (value.Success) return WebUtility.HtmlDecode(value.Groups[1].Value);
-        }
+            if (fonts.Find(one => one.Name == prefix + attribute).Value is { Length: > 0 } font) return font;
         return null;
+    }
+
+    // (no regular expressions for these: a paragraph asks for some twenty names, more patterns than .NET keeps parsed, so that each was parsed again for every paragraph and run: 2.7 s for 80,000 paragraphs)
+    /// <summary>Where the first tag of <paramref name="name"/> in <paramref name="properties"/> begins and ends; (0, 0): there is none.</summary>
+    private static (int Start, int End) ElementAt(string properties, string prefix, string name)
+    {
+        for (int at = properties.IndexOf('<'); at >= 0; at = properties.IndexOf('<', at + 1))
+        {
+            int over = at + 1 + prefix.Length + name.Length;
+            if (over >= properties.Length) return default;
+            if (string.CompareOrdinal(properties, at + 1, prefix, 0, prefix.Length) != 0 || string.CompareOrdinal(properties, at + 1 + prefix.Length, name, 0, name.Length) != 0) continue;
+            if (properties[over] is not ('/' or '>') && !char.IsWhiteSpace(properties[over])) continue;
+            int end = properties.IndexOf('>', over);
+            return end < 0 ? default : (at, end + 1);
+        }
+        return default;
+    }
+
+    /// <summary>The attributes of the tag at [<paramref name="start"/>, <paramref name="end"/>), each by its whole name.</summary>
+    private static IEnumerable<(string Name, string Value)> AttributesOf(string xml, int start, int end)
+    {
+        for (int at = start; ;)
+        {
+            int equals = xml.IndexOf('=', at, end - at);
+            if (equals < 0) yield break;
+            int first = equals, open = equals + 1;
+            while (first > at && char.IsWhiteSpace(xml[first - 1])) first--;
+            int last = first;
+            while (first > at && !char.IsWhiteSpace(xml[first - 1])) first--;
+            while (open < end && xml[open] is not ('"' or '\'')) open++;
+            int close = open < end ? xml.IndexOf(xml[open], open + 1, end - open - 1) : -1;
+            if (close < 0) yield break;
+            yield return (xml.Substring(first, last - first), WebUtility.HtmlDecode(xml.Substring(open + 1, close - open - 1)));
+            at = close + 1;
+        }
     }
 
     /// <summary>
@@ -477,10 +514,11 @@ internal sealed class DocxClipboardHtml
     /// </summary>
     private static string? Value(string properties, string prefix, string name, bool allowEmpty = false)
     {
-        Match element = Regex.Match(properties, $@"<{Regex.Escape(prefix)}{name}(?=[\s/>])[^>]*>");
-        if (!element.Success) return null;
-        Match value = Regex.Match(element.Value, $@"\b{Regex.Escape(prefix)}val=""([^""]*)""");
-        return value.Success ? WebUtility.HtmlDecode(value.Groups[1].Value) : allowEmpty ? "" : null;
+        (int start, int end) = ElementAt(properties, prefix, name);
+        if (end == 0) return null;
+        foreach ((string attribute, string value) in AttributesOf(properties, start, end))
+            if (attribute == prefix + "val") return value;
+        return allowEmpty ? "" : null;
     }
 
     /// <summary>The paragraph's own w:pPr inner XML (its w:rPr - the mark's run properties - left out), "" when it has none.</summary>

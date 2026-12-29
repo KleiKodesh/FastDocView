@@ -49,9 +49,10 @@ public static class DocxCellSelectionTest
         RunSaved();
         RunCopiedForWord();
         RunCopiedParagraphsForWord();
+        RunCellsToldTrue();
     }
 
-    /// <summary>An edit, its undo and its redo tell how many cells came and went (<see cref="DocxBlocksChange.CellsAdded"/>): the page's find in selected cells knows by it which cell is which, whatever their texts.</summary>
+    /// <summary>An edit, its undo and its redo tell how many cells came and went (<see cref="DocxBlocksChange.Cells"/>): the page's find in selected cells knows by it which cell is which, whatever their texts.</summary>
     private static void RunCellsTold(string? mode)
     {
         string one = Row(Cell(P("1")), Cell(P("1")), Cell(P("1"))), table = Table(one, one, one);
@@ -60,7 +61,7 @@ public static class DocxCellSelectionTest
         int steps = 0;
         void Tells(string what, IReadOnlyList<DocxBlocksChange> told, int before, int added, int removed)
         {
-            TestReport.Check(told.Sum(change => change.CellsAdded) == added && told.Sum(change => change.CellsRemoved) == removed && Cells() - before == added - removed,
+            TestReport.Check(told.Sum(change => change.Cells?.Added) == added && told.Sum(change => change.Cells?.Removed) == removed && Cells() - before == added - removed,
                              $"{what} tells its cells: {before} -> {Cells()}, told {string.Join(" ", told)}");
         }
         void Made(string what, DocxParagraphEdit edit, int more)
@@ -89,6 +90,68 @@ public static class DocxCellSelectionTest
         Made("a cell split", new DocxSplitCell(0, 0, 1, 3), 2);
         for (int i = 0; i < steps; i++) document.Undo();
         TestReport.Check(document.ParagraphText(0) == string.Join("\x07", Enumerable.Repeat("1", 9)), "all undone: " + document.ParagraphText(0).Replace('\x07', '|'));
+    }
+
+    /// <summary>
+    /// What an edit, an undo or a redo tells of cells is true (<see cref="DocxCellsMoved"/>): random ones on tables with every cell a letter of its own. None told: each letter is in the cell it was in. Cells only came, or only
+    /// went: the letters keep their order, and there are more cells, or fewer. Both, or not known: nothing is promised (the page's find then ends: it never replaces in a cell that was not selected).
+    /// </summary>
+    private static void RunCellsToldTrue()
+    {
+        int edits = 0, promised = 0;
+        var wrong = new List<string>();
+        for (int seed = 1; seed <= 1500; seed++)
+        {
+            var random = new Random(seed);
+            int letter = 0, rows = 3 + seed % 2, columns = 3 + seed / 2 % 2;
+            bool isMerged = seed % 3 == 1, isNested = seed % 3 == 2;
+            string Letter() => ((char)(0x4E00 + letter++)).ToString();
+            string One(int row, int column)
+            {
+                string merge = !isMerged || column != 1 || row > 1 ? "" : row == 0 ? "<w:vMerge w:val=\"restart\"/>" : "<w:vMerge/>";
+                string nested = isNested && row == column ? Table(Row(Cell(P(Letter())), Cell(P(Letter())))) + P(Letter()) : "";
+                return $"<w:tc><w:tcPr><w:tcW w:w=\"900\" w:type=\"dxa\"/>{merge}</w:tcPr>{P(merge == "<w:vMerge/>" ? "" : Letter())}{nested}</w:tc>";
+            }
+            string grid = string.Concat(Enumerable.Repeat("<w:gridCol w:w=\"900\"/>", columns));
+            using DocxWindowedDocument document = Open(P("top") + $"<w:tbl><w:tblPr/><w:tblGrid>{grid}</w:tblGrid>{string.Concat(Enumerable.Range(0, rows).Select(row => $"<w:tr>{string.Concat(Enumerable.Range(0, columns).Select(column => One(row, column)))}</w:tr>"))}</w:tbl>" + P("end"));
+            for (int step = 0; step < 8 && document.BlockXml(1).Contains("tbl>"); step++)
+            {
+                string[] before = document.ParagraphText(1).Split('\x07');
+                int length = document.ParagraphText(1).Length, at = random.Next(length + 1), to = Math.Min(length, at + random.Next(6)), kind = random.Next(17), high = 1 + random.Next(3), wide = 1 + random.Next(3);
+                var cell = new DocxPastedCell([new DocxPastedBlock(new DocxPastedParagraph([new DocxPastedRun("f")]))]);
+                var pasted = new DocxPastedTable([.. Enumerable.Range(0, high).Select(_ => new DocxPastedRow([.. Enumerable.Repeat(cell, wide)]))]);
+                DocxParagraphEdit? edit = kind switch
+                {
+                    < 7 => new DocxTableEdit(at, to, (DocxTableCommand)(kind + 2)), < 9 => new DocxSplitCell(at, to, high, wide), 9 => new DocxParagraphReplaceText(at, 0, "f"), 10 => new DocxInsertTable(at, high, wide),
+                    11 => new DocxPasteTable(at, 1, at, pasted), 12 => new DocxPasteBlocks(at, 1, to, [new DocxPastedBlock(null, pasted)]), 13 => new DocxParagraphReplaceRange(at, 1, to, [""]), _ => null,
+                };
+                IReadOnlyList<DocxBlocksChange> told;
+                DocxUndoneChange? step2 = null;
+                try
+                {
+                    if (edit is null && (kind < 16 ? document.Undo(out step2) : document.Redo(out step2)) is null) continue;
+                    told = edit is null ? step2!.Blocks : document.ApplyParagraphEdit(1, edit).Told;
+                }
+                catch (Exception exception) when (exception is DocxEditRefusedException or DocxPlaceOutsideParagraphException) { continue; }
+                edits++;
+                if (!document.BlockXml(1).Contains("tbl>") || told.Any(change => change.Cells is null)) continue;
+                (int added, int removed) = (told.Sum(change => change.Cells!.Value.Added), told.Sum(change => change.Cells!.Value.Removed));
+                if (added > 0 && removed > 0) continue;
+                promised++;
+                string[] after = document.ParagraphText(1).Split('\x07');
+                // (a text goes on behind a table in its cell: a stretch more for each)
+                string? fault = Math.Sign(after.Length - before.Length) != Math.Sign(added - removed) ? $"{before.Length} -> {after.Length} cells" : null;
+                for (int was = 0, last = -1; was < before.Length; was++)
+                    foreach (char one in before[was].Where(one => one >= 0x4E00))
+                        if (Array.FindIndex(after, text => text.Contains(one)) is >= 0 and int now)
+                        {
+                            if (added + removed == 0 ? now != was : now < last) fault ??= $"the letter of cell {was} is in {now}";
+                            last = now;
+                        }
+                if (fault is not null) wrong.Add($"seed {seed}: {(edit is null ? kind < 16 ? "undo" : "redo" : edit is DocxTableEdit command ? $"{command.Command} {at}-{to}" : $"{edit.GetType().Name} {at}-{to} {high}x{wide}")}, told +{added} -{removed}: {fault}");
+            }
+        }
+        TestReport.Check(wrong.Count == 0 && promised > edits / 2, $"what {edits} random edits, undos and redos tell of cells is true, {promised} of them say which cells came or went{string.Concat(wrong.Take(8).Select(one => "\n      " + one))}{(wrong.Count > 8 ? $"\n      and {wrong.Count - 8} more" : "")}");
     }
 
     /// <summary>Find and Replace All in the selected cells: LibreOffice's own, run (NOTES.md, "Find in selected cells"): table xa|xb|xc / xd|xe xe|xf / xg|xh|xi.</summary>
