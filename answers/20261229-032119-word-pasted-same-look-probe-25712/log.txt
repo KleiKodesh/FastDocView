@@ -1,0 +1,21 @@
+Word 16.0 16.0.17932
+Normal  Source as Normal:  = xxabyy
+Normal  Source as Normal, windowtext:  = xxabyy
+Normal  Source as Normal, a bold run inside:  = xxa | <w:b/><w:bCs/> = b |  = yy
+Normal  Source larger, bold, red:  = xx | <w:rFonts w:ascii="Verdana" w:hAnsi="Verdana" w:cs="Tahoma"/><w:b/><w:bCs/><w:color w:val="FF0000"/><w:sz w:val="40"/><w:szCs w:val="44"/> = ab |  = yy
+Normal  Source a right-to-left run:  = xx | <w:b/><w:bCs/><w:rtl/><w:lang w:bidi="he-IL"/> = אב |  = yy
+Normal  Merge  as Normal:  = xx |  = ab |  = yy
+Normal  Merge  as Normal, windowtext:  = xx |  = ab |  = yy
+Normal  Merge  as Normal, a bold run inside:  = xx |  = a | <w:b/><w:bCs/> = b |  = yy
+Normal  Merge  larger, bold, red:  = xx | <w:b/><w:bCs/> = ab |  = yy
+Normal  Merge  a right-to-left run:  = xx | <w:b/><w:bCs/><w:rtl/><w:lang w:bidi="he-IL"/> = אב |  = yy
+Heading Source as Normal:  = xx | <w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="David"/><w:szCs w:val="28"/> = ab |  = yy
+Heading Source as Normal, windowtext:  = xx | <w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="David"/><w:szCs w:val="28"/> = ab |  = yy
+Heading Source as Normal, a bold run inside:  = xx | <w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="David"/><w:szCs w:val="28"/> = a | <w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="David"/><w:b/><w:bCs/><w:szCs w:val="28"/> = b |  = yy
+Heading Source larger, bold, red:  = xx | <w:rFonts w:ascii="Verdana" w:hAnsi="Verdana" w:cs="Tahoma"/><w:b/><w:bCs/><w:color w:val="FF0000"/><w:szCs w:val="44"/> = ab |  = yy
+Heading Source a right-to-left run:  = xx | <w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="David"/><w:b/><w:bCs/><w:szCs w:val="28"/><w:rtl/><w:lang w:bidi="he-IL"/> = אב |  = yy
+Heading Merge  as Normal:  = xx |  = ab |  = yy
+Heading Merge  as Normal, windowtext:  = xx |  = ab |  = yy
+Heading Merge  as Normal, a bold run inside:  = xx |  = a | <w:b/><w:bCs/> = b |  = yy
+Heading Merge  larger, bold, red:  = xx | <w:b/><w:bCs/> = ab |  = yy
+Heading Merge  a right-to-left run:  = xx | <w:b/><w:bCs/><w:rtl/><w:lang w:bidi="he-IL"/> = אב |  = yy

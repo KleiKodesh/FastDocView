@@ -1,0 +1,14 @@
+{
+  "id": "20261229-032119-word-pasted-same-look-probe-25712",
+  "script": "scripts/word-pasted-same-look-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 6.7,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52424574140",
+  "at": "2026-12-29T03:21:29Z",
+  "args": [],
+  "commit": "a61fac03619dc38ee2334903bf1bf7759cae518c",
+  "scriptSeconds": 6.4,
+  "files": [],
+  "leftOut": []
+}
