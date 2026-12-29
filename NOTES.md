@@ -8948,7 +8948,8 @@ DocumentContentOperationsManager.cxx `CopyImplImpl` (the branch where the copy b
 - With Ctrl+V a style the document has is the document's own, as with Word's copy; Keep Source Formatting gives the look (scripts/word-copied-headings-probe.ps1, run). A style with an outline level that is not "heading N" is a paragraph of its class, as Word writes it (run),
   no longer an `h1`.
 - Checked in real Word (scripts/word-paste-ours-check.ps1): 19 paragraphs in each direction, with Ctrl+V and with Keep Source Formatting, each beside the same in the file: place, lines, lists, letters, style names: no difference.
-- Not yet: a list item's own space after with Keep Source Formatting (Word reads it with Ctrl+V alone, in none of nine ways of writing it for an `li`, run; its own copy has no `li` there, but paragraphs of its `mso-list`); a table style's name (Word takes it from a rule, but the cells then need Normal's letters in that rule and keep them, run); character styles.
+- Not yet: a list item's own space after with Keep Source Formatting (Word reads it with Ctrl+V alone, in none of nine ways of writing it for an `li`, run; its own copy has no `li` there, but paragraphs of its `mso-list`); a table style's name (Word takes it from a rule, but the cells then need Normal's letters in that rule and keep them, run); a character style's name
+  (what it looks like goes along).
 - In a header, a footer or a note the table still comes as paragraphs, its cells parted by tabs (headers: with the page part).
 - Work: the clipboard's size and the blocks it stands between.
 
@@ -9091,8 +9092,32 @@ Word keeps font, size, bold and italic of a run twice, for the Latin letters and
   Arial in Word; ours keeps the name. The size of a `<font size>` is not read (Word reads it).
 - A bold or italic the HTML takes off is sent off where the paragraph's style may bring it (a heading, a style the paste brings) or the other set has it; not everywhere, as a browser writes `font-weight:400` on all its text.
 - Not asked: Merge Formatting of text that is not bold into bold text. Ours leaves it bold, as before.
-- OPEN: a copy of a part of ONE paragraph is not the service's (`SelectionHtml`) but made of what is drawn (useFastDocViewEditor.ts `isBrowsersToCopy`), where a run shows one set: its font and size go out as both sets', to Word as well.
 - Work: that of the paste. Harness bench on a Linux machine, three runs a line, 130,000 lines: 1.3-1.5 s before, 1.7 s with a font in both sets, 1.7-1.8 s with the sets apart (more XML in each paragraph); journal 10.4 MB before, 9.5 MB now whatever the
   looks. 10,000 lines: 0.1-0.2 s in all three. The message to the service, 40,000 lines: 7.5 MB with no looks, 12.7 with a font and a size (10.4 before), 25 with every set apart (11.9 before).
 - Checks: harness `--editing` (the XML, undo, redo, the journal's replay, one set over what stands), vitest (Word's answers as its cases), live `notebook-text` "a paste keeps both sets of letters" (Word's HTML, our own copy by the keys, the three options, undo and
   redo), its saved file opened in Word: both sets as pasted, no repair.
+
+## A part of one paragraph copied, and every copy begun at the key (2026-12-29)
+
+A copy inside one paragraph was the browser's, made of what is drawn, where a run shows one set of its letters' looks. It is now the service's as every other (`SelectionHtml`, `DocxClipboardHtml.AddLetters`; the page: useFastDocViewEditor.ts
+`onCopyOrCut`), in a table's cell, a note, a header and a footer too (`NoteSelection`, `HeaderFooterSelection`; useFastDocViewNoteField.ts `toClipboard`). `isBrowsersToCopy` and the browser's cut are gone.
+
+| | Word (run, 16.0.17932) | VS Code / Chromium (read) | Ours |
+|---|---|---|---|
+| A part of one paragraph in the HTML | a bare `span` with the letters' whole look, a heading's too; with the paragraph's mark a `p` (word-pasted-line-probe.ps1) | - | the same; the paragraph without its mark is letters alone |
+| Pasted between the letters of a line | a `span` goes into it; a `p`, `h1`, `li`, of a word too, parts it (same probe) | - | our `span` leaves Word's line one, left-to-right and right-to-left, both sets, links and direction there (word-pasted-own-letters-probe.ps1) |
+| Letters that look as the place does, Keep Source Formatting | no direct formatting; of a bold run bold alone (word-pasted-same-look-probe.ps1) | - | the same (`WithoutThePlaces`), but where a character style or a table style's part for some cells (its first row) plays in: there all is written, as before |
+| When the clipboard is written | - | VS Code writes the text in the event (nativeEditContext.ts, `ensureClipboardGetsEditorData`) | in the event the drawn letters, when they are of one paragraph; a write begun there too, given text and HTML when the service has answered |
+| The window left right after the key | - | Chromium asks for the focus when a write begins, not when it ends (clipboard_promise.cc `ValidatePreconditions`, `HandlePromiseWrite`) | all of it is there (measured: a write begun with the answer was refused, "Document is not focused", and the old clipboard stayed: so every copy of the service's did before) |
+| A cut that is refused | not asked | a read-only editor's Ctrl+X leaves the text on the clipboard (viewModelImpl.ts `_executeCursorEdit` makes no edit) | of one paragraph the drawn text is there, nothing is cut, the user is told |
+
+- A paragraph the editor does not model (a run that holds a field's code or a deletion's text itself): a part of it is copied as its drawn letters, without a look; before, with the look the browser gave.
+- A field in a header (a page number) is copied as its page shows it: the page tells what each shows (`DocxStorySelection.ShownFields`).
+- In a header several cells of a table are copied as paragraphs, as a paste there makes them.
+- The last paragraph of a copy over several, taken without its mark: a `p` of ours, a `span` of Word's. As before.
+- Not asked of LibreOffice: what it puts on the clipboard for a paragraph without its mark.
+- Work: the paragraph; in a table the rows the selection is in, once the document has changed (before that the table is read whole). A paste reads its paragraph's look once more.
+- Checks: harness `--cell-selection` (`RunCopiedPartOfParagraph`), `--header-edit` (`RunSelectionCopied`); vitest useFastDocViewNoteField, useFastDocViewEditor; live `notebook-text` (both views, a cut behind a letter still on its way, the window left before the answer, the times),
+  `notebook-notes` (a footnote), `header-footer` (a header, a footer, a second window).
+- Measured on the Linux rig, key to the whole clipboard, middle of five: a word 9.8 ms, 30,000 letters of one paragraph 12.4, those and the paragraph before 13.2. From the key until it is shown done, in the command-speed document: copy a word 15 ms before, 16.1 now;
+  cut a word by the keys 35.4 and 36.2, from the menu 50.9 and 37.7.

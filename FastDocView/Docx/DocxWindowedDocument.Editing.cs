@@ -497,6 +497,11 @@ public sealed partial class DocxWindowedDocument
         if (CopiedCells(block, offset, endBlock, endOffset, isCell) is var (table, cells)) return string.Join("\n", CellLines(table, cells)).TrimEnd('\n');
         // a collapsed selection takes nothing (not even a link or text box anchored at the caret)
         if (block == endBlock && (offset > endOffset || offset == endOffset && (endPlacesBefore ?? 0) <= (placesBefore ?? 0))) return "";
+        if (ParagraphInTable(block, offset, endBlock, endOffset) is var (inTable, paragraph, fromHere, toHere))
+        {
+            try { return DocxParagraphFormatter.RangeText(inTable.XmlOf(paragraph), fromHere, fromHere == 0 && toHere == paragraph.TextLength && placesBefore is null or 0 && endPlacesBefore is null ? int.MaxValue : toHere, placesBefore, endPlacesBefore); }
+            catch (DocxEditRefusedException) { return string.Join("\n", DocxParagraphFormatter.PlainParagraphs(inTable.XmlOf(paragraph))); }
+        }
         for (int first = block; ; first += BlocksPerRead)
         {
             lock (_readLock)
@@ -528,7 +533,7 @@ public sealed partial class DocxWindowedDocument
                         {
                             // a block the editor does not model (a field, a tracked deletion; nothing for a body-level
                             // bookmark or proofing mark): its paragraphs whole, offsets not applied, as the page copy shapes them
-                            foreach (string paragraph in DocxParagraphFormatter.PlainParagraphs(xml)) text.Append(paragraph).Append('\n');
+                            foreach (string line in DocxParagraphFormatter.PlainParagraphs(xml)) text.Append(line).Append('\n');
                         }
                     }
                     if (first + count > last) break;
@@ -547,6 +552,33 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private (DocxTableText Table, DocxTableEditor.SelectedCells Cells)? CopiedCells(int block, int offset, int endBlock, int endOffset, bool isCell) =>
         CellsSelected(block, offset, endBlock, endOffset, isCell, showsFields: true) is var (table, _, cells) ? (table, cells) : null;
+
+    /// <summary>
+    /// The one paragraph of a table a copy is a part of, and the range in it, from the rows it is in (<see cref="CopiedCells"/>: when the table is read whole); null: it is no part of one.
+    /// </summary>
+    private (DocxTableText Table, DocxTableText.Paragraph Paragraph, int From, int To)? ParagraphInTable(int block, int offset, int endBlock, int endOffset)
+    {
+        lock (_readLock)
+        {
+            if (block != endBlock || endOffset == int.MaxValue || block >= BlockCount || !IsTableLocked(block)) return null;
+            ThrowIfSavedOver();
+            if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
+            try
+            {
+                (DocxTableText table, int textStart) = (null!, 0);
+                if (_live is { } live && RowsOfRangeLocked(live, block, Math.Max(0, offset), (int)Math.Min(endOffset, Math.Max(0, TableRowsLocked(live, block).TextTotal - 1)), keepsCodes: false) is { } read && !DocxNoteFields.MayHold(read.Table.Xml))
+                    (table, textStart) = (read.Table, read.TextStart);
+                else table = DocxTableText.Read(WithShownFieldsLocked(block, CurrentBlockXmlLocked(block)));
+                if (table.Paragraphs.Count == 0) return null;
+                int to = Math.Min(endOffset - textStart, table.Text.Length), from = Math.Min(Math.Max(0, offset) - textStart, to), held = table.ParagraphAt(from);
+                if (held != table.ParagraphAt(to)) return null;
+                DocxTableText.Paragraph paragraph = table.Paragraphs[held];
+                return (table, paragraph, Math.Max(0, from - paragraph.TextStart), Math.Min(paragraph.TextLength, to - paragraph.TextStart));
+            }
+            catch (DocxEditRefusedException) { return null; }
+            finally { _releasableFile?.Release(); }
+        }
+    }
 
     /// <param name="showsFields">See <see cref="CopiedCells"/>; else the table's text is that of the edits and the find.</param>
     private (DocxTableText Table, int TextStart, DocxTableEditor.SelectedCells Cells)? CellsSelected(int block, int offset, int endBlock, int endOffset, bool isCell, bool showsFields)
@@ -604,18 +636,24 @@ public sealed partial class DocxWindowedDocument
     /// <summary>
     /// The selection as clipboard HTML (<see cref="DocxClipboardHtml"/>): the same range and blocks as <see cref="SelectionText"/>,
     /// read the same way (batches of blocks, one lock and one file read each), each paragraph's own runs clipped at the range's
-    /// ends; a block the editor does not model gives its paragraphs' plain text. Only the result is built.
+    /// ends; a block the editor does not model gives its paragraphs' plain text. A part of one paragraph is its letters alone (<see cref="DocxClipboardHtml.AddLetters"/>). Only the result is built.
+    /// <see cref="DocxEditRefusedException"/>: such a part of a paragraph the editor does not model.
     /// </summary>
     public string SelectionHtml(int block, int offset, int endBlock, int endOffset, int? placesBefore = null, int? endPlacesBefore = null, bool isCell = false)
     {
         const int BlocksPerRead = 64;
         if (block < 0) { block = 0; offset = 0; }
         if (block == endBlock && (offset > endOffset || offset == endOffset && (endPlacesBefore ?? 0) <= (placesBefore ?? 0))) return "";
-        string? title, subtitle;
-        lock (_readLock) (title, subtitle) = (_styles.ParagraphStyleIdByName("Title"), _styles.ParagraphStyleIdByName("Subtitle"));
-        var html = new DocxClipboardHtml(_styles.HeadingLevelOf, CopiedListOfLocked, styleId => _styles.ResolveParagraphStyle(styleId).IsRightToLeft, title, subtitle, _styles);
+        DocxClipboardHtml html;
+        lock (_readLock) html = ClipboardHtmlLocked(_parts.HyperlinkTargets);
         if (CopiedCells(block, offset, endBlock, endOffset, isCell) is var (copied, cells))
             lock (_readLock) { html.AddCells(copied, cells); return html.ToString(); }
+        if (ParagraphInTable(block, offset, endBlock, endOffset) is var (inTable, paragraph, fromHere, toHere))
+            lock (_readLock)
+            {
+                html.AddLetters(inTable.XmlOf(paragraph), fromHere, toHere, placesBefore, endPlacesBefore, new DocxTableCellConditions(inTable, paragraph.Cell.Row.Table, _styles).StyleId);
+                return html.ToString();
+            }
         for (int first = block; ; first += BlocksPerRead)
         {
             lock (_readLock)
@@ -638,11 +676,11 @@ public sealed partial class DocxWindowedDocument
                         try
                         {
                             // a table all of which is selected with what is beside it is copied as one; cells of it are no rectangle, and come as their text
-                            if (!IsTableXml(xml)) html.AddParagraph(xml, from, to, places, endPlaces);
+                            if (!IsTableXml(xml)) { if (block == endBlock) html.AddLetters(xml, from, to, places, endPlaces); else html.AddParagraph(xml, from, to, places, endPlaces); }
                             else if (from == 0 && (places ?? 0) == 0 && DocxTableText.Read(xml) is var table && to >= table.Text.Length) html.AddTable(table);
                             else html.AddPlainParagraphs(TableLines(xml, from, to, places, endPlaces));
                         }
-                        catch (DocxEditRefusedException) { html.AddPlainParagraphs(DocxParagraphFormatter.PlainParagraphs(xml)); }
+                        catch (DocxEditRefusedException) when (block != endBlock || IsTableXml(xml)) { html.AddPlainParagraphs(DocxParagraphFormatter.PlainParagraphs(xml)); }
                     }
                     if (first + count > last) break;
                 }
@@ -650,6 +688,70 @@ public sealed partial class DocxWindowedDocument
             }
         }
         return html.ToString();
+    }
+
+    private DocxClipboardHtml ClipboardHtmlLocked(IReadOnlyDictionary<string, string> linkTargets) =>
+        new(_styles.HeadingLevelOf, CopiedListOfLocked, styleId => _styles.ResolveParagraphStyle(styleId).IsRightToLeft, _styles.ParagraphStyleIdByName("Title"), _styles.ParagraphStyleIdByName("Subtitle"), _styles, linkTargets);
+
+    /// <summary>
+    /// A selection in the note <paramref name="ordinal"/> of block <paramref name="blockIndex"/> for the clipboard, as <see cref="SelectionText"/> and <see cref="SelectionHtml"/> give one of the body; refused when
+    /// the reference names another note than <paramref name="expected"/> by now.
+    /// </summary>
+    public (string Text, string Html) NoteSelection(int blockIndex, int ordinal, (WordDocumentNoteKind Kind, int NoteId) expected, DocxStorySelection selection)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            try
+            {
+                if (_index is null) throw new DocxEditRefusedException("The document is still being indexed.", DocxEditRefusal.Indexing);
+                DocxNoteReference reference = NoteReferenceLocked(blockIndex, ordinal);
+                if (expected != (reference.Kind, reference.NoteId)) throw new DocxEditRefusedException("The note moved since it was opened: nothing is copied from there.");
+                string xml = NoteXmlLocked(reference) ?? throw new DocxEditRefusedException("The note is not in the document.");
+                return StorySelectionLocked(xml, selection, reference.Kind == WordDocumentNoteKind.Footnote ? _parts.FootnoteHyperlinkTargets : _parts.EndnoteHyperlinkTargets);
+            }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    /// <summary>The same in the header or footer part <paramref name="partName"/>.</summary>
+    public (string Text, string Html) HeaderFooterSelection(string partName, DocxStorySelection selection)
+    {
+        lock (_readLock)
+        {
+            ThrowIfSavedOver();
+            try { return StorySelectionLocked(HeaderFooterTextLocked(partName), selection, HyperlinkTargetsOfLocked(partName)); }
+            finally { _releasableFile?.Release(); }
+        }
+    }
+
+    private (string Text, string Html) StorySelectionLocked(string storyXml, DocxStorySelection selection, IReadOnlyDictionary<string, string> linkTargets)
+    {
+        List<(int start, int end)> spans = DocxNoteEditor.ParagraphSpans(storyXml);
+        int first = selection.Paragraph, last = Math.Min(selection.EndParagraph, spans.Count - 1);
+        if (first < 0 || first > last) return ("", "");
+        DocxClipboardHtml html = ClipboardHtmlLocked(linkTargets);
+        var lines = new List<string>();
+        for (int i = first; i <= last; i++)
+        {
+            string xml = DocxNoteFields.WithShown(storyXml.Substring(spans[i].start, spans[i].end - spans[i].start), isTable: false,
+                () => selection.ShownFields is { } shown && i - first < shown.Count ? shown[i - first] : []);
+            int from = i == first ? selection.Offset : 0, to = i == selection.EndParagraph ? selection.EndOffset : int.MaxValue;
+            int? places = i == first ? selection.PlacesBefore : null, endPlaces = i == selection.EndParagraph ? selection.EndPlacesBefore : null;
+            try
+            {
+                lines.Add(DocxParagraphFormatter.RangeText(xml, from, to, places, endPlaces));
+                if (first == selection.EndParagraph) html.AddLetters(xml, from, to, places, endPlaces); else html.AddParagraph(xml, from, to, places, endPlaces);
+            }
+            catch (DocxEditRefusedException) when (first != selection.EndParagraph)
+            {
+                List<string> plain = DocxParagraphFormatter.PlainParagraphs(xml);
+                if (lines.Count > i - first) lines.RemoveAt(lines.Count - 1);
+                lines.Add(string.Join("\n", plain));
+                html.AddPlainParagraphs(plain);
+            }
+        }
+        return (string.Join("\n", lines).TrimEnd('\n'), html.ToString());
     }
 
     /// <summary>A paragraph's list from its direct w:numPr (numId / ilvl, -1 when not set) and its style's: whether a list item, a bullet one, at which level.</summary>
@@ -1099,10 +1201,53 @@ public sealed partial class DocxWindowedDocument
     /// paragraph i's text (the first from <paramref name="offset"/>, the others from 0); each run with a format gets it over its text,
     /// and each pasted paragraph but the last its mark's style (see <see cref="DocxParagraphReplaceRangeFormatted"/>).
     /// </summary>
-    private void FormatPastedLocked(List<string> paragraphs, int offset, DocxPastedParagraph[] pasted)
+    private void FormatPastedLocked(List<string> paragraphs, int offset, DocxPastedParagraph[] pasted, DocxTableText.Table? table = null, DocxTableText? tableText = null)
     {
         ThrowIfNotPasted(pasted);
-        FormatPastedParagraphsLocked(paragraphs, offset, pasted, new PastedAdditions());
+        FormatPastedParagraphsLocked(paragraphs, offset, pasted, new PastedAdditions(), table, tableText);
+    }
+
+    /// <summary>
+    /// The letters a paragraph has from its styles alone, the table's too that it goes into; null: not known from them (a character style in it, a table style that gives some cells other
+    /// letters than the rest): a paste says all of its look there.
+    /// </summary>
+    private WordRunFormatting? LettersOfPlaceLocked(string xml, PastedAdditions added, DocxTableText.Table? table, DocxTableText? tableText)
+    {
+        if (xml.IndexOf("rStyle", StringComparison.Ordinal) >= 0) return null;
+        string? tableStyle = table is null ? null : new DocxTableCellConditions(tableText!, table, _styles).StyleId;
+        string prefix = DocxParagraphPropertyXml.PrefixOf(xml), style = DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val") ?? "";
+        if (!added.Letters.TryGetValue((tableStyle, style), out WordRunFormatting? letters))
+            added.Letters[(tableStyle, style)] = letters = tableStyle is not null && _styles.ChainOf(tableStyle).Any(one => one.Style.Elements(DocxStyleCascade.W + "tblStylePr").Any(part => part.Element(DocxStyleCascade.W + "rPr") is not null))
+                ? null : _styles.ResolveParagraph(style.Length == 0 ? null : style, null, tableStyle).RunFormatting;
+        return letters;
+    }
+
+    /// <summary>
+    /// A pasted run's format without what the paragraph's style gives it there anyway: Word writes none of it then (scripts/word-pasted-same-look-probe.ps1, run), so the letters go on following the style.
+    /// Only for a format that takes the run's own first (<see cref="DocxRunFormat.Clear"/>): else what stood there would show.
+    /// </summary>
+    private static DocxRunFormat WithoutThePlaces(DocxRunFormat format, WordRunFormatting place)
+    {
+        if (!format.Clear) return format;
+        const string WordsFont = "Times New Roman";      // where neither the styles nor the document's defaults name one, and 10 pt (Word, run)
+        static int SizeOf(int halfPoints) => halfPoints > 0 ? halfPoints : 20;
+        bool? Toggle(bool? given, WordToggleProperty property) => given == place.Toggles.IsOn(property) ? null : given;
+        int? Size(int? given, int ofPlace) => given == SizeOf(ofPlace) ? null : given;
+        string? Font(string? given, string? ofPlace) => string.Equals(given, ofPlace ?? WordsFont, StringComparison.OrdinalIgnoreCase) ? null : given;
+        DocxRunFormat apart = format.SetsApart ? format
+            : format with { SetsApart = true, BidiBold = format.Bold, BidiItalic = format.Italic, BidiFontSizeHalfPoints = format.FontSizeHalfPoints, BidiFontName = format.FontName };
+        DocxRunFormat left = apart with
+        {
+            Bold = Toggle(apart.Bold, WordToggleProperty.Bold), BidiBold = Toggle(apart.BidiBold, WordToggleProperty.BoldComplexScript),
+            Italic = Toggle(apart.Italic, WordToggleProperty.Italic), BidiItalic = Toggle(apart.BidiItalic, WordToggleProperty.ItalicComplexScript),
+            FontSizeHalfPoints = Size(apart.FontSizeHalfPoints, place.FontSizeHalfPoints), BidiFontSizeHalfPoints = Size(apart.BidiFontSizeHalfPoints, place.ComplexScriptFontSizeHalfPoints),
+            FontName = Font(apart.FontName, place.FontName), BidiFontName = Font(apart.BidiFontName, place.ComplexScriptFontName),
+            Underline = format.Underline == place.IsUnderlined ? null : format.Underline,
+            Color = string.Equals(format.Color, place.ColorHex, StringComparison.OrdinalIgnoreCase) ? null : format.Color,
+        };
+        // both sets the same: said once, as it came
+        bool isOnce = !format.SetsApart && left.Bold == left.BidiBold && left.Italic == left.BidiItalic && left.FontSizeHalfPoints == left.BidiFontSizeHalfPoints && left.FontName == left.BidiFontName;
+        return isOnce ? left with { SetsApart = false, BidiBold = null, BidiItalic = null, BidiFontSizeHalfPoints = null, BidiFontName = null } : left;
     }
 
     /// <summary>What one paste adds to the document, wherever its text goes: its lists by kind and its styles by name.</summary>
@@ -1110,6 +1255,8 @@ public sealed partial class DocxWindowedDocument
     {
         public readonly Dictionary<string, int> Lists = new(StringComparer.Ordinal);
         public readonly Dictionary<string, string?> StyleIds = new(StringComparer.Ordinal);
+        /// <summary>What <see cref="LettersOfPlaceLocked"/> found, by the table's style and the paragraph's.</summary>
+        public readonly Dictionary<(string? Table, string Paragraph), WordRunFormatting?> Letters = [];
     }
 
     /// <summary>Every format is checked before anything changes: a bad one refuses the whole paste.</summary>
@@ -1125,7 +1272,7 @@ public sealed partial class DocxWindowedDocument
         }
     }
 
-    private void FormatPastedParagraphsLocked(List<string> paragraphs, int offset, DocxPastedParagraph[] pasted, PastedAdditions added)
+    private void FormatPastedParagraphsLocked(List<string> paragraphs, int offset, DocxPastedParagraph[] pasted, PastedAdditions added, DocxTableText.Table? table = null, DocxTableText? tableText = null)
     {
         (Dictionary<string, int> pasteLists, Dictionary<string, string?> styleIds) = (added.Lists, added.StyleIds);
         var shapes = new DocxPastedParagraphShapes();
@@ -1141,15 +1288,13 @@ public sealed partial class DocxWindowedDocument
                 string extra = $"{(paragraph.StyleName is null ? "" : "s" + middleStyle)}\0{numId}\0{paragraph.ListLevel}";
                 paragraphs[i] = shapes.Apply(xml, paragraph.Runs, extra, (held, runs) =>
                 {
-                    held = WithPastedRuns(held, 0, runs);
                     if (paragraph.StyleName is not null) held = DocxParagraphFormatter.SetStyle(held, middleStyle);
                     if (numId is { } list) held = DocxParagraphFormatter.SetNumbering(held, list, paragraph.ListLevel);
                     else if (paragraph.StyleName is not null) held = DocxParagraphFormatter.RemoveNumbering(held);
-                    return held;
+                    return WithPastedRuns(held, 0, runs, LettersOfPlaceLocked(held, added, table, tableText));
                 });
                 continue;
             }
-            xml = WithPastedRuns(xml, i == 0 ? offset : 0, paragraph.Runs);
             // the last paragraph's mark is the destination's, so its style too - unless it holds only pasted text: one title pasted
             // into an empty paragraph is that title (plain text leaves the paragraph's style alone)
             if (paragraph.StyleName is { } styleName
@@ -1166,20 +1311,20 @@ public sealed partial class DocxWindowedDocument
             // paragraph - Word: the paragraph mark holds the paragraph's formatting, and the pasted mark is the source's
             else if (paragraph.ListKind is null && paragraph.StyleName is not null && i < pasted.Length - 1)
                 xml = DocxParagraphFormatter.RemoveNumbering(xml);
-            paragraphs[i] = xml;
+            paragraphs[i] = WithPastedRuns(xml, i == 0 ? offset : 0, paragraph.Runs, LettersOfPlaceLocked(xml, added, table, tableText));
         }
     }
 
     /// <summary>For tests: every pasted paragraph formatted on its own (no shapes), to compare the two.</summary>
     internal static bool FormatsPastedParagraphsAloneForTest { get; set; }
 
-    /// <summary>The paragraph with each run's format over its text, the first run's text starting at <paramref name="at"/>.</summary>
-    private static string WithPastedRuns(string xml, int at, DocxPastedRun[] runs)
+    /// <summary>The paragraph with each run's format over its text, the first run's text starting at <paramref name="at"/>. <paramref name="place"/>: the letters its styles give it, null when not known.</summary>
+    private static string WithPastedRuns(string xml, int at, DocxPastedRun[] runs, WordRunFormatting? place)
     {
         foreach (DocxPastedRun run in runs)
         {
             if (run.Format is { } format && run.Text.Length > 0)
-                xml = DocxParagraphFormatter.FormatTyped(xml, at, at + run.Text.Length, new(format));
+                xml = DocxParagraphFormatter.FormatTyped(xml, at, at + run.Text.Length, new(place is null ? format : WithoutThePlaces(format, place)));
             at += run.Text.Length;
         }
         return xml;

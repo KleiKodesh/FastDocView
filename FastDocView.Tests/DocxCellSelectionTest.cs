@@ -369,7 +369,7 @@ public static class DocxCellSelectionTest
             document.ScanAhead(int.MaxValue);
             for (int i = 0; i < cases.Length; i++)
             {
-                string html = document.SelectionHtml(i, 0, i, text.Length), says = cases[i].Says;
+                string html = WithItsMark(document, i), says = cases[i].Says;
                 if (rightToLeft) says = Regex.Replace(says, "margin-(left|right)", side => side.Value == "margin-left" ? "margin-right" : "margin-left").Replace("\"ltr\"", "\"rtl\"");
                 // (a rule's margins stay on its sides: right to left the paragraph says both, as Word's own copy)
                 if (rightToLeft && says.StartsWith("<h1", StringComparison.Ordinal)) says = "<h1 dir=\"rtl\" style=\"margin-right:10pt;margin-left:0pt;\">";
@@ -386,11 +386,71 @@ public static class DocxCellSelectionTest
         string runsPath = DocxFormatEditTest.WritePackage("cell-selection-copied-runs.docx", styles, string.Concat(new[] { "Item", "Heading1" }.Select(style => $"<w:p><w:pPr><w:pStyle w:val=\"{style}\"/></w:pPr><w:r><w:rPr><w:b w:val=\"0\"/></w:rPr><w:t>ab</w:t></w:r><w:r><w:rPr><w:b/><w:sz w:val=\"20\"/><w:szCs w:val=\"40\"/><w:rtl/></w:rPr><w:t>\u05D0</w:t></w:r></w:p>")));
         using DocxWindowedDocument runs = DocxWindowedDocument.Open(runsPath, InMemory);
         runs.ScanAhead(int.MaxValue);
-        string heading = runs.SelectionHtml(1, 0, 1, 3);
+        string heading = WithItsMark(runs, 1);
         TestReport.Check(heading.Contains("--><h1 dir=\"ltr\"><span style=\"font-weight:normal;\">ab</span><span dir=\"rtl\" style=\"mso-ansi-font-weight:bold;font-size:20pt;mso-ansi-font-size:10pt;\">\u05D0</span></h1><!--"), $"a heading's letters: {heading}");
-        string both = runs.SelectionHtml(0, 0, 0, 3);
+        string both = WithItsMark(runs, 0);
         TestReport.Check(both.Contains("<span style=\"font-weight:normal;\">ab</span>") && both.Contains("<span dir=\"rtl\" style=\"mso-ansi-font-weight:bold;font-size:20pt;mso-ansi-font-size:10pt;\">\u05D0</span>"), $"letters say what they take off, and right-to-left ones what they show (szCs, bCs): {both}");
         RunCopiedLettersForWord();
+        RunCopiedPartOfParagraph();
+    }
+
+    /// <summary>
+    /// A part of one paragraph is copied as its letters alone, with all of the look they have there (scripts/word-pasted-line-probe.ps1, run: a p, of a word too, parts the line it is pasted into, a span goes into it), in a
+    /// table's cell too; and pasted, only what the place does not give anyway is written (scripts/word-pasted-same-look-probe.ps1, run).
+    /// </summary>
+    private static void RunCopiedPartOfParagraph()
+    {
+        string styles = "<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"David\"/><w:sz w:val=\"24\"/><w:szCs w:val=\"28\"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>" + Styles
+            + "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"Big\"><w:name w:val=\"Big\"/><w:basedOn w:val=\"Normal\"/><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:rPr><w:bCs/><w:color w:val=\"C00000\"/><w:sz w:val=\"40\"/><w:szCs w:val=\"44\"/></w:rPr></w:style>"
+            + "<w:style w:type=\"character\" w:styleId=\"Strongly\"><w:name w:val=\"Strongly\"/><w:rPr><w:i/><w:iCs/><w:color w:val=\"0000FF\"/></w:rPr></w:style>"
+            + "<w:style w:type=\"table\" w:styleId=\"Lit\"><w:name w:val=\"Lit\"/><w:rPr><w:sz w:val=\"36\"/></w:rPr></w:style><w:style w:type=\"table\" w:styleId=\"Headed\"><w:name w:val=\"Headed\"/><w:tblStylePr w:type=\"firstRow\"><w:rPr><w:b/></w:rPr></w:tblStylePr></w:style>";
+        static string Of(string style) => $"<w:tbl><w:tblPr><w:tblStyle w:val=\"{style}\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"1000\"/></w:tblGrid><w:tr><w:tc>{P("cell text")}{P("second")}</w:tc></w:tr></w:tbl>";
+        using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("cell-selection-part.docx", styles,
+            P("plain words here") + "<w:p><w:pPr><w:pStyle w:val=\"Big\"/></w:pPr><w:r><w:t xml:space=\"preserve\">one </w:t></w:r><w:r><w:rPr><w:rStyle w:val=\"Strongly\"/><w:b/></w:rPr><w:t>two</w:t></w:r><w:r><w:rPr><w:rtl/></w:rPr><w:t>\u05D0\u05D1</w:t></w:r></w:p>"
+            + "<w:p><w:r><w:t xml:space=\"preserve\">see </w:t></w:r><w:hyperlink w:anchor=\"there\"><w:r><w:t>the </w:t></w:r><w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t>place</w:t></w:r></w:hyperlink><w:r><w:t>.</w:t></w:r></w:p>"
+            + Of("Lit") + P("") + Of("Headed") + P("end")), InMemory);
+        document.ScanAhead(int.MaxValue);
+        const string normal = "font-family:\"Arial\";mso-bidi-font-family:\"David\";font-size:12pt;mso-bidi-font-size:14pt;font-weight:normal;font-style:normal;text-decoration:none;color:windowtext;",
+            big = "font-family:\"Arial\";mso-bidi-font-family:\"David\";font-size:20pt;mso-bidi-font-size:22pt;font-weight:normal;mso-bidi-font-weight:bold;font-style:normal;text-decoration:none;color:#C00000;";
+        void Copied(int block, int from, int to, string text, string says)
+        {
+            string html = System.Net.WebUtility.HtmlDecode(document.SelectionHtml(block, from, block, to)), all = $"<!--StartFragment-->{says}<!--EndFragment-->";
+            TestReport.Check(document.SelectionText(block, from, block, to) == text && html.Contains(all), $"a part of one paragraph is copied as its letters ({block}, {from}-{to}): {all} in {html}");
+        }
+        void All()
+        {
+            Copied(0, 6, 11, "words", $"<span style=\"{normal}\">words</span>");
+            Copied(0, 0, 16, "plain words here", $"<span style=\"{normal}\">plain words here</span>");
+            Copied(1, 1, 8, "ne two\u05D0", $"<span style=\"{big}\">ne <span style=\"font-style:italic;color:#0000FF;\"><span style=\"font-weight:bold;\">two</span></span><span dir=\"rtl\">\u05D0</span></span>");
+            Copied(3, 0, 4, "cell", $"<span style=\"{normal.Replace("size:12pt", "size:18pt")}\">cell</span>");
+            Copied(3, 0, 9, "cell text", $"<span style=\"{normal.Replace("size:12pt", "size:18pt")}\">cell text</span>");
+            Copied(3, 10, 16, "second", $"<span style=\"{normal.Replace("size:12pt", "size:18pt")}\">second</span>");
+        }
+        All();
+        string link = System.Net.WebUtility.HtmlDecode(document.SelectionHtml(2, 0, 2, document.ParagraphText(2).Length));
+        TestReport.Check(link.Contains("see <a href=\"#there\">the <span style=\"font-weight:bold;\">place</span></a>.</span>"), $"a copied link says where it leads: {link}");
+        // for scripts/word-pasted-own-letters-probe.ps1
+        string folder = Path.Combine(TestReport.OutputDirectory, "copied-letters");
+        Directory.CreateDirectory(folder);
+        foreach ((string name, int block, int from, int to) in new[] { ("words", 0, 6, 11), ("styled", 1, 1, 9), ("link", 2, 1, 12), ("cell", 3, 0, 4) })
+            File.WriteAllText(Path.Combine(folder, name + ".html"), document.SelectionHtml(block, from, block, to));
+
+        // pasted as the page sends it: what the place gives is not written, the rest is
+        var ofNormal = new DocxRunFormat(Clear: true, Bold: false, FontSizeHalfPoints: 24) { SetsApart = true, FontName = "Arial", BidiFontName = "David", BidiBold = true, BidiFontSizeHalfPoints = 28 };
+        void Pasted(int block, int at, DocxRunFormat format, string says)
+        {
+            document.ApplyParagraphEdit(block, new DocxParagraphReplaceRangeFormatted(at, block, at, [new DocxPastedParagraph([new DocxPastedRun("new", format)], "Normal")]));
+            string xml = document.BlockXml(block), run = Regex.Match(xml, "<w:r>(?:(?!</w:r>).)*new.*?</w:r>").Value;
+            TestReport.Check(says.Length == 0 ? !run.Contains("<w:rPr>") : run.Contains($"<w:rPr>{says}</w:rPr>"), $"a paste writes what the place does not give ({block}, {format}): \"{says}\" in {xml}");
+            document.Undo();
+        }
+        Pasted(0, 5, ofNormal, "<w:bCs/>");
+        Pasted(0, 5, ofNormal with { BidiBold = false }, "");
+        Pasted(0, 5, new DocxRunFormat(Clear: true, FontSizeHalfPoints: 28, Color: "FF0000"), "<w:color w:val=\"FF0000\"/><w:sz w:val=\"28\"/>");
+        Pasted(1, 2, ofNormal with { BidiBold = false }, "<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"David\"/><w:b w:val=\"0\"/><w:bCs w:val=\"0\"/><w:sz w:val=\"24\"/><w:szCs w:val=\"28\"/>");      // (a character style in the paragraph: all of it)
+        Pasted(3, 2, ofNormal, "<w:bCs/><w:sz w:val=\"24\"/>");
+        Pasted(5, 2, ofNormal with { BidiBold = false }, "<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"David\"/><w:b w:val=\"0\"/><w:bCs w:val=\"0\"/><w:sz w:val=\"24\"/><w:szCs w:val=\"28\"/>");
+        All();      // the document edited: from its live rows
     }
 
     /// <summary>
@@ -439,11 +499,15 @@ public static class DocxCellSelectionTest
         document.ScanAhead(int.MaxValue);
         for (int i = 0; i < paragraphs.Count; i++)
             if (paragraphs[i].Says is { } says)
-                TestReport.Check(document.SelectionHtml(i, 0, i, 2) is var html && html.Contains(says), $"a run's two sets of letters in the copy ({paragraphs[i].Xml}): {says} in {html.Substring(html.IndexOf("--><p", StringComparison.Ordinal))}");
+                TestReport.Check(WithItsMark(document, i) is var html && html.Contains(says), $"a run's two sets of letters in the copy ({paragraphs[i].Xml}): {says} in {html.Substring(html.IndexOf("--><p", StringComparison.Ordinal))}");
         string copied = document.SelectionHtml(0, 0, paragraphs.Count - 1, 2);
         File.WriteAllText(Path.ChangeExtension(path, ".html"), copied);
         TestReport.Check(Regex.Matches(copied, @"\{[^}]*font-family:(""[^""]*"");(?:mso-ascii-font-family:[^;]*;mso-hansi-font-family:[^;]*;)?mso-bidi-font-family:").Count == cases.Length + 2, "every style's rule names the font of both kinds of letters");
     }
+
+    /// <summary>The copy of a paragraph with its end (up to the next one's start, or from the end of the one before the last): without it the letters alone are copied.</summary>
+    private static string WithItsMark(DocxWindowedDocument document, int block) => block + 1 < document.BlockCount ? document.SelectionHtml(block, 0, block + 1, 0)
+        : document.SelectionHtml(block - 1, document.ParagraphText(block - 1).Length, block, document.ParagraphText(block).Length);
 
     private static DocxWindowedDocument Open(string body, string? mode = null, string name = "cell-selection.docx")
     {

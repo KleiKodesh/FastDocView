@@ -1153,11 +1153,14 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     private static (double WidthPt, double LeftPt) StoryColumn(WordDocumentSection section) =>
         (section.TextWidthTwips / 20.0, section.ColumnLeftTwips >= 0 ? section.ColumnLeftTwips / 20.0 : -1);
 
+    private Dictionary<string, string> HyperlinkTargetsOfLocked(string partName) =>
+        IsRelationshipsHeldLocked(partName, out XElement? held) ? DocxDocumentParts.HyperlinkTargetsIn(held) : _parts.ReadHyperlinkTargetsOf(partName);
+
     /// <summary>A w:hdr / w:ftr's blocks rendered in order, as the body's are (border groups and deleted paragraph marks across its own paragraphs).</summary>
     /// <param name="section">The section whose text column the story is laid out in.</param>
     private (string html, bool isProvisional) RenderStory(string partName, XElement root, WordDocumentSection section)
     {
-        IReadOnlyDictionary<string, string> hyperlinks = IsRelationshipsHeldLocked(partName, out XElement? held) ? DocxDocumentParts.HyperlinkTargetsIn(held) : _parts.ReadHyperlinkTargetsOf(partName);
+        IReadOnlyDictionary<string, string> hyperlinks = HyperlinkTargetsOfLocked(partName);
         (double width, double left) = StoryColumn(section);
         var renderer = new DocxBlockHtmlRenderer(_styles, ResolveNoteLabel, hyperlinks, pictures: (_, relationshipId) => PartPictureId(partName, relationshipId))
         {

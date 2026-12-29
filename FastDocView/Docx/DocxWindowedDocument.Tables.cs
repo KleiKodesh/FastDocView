@@ -607,7 +607,7 @@ public sealed partial class DocxWindowedDocument
     private string ReplacedInTableLocked(DocxTableText table, int offset, int endOffset, string[] lines, DocxPastedParagraph[]? pasted, bool runsIn, bool runsOut, DocxRangePlaces places = default, int typedBefore = 0) =>
         DocxTableEditor.ReplaceRange(table.Xml, offset, endOffset, lines, (made, at) =>
         {
-            if (pasted is not null) FormatPastedLocked(made, at, pasted);
+            if (pasted is not null) FormatPastedLocked(made, at, pasted, table.Paragraphs[table.ParagraphAt(offset)].Cell.Row.Table, table);
             DirectLinesLocked(made, at, lines, typedBefore, new CellDirections(this, table).Of(table.Paragraphs[table.ParagraphAt(offset)]));
         }, runsIn, runsOut, pasted is null ? WithNextStyleLocked : null, places);
 
@@ -647,7 +647,7 @@ public sealed partial class DocxWindowedDocument
         if (pasted is not null) ThrowIfNotPasted(pasted);
         (string edited, int caret, DocxTableText made) = DocxTableEditor.ReplaceCells(read.Table, cells, target, lines, isPaste, (cell, put, at) =>
         {
-            if (pasted is not null) FormatPastedParagraphsLocked(put, at, pasted, added);
+            if (pasted is not null) FormatPastedParagraphsLocked(put, at, pasted, added, cell.Row.Table, read.Table);
             DirectLinesLocked(put, at, lines, ofStyle: directions.Of(FirstOf(read.Table, cell)));
         }, pasted is null ? WithNextStyleLocked : null);
         return (read, edited, read.TextStart + caret, made, null);
@@ -820,7 +820,7 @@ public sealed partial class DocxWindowedDocument
         /// <summary>The look of the paragraphs a range became, the first one's text from <paramref name="offset"/> on.</summary>
         public void FormatRange(DocxTableText? table, DocxTableText.Cell? cell, List<string> made, int offset, DocxPastedParagraph[] paragraphs, string[] lines)
         {
-            document.FormatPastedParagraphsLocked(made, offset, paragraphs, _added);
+            document.FormatPastedParagraphsLocked(made, offset, paragraphs, _added, cell?.Row.Table, table);
             if (table is not null && _directions?.Table != table) _directions = (table, new CellDirections(document, table));
             document.DirectLinesLocked(made, offset, lines, ofStyle: table is null ? null : _directions!.Value.Of.Of(FirstOf(table, cell!)));
         }

@@ -15,7 +15,7 @@ public static class DocxParagraphEditTest
         TwoSets = new(Bold: true, Italic: false, Color: "C00000", FontSizeHalfPoints: 28, Clear: true) { SetsApart = true, FontName = "Verdana", BidiFontName = "Tahoma", BidiBold = false, BidiItalic = true, BidiFontSizeHalfPoints = 34 },
         OneOfTwoSets = new(Clear: true) { SetsApart = true, BidiBold = true, BidiFontName = "David" };
     private const string
-        TwoSetsXml = "<w:rPr><w:rFonts w:ascii=\"Verdana\" w:hAnsi=\"Verdana\" w:cs=\"Tahoma\"/><w:b/><w:bCs w:val=\"0\"/><w:i w:val=\"0\"/><w:iCs/><w:color w:val=\"C00000\"/><w:sz w:val=\"28\"/><w:szCs w:val=\"34\"/></w:rPr>",
+        TwoSetsXml = "<w:rPr><w:rFonts w:ascii=\"Verdana\" w:hAnsi=\"Verdana\" w:cs=\"Tahoma\"/><w:b/><w:iCs/><w:color w:val=\"C00000\"/><w:sz w:val=\"28\"/><w:szCs w:val=\"34\"/></w:rPr>",
         OneOfTwoSetsXml = "<w:rPr><w:rFonts w:cs=\"David\"/><w:bCs/></w:rPr>";
     private static string _pastedApart = "";
     public const string MarkerB = "FDV-SPLIT-B-v1";

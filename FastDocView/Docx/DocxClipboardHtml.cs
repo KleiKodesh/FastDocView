@@ -34,15 +34,18 @@ internal sealed class DocxClipboardHtml
     private readonly Dictionary<string, Html.WordParagraphFormatting> _styleLooks = new(StringComparer.Ordinal);
 
     private readonly DocxHtml.DocxStyleCascade _tableStyles;
+    private readonly IReadOnlyDictionary<string, string>? _linkTargets;
     private readonly HashSet<string> _copiedTableStyles = new(StringComparer.Ordinal);
 
     /// <param name="headingLevelOf">A paragraph style's heading level (1-9; 0: not a heading).</param>
     /// <param name="listOf">A paragraph's list from its style and direct w:numPr (numId / ilvl, -1 when not set): whether it is a list item, a bullet one, at which level, and the level's w:pPr.</param>
     /// <param name="styleIsRightToLeft">Whether a paragraph of that style (null: the default) runs right to left without a direct w:bidi.</param>
+    /// <param name="linkTargets">Where the document's links lead, by relationship.</param>
     /// <param name="titleStyleId">The document's "Title" style and (<paramref name="subtitleStyleId"/>) "Subtitle" (null: none): they have no HTML tag, so they carry Word's class for them.</param>
     public DocxClipboardHtml(Func<string?, int> headingLevelOf, Func<string?, int, int, (bool IsList, bool IsBullet, int NumId, int Level, System.Xml.Linq.XElement? LevelProperties)> listOf, Func<string?, bool> styleIsRightToLeft,
-        string? titleStyleId = null, string? subtitleStyleId = null, DocxHtml.DocxStyleCascade? tableStyles = null)
+        string? titleStyleId = null, string? subtitleStyleId = null, DocxHtml.DocxStyleCascade? tableStyles = null, IReadOnlyDictionary<string, string>? linkTargets = null)
     {
+        _linkTargets = linkTargets;
         _tableStyles = tableStyles ?? new DocxHtml.DocxStyleCascade((System.Xml.Linq.XDocument?)null);
         _headingLevelOf = headingLevelOf;
         _listOf = listOf;
@@ -116,6 +119,29 @@ internal sealed class DocxClipboardHtml
         _html.Append("</").Append(tag).Append('>');
     }
 
+    /// <summary>
+    /// A part of ONE paragraph: its letters alone, with all of the look they have there, as Word's own copy (scripts/word-pasted-line-probe.ps1, run: a <c>p</c>, of one word too, parts the line it is
+    /// pasted into; a <c>span</c> goes into it, and the paragraph's look stays with its mark). A paragraph taken without its mark is such a part too.
+    /// </summary>
+    public void AddLetters(string paragraphXml, int from, int to, int? placesBefore = null, int? endPlacesBefore = null, string? tableStyleId = null)
+    {
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        if (tags.Count == 0 || tags[0].LocalName != "p") throw new DocxEditRefusedException("Only paragraphs are edited.");
+        string prefix = tags[0].Prefix, properties = ParagraphProperties(paragraphXml, tags, prefix);
+        Html.WordParagraphFormatting look = _tableStyles.ResolveParagraph(Value(properties, prefix, "pStyle"), null, tableStyleId);
+        _letters = look.RunFormatting;
+        _isRightToLeft = false;      // (nothing around them says a direction: each run its own)
+        int start = _html.Length;
+        AppendRuns(paragraphXml, tags, prefix, from, to, placesBefore, endPlacesBefore);
+        string runsHtml = _html.ToString(start, _html.Length - start), kept = WithBlanksKept(runsHtml);
+        _html.Length = start;
+        if (runsHtml.Length == 0) return;
+        var style = new StringBuilder();
+        AppendLetters(style, _letters, Value(properties, prefix, "bidi", allowEmpty: true) is { } bidi ? IsOn(bidi) : look.IsRightToLeft);
+        if (kept != runsHtml) style.Append("white-space:pre-wrap;");
+        _html.Append("<span style=\"").Append(Encode(style.ToString())).Append("\">").Append(kept).Append("</span>");
+    }
+
     private static string Points(double points) => points.ToString("0.##", CultureInfo.InvariantCulture) + "pt";
 
     /// <summary>
@@ -159,22 +185,27 @@ internal sealed class DocxClipboardHtml
     /// </summary>
     private static void AppendLetters(StringBuilder style, Html.WordRunFormatting letters, bool rightToLeft)
     {
+        foreach (string one in Letters(letters, rightToLeft)) style.Append(one);
+    }
+
+    /// <summary>The same, each of its parts whole: the fonts, the sizes, bold, italic, the underline, the colour.</summary>
+    private static IEnumerable<string> Letters(Html.WordRunFormatting letters, bool rightToLeft)
+    {
         string other = rightToLeft ? "mso-ansi-" : "mso-bidi-";
-        void Add(string name, string own, string others)
-        {
-            style.Append(name).Append(':').Append(own).Append(';');
-            if (others != own) style.Append(other).Append(name).Append(':').Append(others).Append(';');
-        }
+        string Both(string name, string own, string others) => $"{name}:{own};" + (others != own ? $"{other}{name}:{others};" : "");
         (string Own, string Other) Pair(string latin, string complex) => rightToLeft ? (complex, latin) : (latin, complex);
-        AppendFonts(style, Quoted(letters.FontName ?? WordsFont), Quoted(letters.ComplexScriptFontName ?? WordsFont), rightToLeft);
+        var fonts = new StringBuilder();
+        AppendFonts(fonts, Quoted(letters.FontName ?? WordsFont), Quoted(letters.ComplexScriptFontName ?? WordsFont), rightToLeft);
+        yield return fonts.ToString();
         (string size, string otherSize) = Pair(Size(letters.FontSizeHalfPoints), Size(letters.ComplexScriptFontSizeHalfPoints));
-        Add("font-size", size, otherSize);
+        yield return Both("font-size", size, otherSize);
         string Toggled(Html.WordToggleProperty property, string on) => letters.Toggles.IsOn(property) ? on : "normal";
         (string weight, string otherWeight) = Pair(Toggled(Html.WordToggleProperty.Bold, "bold"), Toggled(Html.WordToggleProperty.BoldComplexScript, "bold"));
-        Add("font-weight", weight, otherWeight);
+        yield return Both("font-weight", weight, otherWeight);
         (string slant, string otherSlant) = Pair(Toggled(Html.WordToggleProperty.Italic, "italic"), Toggled(Html.WordToggleProperty.ItalicComplexScript, "italic"));
-        Add("font-style", slant, otherSlant);
-        style.Append("text-decoration:").Append(letters.IsUnderlined ? "underline;" : "none;").Append("color:").Append(letters.ColorHex is { Length: 6 } color ? "#" + color : "windowtext").Append(';');
+        yield return Both("font-style", slant, otherSlant);
+        yield return letters.IsUnderlined ? "text-decoration:underline;" : "text-decoration:none;";
+        yield return "color:" + (letters.ColorHex is { Length: 6 } color ? "#" + color : "windowtext") + ";";
     }
 
     private const string WordsFont = "Times New Roman";      // where neither the styles nor the document's defaults name one (Word, run)
@@ -364,9 +395,24 @@ internal sealed class DocxClipboardHtml
         var direct = new HashSet<int>(DocxRunEditor.RunIndexes(paragraphXml, tags));
         List<(int start, int end, string text)> runs = DocxRunEditor.Runs(paragraphXml);
         var range = new DocxRangeContent.Taken(paragraphXml, from, to, runs.Sum(one => one.text.Length), placesBefore, endPlacesBefore);
-        int run = 0, position = 0;
+        int run = 0, position = 0, linkEnd = 0;
+        string? link = null;
+        bool isInLink = false;
+        void Append(int at, string runXml, string text)
+        {
+            if (text.Length == 0) return;
+            if (isInLink && at >= linkEnd) { _html.Append("</a>"); isInLink = false; }
+            if (link is not null && !isInLink && at < linkEnd) { _html.Append("<a href=\"").Append(Encode(link)).Append("\">"); isInLink = true; }
+            AppendRun(runXml, prefix, text);
+        }
         for (int i = 1; i < tags.Count; i++)
         {
+            if (tags[i] is { LocalName: "hyperlink", Kind: DocxEditXmlTagKind.Open } && tags[i].Prefix == prefix)
+            {
+                if (isInLink) { _html.Append("</a>"); isInLink = false; }
+                (link, linkEnd) = (LinkOf(paragraphXml, tags[i], prefix), tags[DocxEditXmlTags.CloseOf(tags, i)].Start);
+                continue;
+            }
             if (tags[i].LocalName != "r" || tags[i].Prefix != prefix || tags[i].Kind == DocxEditXmlTagKind.Close) continue;
             if (tags[i].Kind == DocxEditXmlTagKind.Empty)
             {
@@ -380,23 +426,60 @@ internal sealed class DocxClipboardHtml
                 (_, _, string runText) = runs[run++];
                 int clipStart = Math.Min(Math.Max(from - position, 0), runText.Length);
                 int clipEnd = Math.Min(Math.Max(to - position, clipStart), runText.Length);
-                AppendRun(runXml, prefix, runText.Substring(clipStart, clipEnd - clipStart));
+                Append(tags[i].Start, runXml, runText.Substring(clipStart, clipEnd - clipStart));
                 position += runText.Length;
             }
-            else if (range.Takes(position, tags[i].Start)) AppendRun(runXml, prefix, DocxRunEditor.RunText(runXml, keepsCodes: true));
+            else if (range.Takes(position, tags[i].Start)) Append(tags[i].Start, runXml, DocxRunEditor.RunText(runXml, keepsCodes: true));
             i = close;
         }
+        if (isInLink) _html.Append("</a>");
+    }
+
+    /// <summary>Where a w:hyperlink leads, a bookmark of the document by its name; null: nowhere that is safe to follow (<see cref="DocxHtml.DocxBlockHtmlRenderer.LinkTag"/>).</summary>
+    private string? LinkOf(string xml, DocxEditXmlTag tag, string prefix)
+    {
+        string? target = null, bookmark = null;
+        foreach ((string name, string value) in AttributesOf(xml, tag.Start, tag.End))
+            if (name == prefix + "anchor") bookmark = value;
+            else if (name.EndsWith(":id", StringComparison.Ordinal)) _linkTargets?.TryGetValue(value, out target);
+        if (bookmark is { Length: > 0 }) target += "#" + bookmark;
+        return DocxHtml.DocxBlockHtmlRenderer.LinkTag(target, null) is null ? null : target!.Trim();
     }
 
     private void AppendRun(string runXml, string prefix, string text)
     {
         if (text.Length == 0) return;
         string properties = RunProperties(runXml, prefix);
+        // its character style: what it changes of the paragraph's letters, then the run's own over it
+        if (Value(properties, prefix, "rStyle") is { Length: > 0 } characterStyle)
+        {
+            bool isRunComplex = IsComplex(properties, prefix);
+            System.Xml.Linq.XNamespace w = DocxHtml.DocxStyleCascade.W;
+            Html.WordRunFormatting around = _letters, styled = _tableStyles.ResolveRun(around, new System.Xml.Linq.XElement(w + "rPr", new System.Xml.Linq.XElement(w + "rStyle", new System.Xml.Linq.XAttribute(w + "val", characterStyle))));
+            string changed = string.Concat(Letters(styled, isRunComplex).Except(Letters(around, isRunComplex)));
+            if (changed.Length > 0)
+            {
+                _html.Append("<span style=\"").Append(Encode(changed)).Append("\">");
+                _letters = styled;
+                AppendLettersOf(properties, prefix, text);
+                _letters = around;
+                _html.Append("</span>");
+                return;
+            }
+        }
+        AppendLettersOf(properties, prefix, text);
+    }
+
+    /// <summary>Right-to-left (w:rtl) and complex-script (w:cs) letters go by bCs, iCs, szCs and the cs font alone (DocxStyleCascade.ResolveToggles).</summary>
+    private static bool IsComplex(string properties, string prefix) => new[] { "rtl", "cs" }.Any(name => Value(properties, prefix, name, allowEmpty: true) is { } on && IsOn(on));
+
+    private void AppendLettersOf(string properties, string prefix, string text)
+    {
         // right-to-left text in a left-to-right paragraph says so, as in Word's own copy; without it Word pastes it as left-to-right text in another font
         bool turns = !_isRightToLeft && Value(properties, prefix, "rtl", allowEmpty: true) is { } rtl && IsOn(rtl);
         var style = new StringBuilder();
-        // right-to-left (w:rtl) and complex-script (w:cs) letters go by bCs, iCs, szCs and the cs font alone (DocxStyleCascade.ResolveToggles); what is taken off is said: the style may have it on
-        bool isComplex = new[] { "rtl", "cs" }.Any(name => Value(properties, prefix, name, allowEmpty: true) is { } on && IsOn(on));
+        // what is taken off is said: the style may have it on
+        bool isComplex = IsComplex(properties, prefix);
         // Word keeps two sets for a run, whatever letters it has. What is said plainly it takes for both, so the other set's is said by its name: the run's, else what the paragraph gives it (as Word's own copy: a w:b alone is
         // font-weight:bold;mso-bidi-font-weight:normal). What the run says of the other set alone, by that name alone (scripts/word-pasted-letters-probe.ps1, run)
         void Both(string name, string? latin, string? complex, string latinBefore, string complexBefore)
