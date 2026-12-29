@@ -600,6 +600,31 @@ public static class DocxCellSelectionTest
             Case("both in paragraphs that go", P("xx") + Held(start + "<w:r><w:t>a</w:t></w:r>" + end) + P("yy"), Text, isKept: false);
             Case("the start in a table that goes", P("xx") + Table(Row(Cell(Held(start, "a")), Cell(P("b")))) + P("yy") + Held(end, "zz"), Text, isKept: true);
         }
+        // a content control put in with tracking on, as Word writes it (scripts/word-tracked-control-probe.ps1, run; the other kinds the same way, by us): one pair of marks around its start, one around its end, never one of a pair in another cell
+        foreach (string kind in new[] { "customXmlIns", "customXmlDel", "customXmlMoveFrom", "customXmlMoveTo" })
+        {
+            string Mark(int id, string end) => $"<w:{kind}Range{end} w:id=\"{id}\"{(end == "Start" ? " w:author=\"a\" w:date=\"2026-01-01T00:00:00Z\"" : "")}/>";
+            string Control(string held) => $"{Mark(1, "Start")}<w:sdt><w:sdtPr><w:id w:val=\"7\"/></w:sdtPr><w:sdtContent>{Mark(1, "End")}{held}{Mark(2, "Start")}</w:sdtContent></w:sdt>{Mark(2, "End")}";
+            static string Letters(string text) => $"<w:r><w:t>{text}</w:t></w:r>";
+            foreach ((string place, string row) in new[]
+            {
+                ("in the line of a cell", Row(Cell($"<w:p>{Letters("a")}{Control(Letters("n"))}{Letters("e")}</w:p>" + P("t")), Cell(P("b")), Cell(P("c")))),
+                ("around a paragraph of a cell", Row(Cell(Control(P("a")) + P("t")), Cell(P("b")), Cell(P("c")))),
+                ("around a cell's content", Row(Cell(Control(P("a") + P("t"))), Cell(P("b")), Cell(P("c")))),
+            })
+                foreach ((string from, string to) in new[] { ("a", "b"), ("b", "c") })
+                    foreach (string how in new[] { "deleted", "typed over", "cells pasted over" })
+                    {
+                        cases++;
+                        using DocxWindowedDocument document = Open(Table(row) + P("z"));
+                        int start = At(document, from), end = At(document, to);
+                        document.ApplyParagraphEdit(0, how == "deleted" ? new DocxParagraphReplaceRange(start, 0, end, [""]) : how == "typed over" ? new DocxParagraphReplaceText(start, end - start, "Q") { OfSelection = true }
+                            : new DocxPasteTable(start, 0, end, DocxPastedCellsTest.Small) { OfSelection = true });
+                        string xml = string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXmlForTest));
+                        int marks = Regex.Matches(xml, $"<w:{kind}Range").Count, controls = Regex.Matches(xml, "<w:sdt>").Count, left = from == "a" ? 0 : 1;
+                        if (controls != left || marks != left * 4) wrong.Add($"{kind} {place}, {from} to {to} {how}: {marks} ends, {controls} controls");
+                    }
+        }
         TestReport.Check(wrong.Count == 0, $"half a move's or custom XML's marks is never left, {cases} cases{string.Concat(wrong.Select(one => "\n      " + one))}");
     }
 

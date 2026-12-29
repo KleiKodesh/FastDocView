@@ -8865,13 +8865,16 @@ The keys: 57 cases in test-data/cell-selection/libreoffice-cell-keys.txt, asked 
 - A cell takes the copied content whole and keeps its own shading, width and merging. A cell merged into the one above uses up a copied cell and is not written. Which goes where: `Placed`, the one place of the rule.
 - Then the caret is at the start of its cell, or the same cells are selected. One undo step, back to the selection.
 - A locked content control in a cell whose whole content goes (Delete, typing, cells or text pasted over it, one way for all): `sdtLocked` and `sdtContentLocked` refuse all of it, `contentLocked` alone goes, as in
-  Word 16.0.17932 (scripts/word-paste-review-probe.ps1, run); LibreOffice does not look at the lock (read). Not looked at: a control around a whole cell, and a range over paragraphs in the body.
+  Word 16.0.17932 (scripts/word-paste-review-probe.ps1, run); LibreOffice does not look at the lock (read). A table with a control around a cell is not edited (refused). Not looked at: a range over paragraphs in the body.
 - A paste over several selected cells that would make more than 100,000 paragraphs (`DocxTableEditor.MostParagraphsIntoCells`; lines, a copied cell of many paragraphs, a copy with a table in it, counted in one place, `ThrowIfTooMuch`) is refused, nothing changes and the user is told: OURS, by the coordinator's decision. LibreOffice puts all of it
   into each cell without a limit: 3,000 lines over 10 cells took it 2.7 s, 12,000 were not done after three minutes. Ours before the limit: 10,000 lines over 10 cells 0.6 s; 130,000 (a copied table past `MOST_PASTED_CELLS`, as text) 7.2 s and 13 million
   letters in one table, which the page would draw whole. One cell takes any number of lines (130,000: 0.4 s).
 - One end of a mark is never left where the other goes (`DocxRangeContent.IsMark`, `Paired`): bookmarks, permissions, and the ranges of a tracked move and of tracked custom XML. An end stays when the other stands outside what goes, both
   go together, in cells and in the text. Word does so with a move (scripts/word-cells-marks-probe.ps1, run: Delete and typing over one cell and over two, a range over paragraphs); it opens a file with half a move without a word and makes
-  an insertion or a deletion of what is left. Different: of tracked custom XML Word deletes the control with all its marks when one of its ends is in the cell; ours keeps the two.
+  an insertion or a deletion of what is left. A content
+  control put in with tracking on Word writes with one pair of marks around its start and one around its end (scripts/word-tracked-control-probe.ps1, run: in a line, around paragraphs, around a cell's content; one taken off it did not track), so
+  a pair is never in two cells: control and marks go with the cell's content, and none of them when another cell is emptied, as in Word. Different, in a file made by hand alone: a pair with its ends in two cells Word deletes with the
+  control when one end goes, ours keeps the two ends. Typed over, a control around ALL of a cell's content stays in Word with the text in it; ours goes, as when emptied.
 - The page break a table starts with (on its first paragraph, in a table its first cell begins with too) stays its first paragraph's when that cell is filled with a copy, text or a table: it is the table's own (below).
 - Tracked text in such a cell goes too, inserted and deleted, whatever takes the cell's content: Word with tracking off (run), LibreOffice tblcpy.cxx `lcl_CpyBox` deletes the nodes (read; not run with tracked text).
   A comment's marks stay. A tracked change of a paragraph MARK in the table is still refused (`DocxTableText.ThrowIfDrawnWithNext`), by every table command.
