@@ -545,7 +545,11 @@ public sealed partial class DocxWindowedDocument
     /// The cells a copy takes, when they are what is selected (LibreOffice fecopy.cxx SwFEShell::Copy -> CopySelToDoc: the selected boxes alone), and the rows they are in; null: the
     /// selection is text. Before the document's first change, and with a field in those rows whose text is drawn anew, the table is read whole.
     /// </summary>
-    private (DocxTableText Table, DocxTableEditor.SelectedCells Cells)? CopiedCells(int block, int offset, int endBlock, int endOffset, bool isCell)
+    private (DocxTableText Table, DocxTableEditor.SelectedCells Cells)? CopiedCells(int block, int offset, int endBlock, int endOffset, bool isCell) =>
+        CellsSelected(block, offset, endBlock, endOffset, isCell, showsFields: true) is var (table, _, cells) ? (table, cells) : null;
+
+    /// <param name="showsFields">See <see cref="CopiedCells"/>; else the table's text is that of the edits and the find.</param>
+    private (DocxTableText Table, int TextStart, DocxTableEditor.SelectedCells Cells)? CellsSelected(int block, int offset, int endBlock, int endOffset, bool isCell, bool showsFields)
     {
         lock (_readLock)
         {
@@ -555,10 +559,11 @@ public sealed partial class DocxWindowedDocument
             try
             {
                 if (_live is { } live && RowsOfSelectionLocked(live, block, offset, (int)Math.Min(endOffset, TableRowsLocked(live, block).TextTotal - 1), keepsCodes: false, out DocxTableEditor.SelectedCells? cells) is { } read
-                    && !DocxNoteFields.MayHold(read.Table.Xml))
-                    return cells is not null ? (read.Table, cells) : isCell ? (read.Table, DocxTableEditor.CellAt(read.Table, offset - read.TextStart)) : null;
-                DocxTableText table = DocxTableText.Read(WithShownFieldsLocked(block, CurrentBlockXmlLocked(block)));
-                return DocxTableEditor.CellsOf(table, offset, Math.Min(endOffset, table.Text.Length)) is { } whole ? (table, whole) : isCell ? (table, DocxTableEditor.CellAt(table, offset)) : null;
+                    && !(showsFields && DocxNoteFields.MayHold(read.Table.Xml)))
+                    return cells is not null ? (read.Table, read.TextStart, cells) : isCell ? (read.Table, read.TextStart, DocxTableEditor.CellAt(read.Table, offset - read.TextStart)) : null;
+                string xml = CurrentBlockXmlLocked(block);
+                DocxTableText table = DocxTableText.Read(showsFields ? WithShownFieldsLocked(block, xml) : xml);
+                return DocxTableEditor.CellsOf(table, offset, Math.Min(endOffset, table.Text.Length)) is { } whole ? (table, 0, whole) : isCell ? (table, 0, DocxTableEditor.CellAt(table, offset)) : null;
             }
             catch (DocxEditRefusedException) { return null; }      // not edited, or places in two tables, which LibreOffice cannot select: copied as its paragraphs' plain text
             finally { _releasableFile?.Release(); }
@@ -608,7 +613,7 @@ public sealed partial class DocxWindowedDocument
         if (block == endBlock && (offset > endOffset || offset == endOffset && (endPlacesBefore ?? 0) <= (placesBefore ?? 0))) return "";
         string? title, subtitle;
         lock (_readLock) (title, subtitle) = (_styles.ParagraphStyleIdByName("Title"), _styles.ParagraphStyleIdByName("Subtitle"));
-        var html = new DocxClipboardHtml(_styles.HeadingLevelOf, ListOfLocked, styleId => _styles.ResolveParagraphStyle(styleId).IsRightToLeft, title, subtitle, StyleCssLocked, _styles);
+        var html = new DocxClipboardHtml(_styles.HeadingLevelOf, CopiedListOfLocked, styleId => _styles.ResolveParagraphStyle(styleId).IsRightToLeft, title, subtitle, _styles);
         if (CopiedCells(block, offset, endBlock, endOffset, isCell) is var (copied, cells))
             lock (_readLock) { html.AddCells(copied, cells); return html.ToString(); }
         for (int first = block; ; first += BlocksPerRead)
@@ -658,6 +663,14 @@ public sealed partial class DocxWindowedDocument
         if (numbering.AbstractIdOf(numId) is not { } abstractId) return (false, false, 0, 0);
         bool bullet = numbering.LevelOf(numId, abstractId, Math.Min(Math.Max(level, 0), 8)) is { Format: "bullet" or "none" };
         return (true, bullet, numId, level);
+    }
+
+    /// <summary>As <see cref="ListOfLocked"/>, with the w:pPr the list's level gives its items.</summary>
+    private (bool IsList, bool IsBullet, int NumId, int Level, XElement? LevelProperties) CopiedListOfLocked(string? styleId, int numId, int level)
+    {
+        (bool isList, bool isBullet, int listNumId, int listLevel) = ListOfLocked(styleId, numId, level);
+        return (isList, isBullet, listNumId, listLevel, isList && _parts.Numbering.AbstractIdOf(listNumId) is { } abstractId
+            ? _parts.Numbering.LevelOf(listNumId, abstractId, Math.Min(Math.Max(listLevel, 0), 8))?.ParagraphProperties : null);
     }
 
     /// <summary>
@@ -1312,7 +1325,11 @@ public sealed partial class DocxWindowedDocument
         string? edited = isInBody || current.Contains("<w:sectPr", StringComparison.Ordinal) ? DocxRunEditor.Apply(current, edit) : null;
         if (edited is not null && (isInBody || ChangesSectionEndItem(current, edited)) && LiveLocked() is { } live)
         {
-            ReplaceLiveBlockLocked(live, blockIndex, current, edited, continuesUndoStep: false);
+            long? last = live.NextUndo?.Id;
+            _cellsOfEdit = DocxCellsMoved.Kind.Kept;
+            try { ReplaceLiveBlockLocked(live, blockIndex, current, edited, continuesUndoStep: false); }
+            finally { _cellsOfEdit = DocxCellsMoved.Kind.NotKnown; }
+            live.MarkLastStepKeepsCells(last);
             return;
         }
         _edits.Apply(blockIndex, current, edit);
@@ -1708,48 +1725,6 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     public int NoteVersion { get { lock (_readLock) return _noteVersion; } }
     private int _noteVersion;
-
-    /// <summary>
-    /// A paragraph style as the CSS rule Word's clipboard HTML has for it (its name in mso-style-name), only what differs from
-    /// the document's default style; null for that one and for a style the document lacks.
-    /// </summary>
-    private string? StyleCssLocked(string styleId)
-    {
-        if (styleId == _styles.DefaultParagraphStyleId || _styles.NameOf(styleId) is not { Length: > 0 } name) return null;
-        WordParagraphFormatting style = _styles.ResolveParagraphStyle(styleId), normal = _styles.ResolveParagraphStyle(null);
-        WordRunFormatting run = style.RunFormatting, normalRun = normal.RunFormatting;
-        static string Quoted(string text) => "\"" + text.Replace("\"", "").Replace(";", " ") + "\"";
-        static string Points(int halfPoints) => (halfPoints / 2.0).ToString("0.#", CultureInfo.InvariantCulture) + "pt";
-        static string Twips(int twips) => (twips / 20.0).ToString("0.##", CultureInfo.InvariantCulture) + "pt";
-        var css = new StringBuilder("mso-style-name:").Append(Quoted(name.Replace("\\", "\\\\")));
-        void Add(bool differs, string declaration) { if (differs) css.Append(';').Append(declaration); }
-        Add(run.IsBold != normalRun.IsBold, "font-weight:" + (run.IsBold ? "bold" : "normal"));
-        Add(run.IsItalic != normalRun.IsItalic, "font-style:" + (run.IsItalic ? "italic" : "normal"));
-        Add(run.IsUnderlined != normalRun.IsUnderlined, "text-decoration:" + (run.IsUnderlined ? "underline" : "none"));
-        Add(run.ColorHex is not null && run.ColorHex != normalRun.ColorHex, "color:#" + run.ColorHex);
-        Add(run.FontName is not null && run.FontName != normalRun.FontName, "font-family:" + Quoted(run.FontName ?? ""));
-        Add(run.ComplexScriptFontName is not null && run.ComplexScriptFontName != normalRun.ComplexScriptFontName, "mso-bidi-font-family:" + Quoted(run.ComplexScriptFontName ?? ""));
-        Add(run.FontSizeHalfPoints > 0 && run.FontSizeHalfPoints != normalRun.FontSizeHalfPoints, "font-size:" + Points(run.FontSizeHalfPoints));
-        Add(run.ComplexScriptFontSizeHalfPoints > 0 && run.ComplexScriptFontSizeHalfPoints != normalRun.ComplexScriptFontSizeHalfPoints, "mso-bidi-font-size:" + Points(run.ComplexScriptFontSizeHalfPoints));
-        Add(style.ShadingHex is not null && style.ShadingHex != normal.ShadingHex, "background:#" + style.ShadingHex);
-        bool rightToLeft = style.IsRightToLeft;
-        Add(rightToLeft, "direction:rtl");
-        Add(style.Alignment is not null && style.Alignment != normal.Alignment, "text-align:" + style.Alignment switch
-        {
-            WordParagraphAlignment.Center => "center", WordParagraphAlignment.Justify => "justify",
-            WordParagraphAlignment.End => rightToLeft ? "left" : "right", _ => rightToLeft ? "right" : "left",
-        });
-        Add(style.SpaceBeforeTwips != normal.SpaceBeforeTwips, "margin-top:" + Twips(style.SpaceBeforeTwips));
-        Add(style.SpaceAfterTwips != normal.SpaceAfterTwips, "margin-bottom:" + Twips(style.SpaceAfterTwips));
-        Add(style.LeftIndentTwips != normal.LeftIndentTwips, (rightToLeft ? "margin-right:" : "margin-left:") + Twips(style.LeftIndentTwips));
-        Add(style.RightIndentTwips != normal.RightIndentTwips, (rightToLeft ? "margin-left:" : "margin-right:") + Twips(style.RightIndentTwips));
-        Add(style.FirstLineIndentTwips != normal.FirstLineIndentTwips, "text-indent:" + Twips(style.FirstLineIndentTwips));
-        if (style.LineSpacingTwipsOrAuto != normal.LineSpacingTwipsOrAuto || style.IsLineSpacingAuto != normal.IsLineSpacingAuto || style.IsLineSpacingExact != normal.IsLineSpacingExact)
-            css.Append(";line-height:").Append(style.HasAutoLineHeight ? (style.AutoLineMultiple * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%" : Twips(style.LineSpacingTwipsOrAuto))
-                .Append(style.IsLineSpacingExact ? ";mso-line-height-rule:exactly" : "");
-        Add(style.OutlineLevel >= 0, "mso-outline-level:" + (style.OutlineLevel + 1).ToString(CultureInfo.InvariantCulture));
-        return css.ToString();
-    }
 
     /// <summary>
     /// <paramref name="edit"/> (a paragraph's XML, whether it is in a table) on the paragraphs the range touches, the last one also when it only comes to its start
@@ -3680,10 +3655,14 @@ public sealed partial class DocxWindowedDocument
     private DocxEditOutcome ApplyNamedEditLocked(int blockIndex, DocxParagraphEdit edit)
     {
         long? last = _live?.NextUndo?.Id;
-        DocxEditOutcome outcome = ApplyParagraphEditLocked(blockIndex, edit);
+        DocxCellsMoved.Kind cells = _cellsOfEdit = DocxCellsMoved.KindOf(blockIndex, edit);
+        DocxEditOutcome outcome;
+        try { outcome = ApplyParagraphEditLocked(blockIndex, edit); }
+        finally { _cellsOfEdit = DocxCellsMoved.Kind.NotKnown; }
         // (an edit that changes nothing makes no step, and yet takes the steps of before the last save in: the last of those keeps its own name)
         if (outcome.Changed && _live is { } live && live.NextUndo is { } made && made.Id != last)
         {
+            if (cells == DocxCellsMoved.Kind.Kept) live.MarkLastStepKeepsCells(last);
             DocxEditStep step = DocxEditStep.Of(edit);
             if (step.Kind == DocxEditStepKind.Other && outcome.JournalAs is { } journaled) step = DocxEditStep.Of(journaled);
             live.MarkLastStep(step, outcome.Carets ?? DocxStepCarets.Of(blockIndex, edit, outcome, IsTableLocked(blockIndex)));

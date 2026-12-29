@@ -190,13 +190,16 @@ public sealed partial class DocxWindowedDocument
         live.ReplaceInside(start, end, rowStart + same, rowStart + before.Length - sameEnd, changed, blockIndex, continuesStep, joinable);
         live.MarkLastBlocks(1, 1);
         IndexAfterRowsLocked(live, blockIndex, start, rows, change);
-        if (change.Lists is null) TellLettersLocked(blockIndex);
-        else if (_told is { } told) DocxBlocksChange.Add(told, ToldOfRowsLocked(blockIndex, change));
+        if (_told is not { } told) return;
+        DocxCellsMoved? cells = CellsMovedByEdit(before, after);
+        live.MarkLastCells(cells);
+        DocxBlocksChange.Add(told, ToldOfRowsLocked(blockIndex, change, cells));
     }
 
     /// <summary>What a change of a table's rows tells: the table, and what counts otherwise after it.</summary>
-    private DocxBlocksChange ToldOfRowsLocked(int blockIndex, RowsChange change) => change.Lists is not { } lists ? new DocxBlocksChange(blockIndex, blockIndex, blockIndex)
-        : new DocxBlocksChange(blockIndex, blockIndex, blockIndex) { IsReadElsewhere = true, Renumbered = blockIndex + 1 < _blocks.BlockCount ? RenumberedFrom(lists, blockIndex, blockIndex + 1) : null };
+    private DocxBlocksChange ToldOfRowsLocked(int blockIndex, RowsChange change, DocxCellsMoved? cells) => (change.Lists is not { } lists ? new DocxBlocksChange(blockIndex, blockIndex, blockIndex)
+        : new DocxBlocksChange(blockIndex, blockIndex, blockIndex) { IsReadElsewhere = true, Renumbered = blockIndex + 1 < _blocks.BlockCount ? RenumberedFrom(lists, blockIndex, blockIndex + 1) : null })
+        with { Cells = cells };
 
     /// <summary>Rows of a table read for an edit, as a table of their own.</summary>
     /// <param name="Head">The table's own tag, properties and grid, before its first row.</param>
@@ -559,7 +562,7 @@ public sealed partial class DocxWindowedDocument
         live.KeepTaken(undone: undo, null);
         IndexAfterRowsLocked(live, blockIndex, step.BlockStart, rows, change);
         if (step.Styles is not null) StylesChangedLocked(reindex: false);
-        _undoRedoChange = ToldOfRowsLocked(blockIndex, change);
+        _undoRedoChange = ToldOfRowsLocked(blockIndex, change, step.CellsBy(undo));
         TellCaretLocked(step, undo, () => EndOfChange(blockIndex, read.Before.Text, read.After.Text, read.TextStart));
         _undoRedoText = DocxStepText.Of(blockIndex, read.Before, read.After, _undoRedoCaret, read.TextStart);
         return true;
@@ -994,7 +997,9 @@ public sealed partial class DocxWindowedDocument
         return CommandInTableLocked(live, blockIndex, split.Offset, split.EndOffset, all: false, usesColumns: true, (table, from, to) =>
         {
             DocxTableEditor.CellRange range = DocxTableEditor.RangeOf(table, from, to);
-            return (range.Table, DocxTableEditor.SplitCells(table, range, split.Rows, split.Columns));
+            var made = DocxTableEditor.SplitCells(table, range, split.Rows, split.Columns, out bool isMerged);
+            if (isMerged) _cellsOfEdit = DocxCellsMoved.Kind.NotKnown;      // (cells went and others came, and the rows may look as before)
+            return (range.Table, made);
         }, isDeletedWhenNull: false);
     }
 

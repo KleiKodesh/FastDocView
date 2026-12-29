@@ -8885,7 +8885,7 @@ elsewhere; no block was told, and the index and the held rows did not know. A ne
   140-156, once when the index is made. An edit: nothing, but for the one that makes a list or a style.
 - Not covered: a prefix other than w for the main namespace, as the scan has it everywhere; an unsaved journal of an earlier build of such a document gives its lists other ids when it is replayed.
 
-## Selecting table cells (2026-12-28; the library part, and in the app selecting by mouse and keys, typing, deleting, formats, copying and pasting; find and headers in the page are to come; journal version 19)
+## Selecting table cells (2026-12-28; the library part, and in the app selecting by mouse and keys, typing, deleting, formats, copying and pasting, find; headers in the page are to come; journal version 19)
 
 A selection with its two ends in different cells of one table is a selection of CELLS: a rectangle, each cell whole; not the text between the two places, so a drag down one column
 also takes the other columns, and the first and last cell only in part (so it was before). The library part and the app part land together (`DocxTableEditor.Cells.cs`, `--cell-selection`). For all of this section, its code comments and its test data:
@@ -9015,12 +9015,30 @@ DocumentContentOperationsManager.cxx `CopyImplImpl` (the branch where the copy b
   HTML (`fastDocViewPasteTables.ts`): Word itself makes the table from that same HTML, by style name, widths, heights, borders, header row (run). Merge Formatting: a new table's look (Table Grid).
 - Lost: theme colours of other programs' HTML come as plain colours; a style's bold header of a program that names no style we have.
 - Word pastes OUR copy (run: scripts/word-paste-ours-check.ps1, `Selection.Paste` of the clipboard HTML `--cell-selection` writes, a left-to-right and a right-to-left table, 68 facts each beside the same table read from the file; Chromium's
-  `clipboard.write` keeps what the check needs, run): one table, everything as in the file but the table style's NAME (its look comes on the cells; the name would need a style sheet in the copy). For that the copy says, as Word's own clipboard does:
+  `clipboard.write` keeps what the check needs, run): one table, everything as in the file but the table style's NAME (its look comes on the cells). For that the copy says, as Word's own clipboard does:
   a fill as a plain colour (Word knows no `light-dark()`: the cell came without its fill), `windowtext` for an automatic border, a double border by its whole width (three times w:sz), every side's margin (Word gives 0.75 pt where none is said),
-  `class=MsoNormal` and the spacing of each paragraph, of all copied text and not tables alone (without them: Times New Roman and 5 pt before and after), `dir=rtl` on right-to-left text in a left-to-right paragraph.
+  `dir=rtl` on right-to-left text in a left-to-right paragraph.
 - `w:left` of a cell's margins is the PAGE's left in a right-to-left table too: Word's own copy of such a table (run) and LibreOffice (CellMarginHandler.cxx `lcl_sprm`). The copy has it so. Open: the drawing
   (`DocxTableFormatting.CellMarginCss`) still puts it at the table's start, the right side there; seen only where left and right margins differ.
-- Not copied for Word: a paragraph's indents and line spacing of its own, and a font that comes from a style other than Normal inside a heading or list item (not asked).
+- The copy has a style sheet of the styles it uses, as Word's own (`DocxClipboardHtml.ClassOf`: `h1`, `p.MsoNormal`, `p.MsoTitle`, any other by `mso-style-name`): each once, all of its look, since what a rule leaves out is HTML's own to Word. Chromium 159
+  keeps the sheet in what a page writes, and Word reads it inside the clipboard's fragment, where Chromium puts the whole page (scripts/word-copied-sheet-probe.ps1, run). Before, each paragraph said its style's letters or came in Times New Roman, and a style came
+  under our class's name. Other Chromium versions: not checked. A name with `{ } ; \` Word allows no style to have: such a paragraph comes with the look and no name. LibreOffice 24.2 reads the copy too (run).
+- Two sets of letters, Latin and right-to-left, for the font, the size, bold and italic (scripts/word-pasted-letters-probe.ps1, run, every one of the four, on a style and on a run, Hebrew, Latin and mixed, both ways of pasting):
+  a size, bold or italic said plainly Word takes for BOTH sets, a font for the Latin letters alone (the others stay Normal's, or the theme's); `mso-bidi-` and `mso-ansi-` (fonts: `mso-ascii-`, `mso-hansi-`) say one set alone. So the
+  copy names both fonts always, and what a run says of one set is followed by the other's, the run's own or what the paragraph gives it (`AppendRun`; Word's own copy writes `mso-bidi-font-weight:normal` beside a w:b alone). Before, a
+  Latin run with w:b was pasted with w:bCs too, and a style with one font for both lost the right-to-left one: 120 of 224 pasted paragraphs of the check below other than in the file, now none.
+- A right-to-left font that is not on the machine: Word gives Hebrew text Arial for both sets, and Times New Roman where the font has no Hebrew letters, in its OWN copy too (the same probe, the same machine). The check's fonts are
+  therefore ones every Windows has (Arial, Tahoma, Verdana, Courier New); with David, which the runner does not have, 8 lines came out Arial. Not found out: why the same check had none at f4f1dd4e.
+- Our own paste keeps one bold, italic and size for a run and no font of it (fastDocViewPasteHtml.ts): a copy pasted back here loses the second set. Open.
+- Work: each paragraph's and run's own properties are read once by a plain scan. By regular expressions it was more patterns than .NET keeps parsed (15), each parsed again under one lock: 80,000 paragraphs 2.7 s, now 0.5.
+- A paragraph says what is not its style's (`AppendPlacing`; Word writes the same, scripts/word-copied-indents-probe.ps1, run): margins by the PAGE's sides, also right to left (there both sides, the rule's being its style's), `text-indent`, `line-height` (a
+  multiple as a percentage: Word does not read `1.5`; an exact one with `mso-line-height-rule:exactly`), its alignment, its style's too where a table's style changes it. Letters in a rule are a set for each kind of script: the style's direction's as plain CSS, the other's as
+  `mso-bidi-` or `mso-ansi-`. A run says what it takes off (`font-weight:normal`), and right-to-left text its bCs, iCs, szCs, which it shows.
+- A list item: 36 pt further in for each list, to which Word ADDS its margin, so ours is the difference, below 0 too; its first line goes by `mso-text-indent-alt` alone; a 0 of either is not read, a twip stands for it.
+- With Ctrl+V a style the document has is the document's own, as with Word's copy; Keep Source Formatting gives the look (scripts/word-copied-headings-probe.ps1, run). A style with an outline level that is not "heading N" is a paragraph of its class, as Word writes it (run),
+  no longer an `h1`.
+- Checked in real Word (scripts/word-paste-ours-check.ps1): 19 paragraphs in each direction, with Ctrl+V and with Keep Source Formatting, each beside the same in the file: place, lines, lists, letters, style names: no difference.
+- Not yet: a list item's own space after with Keep Source Formatting (Word reads it with Ctrl+V alone, in none of nine ways of writing it for an `li`, run; its own copy has no `li` there, but paragraphs of its `mso-list`); a table style's name (Word takes it from a rule, but the cells then need Normal's letters in that rule and keep them, run); character styles.
 - In a header, a footer or a note the table still comes as paragraphs, its cells parted by tabs (headers: with the page part).
 - Work: the clipboard's size and the blocks it stands between.
 
@@ -9091,6 +9109,45 @@ Measured on this path (Chromium, 20,000 rows, one local run, only to find where 
 too, reads the whole table's text up to six times (`placeOf`: `domOffset`, `readDrawing`; `captureFormatTarget`, `usersSelection`): 1.5 to 5.6 s. Not from the cells; with the caret path's owner.
 The same on master before cells could be selected (1e58950b4 beside this, two runs each, the page's long tasks for a key, 20,000 rows): an arrow near the table's start 0.13 to 0.17 s and 0.13 to 0.15 s here, near its end 1.2 to 1.4 s and 1.2 to 1.3 s;
 Shift+Left near the start 2.0 to 2.1 s and 2.0 to 2.1 s, near the end 4.2 to 4.7 s and 4.1 to 4.4 s.
+
+### Find in selected cells
+
+Find and Replace All with cells selected look in those cells alone: `DocxFindCells` (the selection's two places and whether it is one cell) on `FindPlain` and `DocxParagraphReplacePlain`;
+`DocxWindowedDocument.CellPlaces` tells where their text stands. LibreOffice read: crsrsh.cxx `Find_Text`, swcrsr.cxx `SwTableCursor::MakeBoxSels`, `lcl_FindSelection`, `FindAll`, viewsrch.cxx; run: 24.2.7.2.
+VS Code read: findController.ts `_start`, `toggleSearchScope`; findModel.ts `research`, `_findMatches`, `_regularReplaceAll`; findDecorations.ts `getFindScope`.
+
+| | LibreOffice | VS Code (a selection over lines; it has no tables) | ours |
+|---|---|---|---|
+| What is searched | each selected cell by itself, a cursor a box (`FindInSelection`) | the selected range; several of them, each | the selected cells, whole; not the text between them, nor only between the two places (from B1 to A2: all four of A1:B2, run) |
+| `^`, `$` | `^` at each paragraph of a cell, `$` alone finds nothing | the lines' | the lines', as our find elsewhere: every cell paragraph's start and end |
+| A match over a cell's end | none | - | none, with a line end in the expression too |
+| Replace All | the selected cells alone, one undo step; they stay selected (run) | the cursors stay where they were | the cells stay selected; when a query was typed first, its first match is the selection and stays it (VS Code) |
+| Next | the first match in the cells is selected and the selection of cells is gone; "in selection" again then looks in that match (run) | the match is selected, the scope stays | VS Code's: from the first selected cell's start on, around within the cells |
+| Next past the last match, several places searched | - | goes on in the FIRST of the scopes (`getFindScope`) | around all the cells: with VS Code's rule the matches of the other cells would never come again |
+| The scope while the text changes | no scope is kept: "in selection" takes the cells selected then. The two ends stand in their cells, the ones between are read again when an end moved (`UpdateCursor`, `IsCursorMovedUpdate`, `ActualizeSelection`) | a decoration, kept on its text | the same cells: through typing, a replace, rows and columns that come and go, undo, redo and another window's edits (live). The table gone, or not sure which cells they are now: nothing is left to look in, and the user sees 0 matches |
+| Drawn | the cells selected | the scope's lines | each cell by itself, the cells held as selected while the box has the focus too |
+| Letters typed while the box opens | - | the scope is read in the step that opens it | what is typed waits for the selection to be read (before: the first match took its place, and the whole document was searched) |
+
+The scope never takes in a cell that was not selected. Every change says which cells came and which went (`DocxBlocksChange.Cells`, `DocxCellsMoved`: edit, undo, redo), each counted for itself and never one against the other;
+null is "not known", and is what a change that says nothing means. None came or went: every cell is where it was, whatever its text. Only came, or only went: the others keep their order, and an end of the scope is known when
+its text can stand at one place alone among the table's texts (`movedCells`, vsCodeFindPlaces.ts). Both, or not known: the scope has ended.
+
+- Who says so: `DocxCellsMoved.KindOf` by the edit's type. Text, looks, styles, lists, notes: none, and nothing is read for it. A command on rows, columns or cells, a table put in, blocks deleted: the rows of the bytes taken
+  out and put in are compared once, when it is made (`Between`: how many cells each row has and which are merged down over; past 16 MB not known). A paste where a table was, cells merged and split in one command, and a type not
+  listed: not known. The undo step keeps the answer (`DocxLiveBody.Splice.Cells`), so an undo or redo reads nothing for it. A table that came or went as a block of its own: the scope in the changed blocks ends.
+- "Ended" is a state (`Scope.isEnded`, useVsCodeFind.ts), asked before every search, count, step, replace and Replace All: 0 matches, `^` too, and nothing is replaced. Only the user leaves it, by moving the caret or selecting
+  (`userMoves`), closing the box or switching "in selection" off; a caret the redrawing left somewhere is not that, nor is an undo that brings the cells back. A difference from VS Code,
+  on purpose: there a scope whose text was deleted is an empty decoration, still searched (findModel.ts `research`), and it grows over whatever is put in at its place, an undo's text too, all of it, also what was not in the scope
+  (findDecorations.ts `_FIND_SCOPE_DECORATION` names no stickiness, so textModel.ts gives it AlwaysGrowsWhenTypingAtEdges; intervalTree.ts `nodeAcceptEdit`). In a table that is every cell of it: cells the user did not select.
+  LibreOffice keeps no scope (the table above).
+- Checks: harness `--cell-selection`, 9,768 random edits, undos and redos on plain, merged and nested tables with a letter of its own in every cell: what is told is true, 8,094 of them say which cells moved. Live: 14 changes by
+  another window under a scope in cells of equal text, then Replace All; no letter outside the selected cells is replaced (4 of the 14 fail with the page's code of before).
+
+The cells kept as selected while the find has the focus move with the scope (`moveHeldCells`), so Replace All, which reads the selection again, takes the same ones.
+
+Work: only the selected cells' text is searched (`MatchesInCells`), and a limit counts matches in them. In a table of 15,000 cells (harness, on an ordinary Linux machine): one column 43,890 of 128,889 characters, 3 cells 18; 40,000 matches
+outside are not looked at. The table's text is read once a search, 25 ms there, as by every find in that table; the cells' places, by the rows between the two ends once the document has changed: 27 ms for the column, under 0.1 ms for 3 cells
+(before the first change the table is read whole: about 30 ms). The page keeps two numbers for each stretch of selected cells. An expression the service cannot read is searched by the page in the whole table's text, the limit counted after the cells are told apart.
 
 ## Sections lost after a page with a footnote (2026-12-28; Pages view)
 
