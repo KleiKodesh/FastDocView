@@ -1,0 +1,91 @@
+Word 16.0 16.0.17932
+== both sets, other, Latin: Arial / Tahoma, 14 / 17, bold -1 / 0, italic 0 / -1, underline 0, colour -16777216
+  Keep Source Formatting, into plain: Arial / Tahoma, 14 / 17, bold -1 / 0, italic 0 / -1, underline 0, colour -16777216
+  Keep Source Formatting, into other letters: Arial / Tahoma, 14 / 17, bold -1 / 0, italic 0 / -1, underline 0, colour -16777216
+  Merge Formatting, into plain: +Body / +Body CS, 12 / 12, bold -1 / 0, italic 0 / -1, underline 0, colour -16777216
+  Merge Formatting, into other letters: Verdana / Courier New, 20 / 22, bold -1 / 0, italic 0 / -1, underline 0, colour -16777216
+  Keep Text Only, into plain: +Body / +Body CS, 12 / 12, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Keep Text Only, into other letters: Verdana / Courier New, 20 / 22, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Ctrl+V, into plain: Arial / Tahoma, 14 / 17, bold -1 / 0, italic 0 / -1, underline 0, colour -16777216
+  Ctrl+V, into other letters: Arial / Tahoma, 14 / 17, bold -1 / 0, italic 0 / -1, underline 0, colour -16777216
+== both sets, other, Hebrew: Arial / Tahoma, 14 / 17, bold -1 / 0, italic 0 / -1, underline 0, colour -16777216
+  Keep Source Formatting, into plain: Arial / Tahoma, 14 / 17, bold -1 / 0, italic 0 / -1, underline 0, colour -16777216
+  Keep Source Formatting, into other letters: Arial / Tahoma, 14 / 17, bold -1 / 0, italic 0 / -1, underline 0, colour -16777216
+  Merge Formatting, into plain: +Body / +Body CS, 12 / 12, bold -1 / 0, italic 0 / -1, underline 0, colour -16777216
+  Merge Formatting, into other letters: Verdana / Courier New, 20 / 22, bold -1 / 0, italic 0 / -1, underline 0, colour -16777216
+  Keep Text Only, into plain: Arial / Arial, 12 / 12, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Keep Text Only, into other letters: Arial / Arial, 20 / 22, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Ctrl+V, into plain: Arial / Tahoma, 14 / 17, bold -1 / 0, italic 0 / -1, underline 0, colour -16777216
+  Ctrl+V, into other letters: Arial / Tahoma, 14 / 17, bold -1 / 0, italic 0 / -1, underline 0, colour -16777216
+== both sets, the other way, Latin: Arial / Tahoma, 14 / 17, bold 0 / -1, italic -1 / 0, underline 0, colour -16777216
+  Keep Source Formatting, into plain: Arial / Tahoma, 14 / 17, bold 0 / -1, italic -1 / 0, underline 0, colour -16777216
+  Keep Source Formatting, into other letters: Arial / Tahoma, 14 / 17, bold 0 / -1, italic -1 / 0, underline 0, colour -16777216
+  Merge Formatting, into plain: +Body / +Body CS, 12 / 12, bold 0 / -1, italic -1 / 0, underline 0, colour -16777216
+  Merge Formatting, into other letters: Verdana / Courier New, 20 / 22, bold 0 / -1, italic -1 / 0, underline 0, colour -16777216
+  Keep Text Only, into plain: +Body / +Body CS, 12 / 12, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Keep Text Only, into other letters: Verdana / Courier New, 20 / 22, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Ctrl+V, into plain: Arial / Tahoma, 14 / 17, bold 0 / -1, italic -1 / 0, underline 0, colour -16777216
+  Ctrl+V, into other letters: Arial / Tahoma, 14 / 17, bold 0 / -1, italic -1 / 0, underline 0, colour -16777216
+== both sets, the other way, Hebrew: Arial / Tahoma, 14 / 17, bold 0 / -1, italic -1 / 0, underline 0, colour -16777216
+  Keep Source Formatting, into plain: Arial / Tahoma, 14 / 17, bold 0 / -1, italic -1 / 0, underline 0, colour -16777216
+  Keep Source Formatting, into other letters: Arial / Tahoma, 14 / 17, bold 0 / -1, italic -1 / 0, underline 0, colour -16777216
+  Merge Formatting, into plain: +Body / +Body CS, 12 / 12, bold 0 / -1, italic -1 / 0, underline 0, colour -16777216
+  Merge Formatting, into other letters: Verdana / Courier New, 20 / 22, bold 0 / -1, italic -1 / 0, underline 0, colour -16777216
+  Keep Text Only, into plain: Arial / Arial, 12 / 12, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Keep Text Only, into other letters: Arial / Arial, 20 / 22, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Ctrl+V, into plain: Arial / Tahoma, 14 / 17, bold 0 / -1, italic -1 / 0, underline 0, colour -16777216
+  Ctrl+V, into other letters: Arial / Tahoma, 14 / 17, bold 0 / -1, italic -1 / 0, underline 0, colour -16777216
+== Latin bold alone, Latin: +Body / +Body CS, 12 / 12, bold -1 / 0, italic 0 / 0, underline 0, colour -16777216
+  Keep Source Formatting, into plain: +Body / +Body CS, 12 / 12, bold -1 / 0, italic 0 / 0, underline 0, colour -16777216
+  Keep Source Formatting, into other letters: +Body / +Body CS, 12 / 12, bold -1 / 0, italic 0 / 0, underline 0, colour -16777216
+  Merge Formatting, into plain: +Body / +Body CS, 12 / 12, bold -1 / 0, italic 0 / 0, underline 0, colour -16777216
+  Merge Formatting, into other letters: Verdana / Courier New, 20 / 22, bold -1 / 0, italic 0 / 0, underline 0, colour -16777216
+  Keep Text Only, into plain: +Body / +Body CS, 12 / 12, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Keep Text Only, into other letters: Verdana / Courier New, 20 / 22, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Ctrl+V, into plain: +Body / +Body CS, 12 / 12, bold -1 / 0, italic 0 / 0, underline 0, colour -16777216
+  Ctrl+V, into other letters: +Body / +Body CS, 12 / 12, bold -1 / 0, italic 0 / 0, underline 0, colour -16777216
+== Latin bold alone, Hebrew: Arial / Arial, 12 / 12, bold -1 / 0, italic 0 / 0, underline 0, colour -16777216
+  Keep Source Formatting, into plain: Arial / Arial, 12 / 12, bold -1 / 0, italic 0 / 0, underline 0, colour -16777216
+  Keep Source Formatting, into other letters: Arial / Arial, 12 / 12, bold -1 / 0, italic 0 / 0, underline 0, colour -16777216
+  Merge Formatting, into plain: +Body / +Body CS, 12 / 12, bold -1 / 0, italic 0 / 0, underline 0, colour -16777216
+  Merge Formatting, into other letters: Verdana / Courier New, 20 / 22, bold -1 / 0, italic 0 / 0, underline 0, colour -16777216
+  Keep Text Only, into plain: Arial / Arial, 12 / 12, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Keep Text Only, into other letters: Arial / Arial, 20 / 22, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Ctrl+V, into plain: Arial / Arial, 12 / 12, bold -1 / 0, italic 0 / 0, underline 0, colour -16777216
+  Ctrl+V, into other letters: Arial / Arial, 12 / 12, bold -1 / 0, italic 0 / 0, underline 0, colour -16777216
+== right-to-left bold alone, Latin: +Body / +Body CS, 12 / 12, bold 0 / -1, italic 0 / 0, underline 0, colour -16777216
+  Keep Source Formatting, into plain: +Body / +Body CS, 12 / 12, bold 0 / -1, italic 0 / 0, underline 0, colour -16777216
+  Keep Source Formatting, into other letters: +Body / +Body CS, 12 / 12, bold 0 / -1, italic 0 / 0, underline 0, colour -16777216
+  Merge Formatting, into plain: +Body / +Body CS, 12 / 12, bold 0 / -1, italic 0 / 0, underline 0, colour -16777216
+  Merge Formatting, into other letters: Verdana / Courier New, 20 / 22, bold 0 / -1, italic 0 / 0, underline 0, colour -16777216
+  Keep Text Only, into plain: +Body / +Body CS, 12 / 12, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Keep Text Only, into other letters: Verdana / Courier New, 20 / 22, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Ctrl+V, into plain: +Body / +Body CS, 12 / 12, bold 0 / -1, italic 0 / 0, underline 0, colour -16777216
+  Ctrl+V, into other letters: +Body / +Body CS, 12 / 12, bold 0 / -1, italic 0 / 0, underline 0, colour -16777216
+== right-to-left bold alone, Hebrew: Arial / Arial, 12 / 12, bold 0 / -1, italic 0 / 0, underline 0, colour -16777216
+  Keep Source Formatting, into plain: Arial / Arial, 12 / 12, bold 0 / -1, italic 0 / 0, underline 0, colour -16777216
+  Keep Source Formatting, into other letters: Arial / Arial, 12 / 12, bold 0 / -1, italic 0 / 0, underline 0, colour -16777216
+  Merge Formatting, into plain: +Body / +Body CS, 12 / 12, bold 0 / -1, italic 0 / 0, underline 0, colour -16777216
+  Merge Formatting, into other letters: Verdana / Courier New, 20 / 22, bold 0 / -1, italic 0 / 0, underline 0, colour -16777216
+  Keep Text Only, into plain: Arial / Arial, 12 / 12, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Keep Text Only, into other letters: Arial / Arial, 20 / 22, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Ctrl+V, into plain: Arial / Arial, 12 / 12, bold 0 / -1, italic 0 / 0, underline 0, colour -16777216
+  Ctrl+V, into other letters: Arial / Arial, 12 / 12, bold 0 / -1, italic 0 / 0, underline 0, colour -16777216
+== both bold, underlined, red, Latin: +Body / +Body CS, 12 / 12, bold -1 / -1, italic 0 / 0, underline 1, colour 255
+  Keep Source Formatting, into plain: +Body / +Body CS, 12 / 12, bold -1 / -1, italic 0 / 0, underline 1, colour 255
+  Keep Source Formatting, into other letters: +Body / +Body CS, 12 / 12, bold -1 / -1, italic 0 / 0, underline 1, colour 255
+  Merge Formatting, into plain: +Body / +Body CS, 12 / 12, bold -1 / -1, italic 0 / 0, underline 1, colour -16777216
+  Merge Formatting, into other letters: Verdana / Courier New, 20 / 22, bold -1 / -1, italic 0 / 0, underline 1, colour -16777216
+  Keep Text Only, into plain: +Body / +Body CS, 12 / 12, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Keep Text Only, into other letters: Verdana / Courier New, 20 / 22, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Ctrl+V, into plain: +Body / +Body CS, 12 / 12, bold -1 / -1, italic 0 / 0, underline 1, colour 255
+  Ctrl+V, into other letters: +Body / +Body CS, 12 / 12, bold -1 / -1, italic 0 / 0, underline 1, colour 255
+== both bold, underlined, red, Hebrew: Arial / Arial, 12 / 12, bold -1 / -1, italic 0 / 0, underline 1, colour 255
+  Keep Source Formatting, into plain: Arial / Arial, 12 / 12, bold -1 / -1, italic 0 / 0, underline 1, colour 255
+  Keep Source Formatting, into other letters: Arial / Arial, 12 / 12, bold -1 / -1, italic 0 / 0, underline 1, colour 255
+  Merge Formatting, into plain: +Body / +Body CS, 12 / 12, bold -1 / -1, italic 0 / 0, underline 1, colour -16777216
+  Merge Formatting, into other letters: Verdana / Courier New, 20 / 22, bold -1 / -1, italic 0 / 0, underline 1, colour -16777216
+  Keep Text Only, into plain: Arial / Arial, 12 / 12, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Keep Text Only, into other letters: Arial / Arial, 20 / 22, bold 0 / 0, italic 0 / 0, underline 0, colour -16777216
+  Ctrl+V, into plain: Arial / Arial, 12 / 12, bold -1 / -1, italic 0 / 0, underline 1, colour 255
+  Ctrl+V, into other letters: Arial / Arial, 12 / 12, bold -1 / -1, italic 0 / 0, underline 1, colour 255
