@@ -726,8 +726,8 @@ try {
       }
       const OPT = { source: { stylesheet: '.word-document p { min-height: 1lh; } .word-document td { vertical-align: top; }' } }
       window.starts = async view => { await settled(view); return view.layout.regions.flatMap(r => Array.from({ length: r.run.pages.length }, (_, i) => { const s = r.run.pages.startAt(i); return `${s.block}:${s.offset}:${s.y0.toFixed(1)}:${s.beginsAnew ? 'A' : ''}` })) }
-      /** Every word: on how many pages; and those that lie on an object of another paragraph. (Known, NOTES.md: the words of the object's own line, `own`, and in columns: an object wider than its column, or
-       *  one the balanced columns are too low for. A hanging indent reaches under an object.) */
+      /** Every word: on how many pages; and those that lie on an object of another paragraph. (Known, NOTES.md: the words of the object's own line, `own`, and in columns an object wider than its column.
+       *  A hanging indent reaches under an object.) */
       window.lettersOf = async doc => {
         const { view } = doc, map = new Map(), covered = [], own = [], body = document.createElement('div')
         await settled(view)
