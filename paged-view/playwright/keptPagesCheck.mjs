@@ -423,12 +423,13 @@ try {
   // another height on even pages
   // `rows of every kind`: rows that keep (some, or all of a table), rows higher than a page, footnotes and page breaks in cells
   // `rows with heights`: those with a set height too, cells that end without a space and first cells that begin empty or with a picture
-  // `row spans, tables in columns`: those too, with cells over several rows and in some documents a section of two columns. Known not to be right (NOTES.md "The end of a page in a table"): run only when --only names it
-  for (const what of ['beside objects', 'beside objects, among tables', 'rows of every kind', 'rows with heights', ...(only.source.includes('spans') ? ['row spans, tables in columns'] : [])]) if (only.test(what)) {
-    const hasTables = what !== 'beside objects', hasEveryRow = /^row/.test(what), hasSpans = what.startsWith('row spans'), hasHeights = what === 'rows with heights'
-    const bad = [], sum = { edits: 0, pages: 0, made: 0, kept: 0, checked: 0, different: 0, beside: 0, anew: 0, letters: 0, halves: 0 }
+  // `row spans, tables in columns`: those too, with cells over several rows and in some documents a section of two columns. Each cell a page goes on with begins at its own place
+  const flowUrl = `/@fs${new URL('../src/pagedFlow.ts', import.meta.url).pathname}`
+  for (const what of ['beside objects', 'beside objects, among tables', 'rows of every kind', 'rows with heights', 'row spans, tables in columns', 'row spans, rows with heights']) if (only.test(what)) {
+    const hasTables = what !== 'beside objects', hasEveryRow = /^row/.test(what), hasSpans = what.startsWith('row spans'), hasHeights = what.endsWith('rows with heights')
+    const bad = [], sum = { edits: 0, pages: 0, made: 0, kept: 0, checked: 0, different: 0, beside: 0, anew: 0, letters: 0, halves: 0, clicked: 0, saved: 0 }
     for (let round = 0; round < 2 * rounds; round++) {
-      const result = await page.evaluate(async ([seed, hasTables, hasEveryRow, hasSpans, hasHeights]) => {
+      const result = await page.evaluate(async ([seed, hasTables, hasEveryRow, hasSpans, hasHeights, flowUrl]) => {
         const next = random(seed), of = (...all) => all[Math.floor(next() * all.length)], hasColumns = hasEveryRow ? hasSpans && seed % 4 === 0 : !hasTables && seed % 5 === 0
         let word = 0
         const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)} `).join('')
@@ -477,7 +478,7 @@ try {
           return p('', words(count))
         }
         const many = n => Array.from({ length: n }, some), count = 60 + Math.floor(next() * 60), larger = { usesLargerParagraphSpacing: true }, third = Math.floor(count / 3)
-        const sections = [{ ...plainSection, ...of(larger, {}) }, ...(hasColumns ? [{ ...plainSection, columnCount: 2, textWidthTwips: 4153, firstBlockIndex: third, start: of('NextPage', 'Continuous') }, { ...plainSection, firstBlockIndex: 2 * third }] : [])]
+        const sections = [{ ...plainSection, ...of(larger, {}) }, ...(hasColumns ? [{ ...plainSection, columnCount: 2, ...(hasEveryRow ? {} : { textWidthTwips: 4153 }), firstBlockIndex: third, start: of('NextPage', 'Continuous') }, { ...plainSection, firstBlockIndex: 2 * third }] : [])]
         const stories = { 1: '<p style="margin:0;font:16px/20px Arial">odd</p>', 2: '<p style="margin:0;font:16px/20px Arial">even</p>'.repeat(9) }
         if (hasTables && seed % 2) sections.push({ ...plainSection, rightMarginTwips: 3600, firstBlockIndex: third, start: 'Continuous' }, { ...plainSection, firstBlockIndex: 2 * third, start: 'Continuous' })
         if (hasTables && seed % 3 === 0) for (const section of sections) Object.assign(section, { hasEvenAndOddHeaders: true, headers: { headerDefault: 1, headerEven: 2, footerDefault: 0, footerEven: 0, headerFirst: 0, footerFirst: 0 } })
@@ -523,23 +524,55 @@ try {
           await compareDrawn(step)
         }
         // every page, one after the other: its letters
-        let halves = 0
-        const seen = [], body = document.createElement('div'), anew = view.layout.regions.flatMap(region => Array.from({ length: region.run.pages.length }, (_, i) => region.run.pages.beginsAnewAt?.(i))).filter(Boolean).length
+        let halves = 0, clicked = 0, saved = 0
+        const missed = [], seen = [], body = document.createElement('div'), anew = view.layout.regions.flatMap(region => Array.from({ length: region.run.pages.length }, (_, i) => region.run.pages.beginsAnewAt?.(i))).filter(Boolean).length
         body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
         doc.viewport.box.append(body)
+        // Chromium 131 tells a row that moved whole to the next column, and its letters, at the place it would have had, and paints it moved (pagedFlow.ts misplacesRows): there the words of a page's tables are those
+        // found under a grid of points finer than the letters, at two of its letters or more: a point in an empty part of a cell finds the letter nearest to it, though that stands on the next page
+        const isTold = (await import(flowUrl)).misplacesRows(document)
+        const paintedOn = part => {
+          if (!isTold || !part.querySelector('table')) return null
+          const words = new Map(), was = body.style.cssText, { width, height } = part.getBoundingClientRect(), left = part.getBoundingClientRect().left - body.getBoundingClientRect().left, top = part.getBoundingClientRect().top - body.getBoundingClientRect().top
+          for (let from = 0; from < height; from += 450) {
+            body.style.cssText = `position:fixed;left:${10 - left}px;top:${10 - top - from}px;z-index:9999;pointer-events:auto`
+            for (let y = from + 4.5; y < Math.min(from + 450, height); y += 9) for (let x = 6; x < width; x += 6) {
+              const hit = document.elementFromPoint(10 + x, 10 + y - from)?.closest('td, th') && document.caretRangeFromPoint(10 + x, 10 + y - from), node = hit?.startContainer
+              if (node?.nodeType !== 3 || !part.contains(node)) continue
+              for (const match of node.data.matchAll(/w[0-9a-z]+/g)) if (match.index <= hit.startOffset && hit.startOffset <= match.index + match[0].length) {
+                const letters = words.get(node) ?? words.set(node, new Map()).get(node)
+                letters.set(match.index, (letters.get(match.index) ?? new Set()).add(hit.startOffset))
+              }
+            }
+          }
+          body.style.cssText = was
+          return words
+        }
         for (let entry = 0; entry < view.strip.length; entry++) {
           if (!view.strip.isPage(entry)) continue
           const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
           await element.filled
+          let clicks = 0
           const area = element.querySelector('.paged-page-body').getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(element.querySelector('.paged-page-body'), NodeFilter.SHOW_TEXT)
+          const painted = paintedOn(element.querySelector('.paged-page-body'))
           for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
             const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
             // (under header rows made again the rows of the page before are cut off: by the part of their box on this page)
-            const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left < area.right && one.right > area.left)
-            if (rect.width > 0 && rect.left < area.right && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom) {
+            const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left <= rect.left + 1 && one.right > rect.left)
+            const isHere = painted && node.parentElement.closest('tr') ? painted.get(node)?.get(match.index)?.size > 1 : rect.width > 0 && rect.left < area.right && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom
+            if (isHere) {
               const one = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
-              // (a page has one top for all cells of a row: where their lines do not stand level, a line shown on the page before is cut by it. Counted apart)
+              // (a line the page before showed, cut by this page's top. Counted apart)
+              // (a click on a word of a cell raised to where the page goes on in it finds that word: the first ones of a page)
+              if (clicks < 6 && node.parentElement.closest('.paged-cell-raised') && !seen.includes(one)) {
+                clicks++; clicked++
+                const was = body.style.cssText
+                body.style.cssText = `position:fixed;left:0;top:${200 - (rect.top - body.getBoundingClientRect().top)}px;z-index:9999;pointer-events:auto`
+                const now = range.getBoundingClientRect(), hit = document.caretRangeFromPoint((now.left + now.right) / 2, (now.top + now.bottom) / 2), at = hit?.startContainer
+                if (at !== node || hit.startOffset < match.index || hit.startOffset > match.index + match[0].length) missed.push(`page ${entry} ${one}: ${Math.round(now.left)},${Math.round(now.top)} ${at?.data?.slice(Math.max(0, hit.startOffset - 6), hit.startOffset + 6) ?? `${at?.nodeName} ${at?.className}`}`)
+                body.style.cssText = was
+              }
               if (rect.top < Math.max(area.top, rest?.top ?? -Infinity) - 1 && node.parentElement.closest('td') && seen.includes(one)) halves++; else seen.push(one)
             }
           }
@@ -549,13 +582,19 @@ try {
         const wanted = doc.blocks.flatMap((block, i) => [...(block.html ?? '').replace(/<[^>]*>/g, ' ').matchAll(/w[0-9a-z]+/g)].map(match => `${i}:${match[0]}`)), order = hasColumns || /<table/.test(doc.blocks.map(block => block.html).join('')) ? (a => a.slice().sort()) : (a => a)
         const [a, b] = [order(seen), order(wanted)], off = b.findIndex((one, i) => a[i] !== one)
         const lost = off < 0 && a.length === b.length ? null : { at: off, seen: a.slice(Math.max(0, off - 2), off + 4), wanted: b.slice(Math.max(0, off - 2), off + 4), counts: [a.length, b.length] }
+        // (a layout saved and read again goes on in the same cells at the same places: PageStart.cut)
+        const { encodePagedLayout, decodePagedLayout } = await import(flowUrl.replace('pagedFlow', 'pagedLayoutCodec')), cutsOf = layout => layout.regions.flatMap(({ run }) => run ? Array.from({ length: run.pages.length }, (_, i) => run.pages.startAt(i).cut) : [])
+        const cuts = cutsOf(view.layout), again = cutsOf(decodePagedLayout(encodePagedLayout(view.layout.snapshot()))), numbers = cut => cut ? [cut.row, cut.into, cut.cells.length, ...cut.cells.flat()] : []
+        const unsaved = cuts.findIndex((cut, i) => numbers(cut).length !== numbers(again[i]).length || numbers(cut).some((value, k) => Math.abs(value - numbers(again[i])[k]) > 1 / 64))
+        if (unsaved >= 0) missed.push(`saved: page ${unsaved + 1} ${JSON.stringify(cuts[unsaved])} is ${JSON.stringify(again[unsaved])}`)
+        saved = cuts.filter(Boolean).length
         const state = view.state().keptChecks, { made, kept } = view.blocksDrawn, difference = await compare(doc, options)
-        return { edits: log.length, pages, made, kept, beside, anew, letters: wanted.length, halves, ...state, lost, difference, wrong, log }
-      }, [firstSeed + round, hasTables, hasEveryRow, hasSpans, hasHeights])
+        return { edits: log.length, pages, made, kept, beside, anew, letters: wanted.length, halves, clicked, saved, missed, ...state, lost, difference, wrong, log }
+      }, [firstSeed + round, hasTables, hasEveryRow, hasSpans, hasHeights, flowUrl])
       for (const key of Object.keys(sum)) sum[key] += result[key]
       // (a known one, not of tables: the text beside and below a picture 800 px high that a page's end cut off is above the next page's top)
       if (what === 'beside objects' && firstSeed + round === 11 && result.lost?.seen[2]?.startsWith('109:')) { console.log(`known: beside objects, seed 11: ${result.lost.counts[1] - result.lost.counts[0]} words on no page`); result.lost = null }
-      if (result.wrong.length > 0 || result.lost || result.difference || result.different > 0) bad.push({ seed: firstSeed + round, lost: result.lost, difference: result.difference, different: result.different, wrong: result.wrong.slice(0, 1), log: result.log.slice(-3) })
+      if (result.wrong.length > 0 || result.missed.length > 0 || result.lost || result.difference || result.different > 0) bad.push({ seed: firstSeed + round, missed: result.missed.slice(0, 5), lost: result.lost, difference: result.difference, different: result.different, wrong: result.wrong.slice(0, 1), log: result.log.slice(-3) })
     }
     tell(`${what}, random edits: ${JSON.stringify(sum)}`, bad.length === 0 ? null : { count: bad.length, seeds: bad.map(one => one.seed), first: bad.slice(0, 3) })
   }
@@ -902,6 +941,11 @@ try {
         'beginning with a picture': cells('', `<p style="margin:0">${small}</p>` + lined('e', 1), lined('f', 9)), 'beginning empty, that keeps': cells('', empty.replace('<p', '<p data-keep-next=""') + lined('e', 1), lined('f', 9)) }
       for (const [name, row] of Object.entries(secondRows)) for (const header of ['', cells('', lined('b', 1), 'b1x', ' data-header-row=""')]) for (let lines = 36; lines <= 44; lines++)
         cases[`a cut row ${name} after ${lines} lines${header && ' and header rows'}`] = [[{ html: lined('a', lines) }, table(header, cells('', lined('c', 1), lined('d', 1)), row, cells('', lined('g', 1), lined('h', 1)))], 4]
+      // the line under the last row alone does not fit (three rows, 3 + 20 + 3 + 40 + 3 + 40 + 3 px); and a row whose second cell goes on with two lines that stay together, beside a first one that has a line more there
+      const thick = (...inner) => `<tr>${inner.map(one => `<td style="vertical-align:top;border:3px solid;padding:0;font:16px/20px Arial">${one}</td>`).join('')}</tr>`
+      for (let above = 815; above <= 820; above += 0.5) cases[`the line under the last row, ${above} above`] = [[{ html: `<p style="margin:0;height:${above}px;font:16px/20px Arial">a0x</p>` }, table(thick(lined('c', 1), lined('d', 1)), thick(lined('e', 2), lined('f', 1)), thick(lined('g', 1), lined('h', 2)))], 3]
+      for (let above = 840; above <= 900; above += 10) cases[`cells cut at other heights, ${above} above`] = [[{ html: `<p style="margin:0;height:${above}px;font:16px/20px Arial">a0x</p>` },
+        table(cells('', lined('c', 2), lined('d', 1) + lined('e', 2).replace('margin:0', 'margin:0;orphans:2;widows:2')), cells('', lined('g', 1), lined('h', 1)))], 3]
       for (const style of ['', 'vertical-align:top', 'float:left', 'display:block']) for (const lines of [1, 2, 3])
         cases[`a picture ${style} after ${lines} lines`] = [[{ html: `<p style="margin:0;font:16px/20px Arial;orphans:2;widows:2">${Array.from({ length: lines }, (_, i) => `d${i}x<br>`).join('')}${image(style)}e0x e1x</p>` }], 5]
       let ended = 0, unseen = 0
@@ -922,7 +966,7 @@ try {
           for (let node = walker.nextNode(); node; node = walker.nextNode()) if (!node.parentElement.closest('.paged-repeated-header')) for (const match of node.data.matchAll(/[a-z]\d+x/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
             const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
-            const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left < area.right && one.right > area.left)
+            const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left <= rect.left + 1 && one.right > rect.left)
             if (rect.width > 0 && rect.left < area.right && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom) seen.push(match[0])
           }
         }

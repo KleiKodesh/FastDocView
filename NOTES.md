@@ -8642,9 +8642,42 @@ had not moved (`misplacesRows`).
   tdf38575_fullWidthLine.docx, pages 48 px high, 45 -> 46 (24.2.7 comes to no end with it).
   In Chromium 131.0.6778: on no page 3,372 -> 3,305, on two 260 -> 154, no document worse; 883 with the same page starts, most others by a start a rounding below its line before (`1e-8`) and at the line now.
 - Known, as before: a picture as high as most of a column, in a section of columns: the page after it is drawn from above its first letter, so lines are there twice (`movesOn` lets such a layout go on).
-- Not right, as before (`keptPagesCheck --only spans`, run only when named): cells over several rows across a page's end show lines twice. Tables in a section of columns, where the browser still breaks, show words twice, up to 300 of them, and one lost 383: 10 of the 56 random documents of a review with two columns of a real width, whose header rows repeat or whose rows keep (master: 14, 12 of which never settle). A page has one top for all cells of a row: where their lines do not stand level a line shown
-  on the page before is cut by it (`halves` in the check). 131 alone leaves an empty page after a table of one row of just that height (a page less half a border).
+- 131 alone leaves an empty page after a table of one row of just that height (a page less half a border).
 Checks: `headerRowPagesCheck`, `keptPagesCheck`, `pageEdgesCheck`, `rowsAfterEditCheck`; the corpus beside another tree in any browser: `layoutBeside.mjs`.
+
+### Each cell goes on from its own place (`PageStart.cut`, 2026-12-29, layout version 56)
+
+A page that goes on in a row had one top for all its cells. Where the lines of the cells do not stand level, or a cell over several rows (w:vMerge) ends lower than the row beside it, lines were on two pages or on none.
+
+  | | LibreOffice (tabfrm.cxx) | ours |
+  | --- | --- | --- |
+  | what a cut row goes on with | a follow row with cell frames of its own, each with what is left of that cell (`Split`, `lcl_InsertNewFollowFlowLine`) | `CutCells`: the page's row, how far below its top y0 is, and of each cell how much the pages before showed; `raiseCells` pulls each cell up by its own part |
+  | a cell over several rows across the page's end | goes on beside the row, as high as what is left of it (`lcl_AdjustRowSpanCells`); the row span line itself has height zero (`lcl_CalcMinRowHeight`, `SwRowFrame::Format`) | the same: `cut.cells` names it by how many rows above it begins; `settleCutRow` keeps the rows above at the height they have without it |
+  | the last row of such a cell | is as high as what is left of the cell (`lcl_CalcMinRowHeight`, -1 == nRowSpan) | the same |
+  | rows of the pages before, in columns | are not on the page | taken out but for those a cell of which reaches the page's row (`holdRowsAbove`); left there they were places to end a column |
+  | a table in a cell | cut one level down (`lcl_PreprocessRowsInCells`) | cut as the cell's text |
+  | a row of exact height | never splits (`IsRowSplitAllowed`: `HasFixSize`) | `data-cant-split`, in all four formats (`WordTableRowHeight.MaySplit`). Word the same (`word-exact-rows-probe.ps1`) |
+  | a cell filled from the middle or the bottom | its rest is aligned anew on the next page | its rest begins at the top: a difference |
+
+- Rows whose cells all stand level begin as before, with no `cut`.
+- `settleCutRow` finds each cell's place step by step, each step the same share of the one before, so the last two tell where they lead. Eight single steps did not always arrive: a page filled again went on from there and stood up to 0.8 px off one drawn anew (random edits, "rows with heights" 19 and 45).
+- A row that keeps with one higher than the page, beside a cell from the row above: in columns Chromium puts it below ALL that is left of that cell, pages further on. The page then held only that cell, and the layout ended it itself with a row lost (seed 36; the code before this too). It begins the next page now, beside the cell (`isBelowSpan`).
+- Word moves a row of at least 120 pt with 72 pt left whole to the next page where LibreOffice splits it (same probe). Not followed: layout goes by LibreOffice.
+- A keeping row higher than what header rows leave of the page: split under them, as LibreOffice 24.2.7 does (asked). One that may not split goes without them (`bOmitHeadline`). As the newer source reads, the keeping one would too, on `Split`'s second try; no such version was run.
+- In columns 131 tells a row it moved whole at its old place and draws it at the new one. Which rows it moved is told from the marks (`isTold`, `isTiedWhole`, `isSliver`): a keeping row goes along, unless it stands at its column's top.
+- Header rows that go over the page's foot leave no room for the row under them: the page is laid out again without them. That is read from the header rows themselves, as 131 tells the row beside them (`isOverFoot` in `measure`).
+- Checks, as run on this machine (147 = the golden's 147.0.7727.15, 131 = 131.0.6778.204). All of them BEFORE the last mend (the last row goes on with half its border also where the page is found within a longer pass: `line` in `measure`), to be run again; after it only tables in cells 22 in 147 (right 4 times of 4) and 24 in 131:
+  - 931 documents beside the code before (`layoutBeside.mjs`), in both: 923 the same, none with a page more or less, letters on no page as before (2,699 in 147, 3,305 in 131), on two 154 -> 137, none worse. Other page starts: ProblemExtracting.doc (a row of exact height goes whole), forcepoint50-rows-1.doc (each cell's rest begins at the top: five lines more fit
+    under it), and six by 0 to 8 px within the same line.
+  - Random documents, 368: `row spans, tables in columns` and `rows with heights`, 14 edits each, seeds 1-56, and without edits, tables in cells too, 1-24, in both: right but for those below. Tables in two columns 9026 twips wide, 160 documents with rows that keep, may not be split and header rows, in both: 0 wrong (before: of 104 in 131, 8).
+  - A saved layout keeps the cells (the check writes and reads one).
+- Not right, 131 alone (`keptPagesCheck --only "spans, <kind>" --rounds 1 --seed n`), words lost / twice, in brackets the code before: tables in cells 8: 0 / 128 (198 / 206), a table in a cell drawn on two pages; tables in cells 20: 44 / 0 (860 / 205); tables in cells 24: 0 / 178 (415 / 124); rows with heights 20: 1 / 0 (5 / 0), 131 draws a cell's last line over the next row's cell.
+  Rows with heights 11 in 131: red once for half a pixel between a page filled again and one drawn anew, not a letter, then green (before: 22 / 0). Tables in cells 22 in 147 went by the time of the passes, green or 64 / 0 (before: 7 / 32): the last mend is for it. `beside objects, among tables` 30: 6 words lost in both, as before. fdo74605 (616): cause unknown.
+- Work, beside the code before (147). A row of 21 pages: 370 rectangles read for an edit, before 160; the time 107 and 90 ms. A cell over five rows at every page's end, 250 / 500 / 1,000 rows: an edit 167 / 432 / 1,014 ms, before 197 / 357 / 1,130: with the table, as before. A page whose cells do not stand level
+  ends the pass: 2,000 rows, an edit after which the pages do not come level again at once, 14 passes and 4.4 s, before 8 and 1.9 s (with words lost or twice there).
+- Work in columns: a page that begins in a table whose rows keep, or under header rows, ends the pass before it, and each pass lays out the rest of the table: 2,000 rows that keep, up to 1,939 rows a page in 24 passes, the probe whole 25 times (header rows: 1,935 in 22; plain rows once whole). The code before took two passes but lost words. It grows with the table: to be mended with
+  the tables laid out page by page.
+- Open: whether the pages after a row handed on can share a pass (above). Not looked into; what a page begins with after such a row is known today only from the page before.
 
 ## A run that draws nothing has no element (2026-12-28)
 

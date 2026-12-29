@@ -1,4 +1,4 @@
-import { HELD_COLUMNS, HELD_STYLE, lastFreeRow, releaseColumns, repeatedHeader, spanJoints, textBeforeStart, type PageStart } from './pagedFlow'
+import { HELD_COLUMNS, HELD_STYLE, lastFreeRow, lowerCells, raiseCells, releaseColumns, repeatedHeader, spanJoints, textBeforeStart, type PageStart } from './pagedFlow'
 import { textNodes, type TextRun } from './pagedText'
 
 /** How far (px) a width or height laid out again may be read off the first one: the browser's own unit, 1/64 (one row of a column was read so, its other rows the same). */
@@ -58,17 +58,19 @@ export function alignColumns(block: HTMLElement, perPixel: () => number, known?:
   const header = block.querySelector<HTMLTableElement>(':scope > .paged-repeated-header')
   const table = block.querySelector<HTMLTableElement>(header ? ':scope > .paged-cut-rest table' : 'table')
   if (!table || (header ?? table).hasAttribute(HELD_STYLE)) return null
-  if (known) { holdColumns(header ?? table, known.widths, known.width); return null }
+  // (over a cut row the table has its own rows, and with them its columns: but not where some are taken out, pagedFlow.ts holdRowsAbove)
+  const hidden = [...table.querySelectorAll('.paged-row-shown-before')], held = !header ? [table] : hidden.length > 0 ? [header, table] : [header]
+  if (!header && hidden.length === 0) return null                   // (all its rows are there)
+  if (known) { for (const one of held) holdColumns(one, known.widths, known.width); return null }
   const style = getComputedStyle(table)
   const scale = perPixel()
   if (style.tableLayout === 'fixed' || !(scale > 0)) return null
-  const hidden = header ? [] : [...table.querySelectorAll('.paged-row-shown-before')]
   for (const row of hidden) row.classList.remove('paged-row-shown-before')
-  const rows = header ? [...table.rows].slice(0, header.rows.length) : table.rows, width = (table.getClientRects()[0]?.width ?? 0) / scale
+  const rows = header && hidden.length === 0 ? [...table.rows].slice(0, header.rows.length) : table.rows, width = (table.getClientRects()[0]?.width ?? 0) / scale
   const columns = width > 0 ? columnWidths(rows, style.direction === 'rtl', scale) : null
   for (const row of hidden) row.classList.add('paged-row-shown-before')
   if (!columns) return null
-  holdColumns(header ?? table, columns, width)
+  for (const one of held) holdColumns(one, columns, width)
   return { widths: columns, width }
 }
 
@@ -171,6 +173,7 @@ export class PagedTableRows {
 
   /** The block as it was: every row in it again. */
   makeWhole(): void {
+    lowerCells(this.table)
     this.goesOn?.classList.remove('paged-row-goes-on')
     this.put(0, 0, this.rows.length)
     this.standOver(false)
@@ -235,9 +238,10 @@ export class PagedTableRows {
     let end = from
     while (end < count && (this.tops[end]! <= y0 + reach || !this.isJoint[end])) end++
     this.standOver(isOver)
-    // the row a page goes on in is one that splits (pagedFlow.ts repeatHeaderOverCut)
+    lowerCells(this.table)
+    // the row a page goes on in is one that splits (pagedFlow.ts repeatHeaderOverCut); not one that begins at the page's top, where only a cell over it goes on
     this.goesOn?.classList.remove('paged-row-goes-on')
-    this.goesOn = isOver ? this.rows[Math.max(0, from - 1)]! : null
+    this.goesOn = isOver && this.tops[Math.max(0, from - 1)]! < y0 - SAME ? this.rows[Math.max(0, from - 1)]! : null
     this.goesOn?.classList.add('paged-row-goes-on')
     this.put(isRow ? this.headers : 0, first, end)
     const holder = isOver ? this.over!.shifted : this.block, known = Math.min(first + 1, count - 1)
@@ -251,9 +255,14 @@ export class PagedTableRows {
       if (off !== 0) holder.style.marginTop = `${(above += off) - y0}px`
       this.leftOutAbove = isOver ? y0 - rectOf(this.over!.header).height : above
     }
+    raiseCells(this.table, start.cut, this.rows)
     this.leftOutBelow = end === count ? 0 : this.tops[count - 1]! + this.heights[count - 1]! - this.tops[end]!
+    // (from the row a page goes on in, where its cells do not go on level, to the end of the cells over it, rows are lower than in the whole table)
+    const cutFrom = start.cut ? start.cut.row - Math.max(0, ...start.cut.cells.map(([up]) => up)) : count
+    let cutEnd = start.cut ? start.cut.row + 1 : count
+    while (cutEnd < count && !this.isJoint[cutEnd]) cutEnd++
     for (let i = known; i < end - 1; i++) {
-      if (this.isCompared[i]) continue
+      if (this.isCompared[i] || (i >= cutFrom && i < cutEnd)) continue
       const row = this.rows[i]!, isOne = (part: Element) => part.getClientRects().length === 1
       let isWhole = isOne(row)
       if ((!isWhole || Math.abs(rectOf(row).height - this.heights[i]!) < SAME)
