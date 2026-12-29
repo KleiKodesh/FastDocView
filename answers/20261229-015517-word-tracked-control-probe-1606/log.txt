@@ -1,0 +1,25 @@
+Word 16.0 16.0.17932
+== in the line of a cell, put in :: revisions 2, controls 1 :: <p>xx</p><p>o<customXmlInsRangeStart w:id="0"/><sdt><sdtContent><customXmlInsRangeEnd w:id="0"/>n<customXmlInsRangeStart w:id="1"/></sdtContent></sdt><customXmlInsRangeEnd w:id="1"/>e</p><p>two</p></tc><p>mid</p></tc><p>last</p></tc><p>yy</p><p>zz</p>
+  cell 1 emptied :: controls 0 :: <p>xx</p><p/></tc><p>mid</p></tc><p>last</p></tc><p>yy</p><p>zz</p>
+  cell 1 typed over :: controls 0 :: <p>xx</p><p>Q</p></tc><p>mid</p></tc><p>last</p></tc><p>yy</p><p>zz</p>
+  cell 2 emptied :: controls 1 :: <p>xx</p><p>o<customXmlInsRangeStart w:id="0"/><sdt><sdtContent><customXmlInsRangeEnd w:id="0"/>n<customXmlInsRangeStart w:id="1"/></sdtContent></sdt><customXmlInsRangeEnd w:id="1"/>e</p><p>two</p></tc><p/></tc><p>last</p></tc><p>yy</p><p>zz</p>
+  cell 3 emptied :: controls 1 :: <p>xx</p><p>o<customXmlInsRangeStart w:id="0"/><sdt><sdtContent><customXmlInsRangeEnd w:id="0"/>n<customXmlInsRangeStart w:id="1"/></sdtContent></sdt><customXmlInsRangeEnd w:id="1"/>e</p><p>two</p></tc><p>mid</p></tc><p/></tc><p>yy</p><p>zz</p>
+  two cells emptied :: controls 0 :: <p>xx</p><p/></tc><p/></tc><p>last</p></tc><p>yy</p><p>zz</p>
+== a paragraph of a cell, put in :: revisions 2, controls 1 :: <p>xx</p><customXmlInsRangeStart w:id="0"/><sdt><sdtContent><customXmlInsRangeEnd w:id="0"/><p>one</p><customXmlInsRangeStart w:id="1"/></sdtContent></sdt><customXmlInsRangeEnd w:id="1"/><p>two</p></tc><p>mid</p></tc><p>last</p></tc><p>yy</p><p>zz</p>
+  cell 1 emptied :: controls 0 :: <p>xx</p><p/></tc><p>mid</p></tc><p>last</p></tc><p>yy</p><p>zz</p>
+  cell 1 typed over :: controls 0 :: <p>xx</p><p>Q</p></tc><p>mid</p></tc><p>last</p></tc><p>yy</p><p>zz</p>
+  cell 2 emptied :: controls 1 :: <p>xx</p><customXmlInsRangeStart w:id="0"/><sdt><sdtContent><customXmlInsRangeEnd w:id="0"/><p>one</p><customXmlInsRangeStart w:id="1"/></sdtContent></sdt><customXmlInsRangeEnd w:id="1"/><p>two</p></tc><p/></tc><p>last</p></tc><p>yy</p><p>zz</p>
+  cell 3 emptied :: controls 1 :: <p>xx</p><customXmlInsRangeStart w:id="0"/><sdt><sdtContent><customXmlInsRangeEnd w:id="0"/><p>one</p><customXmlInsRangeStart w:id="1"/></sdtContent></sdt><customXmlInsRangeEnd w:id="1"/><p>two</p></tc><p>mid</p></tc><p/></tc><p>yy</p><p>zz</p>
+  two cells emptied :: controls 0 :: <p>xx</p><p/></tc><p/></tc><p>last</p></tc><p>yy</p><p>zz</p>
+== the content of a cell, put in :: revisions 2, controls 1 :: <p>xx</p><customXmlInsRangeStart w:id="0"/><sdt><sdtContent><customXmlInsRangeEnd w:id="0"/><p>one</p><p>two</p><customXmlInsRangeStart w:id="1"/></sdtContent></sdt><customXmlInsRangeEnd w:id="1"/></tc><p>mid</p></tc><p>last</p></tc><p>yy</p><p>zz</p>
+  cell 1 emptied :: controls 0 :: <p>xx</p><p/></tc><p>mid</p></tc><p>last</p></tc><p>yy</p><p>zz</p>
+  cell 1 typed over :: controls 1 :: <p>xx</p><customXmlInsRangeStart w:id="0"/><sdt><sdtContent><customXmlInsRangeEnd w:id="0"/><p>Q</p><customXmlInsRangeStart w:id="1"/></sdtContent></sdt><customXmlInsRangeEnd w:id="1"/></tc><p>mid</p></tc><p>last</p></tc><p>yy</p><p>zz</p>
+  cell 2 emptied :: controls 1 :: <p>xx</p><customXmlInsRangeStart w:id="0"/><sdt><sdtContent><customXmlInsRangeEnd w:id="0"/><p>one</p><p>two</p><customXmlInsRangeStart w:id="1"/></sdtContent></sdt><customXmlInsRangeEnd w:id="1"/></tc><p/></tc><p>last</p></tc><p>yy</p><p>zz</p>
+  cell 3 emptied :: controls 1 :: <p>xx</p><customXmlInsRangeStart w:id="0"/><sdt><sdtContent><customXmlInsRangeEnd w:id="0"/><p>one</p><p>two</p><customXmlInsRangeStart w:id="1"/></sdtContent></sdt><customXmlInsRangeEnd w:id="1"/></tc><p>mid</p></tc><p/></tc><p>yy</p><p>zz</p>
+  two cells emptied :: controls 0 :: <p>xx</p><p/></tc><p/></tc><p>last</p></tc><p>yy</p><p>zz</p>
+== a cell, put in :: revisions 2, controls 1 :: <p>xx</p><customXmlInsRangeStart w:id="0"/><sdt><sdtContent><customXmlInsRangeEnd w:id="0"/><p>one</p><p>two</p></tc><customXmlInsRangeStart w:id="1"/></sdtContent></sdt><customXmlInsRangeEnd w:id="1"/><p>mid</p></tc><p>last</p></tc><p>yy</p><p>zz</p>
+  cell 1 emptied :: controls 0 :: <p>xx</p><p/></tc><p>mid</p></tc><p>last</p></tc><p>yy</p><p>zz</p>
+  cell 1 typed over :: controls 1 :: <p>xx</p><customXmlInsRangeStart w:id="0"/><sdt><sdtContent><customXmlInsRangeEnd w:id="0"/><p>Q</p></tc><customXmlInsRangeStart w:id="1"/></sdtContent></sdt><customXmlInsRangeEnd w:id="1"/><p>mid</p></tc><p>last</p></tc><p>yy</p><p>zz</p>
+  cell 2 emptied :: controls 1 :: <p>xx</p><customXmlInsRangeStart w:id="0"/><sdt><sdtContent><customXmlInsRangeEnd w:id="0"/><p>one</p><p>two</p></tc><customXmlInsRangeStart w:id="1"/></sdtContent></sdt><customXmlInsRangeEnd w:id="1"/><p/></tc><p>last</p></tc><p>yy</p><p>zz</p>
+  cell 3 emptied :: controls 1 :: <p>xx</p><customXmlInsRangeStart w:id="0"/><sdt><sdtContent><customXmlInsRangeEnd w:id="0"/><p>one</p><p>two</p></tc><customXmlInsRangeStart w:id="1"/></sdtContent></sdt><customXmlInsRangeEnd w:id="1"/><p>mid</p></tc><p/></tc><p>yy</p><p>zz</p>
+  two cells emptied :: controls 0 :: <p>xx</p><p/></tc><p/></tc><p>last</p></tc><p>yy</p><p>zz</p>
