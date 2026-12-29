@@ -1,4 +1,4 @@
-import { HELD_COLUMNS, HELD_STYLE, releaseColumns, repeatedHeader, spanJoints, textBeforeStart, type PageStart } from './pagedFlow'
+import { HELD_COLUMNS, HELD_STYLE, lastFreeRow, releaseColumns, repeatedHeader, spanJoints, textBeforeStart, type PageStart } from './pagedFlow'
 import { textNodes, type TextRun } from './pagedText'
 
 /** How far (px) a width or height laid out again may be read off the first one: the browser's own unit, 1/64 (one row of a column was read so, its other rows the same). */
@@ -86,6 +86,8 @@ export class PagedTableRows {
   private readonly tops: Float64Array
   private readonly heights: Float64Array
   private readonly cells: number[][]
+  /** The rows that came out as in the whole table: with the columns held they do on the table's next page too. */
+  private readonly isCompared: Uint8Array
   /** Where each row's text begins in the block's, and how many characters the block has. */
   private readonly texts: Float64Array
   readonly textLength: number
@@ -103,6 +105,8 @@ export class PagedTableRows {
   /** Over a cut row: the header rows drawn on top, and the boxes the table then stands in. */
   private over: { header: HTMLElement; rest: HTMLElement; shifted: HTMLElement } | null = null
   private isOver = false
+  private goesOn: HTMLTableRowElement | null = null
+  private free: number | undefined
   /** The height above and below what is laid out of the block. */
   leftOutAbove = 0
   leftOutBelow = 0
@@ -131,6 +135,7 @@ export class PagedTableRows {
     this.heights = Float64Array.from(places, rect => rect.height)
     this.cells = Array.from(laidOut.rows, row => Array.from(row.cells, cell => rectOf(cell).width))
     this.isJoint = spanJoints(this.rows)
+    this.isCompared = new Uint8Array(this.rows.length)
     let headers = 0
     while (headers < this.rows.length && this.rows[headers]!.hasAttribute('data-header-row')) headers++
     this.headers = headers
@@ -141,6 +146,9 @@ export class PagedTableRows {
     for (let at: Element | null = element; at && at !== this.block; at = at.parentElement) { const place = this.places.get(at); if (place !== undefined) return place }
     return -1
   }
+
+  /** pagedFlow.ts lastFreeRow, asked once for the table. */
+  get lastFree(): number { return this.free ??= lastFreeRow(this.rows) }
 
   /** Where the text of row `place` begins in the block's. */
   textStart(place: number): number { return this.texts[place]! }
@@ -163,6 +171,7 @@ export class PagedTableRows {
 
   /** The block as it was: every row in it again. */
   makeWhole(): void {
+    this.goesOn?.classList.remove('paged-row-goes-on')
     this.put(0, 0, this.rows.length)
     this.standOver(false)
     releaseColumns(this.table)
@@ -196,7 +205,7 @@ export class PagedTableRows {
     if (!this.over) {
       const document = this.block.ownerDocument, rest = document.createElement('div'), shifted = document.createElement('div')
       rest.className = 'paged-cut-rest'
-      this.over = { header: repeatedHeader(this.table, this.rows.slice(0, this.headers)), rest, shifted }
+      this.over = { header: repeatedHeader(this.table, this.rows.slice(0, this.headers), row => this.parents[this.places.get(row)!]!), rest, shifted }
     }
     const { header, rest, shifted } = this.over
     shifted.append(...this.block.childNodes)
@@ -226,6 +235,10 @@ export class PagedTableRows {
     let end = from
     while (end < count && (this.tops[end]! <= y0 + reach || !this.isJoint[end])) end++
     this.standOver(isOver)
+    // the row a page goes on in is one that splits (pagedFlow.ts repeatHeaderOverCut)
+    this.goesOn?.classList.remove('paged-row-goes-on')
+    this.goesOn = isOver ? this.rows[Math.max(0, from - 1)]! : null
+    this.goesOn?.classList.add('paged-row-goes-on')
     this.put(isRow ? this.headers : 0, first, end)
     const holder = isOver ? this.over!.shifted : this.block, known = Math.min(first + 1, count - 1)
     let above = first === 0 ? 0 : this.tops[first]! - this.tops[0]!
@@ -240,9 +253,14 @@ export class PagedTableRows {
     }
     this.leftOutBelow = end === count ? 0 : this.tops[count - 1]! + this.heights[count - 1]! - this.tops[end]!
     for (let i = known; i < end - 1; i++) {
-      const row = this.rows[i]!
-      if ([...row.cells].every((cell, k) => cell.getClientRects().length !== 1 || Math.abs(rectOf(cell).width - this.cells[i]![k]!) < SAME)
-        && (row.getClientRects().length !== 1 || Math.abs(rectOf(row).height - this.heights[i]!) < SAME)) continue
+      if (this.isCompared[i]) continue
+      const row = this.rows[i]!, isOne = (part: Element) => part.getClientRects().length === 1
+      let isWhole = isOne(row)
+      if ((!isWhole || Math.abs(rectOf(row).height - this.heights[i]!) < SAME)
+        && [...row.cells].every((cell, k) => { const isWholeCell = isOne(cell); isWhole &&= isWholeCell; return !isWholeCell || Math.abs(rectOf(cell).width - this.cells[i]![k]!) < SAME })) {
+        if (isWhole) this.isCompared[i] = 1
+        continue
+      }
       this.makeWhole()
       return false
     }

@@ -3,6 +3,7 @@
 // PAGES <file> <pages>;  PAGE <file> <page> body <top> <height> header <bottom of its text> footer <top of its text>;  LINE <file> <block> <letter> <page> <top> <height>, all in points from
 // the paper's top; a line's top is its first letter's box, not the line's. An empty paragraph: letter -1.
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { createServer } from 'vite'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

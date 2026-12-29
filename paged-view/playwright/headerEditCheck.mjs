@@ -3,6 +3,7 @@
 // document opened that way, and no page is laid out again where the body stays the same.
 //   node playwright/headerEditCheck.mjs
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { createServer } from 'vite'

@@ -4,6 +4,7 @@
 // Known: seed 390, in both browsers: two columns of 80 px, a note in the later one; columns have one height here (LibreOffice gives each its own notes), and the page ends at 24 px without a note.
 // Env: PAGED_CHROMIUM, PAGED_VIEW_DEMO_PORT. The documents are made here (no DevServer).
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'

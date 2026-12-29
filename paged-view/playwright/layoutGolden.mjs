@@ -19,6 +19,7 @@
 // --tree: the repository whose DevServer and paged-view sources are run (a baseline checkout); the corpus paths are this
 // repository's. <i> is the document's line in the corpus list.
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
@@ -147,10 +148,12 @@ await vite.listen()
 // --pages-per-pass <n>: layout passes of another size (page starts must not depend on where a pass starts)
 const query = [argv.includes('--verify-y0') ? 'verifyY0' : '', option('--pages-per-pass') ? `pagesPerPass=${option('--pages-per-pass')}` : ''].filter(Boolean).join('&')
 const url = (vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`) + (query ? `?${query}` : '')
-let browser = await chromium.launch()
+// PAGED_VIEW_BROWSER: another browser, for two trees beside each other in it (layoutBeside.mjs); not for the golden files
+const own = process.env.PAGED_VIEW_BROWSER
+let browser = await chromium.launch(own ? { executablePath: own } : {})
 // a golden file is one browser's: Chromium below 143 (137 seen, 143 not) cuts a table row's first line in two at a page's foot (NOTES.md)
 console.log(`BROWSER ${browser.version()}`)
-if (parseInt(browser.version()) < 143) { console.log('the golden files are of a Chromium from 143 on'); devServer?.kill(); process.exit(1) }
+if (parseInt(browser.version()) < 143 && !(own && !checkFile && !checkLettersFile)) { console.log('the golden files are of a Chromium from 143 on'); devServer?.kill(); process.exit(1) }
 // a call into the page with a time limit: null when it did not answer in time (the page is busy for that long: a frame
 // that takes minutes on a stress file), so the run's limit holds even while the page cannot be asked anything
 const within = async (promise, milliseconds) => {
@@ -259,7 +262,7 @@ try {
     }
     if (pageError && status === 'complete') status = 'complete-pageerror'
     // a page that is still busy is not waited for: the browser goes and a new one lays out the next file
-    if (!(await within(page.close().catch(() => null), 30_000))) { await within(browser.close().catch(() => null), 30_000); browser = await chromium.launch() }
+    if (!(await within(page.close().catch(() => null), 30_000))) { await within(browser.close().catch(() => null), 30_000); browser = await chromium.launch(own ? { executablePath: own } : {}) }
     // no connection for one request to the demo's web server, which passes it to the service (seen twice on a Windows runner, 7 s into a long document): laid out once more
     if (status === 'error' && isUnanswered && !isAgain) { console.log(`AGAIN ${i}${isWarmup ? ' (warmup)' : ''}`); runs.splice(place + 1, 0, { i, file, isWarmup, isAgain: true }); continue }
     const line = starts.map(formatStart).join(' ')

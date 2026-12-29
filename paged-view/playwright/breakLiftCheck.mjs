@@ -3,6 +3,7 @@
 // without it. One difference is wanted: right to left, a space that begins the text after the break stands at the line's start.
 //   node playwright/breakLiftCheck.mjs        (PAGED_CHROMIUM: another browser; not 131, which is wrong without the lift)
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { createServer } from 'vite'
 import { spawn } from 'node:child_process'
 import path from 'node:path'

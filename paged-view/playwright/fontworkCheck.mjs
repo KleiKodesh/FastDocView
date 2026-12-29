@@ -1,6 +1,7 @@
 // Text effects (WordArt) stand where Word prints them, their line is round the bent letters, and each is laid out once: scripts/make-fontwork-cases.py.
 //   node playwright/fontworkCheck.mjs <the .docx, or the .doc Word saved of it>        (a DevServer is up)
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { createServer } from 'vite'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

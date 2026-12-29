@@ -2,6 +2,7 @@
 // the frame's coordinates and goes on as in level text (sw/source/core/text/txttab.cxx NewTabPortion). And each stop holds its text: left at its start, right at its end, centre, decimal point.
 //   node playwright/tabsCheck.mjs
 import { chromium } from 'playwright'
+import './endless.mjs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import fs from 'node:fs'
