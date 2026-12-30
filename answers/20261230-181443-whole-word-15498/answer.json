@@ -1,0 +1,14 @@
+{
+  "id": "20261230-181443-whole-word-15498",
+  "script": "scripts/whole-word.ps1",
+  "exit": 1,
+  "problem": "the script ended with exit code 1",
+  "seconds": 3.8,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52808617612",
+  "at": "2026-12-30T18:14:49Z",
+  "args": [],
+  "commit": "31ea924efd7166e9b79bff1379dddec4db325180",
+  "scriptSeconds": 3.4,
+  "files": [],
+  "leftOut": []
+}
