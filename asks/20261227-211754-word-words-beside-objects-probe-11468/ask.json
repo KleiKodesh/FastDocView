@@ -1,8 +1,0 @@
-{
- "script": "scripts/word-words-beside-objects-probe.ps1",
- "args": [],
- "limit": 20.0,
- "branch": "",
- "commit": "",
- "harness": ""
-}

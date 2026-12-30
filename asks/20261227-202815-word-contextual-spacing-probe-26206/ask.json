@@ -1,8 +1,0 @@
-{
- "script": "scripts/word-contextual-spacing-probe.ps1",
- "args": [],
- "limit": 10.0,
- "branch": "",
- "commit": "",
- "harness": ""
-}

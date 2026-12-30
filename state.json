@@ -1,9 +1,9 @@
 {
-  "state": "closed",
-  "at": "2026-12-29T06:19:30Z",
-  "until": "2026-12-29T11:13:18Z",
-  "why": "the run was ended",
-  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52458553156",
-  "runId": "52458553156",
+  "state": "opening",
+  "at": "2026-12-30T18:02:57Z",
+  "until": "2026-12-30T23:32:53Z",
+  "why": "",
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52808617612",
+  "runId": "52808617612",
   "commit": "31ea924efd7166e9b79bff1379dddec4db325180"
 }
