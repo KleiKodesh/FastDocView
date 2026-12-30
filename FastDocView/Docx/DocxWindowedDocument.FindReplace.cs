@@ -1527,7 +1527,7 @@ public sealed partial class DocxWindowedDocument
         {
             static string? StyleOf(DocxBodyBlockScanner scanner) => scanner.BlockStyleIds[0] is var style and >= 0 ? scanner.StyleIdTable[style] : null;
             return a.BlockStartOffsets.Count == 1 && b.BlockStartOffsets.Count == 1 && a.BlockStartOffsets[0] == b.BlockStartOffsets[0] && a.BlockKinds[0] == b.BlockKinds[0]
-                   && !ReachesOtherBlocks(a) && !ReachesOtherBlocks(b) && StyleOf(a) == StyleOf(b) && (isRecounted || a.ListLabels.CountsAs(b.ListLabels)) && a.LastListPlace == b.LastListPlace
+                   && !ReachesOtherBlocks(a) && !ReachesOtherBlocks(b) && StyleOf(a) == StyleOf(b) && (isRecounted || a.ListLabels.CountsAs(b.ListLabels)) && a.LastListPlace == b.LastListPlace && a.LastOwnLevel == b.LastOwnLevel
                    && a.SectionLastBlocks.SequenceEqual(b.SectionLastBlocks)
                    && a.NoteReferences.SequenceEqual(b.NoteReferences) && a.BookmarkNames.SequenceEqual(b.BookmarkNames) && a.IndexEntries.SequenceEqual(b.IndexEntries)
                    && a.Counts.SequenceEqual(b.Counts)

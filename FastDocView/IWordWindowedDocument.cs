@@ -193,4 +193,9 @@ public sealed record WordDocumentPicture(string ContentType, byte[] Bytes);
 
 public sealed record WordDocumentNoteReference(WordDocumentNoteKind Kind, int Number, int BlockIndex);
 
-public sealed record WordDocumentHeading(int BlockIndex, int Level, string Text);
+/// <summary>
+/// A heading as Word's navigation pane lists it. <paramref name="HasOwnLevel"/>: the paragraph itself says its outline level (w:outlineLvl,
+/// sprmPOutLvl), its style is no heading. Word lists it with \u in a TOC, not with \o alone, and SEQ \s does not begin again at it (Word 16,
+/// word-open run 52808617612).
+/// </summary>
+public sealed record WordDocumentHeading(int BlockIndex, int Level, string Text, bool HasOwnLevel = false);
