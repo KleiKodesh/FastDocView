@@ -1,0 +1,17 @@
+{
+  "id": "20261230-180453-outline-probe-10406",
+  "script": "scripts/outline-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 5.1,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52808617612",
+  "at": "2026-12-30T18:05:25Z",
+  "args": [],
+  "commit": "31ea924efd7166e9b79bff1379dddec4db325180",
+  "scriptSeconds": 4.8,
+  "files": [
+    "probe-out/outline-levels-v1.docx",
+    "probe-out/outline-levels-v1.doc"
+  ],
+  "leftOut": []
+}

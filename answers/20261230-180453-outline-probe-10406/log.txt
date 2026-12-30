@@ -1,0 +1,38 @@
+Alpha level 10
+Beta level 2
+Gamma level 1
+Delta level 1
+Epsilon level 2
+Zeta level 10
+<w:body><w:p w14:paraId="4E9FF6BB" w14:textId="77777777" w:rsidR="00D870D0" w:rsidRDefault="00D870D0"><w:r><w:t>Alpha</w:t></w:r></w:p><w:p w14:paraId="69679A2F" w14:textId="77777777" w:rsidR="00D870D0" w:rsidRDefault="00D870D0" w:rsidP="00D870D0"><w:pPr><w:outlineLvl w:val="1"/></w:pPr><w:r><w:t>Beta</w:t></w:r></w:p><w:p w14:paraId="0E2E33F0" w14:textId="77777777" w:rsidR="00D870D0" w:rsidRDefault="00D870D0" w:rsidP="00D870D0"><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Gamma</w:t></w:r></w:p><w:p w14:paraId="7EF4A453" w14:textId="77777777" w:rsidR="00D870D0" w:rsidRDefault="00D870D0" w:rsidP="00D870D0"><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Delta</w:t></w:r></w:p><w:sdt><w:sdtPr><w:id w:val="-1408307017"/><w:placeholder><w:docPart w:val="DefaultPlaceholder_-1854013440"/></w:placeholder></w:sdtPr><w:sdtContent><w:p w14:paraId="60633157" w14:textId="33EE43D7" w:rsidR="00D870D0" w:rsidRDefault="00D870D0" w:rsidP="00D870D0"><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>Epsilon</w:t></w:r></w:p></w:sdtContent></w:sdt><w:p w14:paraId="295D8D69" w14:textId="5868BA69" w:rsidR="00D870D0" w:rsidRDefault="00D870D0"><w:r><w:t>Zeta</w:t></w:r></w:p><w:sectPr
+TOC: Beta	1 | Gamma	1 | Delta	1 | Epsilon	1 | 
+q34 i5 5-9 05E8 05D9 0022 05E3
+q34 i6 5-9 05E8 05D9 0022 05E3
+q34 i7 5-9 05E8 05D9 0022 05E3
+q34 i8 5-9 05E8 05D9 0022 05E3
+q34 i9 5-9 05E8 05D9 0022 05E3
+q34 i5 5-10 05E8 05B4 05D9 0022 05E3
+q34 i6 5-10 05E8 05B4 05D9 0022 05E3
+q34 i7 5-10 05E8 05B4 05D9 0022 05E3
+q34 i8 5-10 05E8 05B4 05D9 0022 05E3
+q34 i9 5-10 05E8 05B4 05D9 0022 05E3
+q1524 i5 5-9 05E8 05D9 05F4 05E3
+q1524 i6 5-9 05E8 05D9 05F4 05E3
+q1524 i7 5-9 05E8 05D9 05F4 05E3
+q1524 i8 5-9 05E8 05D9 05F4 05E3
+q1524 i9 5-9 05E8 05D9 05F4 05E3
+q1524 i5 5-10 05E8 05B4 05D9 05F4 05E3
+q1524 i6 5-10 05E8 05B4 05D9 05F4 05E3
+q1524 i7 5-10 05E8 05B4 05D9 05F4 05E3
+q1524 i8 5-10 05E8 05B4 05D9 05F4 05E3
+q1524 i9 5-10 05E8 05B4 05D9 05F4 05E3
+q8221 i5 5-9 05E8 05D9 201D 05E3
+q8221 i6 5-9 05E8 05D9 201D 05E3
+q8221 i7 5-9 05E8 05D9 201D 05E3
+q8221 i8 5-9 05E8 05D9 201D 05E3
+q8221 i9 5-9 05E8 05D9 201D 05E3
+q8221 i5 5-10 05E8 05B4 05D9 201D 05E3
+q8221 i6 5-10 05E8 05B4 05D9 201D 05E3
+q8221 i7 5-10 05E8 05B4 05D9 201D 05E3
+q8221 i8 5-10 05E8 05B4 05D9 201D 05E3
+q8221 i9 5-10 05E8 05B4 05D9 201D 05E3
