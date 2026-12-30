@@ -1,0 +1,7 @@
+SEQ \s 1 (styled heading, field, direct level 1, field, field): 1,2,3
+TOC \o "1-9": Styled	1 | 
+TOC \o "1-9" \u: Styled	1 | Direct	1 | 
+TOC \u: Styled	1 | Direct	1 | 
+<w:pStyle w:val="Heading1"/><w:outlineLvl w:val="9"/> -> 1 Heading 1
+<w:pStyle w:val="Heading1"/><w:outlineLvl w:val="3"/> -> 1 Heading 1
+<w:outlineLvl w:val="3"/> -> 4 Normal
