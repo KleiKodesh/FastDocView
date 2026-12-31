@@ -76,13 +76,13 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
         DocxParagraphReplaceRangeFormatted range => new(new(range.EndBlock, EndOf(range.EndOffset), EndPlacesOf(range, range.EndBlock == block && range.EndOffset == range.Offset)),
             AfterLines(block, StartOf(range.Offset), range.Lines, isTable, range.PlacesBefore)),
         // a look over a range: its end, where the caret of the selection was
-        DocxParagraphFormatRange format => Both(format.EndBlock, format.EndOffset),
-        DocxParagraphSetStyle style => Both(style.EndBlock, style.EndOffset),
-        DocxParagraphCreateStyle style => Both(style.EndBlock, style.EndOffset),
-        DocxParagraphUpdateStyle style => Both(style.EndBlock, style.EndOffset),
+        DocxParagraphFormatRange format => EndOfLook(block, format.Offset, format.EndBlock, format.EndOffset, format),
+        DocxParagraphSetStyle style => EndOfLook(block, style.Offset, style.EndBlock, style.EndOffset, style),
+        DocxParagraphCreateStyle style => EndOfLook(block, style.Offset, style.EndBlock, style.EndOffset, style),
+        DocxParagraphUpdateStyle style => EndOfLook(block, style.Offset, style.EndBlock, style.EndOffset, style),
         // a typed list marker became the list: it comes back, the caret after it
         DocxParagraphSetFormat { Format.DeleteTextStart: > 0 } marker => new(new(block, marker.Format.DeleteTextStart), new(block, 0)),
-        DocxParagraphSetFormat format => Both(format.EndBlock, format.EndOffset),
+        DocxParagraphSetFormat format => EndOfLook(block, format.Offset, format.EndBlock, format.EndOffset, format),
         DocxParagraphInsertNote note => new(new(block, note.Offset, note.PlacesBefore), new(block, note.Offset, note.PlacesBefore)),
         DocxInsertTable table => new(new(block, table.Offset, table.PlacesBefore), new(made.CaretBlock, made.CaretOffset)),
         DocxTableEdit table => new(new(block, table.EndOffset), new(made.CaretBlock, made.CaretOffset)),
@@ -95,11 +95,11 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
         DocxParagraphReplaceText typed => StartOf(block, typed.Offset, block, typed.Offset + typed.Length, typed),
         DocxParagraphReplaceRange range => StartOf(block, StartOf(range.Offset), range.EndBlock, EndOf(range.EndOffset), range),
         DocxParagraphReplaceRangeFormatted range => StartOf(block, StartOf(range.Offset), range.EndBlock, EndOf(range.EndOffset), range),
-        DocxParagraphFormatRange format => StartOf(block, format.Offset, format.EndBlock, format.EndOffset),
-        DocxParagraphSetStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset),
-        DocxParagraphCreateStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset),
-        DocxParagraphUpdateStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset),
-        DocxParagraphSetFormat format => StartOf(block, format.Offset, format.EndBlock, format.EndOffset),
+        DocxParagraphFormatRange format => StartOf(block, format.Offset, format.EndBlock, format.EndOffset, format),
+        DocxParagraphSetStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset, style),
+        DocxParagraphCreateStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset, style),
+        DocxParagraphUpdateStyle style => StartOf(block, style.Offset, style.EndBlock, style.EndOffset, style),
+        DocxParagraphSetFormat format => StartOf(block, format.Offset, format.EndBlock, format.EndOffset, format),
         // a cut of all its cells
         DocxTableEdit { Command: DocxTableCommand.DeleteTable } table => StartOf(block, table.Offset, block, table.EndOffset),
         _ => null,
@@ -115,6 +115,13 @@ internal readonly record struct DocxStepCarets(DocxCaret Undone, DocxCaret Redon
 
     /// <summary>The count at the end of what an edit takes out; <paramref name="isOnePlace"/>: its two ends are at one offset, and with no end told they are one place.</summary>
     private static int? EndPlacesOf(DocxParagraphEdit edit, bool isOnePlace) => edit.EndPlacesBefore ?? (isOnePlace ? edit.PlacesBefore : edit.PlacesBefore is null ? null : 0);
+
+    /// <summary>A look over a range, undone and made again: at its end, on that end's side of what stands there (a whole paragraph's end is past all of it).</summary>
+    private static DocxStepCarets EndOfLook(int block, int offset, int endBlock, int endOffset, DocxParagraphEdit edit)
+    {
+        var end = new DocxCaret(endBlock, endOffset, endOffset == int.MaxValue ? null : EndPlacesOf(edit, endBlock == block && endOffset == offset));
+        return new(end, end);
+    }
 
     private static DocxStepCarets Both(int block, int offset) => new(new(block, offset), new(block, offset));
 

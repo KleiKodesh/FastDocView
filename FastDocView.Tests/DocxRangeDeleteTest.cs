@@ -100,7 +100,6 @@ public static class DocxRangeDeleteTest
     private static void Objects()
     {
         const string Cut = "cut";       // what is left is "one|two" with nothing between
-        const string Emptied = "<w:r><w:rPr><w:b/></w:rPr></w:r>";       // a run whose text all went
         (string Name, string[] Paragraphs, int From, int To, int? StartPlaces, int? EndPlaces, string Left)[] cases =
         [
             ("a picture inside", [R("one") + Picture + R("two")], 2, 4, null, null, R("on") + R("wo")),
@@ -115,10 +114,10 @@ public static class DocxRangeDeleteTest
             ("an anchored picture between two in the line", [R("one") + Symbol + Floating + Symbol + R("two")], 3, 3, 0, 2, Cut),
             ("an anchored picture inside", [R("one") + Floating + R("two")], 2, 4, null, null, R("on") + R("wo")),
             ("an anchored picture at the paragraph's start, a part", [Floating + R("one")], 0, 1, null, null, Floating + R("ne")),
-            ("an anchored picture at the paragraph's start, into the next", [Floating + R("one"), R("two")], 0, 1, null, null, Emptied + R("wo")),
-            ("a picture in the line there", [Picture + R("one"), R("two")], 0, 1, null, null, Picture + Emptied + R("wo")),
+            ("an anchored picture at the paragraph's start, into the next", [Floating + R("one"), R("two")], 0, 1, null, null, R("wo")),
+            ("a picture in the line there", [Picture + R("one"), R("two")], 0, 1, null, null, Picture + R("wo")),
             ("an anchored picture at the paragraph's start, from the one before", [R("one"), Floating + R("two")], 1, 1, null, null, R("o") + R("wo")),
-            ("an anchored picture at the paragraph's end, from the one before to it", [R("one"), R("two") + Floating], 1, 3, null, null, R("o") + Emptied),
+            ("an anchored picture at the paragraph's end, from the one before to it", [R("one"), R("two") + Floating], 1, 3, null, null, R("o")),
             ("an anchored picture at the paragraph's end, from the one before", [R("one"), R("two") + Floating], 1, 2, null, null, R("o") + R("o") + Floating),
             ("a paragraph of pictures between", [R("one"), Picture + Floating, R("two")], 3, 0, null, null, Cut),
             ("content of a run between its text", ["<w:r><w:t>one</w:t><w:noBreakHyphen/><w:softHyphen/><w:t>two</w:t></w:r>"], 2, 4, null, null, "<w:r><w:t>on</w:t><w:t>wo</w:t></w:r>"),
@@ -128,11 +127,11 @@ public static class DocxRangeDeleteTest
             ("marks in a control with their ends outside", [Start(1) + R("one") + Control(End(1) + CommentStart + R("held")) + R("two") + CommentEnd], 2, 4, null, null, Start(1) + R("on") + End(1) + CommentStart + R("wo") + CommentEnd),
             ("a formula, a smart tag, a direction", [R("one") + "<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath><w:smartTag>" + R("s") + "</w:smartTag><w:bdo w:val=\"rtl\">" + R("b") + "</w:bdo>" + R("two")], 2, 4, null, null, R("on") + R("wo")),
             ("an insertion tracked (stays)", [R("one") + "<w:ins w:id=\"6\" w:author=\"A\">" + R("i") + "</w:ins>" + R("two")], 2, 4, null, null, R("on") + "<w:ins w:id=\"6\" w:author=\"A\">" + R("i") + "</w:ins>" + R("wo")),
-            ("a bookmark inside", [R("one") + Start(1) + R("held") + End(1) + R("two")], 2, 8, null, null, R("on") + Emptied + R("wo")),
-            ("a bookmark exactly", [R("one") + Start(1) + R("held") + End(1) + R("two")], 3, 7, null, null, R("one") + Start(1) + Emptied + End(1) + R("two")),
-            ("a bookmark over all the paragraph", [Start(1) + R("one") + End(1)], 0, 3, null, null, Emptied),
-            ("a bookmark from the range's start", [R("one") + Start(1) + R("held") + End(1) + R("two")], 3, 8, null, null, R("one") + Emptied + R("wo")),
-            ("a bookmark to the range's end", [R("one") + Start(1) + R("held") + End(1) + R("two")], 2, 7, null, null, R("on") + Emptied + R("two")),
+            ("a bookmark inside", [R("one") + Start(1) + R("held") + End(1) + R("two")], 2, 8, null, null, R("on") + R("wo")),
+            ("a bookmark exactly", [R("one") + Start(1) + R("held") + End(1) + R("two")], 3, 7, null, null, R("one") + Start(1) + End(1) + R("two")),
+            ("a bookmark over all the paragraph", [Start(1) + R("one") + End(1)], 0, 3, null, null, ""),
+            ("a bookmark from the range's start", [R("one") + Start(1) + R("held") + End(1) + R("two")], 3, 8, null, null, R("one") + R("wo")),
+            ("a bookmark to the range's end", [R("one") + Start(1) + R("held") + End(1) + R("two")], 2, 7, null, null, R("on") + R("two")),
             ("a bookmark's first half", [R("one") + Start(1) + R("held") + End(1) + R("two")], 2, 5, null, null, R("on") + Start(1) + R("ld") + End(1) + R("two")),
             ("a point inside", [R("one") + Start(1) + End(1) + R("two")], 2, 4, null, null, R("on") + R("wo")),
             ("a point at the start", [R("one") + Start(1) + End(1) + R("two")], 3, 4, null, null, R("one") + R("wo")),

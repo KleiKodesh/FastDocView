@@ -22,7 +22,7 @@ public static class RaisedStylesTest
         {
             using var set = new WordWindowedDocumentSet(Path.Combine(TestReport.OutputDirectory, "index-cache-raised-styles"));
             string id = set.Open(Path.Combine(folder, file), WordIndexMode.InMemory, null, default);
-            string[] html = set.Use(id, document => { document.ScanAhead(int.MaxValue); return document.RenderBlocks(0, 16).Select(block => block.Html).ToArray(); });
+            string[] html = set.Use(id, document => { document.ScanAhead(int.MaxValue); return document.RenderBlocks(0, 16).Select(block => DocxFidelityTest.AsShown(block.Html)).ToArray(); });
             void Is(int block, string content, string what) => TestReport.Check(Regex.Replace(html[block], "^<p [^>]*>|</p>$|(word\\d+ ?)+", "") == content, $"{file}: {what}: {html[block]}");
             string[] tags = html.Select(block => Regex.Match(block, "^<p [^>]*>").Value).ToArray();
             TestReport.Check(tags.All(tag => tag.Contains("font-size:12pt;") && !tag.Contains("vertical-align") && !tag.Contains("line-height:0")), $"{file}: every paragraph has its size and its line");
@@ -47,6 +47,23 @@ public static class RaisedStylesTest
             TestReport.Check(html[15].Contains(Super + "<span class=\"field-page-placeholder\""), $"{file}: a page number is raised: {html[15]}");
         }
 
+        // a raised text's own size, which "smaller" hides, is told where it is not the paragraph's, for the app's page (it draws the raise taken away at the key)
+        const string up = "<w:vertAlign w:val=\"superscript\"/>", big = "<w:sz w:val=\"41\"/>";
+        List<string> sizes = DocxFidelityTest.RenderAll("raised-own-size", $"<w:p><w:r><w:t>a</w:t></w:r><w:r><w:rPr>{big}{up}</w:rPr><w:t>b</w:t></w:r><w:r><w:rPr>{up}</w:rPr><w:t>c</w:t></w:r><w:r><w:rPr>{big}</w:rPr><w:t>d</w:t></w:r></w:p>");
+        TestReport.Check(sizes[0].Contains(Super.Replace("\">", "\" data-own-size=\"20.5\">") + "b</span>" + Super + "c</span>") && Regex.Matches(sizes[0], "data-own-size").Count == 1,
+                         "a raised run of another size than its paragraph's tells it, no other run does: " + sizes[0]);
+
+        // what a run is without its direct formatting is told where that is not its paragraph's look, for "clear formatting" drawn at the key: a character style, and Latin sizes beside Hebrew ones
+        const string noted = "<w:style w:type=\"character\" w:styleId=\"Noted\"><w:name w:val=\"Noted\"/><w:rPr><w:color w:val=\"1F4E79\"/></w:rPr></w:style><w:style w:type=\"character\" w:styleId=\"Lined\"><w:name w:val=\"Lined\"/><w:rPr><w:u w:val=\"single\"/></w:rPr></w:style>"
+            + "<w:style w:type=\"paragraph\" w:styleId=\"Two\"><w:name w:val=\"Two\"/><w:rPr><w:sz w:val=\"22\"/><w:szCs w:val=\"32\"/></w:rPr></w:style>";
+        const string blue = "color:light-dark(#1F4E79,#9ec3f6);";
+        string Run(string properties, string text) => $"<w:r><w:rPr>{properties}</w:rPr><w:t>{text}</w:t></w:r>";
+        List<string> cleared = DocxFidelityTest.RenderAll("cleared-look", $"<w:p>{Run("", "a")}{Run("<w:b/>", "b")}{Run("<w:rStyle w:val=\"Noted\"/>", "c")}{Run("<w:rStyle w:val=\"Noted\"/><w:b/>", "d")}{Run("<w:rStyle w:val=\"Lined\"/><w:b/>", "e")}</w:p>"
+            + $"<w:p><w:pPr><w:pStyle w:val=\"Two\"/><w:bidi/></w:pPr>{Run("<w:rtl/>", "א")}{Run("<w:b/>", "f")}</w:p>", noted, isAsShown: false);
+        TestReport.Check(cleared[0].Contains($"a<span style=\"font-weight:bold;\">b</span><span style=\"{blue}\" data-cleared=\"\">c</span><span style=\"font-weight:bold;{blue}\" data-cleared=\"{blue}\">d</span><span style=\"font-weight:bold;\" data-cleared=\"text-decoration:underline;\">"),
+                         "a run with a character style tells the look it has without its own formatting, no other run does: " + cleared[0]);
+        TestReport.Check(cleared[1].Contains(" data-cleared=\"font-size:16pt;\">") && cleared[1].Contains("font-size:16pt;\">א</span>") && cleared[1].Contains("font-weight:bold;\" data-cleared=\"none\">f</span>"), "a paragraph whose Hebrew is of another size tells it once, a Latin run of it that it has the paragraph's: " + cleared[1]);
+
         // text:span in text:span: raised once, and what is set back stands on the baseline
         string nested = Path.Combine(TestReport.OutputDirectory, "raised-styles-spans-v1.fodt");
         File.WriteAllText(nested, """
@@ -65,6 +82,6 @@ public static class RaisedStylesTest
         string before = typed.BlockXml(1);
         typed.ApplyParagraphEdit(1, new DocxParagraphReplaceText(5, 0, "X"));
         TestReport.Check(typed.BlockXml(1) == before.Replace(">Super ", ">SuperX "), "a letter typed in a raised style writes no property: " + typed.BlockXml(1));
-        TestReport.Check(typed.RenderBlocks(1, 1)[0].Html.Contains(Super + "SuperX "), "and is drawn raised");
+        TestReport.Check(DocxFidelityTest.AsShown(typed.RenderBlocks(1, 1)[0].Html).Contains(Super + "SuperX "), "and is drawn raised");
     }
 }

@@ -160,7 +160,7 @@ public static class DocxCaretPlacesTest
         DocxRangeContent.IsUnmarkedForTest = true;
         try { without = Html(); }
         finally { DocxRangeContent.IsUnmarkedForTest = false; }
-        var wrong = Enumerable.Range(0, blocks.Length).Where(block => Regex.Replace(marked[block], "</?fdv-place( kept)?>| data-place(=\"kept\")?(?=>)", "") != without[block]).ToList();
+        var wrong = Enumerable.Range(0, blocks.Length).Where(block => DocxFidelityTest.WithoutPlaces(marked[block]) != without[block]).ToList();
         int changed = Enumerable.Range(0, blocks.Length).Count(block => marked[block] != without[block]);
         TestReport.Check(wrong.Count == 0 && changed > 3000, $"{changed} of {blocks.Length} paragraphs hold marks; taken out, they are drawn as without ({wrong.Count} are not)"
             + string.Concat(wrong.Take(3).Select(block => $"\n      {blocks[block]}\n      marked  {marked[block]}\n      without {without[block]}")));
@@ -542,6 +542,46 @@ public static class DocxCaretPlacesTest
             }
         }
         TestReport.Check(wrong == 0 && over > 500 && cells > 20, $"{told} undos and redos told what they did to the text, {over} edits of them over paragraphs, {cells} over cells ({refused} refused)");
+
+        // looks alone: no text and nothing that stands in it is another, over what holds things too
+        using (DocxWindowedDocument document = Open(Path.Combine(TestReport.OutputDirectory, "caret-places", "told-looks.docx"), [.. blocks, Xml("aCNTNPb")], Xml("a"), Xml("a")))
+        {
+            string[] Now() => [.. Enumerable.Range(0, document.BlockCount - 1).Select(block => Placed(Letters(document.BlockXmlForTest(block))))];
+            string[] held = Now();
+            int looks = 0, notTold = 0;
+            foreach ((int block, int offset, int end, int endOffset) in new[] { (0, 0, 0, 1), (1, 0, 1, 1), (3, 0, 3, 2), (3, 1, 3, 1), (5, 0, 5, 0), (0, 1, 1, 1), (0, 0, 3, 1), (4, 0, 4, 2), (3, 0, 5, 0), (9, 0, 9, 2), (9, 1, 9, 1), (8, 0, 9, 1) })
+                foreach (DocxParagraphEdit edit in new DocxParagraphEdit[] {
+                    new DocxParagraphFormatRange(offset, end, endOffset, new DocxRunFormat(Bold: true)), new DocxParagraphFormatRange(offset, end, endOffset, new DocxRunFormat(Italic: true), ResetParagraphs: true),
+                    new DocxParagraphSetFormat(end, new DocxParagraphFormat { Alignment = "center" }, offset, endOffset) })
+                {
+                    string xml = string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXmlForTest));
+                    document.ApplyParagraphEdit(block, edit);
+                    if (string.Concat(Enumerable.Range(0, document.BlockCount).Select(document.BlockXmlForTest)) == xml) continue;
+                    document.Undo(out DocxUndoneChange? undone);
+                    document.Redo(out DocxUndoneChange? redone);
+                    looks += 2;
+                    foreach (DocxUndoneChange? step in new[] { undone, redone })
+                        if (!(step!.Text is { IsKnown: true, Changes: null })) { notTold++; TestReport.Check(false, $"{edit} of block {block}, {held[block].Replace("\n", "/")}: {(step.Text.IsKnown ? string.Join(", ", step.Text.Changes!) : "not known")}"); }
+                    document.Undo();
+                }
+            // the selection comes back on its own sides, undone and made again: |P S N| of "aSNb" and the like
+            foreach (DocxParagraphEdit edit in new DocxParagraphEdit[] {
+                new DocxParagraphFormatRange(0, 9, 1, new DocxRunFormat(Bold: true)), new DocxParagraphSetFormat(9, new DocxParagraphFormat { Alignment = "center" }, 1, 1) })
+                foreach (bool pointIsStart in new[] { false, true })
+                {
+                    int from = edit is DocxParagraphFormatRange { Offset: 0 } ? 0 : 1;
+                    int? before = from == 0 ? null : 1;
+                    document.ApplyParagraphEdit(9, edit with { PlacesBefore = before, EndPlacesBefore = 4, OfSelection = true, PointIsStart = pointIsStart });
+                    document.Undo(out DocxUndoneChange? undone);
+                    document.Redo(out DocxUndoneChange? redone);
+                    (DocxCaret start, DocxCaret stop) = (new(9, from, before), new(9, 1, 4));
+                    foreach (DocxUndoneChange? step in new[] { undone, redone })
+                        TestReport.Check(pointIsStart ? step!.Caret == start && step.SelectedFrom == stop : step!.Caret == stop && step.SelectedFrom == start,
+                            $"{edit.GetType().Name} from {start}{(pointIsStart ? ", selected backward" : "")}: {step.SelectedFrom} to {step.Caret}");
+                    document.Undo();
+                }
+            TestReport.Check(looks > 30 && notTold == 0 && Now().SequenceEqual(held), $"{looks} undos and redos of formats beside and over things told that no text is another");
+        }
 
         // read at the two ends alone
         int read = 0;

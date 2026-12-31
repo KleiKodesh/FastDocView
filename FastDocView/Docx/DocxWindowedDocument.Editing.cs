@@ -1072,9 +1072,14 @@ public sealed partial class DocxWindowedDocument
             parts = blocks.At(runsIn || DocxTableEditor.IsAtStart(paragraphs[0], offset, places.Start), after <= 0 && endTable is null && !runsOut && !toEnd && endOffset == DocxParagraphEditor.Text(end).Length && end.IndexOf("sectPr", StringComparison.Ordinal) < 0 && IsBeforeParagraphLocked(lastBlock));
             lines = parts.Lines;
         }
+        // text over a range that begins at a paragraph's end: the look is that of the first character after it, in a paragraph that goes
+        string? look = null;
+        if (lastParagraph > firstParagraph + 1 && !runsIn && lines.Any(line => line.Length > 0) && offset == DocxParagraphEditor.Text(paragraphs[0]).Length)
+            for (int block = firstParagraph + 1; block < lastParagraph && look is null; block++)
+                if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) look = DocxParagraphEditor.LookOfRange([LiveBlockLocked(live, block)], 0, int.MaxValue);
         List<string> replacedParagraphs;
         try { replacedParagraphs = DocxParagraphEditor.ReplaceRange(paragraphs, between.WhatStays(), offset, endOffset, lines, runsIn || fromStart, runsOut || toEnd, pastedParagraphs is null && blocks is null ? WithNextStyleLocked : null, places,
-            ahead.WhatStays(), behind.WhatStays()); }
+            ahead.WhatStays(), behind.WhatStays(), look); }
         catch (DocxPlaceOutsideParagraphException exception) when (exception.Block < 0 && exception.Paragraph < paragraphBlocks.Count)
         { throw exception.AtBlock(paragraphBlocks[exception.Paragraph]); }
         if (pastedParagraphs is not null) FormatPastedLocked(replacedParagraphs, offset, pastedParagraphs);
@@ -2336,7 +2341,7 @@ public sealed partial class DocxWindowedDocument
             var table = new DocxCompactBlockTable(scanned, view, _parts.CreateListLabeller);
             if (table.BlockCount != _blocks.BlockCount) { problem = $"a fresh scan finds {table.BlockCount} blocks, the index {_blocks.BlockCount}"; return false; }
             if (!scanned.TextLengthGroupTotals.SequenceEqual(_index!.TextLengthGroupTotals)) { problem = "text-length group totals differ from a fresh scan's"; return false; }
-            if (string.Join("|", scanned.Headings.Select(h => $"{h.BlockIndex}:{h.Level}:{h.Text}")) != string.Join("|", _index.Headings.Select(h => $"{h.BlockIndex}:{h.Level}:{h.Text}")))
+            if (!scanned.Headings.SequenceEqual(_index.Headings))
             { problem = "headings differ from a fresh scan's"; return false; }
             if (!scanned.PageAnchors.SequenceEqual(_index.PageAnchors)) { problem = "saved page breaks differ from a fresh scan's"; return false; }
             // range items: open fields at every block, bookmarks, index entries, sections as a fresh scan finds them

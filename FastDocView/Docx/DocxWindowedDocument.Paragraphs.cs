@@ -163,8 +163,10 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     private DocxEditOutcome SetParagraphFormatLocked(DocxLiveBody live, int blockIndex, DocxParagraphSetFormat edit)
     {
-        DocxParagraphFormat format = edit.Format;
-        format.Validate();
+        edit.Format.Validate();
+        DocxParagraphFormat format = edit.Format.Decided(() => ParagraphsOfRangeLocked(live, blockIndex, edit).FirstOrDefault() is { } paragraph ? ParagraphLooksLocked(paragraph) : null,
+            kind => DocxParagraphFormat.IsWholeRange(ParagraphsOfRangeLocked(live, blockIndex, edit).Select(paragraph => ListItemLocked(kind, paragraph))),
+            sides => AreBorderedLocked(ParagraphsOfRangeLocked(live, blockIndex, edit), sides));
         // a marker the paragraph does not hold is refused before a list is made for it
         if (format.DeleteTextStart > 0) DocxParagraphEditor.ReplaceText(CurrentBlockXmlLocked(blockIndex).TrimStart(), 0, format.DeleteTextStart, "");
         // looked for before the body changes: the paragraph above is the one above the range
@@ -232,6 +234,74 @@ public sealed partial class DocxWindowedDocument
         (table.Paragraphs[at].IsJoinedToPrevious ? table.XmlOf(table.Paragraphs[at - 1]) : null,
          at + 1 < table.Paragraphs.Count && table.Paragraphs[at + 1].IsJoinedToPrevious ? table.XmlOf(table.Paragraphs[at + 1]) : null);
 
+    /// <summary>
+    /// Every one of these paragraphs has all of <paramref name="sides"/>, and there is one: Word takes borders away only then, else it puts them on all
+    /// (scripts/word-mixed-toggles-probe.ps1; LibreOffice has no such button, a border picked is set: svx tbcontrl.cxx DispatchBorderItem).
+    /// Stops at the first without; paragraphs of one w:pPr are looked at once.
+    /// </summary>
+    private bool AreBorderedLocked(IEnumerable<string> paragraphs, string[] sides)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string xml in paragraphs)
+        {
+            if (!seen.Add(DocxParagraphPropertyXml.Head(xml) is { } split ? split.Head.Substring(split.TagEnd) : "")) continue;
+            string[] has = ParagraphLooksLocked(xml).Borders;
+            if (!sides.All(side => Array.IndexOf(has, side) >= 0)) return false;
+        }
+        return seen.Count > 0;
+    }
+
+    /// <summary>
+    /// The paragraphs a format is set on, a table's and a content control's too, read as they are asked for (LibreOffice looks at every text node of the range, whatever cell
+    /// it is in: ednumber.cxx SwEditShell::SelectionHasBullet, SelectionHasNumber); over cells of one table those of the selected cells. A table or control that is not edited has none.
+    /// </summary>
+    private IEnumerable<string> ParagraphsOfRangeLocked(DocxLiveBody live, int first, DocxParagraphSetFormat edit)
+    {
+        for (int block = first; block <= edit.EndBlock; block++)
+        {
+            if (_blocks.BlockKindOf(block) == WordDocumentBlockKind.Paragraph) { yield return CurrentBlockXmlLocked(block).TrimStart(); continue; }
+            bool isTable = IsTableLocked(block);
+            if (!isTable && _blocks.BlockKindOf(block) != WordDocumentBlockKind.ContentControl) continue;
+            int from = block == first ? edit.Offset : 0, to = block == edit.EndBlock ? edit.EndOffset : int.MaxValue, textStart = 0;
+            DocxTableText? text;
+            DocxTableEditor.SelectedCells? cells = null;
+            try
+            {
+                if (isTable) { TableRowsRead? read = first == edit.EndBlock ? RowsOfSelectionLocked(live, block, from, to, keepsCodes: true, out cells) : RowsOfRangeLocked(live, block, from, to, keepsCodes: true); text = read?.Table; textStart = read?.TextStart ?? 0; }
+                else text = DocxTableText.Read(CurrentBlockXmlLocked(block).TrimStart(), keepsCodes: true);
+            }
+            catch (DocxEditRefusedException) { continue; }
+            if (text is null || text.Paragraphs.Count == 0) continue;
+            if (cells is not null)
+            {
+                foreach (DocxTableText.Paragraph one in text.Paragraphs) if (cells.Hold(one.Start)) yield return text.XmlOf(one);
+                yield break;
+            }
+            int last = to == int.MaxValue ? text.Paragraphs.Count - 1 : text.ParagraphAt(to - textStart);
+            for (int i = text.ParagraphAt(from - textStart); i <= last; i++) yield return text.XmlOf(text.Paragraphs[i]);
+        }
+    }
+
+    /// <summary>Whether a paragraph is an item of a list of <paramref name="kind"/> ("bullet", "number", "list": either), and whether it has text.</summary>
+    private (bool Is, Func<bool> HasText) ListItemLocked(string kind, string xml)
+    {
+        (bool isList, bool isBullet, int numId, int level) = ListOfParagraphLocked(xml);
+        // a level that counts with nothing (w:numFmt none) is a list, but neither a bullet nor a number (SwNumFormat IsItemize, IsEnumeration)
+        bool isOfKind = isList && (kind == "list" || isBullet == (kind == "bullet") && LevelFormatLocked(numId, level) != "none");
+        return (isOfKind, () => DocxParagraphEditor.Text(xml).Length > 0);
+    }
+
+    /// <summary>The list a paragraph is an item of, by its own w:numPr or its style's.</summary>
+    private (bool IsList, bool IsBullet, int NumId, int Level) ListOfParagraphLocked(string xml)
+    {
+        string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
+        (int numId, int level) = DocxParagraphPropertyXml.DirectNumbering(xml, prefix);
+        return ListOfLocked(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val"), numId, level);
+    }
+
+    private string? LevelFormatLocked(int numId, int level) =>
+        _parts.Numbering.AbstractIdOf(numId) is { } abstractId ? _parts.Numbering.LevelOf(numId, abstractId, Math.Min(Math.Max(level, 0), 8))?.Format : null;
+
     /// <summary>Where the paragraph at <paramref name="offset"/> of a block's text starts in the body.</summary>
     private long StartOfFirstParagraphLocked(DocxLiveBody live, int blockIndex, int offset)
     {
@@ -264,12 +334,7 @@ public sealed partial class DocxWindowedDocument
         return null;
     }
 
-    private bool IsListItemLocked(string xml)
-    {
-        string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
-        (int numId, int level) = DocxParagraphPropertyXml.DirectNumbering(xml, prefix);
-        return ListOfLocked(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val"), numId, level).IsList;
-    }
+    private bool IsListItemLocked(string xml) => ListOfParagraphLocked(xml).IsList;
 
     /// <summary>
     /// The w:numId a Bullets / Numbering / Multilevel press gives: a bullet spec's one list; a number spec joins the number list of the
@@ -303,9 +368,7 @@ public sealed partial class DocxWindowedDocument
     /// <summary>The number (not bullet) list the paragraph is an item of, by its own w:numPr or its style's; null for none.</summary>
     private int? NumberListOfLocked(string xml)
     {
-        string prefix = DocxParagraphPropertyXml.PrefixOf(xml);
-        (int numId, int level) = DocxParagraphPropertyXml.DirectNumbering(xml, prefix);
-        (bool isList, bool isBullet, int listNumId, _) = ListOfLocked(DocxParagraphPropertyXml.Attribute(DocxParagraphPropertyXml.Child(xml, "pStyle"), prefix + "val"), numId, level);
+        (bool isList, bool isBullet, int listNumId, _) = ListOfParagraphLocked(xml);
         return isList && !isBullet ? listNumId : null;
     }
 
@@ -409,26 +472,28 @@ public sealed partial class DocxWindowedDocument
         lock (_readLock)
         {
             ThrowIfSavedOver();
-            try
-            {
-                ThrowUnlessParagraphOrTable(blockIndex);
-                // (once the document is edited its rows are known or read once: a caret moved about in the table then reads its row)
-                if (_live is { } live && IsTableLocked(blockIndex))
-                {
-                    int place = (int)Math.Min(offset, TableRowsLocked(live, blockIndex).TextTotal - 1);
-                    TableRowsRead read = RowsOfRangeLocked(live, blockIndex, place, place, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
-                    return ParagraphLooksLocked(read.Table.XmlOf(read.Table.Paragraphs[read.Table.ParagraphAt(place - read.TextStart)]));
-                }
-                string xml = CurrentBlockXmlLocked(blockIndex).TrimStart();
-                if (IsTableLocked(blockIndex))
-                {
-                    DocxTableText table = DocxTableText.Read(xml);
-                    xml = table.XmlOf(table.Paragraphs[table.ParagraphAt(Math.Min(offset, table.Text.Length))]);
-                }
-                return ParagraphLooksLocked(xml);
-            }
+            try { return ParagraphLooksAtLocked(blockIndex, offset); }
             finally { _releasableFile?.Release(); }
         }
+    }
+
+    private DocxParagraphLooks ParagraphLooksAtLocked(int blockIndex, int offset)
+    {
+        ThrowUnlessParagraphOrTable(blockIndex);
+        // (once the document is edited its rows are known or read once: a caret moved about in the table then reads its row)
+        if (_live is { } live && IsTableLocked(blockIndex))
+        {
+            int place = (int)Math.Min(offset, TableRowsLocked(live, blockIndex).TextTotal - 1);
+            TableRowsRead read = RowsOfRangeLocked(live, blockIndex, place, place, keepsCodes: false) ?? throw new DocxEditRefusedException("The table has no text to edit.");
+            return ParagraphLooksLocked(read.Table.XmlOf(read.Table.Paragraphs[read.Table.ParagraphAt(place - read.TextStart)]));
+        }
+        string xml = CurrentBlockXmlLocked(blockIndex).TrimStart();
+        if (IsTableLocked(blockIndex))
+        {
+            DocxTableText table = DocxTableText.Read(xml);
+            xml = table.XmlOf(table.Paragraphs[table.ParagraphAt(Math.Min(offset, table.Text.Length))]);
+        }
+        return ParagraphLooksLocked(xml);
     }
 
     /// <summary>The resolved look of one paragraph's XML (a body, cell or note paragraph).</summary>

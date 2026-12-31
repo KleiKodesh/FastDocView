@@ -99,13 +99,23 @@ internal static class LineHeightTest
                              $".rtf: a bullet adds nothing to an exact line, and has its own line where the spacing is single (got {exact} {single})");
         }
         finally { File.Delete(rtfBullets); }
+        // blanks between runs of two sizes: a portion of blanks alone sets no line, and runs of one look are one portion (LibreOffice porlay.cxx SwLineLayout::CalcLine, thints.cxx SwpHints::MergePortions)
+        static string Run(string text, string look = "") => $"<w:r><w:rPr>{look}</w:rPr><w:t xml:space=\"preserve\">{text}</w:t></w:r>";
+        const string Big = "<w:sz w:val=\"40\"/><w:szCs w:val=\"40\"/>", Red = "<w:color w:val=\"C00000\"/>" + Big;
+        string[] spaced = [Run("a") + Run(" ", Big) + Run("b", Big), Run("a", Big) + Run(" ", Big) + Run(" ", Big) + Run("b"), Run("a") + Run(" ", Big) + Run("b"), Run("a", Big) + Run(" ", Red) + Run("b"), Run("a") + Run("b", Big) + Run(" ", Big), Run("a") + Run("b", Big) + Run(" ", Red)];
+        using (IWordWindowedDocument document = WordWindowedDocumentOpener.Open(DocxFormatEditTest.WritePackage("line-height-blanks-v1.docx", "", string.Concat(spaced.Select(runs => $"<w:p>{runs}</w:p>"))), new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            string got = string.Join(" ", Enumerable.Range(0, spaced.Length).Select(i => string.Join("+", System.Text.RegularExpressions.Regex.Matches(document.RenderBlocks(i, 1)[0].Html, "<span style=\"([^\"]*)\"> </span>").Cast<System.Text.RegularExpressions.Match>()
+                .Select(blank => System.Text.RegularExpressions.Regex.Match(blank.Groups[1].Value, "line-height:([0-9.]+)") is { Success: true } line ? line.Groups[1].Value == "0" ? "0" : "line" : "none"))));
+            TestReport.Check(got == "line line+line none none line 0", $".docx: blanks that look as the run beside them have its line, others none, at the paragraph's end 0 (got {got})");
+        }
         string honYosefDocx = Path.Combine(data, "paged-real", "hon-yosef-libreoffice.docx");
         if (!File.Exists(honYosefDocx)) TestReport.Check(false, "test-data/paged-real/hon-yosef-libreoffice.docx present");
         else
         {
             // LibreOffice's .docx of hon-yosef.doc: the same paragraph (block 97; its spaces are Calibri runs, which set no line)
             using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(honYosefDocx, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
-            string mixed = document.RenderBlocks(97, 1)[0].Html;
+            string mixed = DocxFidelityTest.AsShown(document.RenderBlocks(97, 1)[0].Html);
             TestReport.Check(mixed.Substring(0, mixed.IndexOf('>')).Contains("line-height:0;")
                              && mixed.Contains("<span style=\"line-height:1.1315;font-size:10pt;font-family:'David';\">")
                              && mixed.Contains("<span style=\"font-size:10pt;\"> </span>"),

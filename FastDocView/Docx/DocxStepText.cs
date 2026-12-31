@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace FastDocView.Docx;
 
 /// <summary>
@@ -132,7 +134,27 @@ public readonly record struct DocxStepText(bool IsKnown, DocxChangedText[]? Chan
     /// <summary>What stands in a text without a length, and where in the XML it is.</summary>
     private readonly record struct Thing(int Position, string Xml, int Start, int Length)
     {
-        public bool IsSame(Thing other) => Length == other.Length && string.CompareOrdinal(Xml, Start, other.Xml, other.Start, Length) == 0;
+        /// <summary>The same, whatever its looks: a note's mark and a control are told with their runs, which a format writes in.</summary>
+        public bool IsSame(Thing other) => (Length == other.Length && string.CompareOrdinal(Xml, Start, other.Xml, other.Start, Length) == 0) || WithoutLooks == other.WithoutLooks;
+
+        private string WithoutLooks
+        {
+            get
+            {
+                string xml = Xml.Substring(Start, Length);
+                List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(xml);
+                var bare = new StringBuilder();
+                int kept = 0;
+                for (int i = 0; i < tags.Count; i++)
+                {
+                    if (tags[i].LocalName != "rPr") continue;
+                    bare.Append(xml, kept, tags[i].Start - kept);
+                    i = DocxEditXmlTags.CloseOf(tags, i);
+                    kept = tags[i].End;
+                }
+                return bare.Append(xml, kept, xml.Length - kept).ToString();
+            }
+        }
     }
 
     /// <summary>A paragraph's text and what stands in it.</summary>

@@ -716,6 +716,16 @@ public static class DocxCellSelectionTest
         OneEdit("the other corners: the same cells", Plain, mode, "c", "d", (from, to) => new DocxParagraphReplaceRange(from, 0, to, [""]), ">*||/||/g|h|i", -1);
         OneEdit("bold", Plain, mode, "b", "h", (from, to) => new DocxParagraphFormatRange(from, 0, to, new DocxRunFormat(Bold: true)), ">*a,a2|*b|c/d|*e|f/g|*h|i", -1);
         OneEdit("centred", Plain, mode, "a", "d", (from, to) => new DocxParagraphSetFormat(0, new DocxParagraphFormat { Alignment = "center" }, from, to), "^*a,^a2|b|c/^d|e|f/g|h|i", -1);
+        // pressed as a button: by the selected cells alone, not those between them in the text
+        const string Under = "<w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"1\" w:color=\"auto\"/></w:pBdr></w:pPr>";
+        foreach (bool isOn in new[] { true, false })
+        {
+            string own = isOn ? Under : "", other = isOn ? "" : Under;
+            using DocxWindowedDocument document = Open(Table(Row(Cell(P("a", own)), Cell(P("b", other)), Cell(P("c", other))), Row(Cell(P("d", own)), Cell(P("e", other)), Cell(P("f", other)))), mode);
+            document.ApplyParagraphEdit(0, new DocxParagraphSetFormat(0, new DocxParagraphFormat { Borders = "bottom+", Toggle = "borders" }, At(document, "a"), At(document, "d") + 1) { OfSelection = true });
+            string bordered = string.Concat(XElement.Parse(document.BlockXmlForTest(0).Trim().Insert("<w:tbl".Length, $" xmlns:w=\"{W}\"")).Descendants(W + "p").Where(one => one.Descendants(W + "bottom").Any(line => (string?)line.Attribute(W + "val") == "single")).Select(one => one.Value));
+            TestReport.Check(bordered == (isOn ? "" : "abcdef"), $"mode {mode ?? "none"}: a line under a column's cells pressed, {(isOn ? "all" : "none")} of them having it: under \"{bordered}\"");
+        }
     }
 
     /// <summary>Text of several lines goes into each selected cell, up to a limit; past it nothing changes. One cell takes any.</summary>

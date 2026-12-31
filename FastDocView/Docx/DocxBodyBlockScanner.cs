@@ -17,7 +17,7 @@ internal sealed class DocxBodyBlockScanner
 {
     private enum State { Text, TagOpen, TagName, TagBody, TagQuote, Comment, ProcessingInstruction, CData, DocumentType }
 
-    private enum KnownTag : byte { Other, Body, Paragraph, Table, ContentControl, Text, ParagraphProperties, ParagraphStyle, NumberingId, NumberingLevel, FootnoteReference, EndnoteReference, FieldCharacter, FieldInstruction, SimpleField, DeletedContent, SectionProperties, PageSize, PageMargins, RightToLeftGutter, BookmarkStart, FootnoteProperties, EndnoteProperties, NoteNumberFormat, NoteNumberStart, NoteNumberRestart,
+    private enum KnownTag : byte { Other, Body, Paragraph, Table, ContentControl, Text, ParagraphProperties, ParagraphStyle, OutlineLevel, NumberingId, NumberingLevel, FootnoteReference, EndnoteReference, FieldCharacter, FieldInstruction, SimpleField, DeletedContent, SectionProperties, PageSize, PageMargins, RightToLeftGutter, BookmarkStart, FootnoteProperties, EndnoteProperties, NoteNumberFormat, NoteNumberStart, NoteNumberRestart,
                                   SectionColumns, SectionColumn, SectionType, SectionRightToLeft, SectionTitlePage, SectionVerticalAlignment, PageBorders, PageBorderSide, PageNumberType, LastRenderedPageBreak, TextBoxContent,
                                   HeaderReference, FooterReference, AlternativeChoice, AlternativeFallback, TableRow, TableRowProperties, TableCell, VerticalMerge, CustomXml }
 
@@ -31,6 +31,10 @@ internal sealed class DocxBodyBlockScanner
 
     // heading text of the current body-level paragraph, when its style is a heading
     private int _currentHeadingLevel;
+    // the level the paragraph itself says (w:outlineLvl), when its style is no heading: listed, not counted (WordDocumentHeading)
+    private int _currentOwnLevel;
+    /// <summary>The last block's own outline level as a heading's (0: none, or its style is a heading), also when it holds no text.</summary>
+    internal int LastOwnLevel { get; private set; }
     private readonly MemoryStream _headingText = new();
 
     // note references: running auto-number per kind (footnote, endnote)
@@ -454,7 +458,7 @@ internal sealed class DocxBodyBlockScanner
         if (_isCountPutOff && (_isInsideTextRun || _isInPutOffDeletedText) && _putOffText.HoldsMore(text)) CountOpenParagraph();
         if (!_isInsideTextRun || BlockTextLengths.Count == 0) return;
         BlockTextLengths[BlockTextLengths.Count - 1] += text.Length;
-        if (_currentHeadingLevel > 0 && _headingText.Length < MaxHeadingTextBytes)
+        if ((_currentHeadingLevel | _currentOwnLevel) > 0 && _headingText.Length < MaxHeadingTextBytes)
         {
             ReadOnlySpan<byte> kept = text.Slice(0, (int)Math.Min(text.Length, MaxHeadingTextBytes - _headingText.Length));
             foreach (byte b in kept) _headingText.WriteByte(b);       // net48 MemoryStream has no span overload; ≤ 600 bytes
@@ -474,6 +478,7 @@ internal sealed class DocxBodyBlockScanner
         _isCapturingAttributes = _tag switch
         {
             KnownTag.ParagraphStyle or KnownTag.NumberingId => _depth > _bodyDepth,      // all are named (DocxNamedIds); the paragraph's own count
+            KnownTag.OutlineLevel => _headingLevelOfStyle is not null && _paragraphDepth == _bodyDepth && _depth == _bodyDepth + 2,      // as the style: a block's own paragraph
             KnownTag.NumberingLevel => _paragraphDepth >= 0 && _depth == _paragraphDepth + 3,
             KnownTag.VerticalMerge => _cellDepth >= 0 && _depth == _cellDepth + 2 && _mergedAwayDepth < 0,
             KnownTag.FootnoteReference or KnownTag.EndnoteReference or KnownTag.FieldCharacter or KnownTag.SimpleField => _depth > _bodyDepth,
@@ -528,7 +533,8 @@ internal sealed class DocxBodyBlockScanner
             case 10: return name.SequenceEqual("w:moveFrom"u8) ? KnownTag.DeletedContent : name.SequenceEqual("w:numStart"u8) ? KnownTag.NoteNumberStart : KnownTag.Other;
             case 11: return name.SequenceEqual("w:customXml"u8) ? KnownTag.CustomXml : name.SequenceEqual("w:instrText"u8) ? KnownTag.FieldInstruction : name.SequenceEqual("w:fldSimple"u8) ? KnownTag.SimpleField
                           : name.SequenceEqual("w:rtlGutter"u8) ? KnownTag.RightToLeftGutter : name.SequenceEqual("w:endnotePr"u8) ? KnownTag.EndnoteProperties : KnownTag.Other;
-            case 12: return name.SequenceEqual("w:footnotePr"u8) ? KnownTag.FootnoteProperties : name.SequenceEqual("w:numRestart"u8) ? KnownTag.NoteNumberRestart : KnownTag.Other;
+            case 12: return name.SequenceEqual("w:footnotePr"u8) ? KnownTag.FootnoteProperties : name.SequenceEqual("w:numRestart"u8) ? KnownTag.NoteNumberRestart
+                          : name.SequenceEqual("w:outlineLvl"u8) ? KnownTag.OutlineLevel : KnownTag.Other;
             case 13: return name.SequenceEqual("w:txbxContent"u8) ? KnownTag.TextBoxContent : KnownTag.Other;
             case 15: return name.SequenceEqual("w:bookmarkStart"u8) ? KnownTag.BookmarkStart : KnownTag.Other;
             case 23: return name.SequenceEqual("w:lastRenderedPageBreak"u8) ? KnownTag.LastRenderedPageBreak : KnownTag.Other;
@@ -689,7 +695,7 @@ internal sealed class DocxBodyBlockScanner
         BlockStyleIds.Add(-1);
         BlockListStarts.Add(ListLabels.End);
         BlockOpenFieldIds.Add(OpenFieldStackId());
-        _currentHeadingLevel = 0;
+        _currentHeadingLevel = _currentOwnLevel = LastOwnLevel = 0;
         _isMarkDeleted = false;
         _paragraphInBlock = -1;
         _paragraphDepth = _cellDepth = _mergedAwayDepth = -1;
@@ -718,6 +724,11 @@ internal sealed class DocxBodyBlockScanner
                 BlockStyleIds[BlockStyleIds.Count - 1] = tableIndex;
                 return;
             }
+            case KnownTag.OutlineLevel:
+                // w:pStyle stands before it (CT_PPrBase); a heading style's level stays, whatever the paragraph says; 9 is body text
+                if (_currentHeadingLevel == 0 && TryAttributeValue(attributes, "w:val="u8, out ReadOnlySpan<byte> outlineText) && TryParseInteger(outlineText, out int outline) && outline is >= 0 and <= 8)
+                    _currentOwnLevel = LastOwnLevel = outline + 1;
+                return;
             case KnownTag.NumberingId:
                 if (BlockStyleIds.Count > 0 && TryAttributeValue(attributes, "w:val="u8, out ReadOnlySpan<byte> numIdText) && TryParseInteger(numIdText, out int numId))
                 {
@@ -1104,12 +1115,12 @@ internal sealed class DocxBodyBlockScanner
 
     private void CloseHeading()
     {
-        if (_currentHeadingLevel > 0 && BlockStartOffsets.Count > 0)
+        if ((_currentHeadingLevel | _currentOwnLevel) > 0 && BlockStartOffsets.Count > 0)
         {
             string text = System.Net.WebUtility.HtmlDecode(Encoding.UTF8.GetString(_headingText.GetBuffer(), 0, (int)_headingText.Length)).Trim();
-            if (text.Length > 0) Headings.Add(new WordDocumentHeading(BlockStartOffsets.Count - 1, _currentHeadingLevel, text));
+            if (text.Length > 0) Headings.Add(new WordDocumentHeading(BlockStartOffsets.Count - 1, _currentHeadingLevel | _currentOwnLevel, text, _currentHeadingLevel == 0));
         }
-        _currentHeadingLevel = 0;
+        _currentHeadingLevel = _currentOwnLevel = 0;
         _headingText.SetLength(0);
     }
 

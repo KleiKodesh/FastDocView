@@ -94,12 +94,12 @@ internal static class DocxPlaceMarks
             : marked.Marks == 2 ? Removed([edit(marked.Xml, offset + 1)], offset, 0)[0] : Removed([edit(marked.Xml, offset + 1)], offset)[0];
     }
 
-    /// <summary>Text typed before all the things at <paramref name="offset"/>: the character put between makes the offset one before other text, where typed text goes on in the run before it.</summary>
-    public static string TypedBefore(string xml, int offset, string text, bool typedOver)
-    {
-        if (At(xml, offset, 0, splits: false) is not { } marked) return DocxParagraphEditor.ReplaceText(xml, offset, 0, text, null, typedOver: typedOver);
-        return Removed([DocxParagraphEditor.ReplaceText(marked.Xml, offset, 0, text, null, typedOver: typedOver)], offset + text.Length)[0];
-    }
+    /// <summary>
+    /// <paramref name="put"/>, which puts <paramref name="length"/> characters at <paramref name="offset"/>, before all the things that stand there: the character put between makes the offset
+    /// one before other text, where typed text goes on in the run before it.
+    /// </summary>
+    public static string TypedBefore(string xml, int offset, int length, Func<string, string> put) =>
+        At(xml, offset, 0, splits: false) is { } marked ? Removed([put(marked.Xml)], offset + length)[0] : put(xml);
 
     /// <summary>The paragraphs an edit behind the one character at <paramref name="offset"/> of the first made, without it.</summary>
     public static List<string> Removed(List<string> made, int offset)

@@ -1527,7 +1527,7 @@ public sealed partial class DocxWindowedDocument
         {
             static string? StyleOf(DocxBodyBlockScanner scanner) => scanner.BlockStyleIds[0] is var style and >= 0 ? scanner.StyleIdTable[style] : null;
             return a.BlockStartOffsets.Count == 1 && b.BlockStartOffsets.Count == 1 && a.BlockStartOffsets[0] == b.BlockStartOffsets[0] && a.BlockKinds[0] == b.BlockKinds[0]
-                   && !ReachesOtherBlocks(a) && !ReachesOtherBlocks(b) && StyleOf(a) == StyleOf(b) && (isRecounted || a.ListLabels.CountsAs(b.ListLabels)) && a.LastListPlace == b.LastListPlace
+                   && !ReachesOtherBlocks(a) && !ReachesOtherBlocks(b) && StyleOf(a) == StyleOf(b) && (isRecounted || a.ListLabels.CountsAs(b.ListLabels)) && a.LastListPlace == b.LastListPlace && a.LastOwnLevel == b.LastOwnLevel
                    && a.SectionLastBlocks.SequenceEqual(b.SectionLastBlocks)
                    && a.NoteReferences.SequenceEqual(b.NoteReferences) && a.BookmarkNames.SequenceEqual(b.BookmarkNames) && a.IndexEntries.SequenceEqual(b.IndexEntries)
                    && a.Counts.SequenceEqual(b.Counts)
@@ -1770,7 +1770,7 @@ public sealed partial class DocxWindowedDocument
     /// read and write again what is joined so far).
     /// <para>A line end in the new text is the end of a paragraph like the one the match begins in, and what comes after the match stays in its own paragraph, with its properties, as Word has it
     /// (word-replace-paragraph-ends-probe.ps1, 2026-12-27). Of paragraphs joined the first one's properties stay, or the last one's when the match begins where that paragraph does and something of
-    /// the last is behind it, whatever the new text is, one match after the other: LibreOffice, sw/source/core/doc/docedt.cxx sw_GetJoinFlags, asked by DocumentContentOperationsManager.cxx ReplaceRangeImpl before
+    /// the last is behind it, whatever the new text is, one match after the other; with nothing behind it either, only the look of its mark: LibreOffice, sw/source/core/doc/docedt.cxx sw_GetJoinFlags, asked by DocumentContentOperationsManager.cxx ReplaceRangeImpl before
     /// the new text goes in, and sw_JoinText. Word gave the last one's wherever it was asked (NOTES.md).</para>
     /// </summary>
     private static List<string> ReplaceInParagraphs(List<byte[]> paragraphs, DocxTextChange[] changes, int firstBlock, Func<string, DocxParagraphDirection> directionOf)
@@ -1873,6 +1873,7 @@ public sealed partial class DocxWindowedDocument
         // whose properties the paragraph being joined has (its place in them), or the next one's; and whether something stands in it before the next match
         int holder = -1;
         bool isNextHolder = false, hasBefore = false;
+        string? markOf = null;      // the paragraph whose mark's look it gets: the last one it was joined with that, like it, had nothing left
         for (int i = 0; i < count; i++)
         {
             if (parts[i][0].After is { } ended && HasLineEnd(ended)) parts[i] = WithLines(parts[i][0], LinesOf(ended));
@@ -1913,6 +1914,7 @@ public sealed partial class DocxWindowedDocument
             {
                 string next = Encoding.UTF8.GetString(paragraphs[change.EndBlock - firstBlock]);
                 isNextHolder = change.EndOffset < DocxParagraphEditor.Text(next).Length || DocxParagraphEditor.HasOtherAtEdge(next, isEnd: true);
+                markOf = isNextHolder ? null : next;
             }
             hasBefore |= change.Text.Length > 0;
         }
@@ -1984,7 +1986,8 @@ public sealed partial class DocxWindowedDocument
         {
             PutOn();
             string made = Joined(joined, holder);
-            (holder, isNextHolder, hasBefore, lastText, isBetween) = (-1, false, false, -1, false);
+            if (markOf is not null) made = DocxParagraphEditor.WithMarkLookOf(made, markOf);
+            (holder, isNextHolder, hasBefore, lastText, isBetween, markOf) = (-1, false, false, -1, false, null);
             var places = new List<(int From, int Length)>();
             int start = 0;
             foreach (ParagraphPart part in joined)

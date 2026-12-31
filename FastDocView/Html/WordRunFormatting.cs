@@ -267,11 +267,20 @@ public sealed class WordRunFormatting
     /// <summary>What raises or lowers this text, alone; empty for text on the baseline.</summary>
     public string BaselineShiftCss => HasBaselineShift ? ToCss(WithoutBaselineShift(), WordDecorationOutput.None) : "";
 
+    /// <summary>
+    /// The size (points) a raised or lowered text has of its own, where it is not its paragraph's: its CSS says only "smaller", so who draws the raise taken
+    /// away without asking (the app's page, at the key) has it from here. Null: nothing to tell.
+    /// </summary>
+    public string? HiddenSize(WordRunFormatting paragraphRun)
+        => (IsSuperscript || IsSubscript) && EffectiveFontSizeHalfPoints > 0 && EffectiveFontSizeHalfPoints != paragraphRun.EffectiveFontSizeHalfPoints
+           ? (EffectiveFontSizeHalfPoints / 2.0).ToString("0.#", CultureInfo.InvariantCulture) : null;
+
     /// <summary>CSS for the whole formatting (used for the block's base font).</summary>
     public string ToCss() => ToCss(null);
 
     /// <summary>CSS for what differs from <paramref name="baseline"/>; empty when nothing differs. Text decorations are not
     /// diffed: they are written whenever the run has them (<paramref name="decorations"/> says which).</summary>
+    /// <remarks>The app's page writes the same declarations in the same order (fastDocViewFormatDrawing.ts ORDER): a change here runs its scenario format-drawing.</remarks>
     public string ToCss(WordRunFormatting? baseline, WordDecorationOutput decorations = WordDecorationOutput.Combined)
     {
         var css = new StringBuilder();

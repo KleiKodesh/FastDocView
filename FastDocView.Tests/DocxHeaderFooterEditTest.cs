@@ -1051,6 +1051,17 @@ public static class DocxHeaderFooterEditTest
             string Drawn() => System.Text.RegularExpressions.Regex.Replace(document.RenderHeaderFooter(id)!.Html, "<[^>]*>", "|");
             document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [List(0, 0, "number:decimal:%1.", 3)]));
             TestReport.Check(Short(document.PartTextForTest(Main)!) == "#one|two|{a/b}|three" && Drawn().Contains("1."), $"big {big}: a marker typed becomes a numbered item ({Drawn()})");
+            // pressed as a button: by every paragraph of the range, those in cells too, as in the body (LibreOffice ednumber.cxx SwEditShell::SelectionHasNumber)
+            string before = Short(document.PartTextForTest(Main)!);
+            void Pressed(int from, int to, string wanted)
+            {
+                document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [new DocxNoteStep(from, new DocxParagraphSetFormat(to, new DocxParagraphFormat { List = "number:decimal:%1.", Toggle = "number" }))]));
+                TestReport.Check(Short(document.PartTextForTest(Main)!) == wanted, $"big {big}: numbers pressed on {from} to {to}: {Short(document.PartTextForTest(Main)!)} (wanted {wanted})");
+            }
+            Pressed(0, 2, "#one|#two|{#a/b}|three");
+            Pressed(0, 2, "one|two|{a/b}|three");
+            document.Undo(); document.Undo();
+            TestReport.Check(Short(document.PartTextForTest(Main)!) == before, $"big {big}: undone: {Short(document.PartTextForTest(Main)!)}");
             document.ApplyParagraphEdit(0, new DocxEditHeaderFooter(Main, [List(1, 4, "number:decimal:%1.")]));
             text = document.PartTextForTest(Main)!;
             string[] numbers = [.. System.Text.RegularExpressions.Regex.Matches(text, "<w:numId w:val=\"(\\d+)\"").Cast<System.Text.RegularExpressions.Match>().Select(match => match.Groups[1].Value)];
