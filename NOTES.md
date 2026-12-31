@@ -9303,7 +9303,7 @@ Four documents of the layout corpus (LibreOffice: a run of 24.2.7; test-data/lib
 
 | | LibreOffice (read) | Before | Now |
 |---|---|---|---|
-| A cell's stated width | its frame, the side margins taken from inside it (tabfrm.cxx `SwCellFrame::Format`: `SetXMargins`) | the margins added to it: every table with cell widths too wide (.doc, .rtf), or its columns shared out wrongly (.docx) | `box-sizing: border-box` (PAGED_FLOW_CSS) |
+| A cell's stated width | its frame, the side margins taken from inside it (tabfrm.cxx `SwCellFrame::Format`: `SetXMargins`) | the margins added to it: every table with cell widths too wide (.doc, .rtf), or its columns shared out wrongly (.docx) | `box-sizing: border-box` (PAGED_FLOW_CSS). No Word format or .odt states a height on a cell (it is on the row). A web page's cell (.mht) keeps the browser's rule, width and height without the margins (`--cell-sizing`) |
 | A table that says no width ("auto") | the sum of its grid, fixed (DomainMapperTableManager.cxx `endOfRowAction`: TABLE_WIDTH), past the text area too | squeezed into the text area | `--columns-width` (`OwnColumnsWidth`, .docx) as the least width on a page; not for a table in a cell or a text box |
 
 The continuous view fits its column as before. Columns that end within 1 pt of LibreOffice's (24.2, its own widths out of a .fodt), before and now: .docx 13 and 83 of 103 tables, .doc 0 and 138 of 144, .rtf 0 and 8 of 8;
