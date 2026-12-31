@@ -8724,7 +8724,7 @@ had not moved (`misplacesRows`).
 - 131 alone leaves an empty page after a table of one row of just that height (a page less half a border).
 Checks: `headerRowPagesCheck`, `keptPagesCheck`, `pageEdgesCheck`, `rowsAfterEditCheck`; the corpus beside another tree in any browser: `layoutBeside.mjs`.
 
-### Each cell goes on from its own place (`PageStart.cut`, 2026-12-29, layout version 56)
+### Each cell goes on from its own place (`PageStart.cut`, 2026-12-31, layout version 57)
 
 A page that goes on in a row had one top for all its cells. Where the lines of the cells do not stand level, or a cell over several rows (w:vMerge) ends lower than the row beside it, lines were on two pages or on none.
 
