@@ -8838,7 +8838,7 @@ had not moved (`misplacesRows`).
 - 131 alone leaves an empty page after a table of one row of just that height (a page less half a border).
 Checks: `headerRowPagesCheck`, `keptPagesCheck`, `pageEdgesCheck`, `rowsAfterEditCheck`; the corpus beside another tree in any browser: `layoutBeside.mjs`.
 
-### Each cell goes on from its own place (`PageStart.cut`, 2026-12-31, layout version 69; the inner cut 70)
+### Each cell goes on from its own place (`PageStart.cut`, 2026-12-31, layout version 69; the inner cut 71)
 
 A page that goes on in a row had one top for all its cells. Where the lines of the cells do not stand level, or a cell over several rows (w:vMerge) ends lower than the row beside it, lines were on two pages or on none.
 
@@ -8874,7 +8874,7 @@ A page that goes on in a row had one top for all its cells. Where the lines of t
 - A keeping row higher than what header rows leave of the page: split under them, as LibreOffice 24.2.7 does (asked). One that may not split goes without them (`bOmitHeadline`). As the newer source reads, the keeping one would too, on `Split`'s second try; no such version was run.
 - In columns 131 tells a row it moved whole at its old place and draws it at the new one. Which rows it moved is told from the marks (`isTold`, `isTiedWhole`, `isSliver`): a keeping row goes along, unless it stands at its column's top.
 - Header rows that go over the page's foot leave no room for the row under them: the page is laid out again without them. That is read from the header rows themselves, as 131 tells the row beside them (`isOverFoot` in `measure`).
-- A table in a cell is cut as the one around it (2026-12-31, layout version 70): `InnerCut`, in the cell that holds it, with the row of it the page goes on in and each cell's own place; in one another as deep as they go. LibreOffice does the same:
+- A table in a cell is cut as the one around it (2026-12-31, layout version 71): `InnerCut`, in the cell that holds it, with the row of it the page goes on in and each cell's own place; in one another as deep as they go. LibreOffice does the same:
   each table in a cell is a `SwTabFrame` of its own, laid out by the same `MakeAll` and cut by the same `Split` (tabfrm.cxx 24.2.7.2). `cellsGoingOn` finds it, `raiseCells` and `settleCellsOver` draw it, the inner table before the row around it.
   Before, the page began at the highest of all the cells and showed of the others what the page before had. Such a page gets a layout of its own, as beside a cell over rows.
   One that stands on the page whole is not cut, also where its first row has no height (all its cells go on into the next). Where its cells go on level, but the rows under the one cut stand elsewhere in the flow than drawn (what is left of that row is not as high there), the page gets a
