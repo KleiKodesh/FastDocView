@@ -845,7 +845,8 @@ export function settleCutRow(block: HTMLElement, cut: CutCells, top: number, per
   }).sort((a, b) => a.last - b.last)
   if (over.length > 0) {
     const from = Math.min(...over.map(one => one.first)), end = Math.max(...over.map(one => one.last)) + 1, own = rows.slice(from, end)
-    const heightOf = (one: Element) => [...one.getClientRects()].reduce((sum, piece) => sum + piece.height, 0) / perPixel
+    // (in the browser's own steps of 1/64 px: one a hair under a step, by the scale's last digit, it cuts down to the step below, and a page filled again lost one each time)
+    const heightOf = (one: Element) => Math.round([...one.getClientRects()].reduce((sum, piece) => sum + piece.height, 0) / perPixel * 64) / 64
     const hold = (one: HTMLElement, height: number) => { if (!one.hasAttribute(HELD_ROW)) one.setAttribute(HELD_ROW, one.style.height); one.style.height = `${height}px` }
     const sumOf = (heights: readonly number[], first: number, past: number) => heights.slice(first - from, past - from).reduce((sum, height) => sum + height, 0)
     for (const { cell } of over) cell.style.setProperty(RAISED_BY, `${NOTHING_LEFT}px`)
