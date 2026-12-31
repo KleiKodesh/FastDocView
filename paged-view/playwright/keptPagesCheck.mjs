@@ -802,6 +802,22 @@ try {
       }
       return bad.length === 0 ? null : bad.slice(0, 3)
     }))
+    // the reviewer's two (album 5040, edge 25): several objects wide apart at one line of text, under a heading at the page's head, and at every height of the page
+    tell('objects that find no room beside each other', await page.evaluate(async () => {
+      const PICTURE = `<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10'/%3E%3C/svg%3E"`, bad = []
+      const picture = (side, w, h, m) => `${PICTURE} style="float:${side};width:${w}px;height:${h}px;margin:${m}">`, shape = (w, h, m) => `<span class="word-shape" style="float:right;width:${w}px;height:${h}px;margin:${m};background:red"></span>`
+      const p = (inner, style, tag = 'p', more = '') => ({ html: `<${tag}${more} style="orphans:2;widows:2;${style}">${inner}</${tag}>` })
+      const album = [p('w1baq ', 'margin:14pt 0 0;font:bold 12pt/1.15 Arial', 'h2', ' data-keep-next=""'), p(picture('right', 324, 536, '0 0 0 12px') + picture('left', 214, 146, '0 12px 0 0') + shape(388, 328, '0 0 0 12px')
+        + picture('left', 449, 311, '0 12px 0 0') + picture('right', 242, 258, '0 0 0 12px') + 'w1c9q a a a a a a a a a a ', 'margin:9pt 0 0;font:12pt/1 Arial;text-align:justify')]
+      const edge = n => [p(Array.from({ length: n }, (_, i) => `w${(1296 + i).toString(36)}q`).join('<br>'), 'margin:0;font:12pt/1.15 Arial'),
+        p(picture('left', 551, 317, '83px 2px 20px 14px') + 'wl2q wl3q a ' + shape(593, 502, '0 2px 7px 6px') + 'a a a a a a a a a a a ', 'margin:0;font:12pt/1 Arial')]
+      for (const [name, blocks] of [['album', album], ...Array.from({ length: 23 }, (_, i) => [`edge ${2 * i + 2}`, edge(2 * i + 2)])]) {
+        const doc = await openText(blocks, [plainSection], {}), starts = await startsOf(doc.view), { fault } = await wordFaults(doc)
+        if (fault?.lost || fault?.twice) bad.push({ name, starts, fault })
+        doc.dispose()
+      }
+      return bad.length === 0 ? null : bad.slice(0, 4)
+    }))
     const INSIDE = ['letters', 'photos', 'offsets', 'sizes', 'reach', 'reach-short', 'breaks', 'strut', 'raised']
     for (const kind of [...INSIDE, 'cells', 'several', 'not plain', 'columns']) {
       const sum = { words: 0, pages: 0, beside: 0, anew: 0 }, bad = []

@@ -6119,6 +6119,16 @@ Not done: a cell over several rows, and a table in columns (as before). The line
 
 Check: keptPagesCheck 'text beside objects', kind `cells`: random tables, ten edits in each: 38 of 40 wrong before, now none.
 
+## Several objects that find no room beside each other (2026-12-31; Pages view, PAGED_LAYOUT_VERSION 76)
+
+- Under a heading at the page's head, both kept together: the page should end before the objects' line, and the browser found no place to end it, since the heading is kept with the line and nothing stands before it. The line stayed, the page
+  ended inside the pictures, and the text beside them was on no page. `breakLine` has the paragraph begin the next page there (`.paged-goes-over`); the headings stay alone. LibreOffice flowfrm.cxx `SwFlowFrame::IsKeepFwdMoveAllowed`:
+  paragraphs kept together from the page's head on are not moved.
+- A page that ends before an object's line, with another object before that line which has a distance above it: the measurer raised that one (`lift`) and then sent the line on; the page was drawn the other way round, line first, and the browser
+  took the lines before it along (9 of 46 heights of one paragraph: two words on no page). `fitPage` goes the measurer's way now, and sets the end itself only where it does not come out at the same letter (`endsBefore`).
+
+Check: keptPagesCheck 'text beside objects', "objects that find no room beside each other" (the reviewer's album 5040 and edge 25, made small).
+
 ## A fault of older Chromium: Arabic runs without a space between them (2026-12-31; nothing built)
 
 `<p dir=rtl><span>الرجل</span>الآ</p>`: a run that ends in lam, and directly after it one that begins with alef, lam, alef (or alef-madda). The page's process dies when the first letter of the second run is asked for its place (`Range`

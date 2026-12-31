@@ -204,6 +204,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block tr.paged-row-above > :is(td, th) { border-top-color: transparent !important; border-left-color: transparent !important; border-right-color: transparent !important; }
 .paged-block tr.paged-row-above:not(.paged-row-above-last) > :is(td, th) { border-bottom-color: transparent !important; }
 /* the line that goes to the next page with its floating object, and in a drawn page the lines before it as the measurer left them (pagedFloats.ts breakLine) */
+.paged-block.paged-goes-over { break-before: column; }
 .paged-block .paged-line-alone { orphans: 1 !important; widows: 1 !important; }
 .paged-line-moves { font-size: 0; line-height: 0; white-space: nowrap; }
 .paged-line-moves > span { display: inline-block; width: 0; vertical-align: top; }
