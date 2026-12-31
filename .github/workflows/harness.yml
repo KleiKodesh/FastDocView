@@ -1,118 +1,33 @@
 name: Harness modes
-# Runs FastDocView.Tests modes that are too long, or need LibreOffice / test-data, for a local run
-# (e.g. --fidelity converts fixtures with headless LibreOffice). Every listed mode must print ALL PASSED.
+# ONLY on wip/arabic-run-crash, never to land: this file is taken because GitHub starts by hand only a workflow that master has too.
+# Does the place of a run's first letter kill the page, with Windows' own fonts: Chromium 147 and 131, Edge, WebView2 (.github/bench/RunCrash)
 on:
   workflow_dispatch:
-    inputs:
-      modes:
-        description: 'Harness runs, each on its own. With ";" the runs are split there and each keeps all its words, flags included (e.g. "--odt 5000 --skip-synthetic; --rtf 5000 --skip-synthetic"); without it a word starting with -- begins a run (e.g. "--fields --fidelity", "--index-text-corpus ../test-data")'
-        default: --fields --fidelity
-      fonts:
-        description: 'Install the Hebrew / Japanese / Mongolian Windows font features (only the font checks need them; the step can hang on the runner)'
-        type: boolean
-        default: true
-      baseline:
-        description: 'A commit to time paragraph edits, find and Replace All against, in this run (.github/bench/EditSpeed); empty: no timing'
-        default: ''
-
+permissions:
+  contents: read
 jobs:
-  harness:
+  ask:
     runs-on: windows-latest
-    timeout-minutes: 210        # the steps' own caps: 20 + 45 + 20 + 120 = 205, plus checkout and setup
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        chromium: [current, old]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - uses: ./.github/actions/paged-chromium
+        with: { chromium: '${{ matrix.chromium }}' }
+      - name: Chromium
+        run: cd paged-view && node ../.github/bench/RunCrash/runCrash.mjs chromium
+      - name: Edge
+        if: ${{ !cancelled() && matrix.chromium == 'current' }}
+        run: cd paged-view && node ../.github/bench/RunCrash/runCrash.mjs msedge
       - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      # Minutes for each run, 20 and a failed run once (51506759548): only for the modes whose tests start it (LibreOfficeConversion.cs, whose
-      # checks fail by name on GitHub when it is not there). A new test that converts a file: its mode is added here
-      - name: Does a mode need LibreOffice?
-        id: needs
-        shell: bash
-        env:
-          MODES: ${{ inputs.modes }}
-        run: |
-          libreoffice=false
-          [[ $MODES =~ (^|[[:space:];])--(fidelity|tables|charts|odt-drawing)([[:space:];]|$) || ( $MODES == *--odt* && $MODES == *--real* ) ]] && libreoffice=true
-          echo "libreoffice=$libreoffice" | tee -a "$GITHUB_OUTPUT"
-      - name: Install Windows font features (Hebrew, Japanese, Mongolian - the font checks measure them)
-        if: ${{ inputs.fonts }}
-        # Add-WindowsCapability has hung on the runner for over an hour (run 49190979665): capped, and a timeout does not fail
-        # the run - the font checks that need the features then report them missing. 15 minutes cut a normal Japanese
-        # install short (run 49218059958); 45 leaves room for it
-        timeout-minutes: 45
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          foreach ($c in 'Language.Fonts.Hebr~~~und-HEBR~0.0.1.0','Language.Fonts.Jpan~~~und-JPAN~0.0.1.0','Language.Fonts.Mong~~~und-MONG~0.0.1.0') {
-            $r = Add-WindowsCapability -Online -Name $c -ErrorAction Continue; "$c -> $($r.RestartNeeded)"
-          }
-          Get-ChildItem C:\Windows\Fonts -Include *gothic*,*hadas*,*monbaiti*,*yugoth* -Recurse -Name
-      - name: LibreOffice, begun
-        if: ${{ steps.needs.outputs.libreoffice == 'true' }}
-        shell: pwsh
-        run: ./scripts/beside.ps1 -Begin scripts/install-libreoffice.ps1
-      - name: Build (net48 + net10 library, harness)
-        timeout-minutes: 20
-        shell: bash
-        run: |
-          dotnet build FastDocView/FastDocView.csproj -c Release -nologo -v q
-          dotnet build FastDocView.Tests -c Release -nologo -v q
-      - name: LibreOffice, installed beside the build
-        if: ${{ steps.needs.outputs.libreoffice == 'true' }}
-        timeout-minutes: 20
-        shell: pwsh
-        run: ./scripts/beside.ps1 -Wait scripts/install-libreoffice.ps1 -Minutes 19
-      - name: Edit speed beside the baseline commit
-        if: ${{ inputs.baseline != '' }}
-        timeout-minutes: 30
-        shell: bash
-        env:
-          BASELINE: ${{ inputs.baseline }}
-        run: |
-          git fetch -q --depth 1 origin "$BASELINE"
-          git worktree add -q "$RUNNER_TEMP/base-src" "$BASELINE"
-          git -C "$RUNNER_TEMP/base-src" submodule update --init --recursive -q
-          cp -r .github/bench/EditSpeed "$RUNNER_TEMP/edit-speed-base"
-          cp -r .github/bench/EditSpeed "$RUNNER_TEMP/edit-speed-now"
-          temp=$(cygpath -m "$RUNNER_TEMP")
-          dotnet build "$temp/edit-speed-base" -c Release -nologo -v q -p:Library="$temp/base-src/FastDocView/FastDocView.csproj"
-          dotnet build "$temp/edit-speed-now" -c Release -nologo -v q -p:Library="$(cygpath -m "$PWD")/FastDocView/FastDocView.csproj"
-          # the order turned round each time, so neither commit is always the first
-          for order in 'base now' 'now base' 'base now' 'now base' 'base now' 'now base'; do for which in $order; do
-            "$RUNNER_TEMP/edit-speed-$which/bin/Release/net10.0/EditSpeed.exe" $which "$temp/edit-speed" | tee -a "$RUNNER_TEMP/speed.txt"
-          done; done
-          sort -t'|' -k2,2 -s "$RUNNER_TEMP/speed.txt" | tee "$RUNNER_TEMP/speed-sorted.txt" > /dev/null
-          echo "=== side by side, six rounds each"; cat "$RUNNER_TEMP/speed-sorted.txt"
-      - name: Run modes
-        timeout-minutes: 120
-        shell: bash
-        env:
-          SAL_DISABLE_PRINTERLIST: '1'
-          SAL_DISABLE_DEFAULTPRINTER: '1'
-          MODES: ${{ inputs.modes }}
-        run: |
-          cd FastDocView.Tests
-          set -f        # words are split, never globbed
-          failed=0
-          groups=()
-          if [[ $MODES == *";"* ]]; then
-            # ";" splits the runs: each keeps every word, flags such as --skip-synthetic included
-            IFS=';' read -ra parts <<< "$MODES"
-            for part in "${parts[@]}"; do part="${part#"${part%%[![:space:]]*}"}"; part="${part%"${part##*[![:space:]]}"}"; [[ -n $part ]] && groups+=("$part"); done
-          else
-            # a word starting with -- begins a run; the words after it (a list file, a folder) are its arguments
-            current=""
-            for word in $MODES; do
-              if [[ $word == --* && -n $current ]]; then groups+=("$current"); current="$word"; else current="${current:+$current }$word"; fi
-            done
-            [[ -n $current ]] && groups+=("$current")
-          fi
-          for mode in "${groups[@]}"; do
-            echo "=== $mode"
-            dotnet run -c Release --no-build -- $mode 2>&1 | tee "$RUNNER_TEMP/out.txt" | grep -E "FAIL|SKIP|PASSED|FAILURE|^\[| ms, |outside-change checks" || true
-            grep -q "ALL PASSED" "$RUNNER_TEMP/out.txt" || { echo "::error::$mode did not pass"; grep -E "FAIL" "$RUNNER_TEMP/out.txt" || true; echo "--- its last lines:"; tail -n 40 "$RUNNER_TEMP/out.txt"; failed=1; }
-          done
-          exit $failed
+        if: ${{ !cancelled() && matrix.chromium == 'current' }}
+        with: { dotnet-version: 10.0.x }
+      - name: WebView2
+        if: ${{ !cancelled() && matrix.chromium == 'current' }}
+        run: dotnet run -c Release --project .github/bench/RunCrash -- .github/bench/RunCrash/cases.json
