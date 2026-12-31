@@ -779,9 +779,10 @@ export class PagedMeasurer {
   /**
    * The cells of row `at`, which the page of `inColumn` goes on in, and those over it from rows above, each from its own place: CutCells, with the y0 they are told by, that of the row's highest rest, or its own top where the
    * whole row stands on the page; no `cut`: they all go on from there. Null: none is known to go on. `tops`: how far below the block's top, laid out whole, the text of each goes on.
+   * `given`: y0 is known, the row goes on there with no text (its set height, or a cell over it).
    */
   private cutCells(block: HTMLElement, index: number, sections: PagedSection[], geometry: PageGeometry, split: SplitBlock, at: number, inColumn: (rect: DOMRect | null) => boolean, tops: ReadonlyMap<Element, number>,
-                   boxTop: number, isMovedOn = false): { cut?: CutCells; y0: number; isAsHere?: boolean } | null {
+                   boxTop: number, isMovedOn = false, given?: number): { cut?: CutCells; y0: number; isAsHere?: boolean } | null {
     const row = split.rows[at]!, own = [...row.cells], over = split.joints[at] ? [] : spanningCells(row)
     const isWhole = isMovedOn || [...this.rectsOf(row)].every(rect => rect.height === 0 || inColumn(rect))
     const probed = (cell: HTMLTableCellElement) => this.probedCell(split, cell)
@@ -810,7 +811,9 @@ export class PagedMeasurer {
     }
     const places = [...isWhole ? [] : own, ...over].map(cell => ({ cell, top: goesOn(cell) }))
     const least = (cells: typeof places) => Math.min(...cells.flatMap(({ top }) => top === null ? [] : [top]))
-    const inRow = least(places.filter(({ cell }) => cell.parentElement === row)), y0 = isWhole ? rowTop : Number.isFinite(inRow) ? inRow : least(places)
+    // (a row that goes on with its height alone, beside a cell from above it that goes on with text: from where the page before ended it. That text may stand higher than the row in the table laid out whole)
+    const shown = [...this.rectsOf(row)].reduce((sum, rect) => inColumn(rect) ? sum : sum + rect.height, 0)
+    const inRow = least(places.filter(({ cell }) => cell.parentElement === row)), y0 = given !== undefined ? given : isWhole ? rowTop : Number.isFinite(inRow) ? inRow : Number.isFinite(least(places)) ? rowTop + shown : Infinity
     if (!Number.isFinite(y0)) return null
     const cells: [number, number, number][] = []
     let isLevel = true
@@ -1027,6 +1030,13 @@ export class PagedMeasurer {
     }
     // (a whole row too, where a cell over it ended on the page before or its own text does not stand at its top, and in columns, where the rows above it are not drawn: holdRowsAbove; under header rows the rows before it are not on the page at all)
     if (best && (cutRow || (isWholeRow && !repeatsHeader && (!split.joints[at] || isSetDown(rows[at]!) || block.closest('.paged-columns')))) && (!isHandedOn || movedOn) && (cut = this.cutCells(block, index, sections, geometry, split, at, standsIn, restTops, boxTop, movedOn !== null))) best = { ...(best as PageStart), y0: cut.y0, ...(cut.cut ? { cut: cut.cut, ...(cut.isAsHere ? {} : { cutsTable: true }) } : {}) }
+    // (in columns the rows above are taken out by the cut, holdRowsAbove: a row that goes on without a letter tells one too)
+    const inColumnsCut = (start: PageStart): PageStart => {
+      if (!cutRow || start.cut || start.y0 <= 0 || !block.closest('.paged-columns')) return start
+      const told = this.cutCells(block, index, sections, geometry, split, at, standsIn, restTops, boxTop, movedOn !== null, start.y0)
+      return told?.cut ? { ...start, cut: told.cut, ...(told.isAsHere ? {} : { cutsTable: true }) } : start
+    }
+    if (best) best = inColumnsCut(best)
     if (best && isFirstLater) best = isOnPage ? { ...(best as PageStart), offset: placeOffset(first, (best as PageStart).y0) } : null      // (no text of the row on this page at all: a place before that text, below)
     // a page starting inside a cut row (or a merged cell running on) after the table's header rows: they are repeated on top
     // of it too (LibreOffice tabfrm.cxx:1470); buildFlow clips the block's part above y0 under them
@@ -1051,7 +1061,7 @@ export class PagedMeasurer {
     // before it), and those of the rows before
     const row = cutRow, textAbove = row && (isFirstLater ? first : Math.max(textAboveRow(row), ...ranges.map(([, to]) => to)))
     // (a row that goes on without a letter has the header rows over it too)
-    const underHeaders = (start: PageStart): PageStart => row && split.headersBefore(at) > 0 && start.y0 > 0 ? { ...start, repeatsHeader: true } : withTableCut(start)
+    const underHeaders = (start: PageStart): PageStart => row && split.headersBefore(at) > 0 && start.y0 > 0 ? { ...inColumnsCut(start), repeatsHeader: true } : withTableCut(inColumnsCut(start))
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
     const leavesOf = (part: HTMLElement) => [...part.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('col, .paged-repeated-header, .paged-column-passed, .paged-line-moves'))
     const leaves = leavesOf(block)

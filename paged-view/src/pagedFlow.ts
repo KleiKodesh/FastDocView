@@ -178,6 +178,8 @@ export const PAGED_FLOW_CSS = `
 /* nor in columns (the same function: no split in multi-column sections) */
 .paged-columns .text-box:not(.paged-object-too-low) { break-inside: avoid; }
 .paged-block :is(tr, tbody, thead, tfoot).paged-row-shown-before { display: none; }
+.paged-block .paged-goes-on-inside.paged-goes-on-inside.paged-goes-on-inside { break-inside: auto; }
+.paged-block .paged-ended-above.paged-ended-above.paged-ended-above { break-after: auto; }
 .paged-block tr.paged-row-cut { break-inside: auto; break-before: avoid; }
 /* a table whose columns are held (pagedTableRows.ts holdColumns): its own ones say nothing */
 .paged-block table[data-paged-held-style] > :is(col, colgroup):not(.paged-held-columns) { display: none; }
@@ -582,7 +584,9 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
 function holdRowsAbove(block: HTMLElement, { cut }: PageStart): void {
   if (!cut) return
   const rows = ownRows(block), rest = block.querySelector<HTMLElement>(':scope > .paged-cut-rest > *')
-  const from = Math.min(cut.row, ...spanningCells(rows[cut.row]!).map(cell => rows.indexOf(cell.parentElement as HTMLTableRowElement)))
+  // (up to a row no cell reaches into: without one that begins above them the cells of the rows left would stand a column aside)
+  let from = cut.row
+  for (let above = -1; above !== from;) { above = from; from = Math.min(from, ...spanningCells(rows[from]!).map(cell => rows.indexOf(cell.parentElement as HTMLTableRowElement))) }
   for (const row of rows.slice(0, from)) row.classList.add('paged-row-shown-before')
   // (nor is a group left with no row: setRowsApart)
   for (const group of new Set(rows.slice(0, from).map(row => row.parentElement!))) if (group.lastElementChild!.classList.contains('paged-row-shown-before')) group.classList.add('paged-row-shown-before')
@@ -788,6 +792,7 @@ const RAISED = 'paged-cell-raised', RAISED_BY = '--paged-raised', HELD_ROW = 'da
 /** Takes back what raiseCells did in `root`. */
 export function lowerCells(root: ParentNode): void {
   for (const row of root.querySelectorAll('.paged-row-cut')) row.classList.remove('paged-row-cut')
+  release(root.querySelectorAll(`.${GOES_ON_INSIDE}`))
   for (const cell of root.querySelectorAll<HTMLElement>(`.${RAISED}`)) {
     cell.classList.remove(RAISED)
     cell.style.removeProperty(RAISED_BY)
@@ -819,7 +824,7 @@ export function raiseCells(block: HTMLElement, cut: CutCells | undefined, rows?:
  * `rows`: the table's, those taken out too.
  */
 export function settleCutRow(block: HTMLElement, cut: CutCells, top: number, perPixel: number, rows: readonly HTMLTableRowElement[] = ownRows(block)): void {
-  const row = rows[cut.row]
+  const row = rows[cut.row], holdAgain = goOnInside(block, row, top)
   // what a cell over the row needs from there on is for that row and those below (lcl_CalcMinRowHeight: the last one, -1 == nRowSpan); the browser shares it out among all rows of the cell without a height of
   // their own, so those above are held at the height they have with nothing of the cell in them (raiseCells has raised all that was shown)
   const highest = Math.max(0, ...cut.cells.map(([up]) => up)), above = rows.slice(Math.max(0, cut.row - highest), cut.row).filter(one => !one.hasAttribute(HELD_ROW)), heights = above.map(one => one.getClientRects()[0]?.height ?? 0)
@@ -861,9 +866,42 @@ export function settleCutRow(block: HTMLElement, cut: CutCells, top: number, per
   const rest = block.querySelector<HTMLElement>(':scope > .paged-cut-rest'), pulled = (rest?.firstElementChild as HTMLElement | null) ?? block
   const topOf = (element: Element) => element.getClientRects()[0]?.top
   const at = row && placeOfRow(), from = rest ? topOf(rest) : top
-  if (at === undefined || from === undefined) return
-  const off = (at - from) / perPixel + cut.into
-  if (Math.abs(off) > 0.01) pulled.style.marginTop = `${parseFloat(pulled.style.marginTop || '0') - off}px`
+  if (at !== undefined && from !== undefined) {
+    // (the table's rest may begin in another column than its first row is told in, pulled up out of it: Chromium 131 has what is above the rest's top at the foot of the column before)
+    const flowTop = flowTopIn(block)
+    const off = (rest ? flowTop({ left, top: at }) - flowTop(rest.getClientRects()[0]!) : at - from) / perPixel + cut.into
+    if (Math.abs(off) > 0.01) pulled.style.marginTop = `${parseFloat(pulled.style.marginTop || '0') - off}px`
+  }
+  holdAgain()
+}
+
+const GOES_ON_INSIDE = 'paged-goes-on-inside', ENDED_ABOVE = 'paged-ended-above'
+function release(held: Iterable<Element>): void {
+  for (const one of held) { one.classList.remove(GOES_ON_INSIDE, ENDED_ABOVE); if (one.className === '') one.removeAttribute('class') }
+}
+/**
+ * What the page before cut though its lines keep together (higher than the room it had) goes on where that page ended: held whole, a column's end would send it on from its first line, and the table's rest with it. So
+ * nothing in the cells the page goes on with, those of `row` and those over it, is held while the row is put at its place; what begins on this page is again, by the function returned. What ended above the page keeps
+ * with nothing on it (its last line, shown already, went on to the next column with the paragraph after it).
+ */
+function goOnInside(block: HTMLElement, row: HTMLTableRowElement | undefined, top: number): () => void {
+  const held = row ? [...row.cells, ...spanningCells(row)].flatMap(cell => [...cell.querySelectorAll<HTMLElement>('[data-keep-next]')]) : []
+  for (const one of held) one.classList.add(GOES_ON_INSIDE)
+  return () => {
+    const flowTop = flowTopIn(block), rest = block.querySelector(':scope > .paged-cut-rest')?.getClientRects()[0], from = rest ? flowTop(rest) : top
+    const ended = held.filter(one => { const last = [...one.getClientRects()].at(-1); return !!last && flowTop({ left: last.left, top: last.bottom }) <= from + 0.5 })
+    release(held.filter(one => { const first = one.getClientRects()[0]; return !first || flowTop(first) >= from - 0.5 }))
+    for (const one of ended) if (one.classList.contains(GOES_ON_INSIDE)) one.classList.add(ENDED_ABOVE)
+  }
+}
+
+/** Down the columns `block` stands in, one after the other, how far below the first one's top a place is (on the screen; out of columns its top as it is). */
+function flowTopIn(block: HTMLElement): (place: { left: number; top: number }) => number {
+  const wrapper = block.closest<HTMLElement>('.paged-columns'), page = wrapper?.getClientRects()[0], count = Number(wrapper?.style.columnCount)
+  if (!page || !(count > 1)) return ({ top }) => top
+  const isRtl = getComputedStyle(wrapper!).direction === 'rtl'
+  // (the middle of a column's share of the width, its gap with it, is in it whatever border a row stands beside)
+  return ({ left, top }) => { const across = Math.floor((left - page.left) / page.width * count + 0.1); return top + (isRtl ? count - 1 - across : across) * page.height }
 }
 
 /** What holds the columns of a table, and its own style meanwhile (pagedTableRows.ts holdColumns). */
@@ -932,7 +970,7 @@ export function objectKept(object: HTMLElement): HTMLTemplateElement {
   return kept
 }
 /** The classes a page puts on the elements inside a block. */
-const PAGE_CLASSES = ['paged-row-handed-on', 'paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-cut', 'paged-row-hangs', 'paged-row-goes-on', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
+const PAGE_CLASSES = ['paged-goes-on-inside', 'paged-ended-above', 'paged-row-handed-on', 'paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-cut', 'paged-row-hangs', 'paged-row-goes-on', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
 
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */
 function isEmptyInline(node: Node): boolean {
