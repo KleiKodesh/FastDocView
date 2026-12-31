@@ -9652,7 +9652,8 @@ Asked of Word: scripts/word-cell-ends-probe.ps1, test-data/paged-tables/cell-end
 - A list number's box was as high as the document's font, not the number's: numbered lines under 12 pt stood 2.7 pt too high.
 Of 127 .rtf the page starts of 11 move, no letter more lost or twice. tblrepeat.rtf 2 pages, as LibreOffice (1 before). testRTFJapanese.rtf 1 page, 2 in LibreOffice and before: its Japanese font is not installed, and the one LibreOffice takes in its place
 has lines 13.5 pt high for our 11.5. Check: paged-view/playwright/cellEndsCheck.mjs (Word's heights in cell-ends-word.txt), in page-checks.yml.
-Open: in .docx, .doc and .odt an empty paragraph that ends a cell right after a table in it has a line; Word and LibreOffice give it none.
+Open: in .docx, .doc and .odt an empty paragraph that ends a cell right after a table in it has a line; Word and LibreOffice give it none. With the caret in it Word leaves it so (LibreOffice gives it its line then: porrst.cxx
+SwTextFrame::EmptyHeight); a letter typed there gives it its line and its spaces, and they stay when the letter is deleted (nested-caret-v1.docx, the same probe). Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from line to line in both).
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 
@@ -9735,9 +9736,9 @@ table out whole, as for any merged cell: a .docx of 2,000 rows in groups of 8 sh
 The cell over them ends with the last row on the page, not at the page's foot (the same Split: what is left of it goes on in the follow table): such a page has a body height of its own (`MeasuredPass.rowsEnd`), as one with
 footnotes has, and is laid out once more for it. Before, lines of the cell stood under the rows without a side line. In Chromium 131 the row that moved was also told at the place it had left, though painted on its own page
 (selection and find marks right): the app asks each page's copy where a place is (`copyShowing`), so a caret or a find in its first lines would go to the page before. Pages of a section with text columns are left as they were: columns have one height.
-A tied row that is higher than a page is split though it says it may not be, and begins right under the one before it (Split, SetForceRowSplitAllowed): so also the last row under a merged cell with more text than a page. That is known only
-once the rows are laid out, so the pass finds it (`PagedMeasurer.splitRows`) and is made again with it split; a drawn page whose next one goes on in such a row splits it too (`splitRowGoingOn`). Page for page and line for line as LibreOffice.
-Open: one that no cell ties to its neighbours still begins on a page of its own. And ours always splits a tied one: LibreOffice began it under the row before in 18 of 41 documents and on a new page in 23 (the reviewer's count; Word not asked yet).
+A row higher than a page that may not be split begins on a page of its own, tied or not, also the last row under a merged cell with more text than a page; the cell ends with the rows before it, and what does not fit on that page goes on.
+So does Word 16 in all seven documents asked (scripts/word-high-rows-probe.ps1, high-rows-*.docx, tied-rows-higher-than-page and -long-text). LibreOffice 24.2 does it too in four of them, and splits the row right under the one before in three
+(high-rows-tied-long, the two .rtf); its rule (Split, SetForceRowSplitAllowed) does not say why. Built as LibreOffice's rule reads and taken out again: it was wrong beside both in high-rows-tied.
 Open: a key in a table of 400 rows tied by one cell with 300 lines beside them took 281 ms to the next frame and takes 474 (with 45 lines 141 and 161; the reviewer's measurement): the page is built again for its new height, where the height of the box alone might do.
 Open: a row that goes on whole and begins a second merged cell beside the first: of the reviewer's documents with two merged cells side by side 42 had rows on another page than LibreOffice, now 55; one page is left white below 7 lines.
 A page that ends at such a foot is half a pixel higher than the rows (`FOOT_SLACK`): the drawn rows may stand a hair lower than the measured ones, and the last one went on to a page that began after it (36 words on no page in one random document of 368).

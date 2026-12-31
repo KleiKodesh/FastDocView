@@ -226,7 +226,7 @@ export function hangsOverFoot(top: number, bottom: number, parent: Element | nul
  */
 export function sendHangingLinesOn(container: HTMLElement, block: HTMLElement, height: number, columns: FlowColumns): void {
   const { top } = container.getBoundingClientRect(), inPage = (y: number) => (y - top) / columns.perPixel
-  const cells = [...block.querySelectorAll<HTMLElement>('td, th')].filter(cell => (cell.closest('tbody')?.rows.length ?? 1) > 1 && !cell.querySelector('table') && !cell.closest('.paged-repeated-header') && !cell.closest('tr[data-cant-split]:not(.paged-row-goes-on, .paged-row-split, .paged-row-cut)')
+  const cells = [...block.querySelectorAll<HTMLElement>('td, th')].filter(cell => (cell.closest('tbody')?.rows.length ?? 1) > 1 && !cell.querySelector('table') && !cell.closest('.paged-repeated-header') && !cell.closest('tr[data-cant-split]:not(.paged-row-goes-on, .paged-row-cut)')
     && [...cell.getClientRects()].some(rect => columns.of(rect) === 0 && inPage(rect.bottom) >= height - 1))
   const found: (LineBreak & { cell: Element })[] = []
   for (const { node, start } of textOf(block)) {

@@ -424,7 +424,7 @@ try {
   // `rows of every kind`: rows that keep (some, or all of a table), rows higher than a page, footnotes and page breaks in cells
   // `rows with heights`: those with a set height too, cells that end without a space and first cells that begin empty or with a picture
   // `row spans, tables in columns`: those too, with cells over several rows and in some documents a section of two columns. Each cell a page goes on with begins at its own place
-  // `row spans, tied rows`: rows that may not be split under cells over 2 to 8 of them, with up to 300 words: pages end between such rows, at the last one's foot, and rows higher than a page are split
+  // `row spans, tied rows`: rows that may not be split under cells over 2 to 8 of them, with up to 300 words: pages end between such rows, at the last one's foot
   // `header cells with tables`: the same with a table in a cell of the header rows, which every page's copy of them holds too; every second document has a section of two columns
   const flowUrl = `/@fs${new URL('../src/pagedFlow.ts', import.meta.url).pathname}`
   for (const what of ['beside objects', 'beside objects, among tables', 'rows of every kind', 'rows with heights', 'row spans, tables in columns', 'row spans, rows with heights', 'row spans, tied rows', 'header cells with tables']) if (only.test(what)) {
