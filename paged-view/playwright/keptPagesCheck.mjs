@@ -424,14 +424,15 @@ try {
   // `rows of every kind`: rows that keep (some, or all of a table), rows higher than a page, footnotes and page breaks in cells
   // `rows with heights`: those with a set height too, cells that end without a space and first cells that begin empty or with a picture
   // `row spans, tables in columns`: those too, with cells over several rows and in some documents a section of two columns. Each cell a page goes on with begins at its own place
+  // `row spans, tied rows`: rows that may not be split under cells over 2 to 8 of them, with up to 300 words: pages end between such rows, at the last one's foot, and rows higher than a page are split
   // `header cells with tables`: the same with a table in a cell of the header rows, which every page's copy of them holds too; every second document has a section of two columns
   const flowUrl = `/@fs${new URL('../src/pagedFlow.ts', import.meta.url).pathname}`
-  for (const what of ['beside objects', 'beside objects, among tables', 'rows of every kind', 'rows with heights', 'row spans, tables in columns', 'row spans, rows with heights', 'header cells with tables']) if (only.test(what)) {
-    const hasTables = what !== 'beside objects', hasHeadTables = what === 'header cells with tables', hasEveryRow = /^row/.test(what) || hasHeadTables, hasSpans = what.startsWith('row spans') || hasHeadTables, hasHeights = what.endsWith('rows with heights')
+  for (const what of ['beside objects', 'beside objects, among tables', 'rows of every kind', 'rows with heights', 'row spans, tables in columns', 'row spans, rows with heights', 'row spans, tied rows', 'header cells with tables']) if (only.test(what)) {
+    const hasTables = what !== 'beside objects', hasHeadTables = what === 'header cells with tables', hasEveryRow = /^row/.test(what) || hasHeadTables, hasSpans = what.startsWith('row spans') || hasHeadTables, hasHeights = what.endsWith('rows with heights'), hasTied = what.endsWith('tied rows')
     const bad = [], sum = { edits: 0, pages: 0, made: 0, kept: 0, checked: 0, different: 0, beside: 0, anew: 0, letters: 0, halves: 0, clicked: 0, saved: 0, grids: 0 }
     for (let round = 0; round < 2 * rounds; round++) {
-      const result = await page.evaluate(async ([seed, hasTables, hasEveryRow, hasSpans, hasHeights, hasHeadTables, flowUrl]) => {
-        const next = random(seed), of = (...all) => all[Math.floor(next() * all.length)], hasColumns = hasEveryRow ? hasSpans && seed % (hasHeadTables ? 2 : 4) === 0 : !hasTables && seed % 5 === 0
+      const result = await page.evaluate(async ([seed, hasTables, hasEveryRow, hasSpans, hasHeights, hasTied, hasHeadTables, flowUrl]) => {
+        const next = random(seed), of = (...all) => all[Math.floor(next() * all.length)], hasColumns = hasEveryRow ? hasSpans && !hasTied && seed % (hasHeadTables ? 2 : 4) === 0 : !hasTables && seed % 5 === 0
         let word = 0
         const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)} `).join('')
         const object = () => `<span class="word-picture" style="float:${of('left', 'right')};width:${of(90, 200, 330)}px;height:${hasEveryRow ? of(30, 90, 200) : of(30, 90, 200, 420, 800)}px;margin:${of('0', '0 12px 9px')};background:red"></span>`
@@ -442,7 +443,7 @@ try {
           return { table: 1, html: `<table style="border-collapse:collapse;width:${isWide ? '100%' : '260px'}"><tbody>${Array.from({ length: count }, (_, i) => row(i)).join('')}</tbody></table>` }
         }
         const everyTable = () => {
-          const count = 2 + Math.floor(next() * next() * 70), headers = hasHeadTables ? of(1, 2) : of(0, 0, 1, 2), keeps = of(0, 0, 0.3, 1), whole = of(0, 0.3, 1), cell = (inner, more = '') => `<td${more} style="border:1px solid;padding:0;font:12pt/1.15 Arial">${inner}</td>`
+          const count = 2 + Math.floor(next() * next() * 70), headers = hasHeadTables ? of(1, 2) : of(0, 0, 1, 2), keeps = hasTied ? of(0, 0, 0.1) : of(0, 0, 0.3, 1), whole = hasTied ? of(0.8, 1, 1) : of(0, 0.3, 1), cell = (inner, more = '') => `<td${more} style="border:1px solid;padding:0;font:12pt/1.15 Arial">${inner}</td>`
           let spanned = 0, note = 0
           const rows = Array.from({ length: count }, (_, i) => {
             const inHead = hasHeadTables ? `<table style="border-collapse:collapse"><tbody>${`<tr>${cell('in ')}${cell('head ')}</tr>`.repeat(1 + i % 3)}</tbody></table>` : ''
@@ -454,6 +455,7 @@ try {
             const keep = next() < keeps ? ' data-keep-next=""' : '', height = hasHeights ? of('', '', '', ' style="height:60px"', ' style="height:90px"', ' style="height:200px"') : '', end = text => hasHeights ? text.trimEnd() : text
             const own = cell(start.replace('<p', `<p${keep}`) + `<p${start ? '' : keep} style="margin:0">${end(words(of(1, 4)))}</p>`), isSpanned = spanned > 0
             if (isSpanned) spanned--
+            else if (hasTied && i < count - 1 && next() < 0.5) { spanned = Math.min(count - 1 - i, 1 + Math.floor(next() * 7)); return `<tr${next() < whole ? ' data-cant-split=""' : ''}>${own}${cell(inner)}${cell(words(of(2, 40, 120, 300)), ` rowspan="${spanned + 1}"`)}</tr>` }
             else if (hasSpans && i < count - 4 && next() < 0.08) { spanned = 1 + Math.floor(next() * 3); return `<tr>${own}${cell(inner)}${cell(words(of(2, 40)), ` rowspan="${spanned + 1}"`)}</tr>` }
             return `<tr${next() < whole ? ' data-cant-split=""' : ''}${height}>${own}${cell(end(inner))}${isSpanned ? '' : cell(end(words(of(0, 1, 6))))}</tr>`
           })
@@ -611,7 +613,7 @@ try {
         saved = cuts.filter(Boolean).length
         const state = view.state().keptChecks, { made, kept } = view.blocksDrawn, difference = await compare(doc, options)
         return { edits: log.length, pages, made, kept, beside, anew, letters: wanted.length, halves, clicked, saved, grids, isTold, missed, ...state, lost, difference, wrong, log }
-      }, [firstSeed + round, hasTables, hasEveryRow, hasSpans, hasHeights, hasHeadTables, flowUrl])
+      }, [firstSeed + round, hasTables, hasEveryRow, hasSpans, hasHeights, hasTied, hasHeadTables, flowUrl])
       for (const key of Object.keys(sum)) sum[key] += result[key]
       // (a known one, not of tables: the text beside and below a picture 800 px high that a page's end cut off is above the next page's top)
       // (known, in Chromium 131 only, by the page's picture: a cell's last line hangs under the next row, whose cell is drawn over it, or a row's first line stands under the copy of the header rows. Just as many words; the code before

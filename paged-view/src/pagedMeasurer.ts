@@ -81,6 +81,8 @@ export const NOTE_SPACE_LIMIT = '0px'
 
 /** The piece of a table that is nothing but its outer border (px): half of a collapsed one. */
 export const TABLE_EDGE = 1
+/** A page that ends at a row's foot is so much higher (px): the drawn page's rows stand a hair lower than measured now and then, and the row went on to the next page, which began after it. */
+const FOOT_SLACK = 0.5
 
 /**
  * The page measurer: a hidden box one page body high whose CSS columns are one page body wide, so each column is a page and
@@ -347,7 +349,7 @@ export class PagedMeasurer {
         if (this.splitRows.length > known) return null
         starts.push(next)
         if (this.handedOn) { handedOn = this.handedOn; limit = starts.length - 1 }
-        if (this.rowsFoot !== null) { rowsEnd = { page: starts.length - 2, height: this.rowsFoot }; limit = starts.length - 1 }
+        if (this.rowsFoot !== null) { rowsEnd = { page: starts.length - 2, height: Math.min(bodyHeight, this.rowsFoot + FOOT_SLACK) }; limit = starts.length - 1 }
         startColumns.push(column++)
         // only a table's header rows would stay at the page's foot: the table goes to the next page, with what keeps with it before it (LibreOffice SwTabFrame::Split gives up at the first row that is
         // none of them, and MakeAll moves the table). Where the page begins with the table they stay alone.
