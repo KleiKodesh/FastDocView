@@ -5,7 +5,8 @@ import { sectionIndexAt } from './pagedGeometry'
 import { alignColumns, PagedTableRows, type TableColumns } from './pagedTableRows'
 import { runPast, textNodes, type TextRun } from './pagedText'
 import { fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
-import { BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, lastFreeRow, movedRow, ownRows, placeOffset, repeatHeader, rowKeeps, spanJoints, spanningCells, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart, LETTER, lowerCells, raiseCells, settleCutRow, type CutCells } from './pagedFlow'
+import { BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, lastFreeRow, movedRow, placeOffset, repeatHeader, rowKeeps, spanJoints, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart, LETTER } from './pagedFlow'
+import { ownRows, spanningCells, lowerCells, raiseCells, settleCutRow, type CutCells } from './pagedCutRow'
 
 /**
  * The room between two pages' columns, px. Half of it belongs to the column on each side (columnsLeft): 22 inches, Word's widest

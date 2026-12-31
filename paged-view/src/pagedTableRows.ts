@@ -1,4 +1,5 @@
-import { HELD_COLUMNS, HELD_STYLE, lastFreeRow, lowerCells, raiseCells, releaseColumns, repeatedHeader, spanJoints, textBeforeStart, type PageStart } from './pagedFlow'
+import { HELD_COLUMNS, HELD_STYLE, lastFreeRow, releaseColumns, repeatedHeader, spanJoints, textBeforeStart, type PageStart } from './pagedFlow'
+import { lowerCells, raiseCells } from './pagedCutRow'
 import { textNodes, type TextRun } from './pagedText'
 
 /** How far (px) a width or height laid out again may be read off the first one: the browser's own unit, 1/64 (one row of a column was read so, its other rows the same). */

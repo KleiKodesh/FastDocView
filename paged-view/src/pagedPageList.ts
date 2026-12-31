@@ -1,5 +1,6 @@
 import type { PageGeometry } from './pagedGeometry'
-import type { CutCells, NoteCarry, PageStart } from './pagedFlow'
+import type { NoteCarry, PageStart } from './pagedFlow'
+import type { CutCells } from './pagedCutRow'
 
 /**
  * A footnote shown on a page: the block holding its reference, which footnote of that block it is, and the part shown
