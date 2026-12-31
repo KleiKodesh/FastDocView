@@ -7091,9 +7091,7 @@
    "reason": "a space typed last in a right-to-left paragraph after Latin waits in the run at the caret for what comes behind it (DocxTextDirection.Sides); Word, given the text in one go, puts it with the paragraph, key by key it leaves it there too",
    "lines": [
     "^word/document\\.xml Word: .*<t>Oseen</t></r><r><rPr><rtl /></rPr><t> </t></r></p>$",
-    "^word/document\\.xml ours: .*<t>Oseen </t></r></p>$",
-    "^block \\d+ drawn of Word's: .*>Wseen Oseen<span style=\"line-height:0;\"> </span></p>",
-    "^block \\d+ drawn of the turns': .*>Wseen Oseen </p>"
+    "^word/document\\.xml ours: .*<t>Oseen </t></r></p>$"
    ]
   }
  },

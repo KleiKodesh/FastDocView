@@ -178,10 +178,12 @@ internal sealed class DocBinaryBlockScanner
         if (context is not null) SetListContext(context);
         if (!CollectsHeadings) return;
         int level = _styles.HeadingLevelOf(styleIndex);
+        bool hasOwnLevel = level == 0 && formatting.OutlineLevel is >= 0 and <= 8;      // a heading style's level stays, whatever the paragraph says
+        if (hasOwnLevel) level = formatting.OutlineLevel + 1;
         if (level > 0)
         {
             string text = _renderer.PlainText(start, Math.Min(end, start + MaxHeadingTextLength));
-            if (text.Length > 0) Headings.Add(new WordDocumentHeading(BlockStartCps.Count - 1, level, text));
+            if (text.Length > 0) Headings.Add(new WordDocumentHeading(BlockStartCps.Count - 1, level, text, hasOwnLevel));
         }
     }
 }

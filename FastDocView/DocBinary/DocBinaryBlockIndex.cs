@@ -14,7 +14,7 @@ namespace FastDocView.DocBinary;
 public sealed class DocBinaryBlockIndex
 {
     private const string Magic = "KHDOCIDX";
-    internal const int FormatVersion = 19;       // 19: an empty list paragraph that ends a section has no label; 18: a page break (0x0C not at a section's end) no longer ends its paragraph; 17: each section's page border (sprmSBrc* / sprmSPgbProp); 16: each section's vertical alignment (sprmSVjc) in the layout flags; 15: each section's header / footer story ids and page number format; 14: each section's page layout (paged view: paper height, columns, break type, header / footer distances, page number restart); 13: a note in a saved field result Word replaces is not numbered or listed; 12: ANLV fPrevSpace in labels, Word 2 right-to-left runs decoded in their ftcBi / lidBi code page; 11: Word 6/95 ANLD / OLST numbering labels and per-run code pages; 10: rows merged down (vertically merged cells); 9: list labels in every Word number format + raw symbol-font bullets; 8: gutter placement (right-to-left / at top) in section widths; 5: compact per-block tables; 6: no per-block tables — span anchors + list counter state, Elias-Fano lists; 7: section first blocks
+    internal const int FormatVersion = 20;       // 20: the headings by the paragraph's own outline level; 19: an empty list paragraph that ends a section has no label; 18: a page break (0x0C not at a section's end) no longer ends its paragraph; 17: each section's page border (sprmSBrc* / sprmSPgbProp); 16: each section's vertical alignment (sprmSVjc) in the layout flags; 15: each section's header / footer story ids and page number format; 14: each section's page layout (paged view: paper height, columns, break type, header / footer distances, page number restart); 13: a note in a saved field result Word replaces is not numbered or listed; 12: ANLV fPrevSpace in labels, Word 2 right-to-left runs decoded in their ftcBi / lidBi code page; 11: Word 6/95 ANLD / OLST numbering labels and per-run code pages; 10: rows merged down (vertically merged cells); 9: list labels in every Word number format + raw symbol-font bullets; 8: gutter placement (right-to-left / at top) in section widths; 5: compact per-block tables; 6: no per-block tables — span anchors + list counter state, Elias-Fano lists; 7: section first blocks
     /// <summary>Characters between span anchors (256 KB of UTF-16 text): a random block rescans at most this much of the piece text.</summary>
     public const int AnchorSpanCharacters = 128 << 10;
 
@@ -169,7 +169,7 @@ public sealed class DocBinaryBlockIndex
         IndexBinaryArrays.WriteVarints(writer, TextLengthGroupTotals);
         Section("text-length groups");
         new EliasFanoSequence(Headings.Select(h => h.BlockIndex).ToArray()).Write(writer);
-        foreach (WordDocumentHeading heading in Headings) writer.Write((byte)heading.Level);
+        foreach (WordDocumentHeading heading in Headings) writer.Write(WordIndexHeadingLevel.ToByte(heading));
         IndexBinaryArrays.WriteCompressedStrings(writer, Headings.Select(h => h.Text).ToArray());
         Section($"headings ({Headings.Length})");
         new EliasFanoSequence(NoteReferenceBlocks).Write(writer);
@@ -203,7 +203,7 @@ public sealed class DocBinaryBlockIndex
         string[] texts = IndexBinaryArrays.ReadCompressedStrings(reader);
         if (texts.Length != headingBlocks.Length || headingBlocks.Any(block => block >= blockCount)) throw new InvalidDataException(".doc index: headings do not match the blocks.");
         var headings = new WordDocumentHeading[headingBlocks.Length];
-        for (int i = 0; i < headings.Length; i++) headings[i] = new WordDocumentHeading(headingBlocks[i], levels[i], texts[i]);
+        for (int i = 0; i < headings.Length; i++) headings[i] = WordIndexHeadingLevel.Heading(headingBlocks[i], levels[i], texts[i]);
         int[] noteBlocks = EliasFanoSequence.Read(reader).ToArray();
         if (noteBlocks.Any(block => block >= Math.Max(1, blockCount))) throw new InvalidDataException(".doc index: note references do not match the blocks.");
         int[] sectionBlocks = EliasFanoSequence.Read(reader).ToArray();

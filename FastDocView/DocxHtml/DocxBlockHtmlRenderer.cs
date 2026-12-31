@@ -434,11 +434,17 @@ public sealed class DocxBlockHtmlRenderer
             attributes = attributes is null ? pagination : attributes + " " + pagination;
         if (_textBoxDepth == 0 && AfterEnterAttributes(formatting, styleId, pPr, levelProperties, dropCapParagraph is not null) is { } afterEnter)
             attributes = attributes is null ? afterEnter : attributes + " " + afterEnter;
+        // the multiple in the line height, for the app's page, which draws another line spacing at the key
+        if (_textBoxDepth == 0 && formatting.HasAutoLineHeight && formatting.LineSpacingTwipsOrAuto is > 0 and not 240)
+            attributes = (attributes is null ? "" : attributes + " ") + "data-line=\"" + formatting.LineSpacingTwipsOrAuto.ToString(CultureInfo.InvariantCulture) + "\"";
         int tagStart = html.Length;
         double outerLineEm = _paragraphLineEm;                     // a paragraph inside this one (a text box) keeps its own
         _paragraphLineEm = 0;
         RunLinePlan outerRunLines = _runLines;
         _runLines = PlanRunLines([.. neighbours.MergedBefore ?? [], paragraph], formatting);
+        string outerRightToLeftLook = _rightToLeftLook;
+        _rightToLeftLook = formatting.IsRightToLeft && _textBoxDepth == 0 ? ClearedLook(RightToLeftAlone, null, formatting.RunFormatting) : "";
+        if (_rightToLeftLook.Length > 0) attributes = (attributes is null ? "" : attributes + " ") + ClearedAttribute(_rightToLeftLook).TrimStart();
         WordHtmlText.AppendOpenTag(html, tag, css, _textBoxDepth > 0 ? "text-box-paragraph" : null, formatting.IsRightToLeft, attributes);
         _isParagraphRightToLeft = formatting.IsRightToLeft;
         _baselineShift = 0;
@@ -456,7 +462,9 @@ public sealed class DocxBlockHtmlRenderer
                 DocxStyleCascade.ResolveToggles(labelMark);
             }
             if (label.IsOnBaseline && formatting.RunFormatting.HasBaselineShift) labelMark = labelMark.WithoutBaselineShift();
-            string labelCss = labelMark.ToCssInParagraph(formatting.RunFormatting) + DocxStyleCascade.LevelCssFor(label.LevelCss, usesComplexScript);
+            string levelCss = DocxStyleCascade.LevelCssFor(label.LevelCss, usesComplexScript);
+            string labelCss = labelMark.ToCssInParagraph(formatting.RunFormatting) + levelCss;
+            string labelAttributes = LabelAttributes(levelCss, labelMark.HiddenSize(formatting.RunFormatting));
             // in a paragraph without a strut (PlanRunLines) the label is part of its first line like a run: its own line-height
             if (!labelCss.Contains("line-height"))
             {
@@ -472,7 +480,7 @@ public sealed class DocxBlockHtmlRenderer
             }
             WordListLabelSuffix suffix = label.Suffix switch { DocxListLabelSuffix.Space => WordListLabelSuffix.Space, DocxListLabelSuffix.Nothing => WordListLabelSuffix.Nothing, _ => WordListLabelSuffix.Tab };
             WordListLabelHtml.Append(html, label.Text, labelCss.Length > 0 ? labelCss : null, suffix, formatting, _styles.Compatibility.DefaultTabStopTwips, label.Alignment, legacy: label.Legacy,
-                                     paragraphInBlock: ReferenceEquals(paragraph, _drawnBlock) ? null : counted.Paragraph);
+                                     paragraphInBlock: ReferenceEquals(paragraph, _drawnBlock) ? null : counted.Paragraph, attributes: labelAttributes);
         }
         if (dropCapParagraph is not null)
         {
@@ -503,6 +511,7 @@ public sealed class DocxBlockHtmlRenderer
                                                      : WordParagraphFormatting.SingleLineHeightEmOf((mark ?? formatting.RunFormatting).EffectiveFontName));
         _paragraphLineEm = outerLineEm;
         _runLines = outerRunLines;
+        _rightToLeftLook = outerRightToLeftLook;
         html.Append("</").Append(tag).Append('>');
 
         // A w:sectPr inside pPr ends a section: in a flow view that is a rule, not a new page.
@@ -527,13 +536,13 @@ public sealed class DocxBlockHtmlRenderer
             if (Of(true) is var after && after != Of(false)) Add("data-enter-pagination=\"" + (DocxStyleCascade.PaginationAttributes(after)?.Replace("data-", "") ?? "") + "\"");
         }
         // both halves have this one's style and setting (WordParagraphFormatting.ResolveContextualSpacing)
-        if (formatting.IsContextualSpacing && (formatting.SpaceBeforeTwips != 0 || formatting.SpaceAfterTwips != 0)) Add("data-enter-space=\"none\"");
+        if (formatting.IsContextualSpacing) Add("data-enter-space=\"none\"");
         return attributes;
     }
 
     private readonly Dictionary<string, XElement?> _levelParagraphProperties = new(StringComparer.Ordinal);   // one per numbering level
 
-    private WordRunFormatting? _lastBreakRun;                    // the last manual break's run; null: in a link (text typed after it is outside)
+    private WordRunFormatting? _lastBreakRun;                    // the last manual break's run; null: in a link or a field (text typed after it is outside)
 
     /// <summary>Whether text in the two formattings stands in lines of one height, on the baseline.</summary>
     private static bool HasSameLine(WordRunFormatting one, WordRunFormatting other)
@@ -709,6 +718,7 @@ public sealed class DocxBlockHtmlRenderer
     private bool _isInDropCap;              // rendering a drop-cap frame paragraph's runs inside the next paragraph
     private bool _isParagraphRightToLeft;   // the paragraph being rendered: a right-to-left run in a left-to-right one is embedded
 
+    // (the app's page writes the same spans itself at a key, fastDocViewFormatDrawing.ts: a change here runs its scenario format-drawing, NOTES.md "The page's copies")
     private IEnumerable<RenderStep> RenderRun(XElement run, StringBuilder html, WordRunFormatting paragraphBase)
     {
         XElement? rPr = run.Element(W + "rPr");
@@ -727,21 +737,22 @@ public sealed class DocxBlockHtmlRenderer
                            && run.Elements().All(e => e.Name.LocalName is "ruby" or "rPr" or "lastRenderedPageBreak");
         _rubyRaiseOf = leavesRaise ? paragraphBase : null;
         string css = (leavesRaise ? formatting.WithoutBaselineShift().ToCssInParagraph(paragraphBase, WordDecorationOutput.StrikeOnly) : _isInDropCap || _isInsideRun ? formatting.ToCss(paragraphBase, WordDecorationOutput.StrikeOnly) : formatting.ToCssInParagraph(paragraphBase, WordDecorationOutput.StrikeOnly)) + WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) + BaselineShiftCss;
+        string cleared = _isInDropCap || _isInsideRun || _textBoxDepth > 0 || _baselineShift != 0 ? "" : ClearedLookAttribute(rPr, formatting, paragraphBase, css);
         if (!_isInDropCap && !css.Contains("line-height") && run.Parent?.Name.LocalName != "rt")      // a ruby guide sits above the line
         {
             if (_runLines.ExactLineCss is { } exact) css = exact + css;
             else if (_runLines.TrailingSpaces?.Contains(run) == true) css = "line-height:0;" + css;
-            else if (_runLines.Multiple > 0 && (run.Elements().Any(e => e.Name.LocalName is not ("t" or "rPr" or "lastRenderedPageBreak" or "proofErr")) || !string.IsNullOrWhiteSpace(string.Concat(run.Elements(W + "t").Select(t => t.Value)))))   // white space sets no line (a field's output, a tab, a symbol: the run's)
+            else if (_runLines.Multiple > 0 && (run.Elements().Any(e => e.Name.LocalName is not ("t" or "rPr" or "lastRenderedPageBreak" or "proofErr")) || !string.IsNullOrWhiteSpace(string.Concat(run.Elements(W + "t").Select(t => t.Value))) || _runLines.SpacesOfText?.Contains(run) == true))   // white space sets no line (a field's output, a tab, a symbol: the run's)
                 css = "line-height:" + (_runLines.Multiple * WordParagraphFormatting.SingleLineHeightEmOf(formatting.EffectiveFontName)).ToString(WordParagraphFormatting.LineHeightEmFormat, CultureInfo.InvariantCulture) + ";" + css;
         }
-        bool hasSpan = css.Length > 0;
-        string openTag = "<span style=\"" + css + "\">";
+        bool hasSpan = css.Length > 0 || cleared.Length > 0;
+        string openTag = "<span style=\"" + css + "\"" + (formatting.HiddenSize(paragraphBase) is { } hidden ? HiddenSizeAttribute(hidden) : "") + cleared + ">";
         if (hasSpan) { html.Append(openTag); _openInline.Add((openTag, "</span>")); }
         // A link is opened inside each run of the link (not around them), so it never crosses a run's span.
         string? linkTag = _activeLinkOpenTag ?? ActiveFieldLink();
         if (linkTag is not null) { html.Append(linkTag); _openInline.Add((linkTag, "</a>")); }
         if (run.Element(W + "br") is not null || run.Element(W + "cr") is not null)
-            _lastBreakRun = linkTag is null ? formatting : null;
+            _lastBreakRun = linkTag is null && _drawnFields.Count == 0 ? formatting : null;
         int contentAt = html.Length;
         yield return new(RenderRunChildren(run, html, formatting));
         string opened = (hasSpan ? openTag : "") + linkTag;
@@ -1021,6 +1032,43 @@ public sealed class DocxBlockHtmlRenderer
     /// <summary>The HTML id a bookmark gets; links to it use "#" + this id.</summary>
     internal static string BookmarkElementId(string bookmarkName) => "bookmark-" + Uri.EscapeDataString(bookmarkName);
 
+    /// <summary>
+    /// What a run is without its direct formatting (<see cref="Docx.DocxRunFormat.Clear"/>), for the app's page, which draws "clear formatting" at the key: a character style's look, or that of
+    /// w:rtl text, whose size, face and bold may not be the paragraph's (<see cref="_rightToLeftLook"/>: a right-to-left paragraph says it once for its runs). The line under it, which is not
+    /// on its span, comes first. Written only where it is not what the paragraph says; no value: as it is drawn now; "none": as the paragraph looks.
+    /// </summary>
+    private string ClearedLookAttribute(XElement? rPr, WordRunFormatting formatting, WordRunFormatting paragraphBase, string css)
+    {
+        string look = ClearedLook(rPr, formatting, paragraphBase);
+        if (look == _rightToLeftLook) return "";
+        return look.Length == 0 ? " data-cleared=\"none\"" : formatting.UnderlineCss() + css == look + WordHtmlText.RunDirectionCss(formatting.IsRightToLeft, _isParagraphRightToLeft) ? " data-cleared=\"\"" : ClearedAttribute(look);
+    }
+
+    private static string ClearedAttribute(string look) => " data-cleared=\"" + look + "\"";
+
+    private string ClearedLook(XElement? rPr, WordRunFormatting? formatting, WordRunFormatting paragraphBase)
+    {
+        if (formatting is null || rPr is not null && rPr.Elements().Any(property => !Docx.DocxRunFormat.KeptByClear(property.Name.LocalName, property.Name.Namespace == W)))
+            formatting = _styles.ResolveRun(paragraphBase, new XElement(rPr!.Name, rPr.Elements().Where(property => Docx.DocxRunFormat.KeptByClear(property.Name.LocalName, property.Name.Namespace == W))));
+        return formatting.UnderlineCss() + formatting.ToCssInParagraph(paragraphBase, WordDecorationOutput.StrikeOnly);
+    }
+
+    /// <summary>What a w:rtl run of the right-to-left paragraph being drawn looks like without direct formatting; "": as the paragraph.</summary>
+    private string _rightToLeftLook = "";
+    private static readonly XElement RightToLeftAlone = new(W + "rPr", new XElement(W + "rtl"));
+
+    private static string HiddenSizeAttribute(string size) => " data-own-size=\"" + size + "\"";
+
+    /// <summary>
+    /// What a label's look does not tell the app's page, which draws a format of the paragraph's mark at the key: how many of its declarations, the last ones, are its
+    /// level's (data-level-css; only where one of them could be taken for the mark's), and a raised mark's own size (<see cref="WordRunFormatting.HiddenSize"/>).
+    /// </summary>
+    private static string LabelAttributes(string levelCss, string? hiddenSize)
+    {
+        bool isTold = levelCss.Contains("font-weight:") || levelCss.Contains("font-style:") || levelCss.Contains("text-decoration") || levelCss.Contains("vertical-align:") || levelCss.Contains("font-size:");
+        return (isTold ? " data-level-css=\"" + levelCss.Count(c => c == ';').ToString(System.Globalization.CultureInfo.InvariantCulture) + "\"" : "") + (hiddenSize is null ? "" : HiddenSizeAttribute(hiddenSize));
+    }
+
     private static readonly XElement JustifiedBreakReached = new(W + "tab");
 
     /// <summary>The largest single line (em) of the faces of the paragraph being written's text so far; 0 = no text yet.</summary>
@@ -1030,11 +1078,12 @@ public sealed class DocxBlockHtmlRenderer
     /// The paragraph's run lines (WordParagraphLineBoxes, the .doc renderer's, as Word draws hon-yosef.doc): when its runs'
     /// runs are not all in its own face and size, <see cref="Multiple"/> > 0 - each run gets the multiple times its face's em as
     /// its own line-height and the paragraph no strut (<see cref="StrutEm"/> 0: WordParagraphLineBoxes says why); the
-    /// white-space runs at its end add no line.
+    /// white-space runs at its end add no line. <see cref="SpacesOfText"/>: runs of white space beside a run that looks the same, which are one portion with it and have its line.
     /// </summary>
-    private readonly record struct RunLinePlan(double Multiple, double StrutEm, HashSet<XElement>? TrailingSpaces, string? ExactLineCss = null);
+    private readonly record struct RunLinePlan(double Multiple, double StrutEm, HashSet<XElement>? TrailingSpaces, string? ExactLineCss = null, HashSet<XElement>? SpacesOfText = null);
     private RunLinePlan _runLines;
 
+    // (copied in the app's page, as RenderRun is: format-drawing and join-at-key)
     private RunLinePlan PlanRunLines(IReadOnlyList<XElement> paragraphs, WordParagraphFormatting formatting)
     {
         bool isExact = formatting.HasExactLines;
@@ -1045,16 +1094,44 @@ public sealed class DocxBlockHtmlRenderer
         bool isUniform = true;
         var trailing = new List<XElement>();
         bool hasText = false, endsWithBreak = false;
+        // Writer leaves a portion of blanks alone out of the line's height (porlay.cxx SwLineLayout::CalcLine, lcl_HasOnlyBlanks), and neighbours of the same attributes are
+        // one portion however the file cuts them into runs (thints.cxx SwpHints::MergePortions): blanks beside a run that looks the same have its line
+        HashSet<XElement>? spacesOfText = null;
+        var alone = new List<XElement>();                       // the blanks just read, of one look, beside nothing of it yet
+        (XElement Run, WordRunFormatting Look)? previous = null;
+        bool isPreviousBlank = false, isRightToLeft = formatting.IsRightToLeft;
+        void Join(XElement space) { (spacesOfText ??= new()).Add(space); trailing.Remove(space); }
+        bool LooksAsPrevious(XElement run, WordRunFormatting look)
+            => previous is { } before && HasSameLook(before.Look, look, baseRun, isRightToLeft, IsBreak(before.Run.Elements().LastOrDefault(IsDrawn)) || IsBreak(run.Elements().FirstOrDefault(IsDrawn))) && run.Ancestors(W + "hyperlink").FirstOrDefault() == before.Run.Ancestors(W + "hyperlink").FirstOrDefault();
+        static bool IsDrawn(XElement child) => child.Name.LocalName is not ("rPr" or "lastRenderedPageBreak" or "proofErr") && (child.Name != W + "t" || child.Value.Length > 0);
+        static bool IsBreak(XElement? child) => child?.Name.LocalName is "br" or "cr";
+        void Place(XElement run, WordRunFormatting look, bool isBlank)
+        {
+            bool isOneWithPrevious = (isBlank || isPreviousBlank) && LooksAsPrevious(run, look);
+            if (!isBlank)
+            {
+                if (isOneWithPrevious) alone.ForEach(Join);
+                alone.Clear();
+            }
+            else if (!isOneWithPrevious) { alone.Clear(); alone.Add(run); }
+            else if (alone.Count == 0) Join(run);               // (the blanks before it are the text's too)
+            else alone.Add(run);
+            (previous, isPreviousBlank) = ((run, look), isBlank);
+        }
         // the paragraph and those its deleted marks joined to it, as RenderInlineChildren reaches their runs
         foreach (XElement run in paragraphs.SelectMany(paragraph => paragraph.Descendants(W + "r").Where(run => IsRenderedRun(run, paragraph))))
         {
             string text = string.Concat(run.Elements(W + "t").Select(t => t.Value));
             if (run.Elements().LastOrDefault(e => e.Name.LocalName is not ("rPr" or "lastRenderedPageBreak") && (e.Name != W + "t" || e.Value.Length > 0)) is { } last)
                 endsWithBreak = last.Name.LocalName is "br" or "cr";
-            if (text.Length == 0) continue;
+            bool isDrawnOtherwise = run.Elements().Any(e => e.Name.LocalName is not ("t" or "rPr" or "lastRenderedPageBreak" or "proofErr" or "fldChar" or "instrText"));
+            if (text.Length == 0 && !isDrawnOtherwise) continue;
             WordRunFormatting runFormatting = _styles.ResolveRun(baseRun, run.Element(W + "rPr"));
             if (runFormatting.IsHidden) continue;
-            if (string.IsNullOrWhiteSpace(text)) { trailing.Add(run); continue; }
+            bool isWhiteSpace = string.IsNullOrWhiteSpace(text);
+            if (isWhiteSpace && text.Length > 0) trailing.Add(run);
+            Place(run, runFormatting, isWhiteSpace && !isDrawnOtherwise);
+            if (isWhiteSpace) continue;
             trailing.Clear();
             if (runFormatting.IsSuperscript || runFormatting.IsSubscript) continue;
             hasText = true;
@@ -1071,8 +1148,14 @@ public sealed class DocxBlockHtmlRenderer
         if (isExact) return isUniform && baseRun.PositionHalfPoints == 0 ? default : new RunLinePlan(0, 0, null, "line-height:0;");
         // a style that raises the text: a line of raised runs alone has the paragraph's strut to give it its height (they add none themselves)
         if (baseRun.IsSuperscript || baseRun.IsSubscript) return new RunLinePlan(0, 0, spaces);
-        return isUniform ? new RunLinePlan(0, 0, spaces) : new RunLinePlan(formatting.AutoLineMultiple, 0, spaces);
+        return isUniform ? new RunLinePlan(0, 0, spaces) : new RunLinePlan(formatting.AutoLineMultiple, 0, spaces, SpacesOfText: spacesOfText);
     }
+
+    /// <summary>Whether two runs of a paragraph are drawn alike; at a break between them the underline is not asked, as none is drawn under a break.</summary>
+    private static bool HasSameLook(WordRunFormatting one, WordRunFormatting other, WordRunFormatting paragraphBase, bool isParagraphRightToLeft, bool isAtBreak)
+        => ReferenceEquals(one, other) || WordHtmlText.RunDirectionCss(one.IsRightToLeft, isParagraphRightToLeft) == WordHtmlText.RunDirectionCss(other.IsRightToLeft, isParagraphRightToLeft) && one.CharacterScalePercent == other.CharacterScalePercent && one.HiddenSize(paragraphBase) == other.HiddenSize(paragraphBase)
+           && one.ToCssInParagraph(paragraphBase, WordDecorationOutput.StrikeOnly) == other.ToCssInParagraph(paragraphBase, WordDecorationOutput.StrikeOnly)
+           && (isAtBreak || one.UnderlineCss() == other.UnderlineCss() && one.IsUnderlined == other.IsUnderlined);
 
     /// <summary>A run drawn in its paragraph's lines: not in a text box (its own paragraphs), deleted text, a ruby guide (above
     /// the line), or the side of an mc:AlternateContent not drawn (<see cref="ChosenAlternative"/>).</summary>

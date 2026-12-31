@@ -101,5 +101,5 @@ public static class DocxThemeAndUnderlineTest
         TestReport.Check(plain.RenderBlocks(0, 1)[0].Html.Contains("color:light-dark(#2F5496,"), "no theme part: explicit style color kept");
     }
 
-    private static string Html(IWordWindowedDocument document, int blockIndex) => document.RenderBlocks(blockIndex, 1)[0].Html;
+    private static string Html(IWordWindowedDocument document, int blockIndex) => DocxFidelityTest.AsShown(document.RenderBlocks(blockIndex, 1)[0].Html);
 }

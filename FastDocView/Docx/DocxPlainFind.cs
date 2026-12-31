@@ -107,6 +107,9 @@ public sealed record DocxPlainMatches(int[] Places, int NextBlock)
     public string[]? Texts { get; init; }
 }
 
+/// <summary>The cells a search stays in, by the two places of a selection of cells in one table block; <paramref name="IsCell"/>: one cell, selected as a cell.</summary>
+public readonly record struct DocxFindCells(int Offset, int EndOffset, bool IsCell);
+
 /// <summary>
 /// Replace All in one step (VS Code findModel.ts _largeReplaceAll: past the matches it lists, the search and the edit
 /// are one): every match from the edit's block and <paramref name="Offset"/> to <paramref name="EndOffset"/> of
@@ -118,4 +121,6 @@ public sealed record DocxParagraphReplacePlain(int Offset, int EndBlock, int End
     public System.Threading.CancellationToken Stop { get; init; }
     /// <summary>Places told moved by the edit (<see cref="DocxEditOutcome.Kept"/>): block and offset for each, as the ends of a selection.</summary>
     public int[]? Keep { get; init; }
+    /// <summary>Only the matches in these cells of the edit's block.</summary>
+    public DocxFindCells? Cells { get; init; }
 }
