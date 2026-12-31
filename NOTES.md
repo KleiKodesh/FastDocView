@@ -9485,7 +9485,7 @@ indent counts from the right; a table that is not `w:bidiVisual` begins at the l
 (Word 16, the same probe: wide-places-v1.docx and .rtf). By "auto" margins the browser began it at the left margin, and its text ran off the paper: bug59058.docx lost 161 letters of the first 60 pages, now none.
 In a right-to-left section of Word 2013 or later (compatibility mode 15) no table begins left of the text: one that would begins at the text's left edge and goes out at the right, whatever its w:jc and direction;
 only a left-to-right table's own indent takes it further left. In mode 14 and in a left-to-right section it goes out on the left, off the paper too (600 pt in 468). `WordTableSides.AtLeft`; Word 16, the same probe: off-paper-, wide- and
-near-rtl-v1.docx, 38 places in `tableColumnsCheck.mjs`. LibreOffice 24.2 begins the right-to-left ones at the left in a left-to-right section too.
+near-rtl-v1.docx, 39 places in `tableColumnsCheck.mjs`. LibreOffice 24.2 begins the right-to-left ones at the left in a left-to-right section too.
 A table that fits has the margins it had.
 
 **A row of an .rtf or .doc stands at its own side** (PAGED_LAYOUT_VERSION 64). Word 16 (scripts/word-rtl-rows-probe.ps1: rtl-rows-v1.rtf, 32 rows, and its own .doc and .docx of it): `\trql`, `\trqr` and `\trleft` count from the row's own start, in
