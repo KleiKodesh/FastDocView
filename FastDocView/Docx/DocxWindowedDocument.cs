@@ -574,7 +574,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         _readsOtherBlocks |= blockReadsOthers;
         _usedUnknownSection = outerSection || _usedUnknownSection;
         if (_renderer.FieldContext is { } after) after.UsedIncompleteIndex = outerFields || after.UsedIncompleteIndex || bodyProvisional;
-        return new WordDocumentNoteHtml(reference.Kind, reference.Number, label, html, isProvisional) { ReadsOtherBlocks = readsOthers };
+        return new WordDocumentNoteHtml(reference.Kind, reference.Number, label, WordPictureLines.Mark(html), isProvisional) { ReadsOtherBlocks = readsOthers };
     }
 
     /// <summary>One note read on demand from its part (never the whole part), rendered, kept in a size-bounded cache with its provisional flag
@@ -1208,7 +1208,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 html.Append(WordParagraphFloats.Hoist(renderer.Render(block, labels, neighbours)));
             }
             // (the whole story is one formatting context: an object of one paragraph stands beside the next one's text too)
-            return (WordWholeWords.Mark(html.ToString(), width, _styles.ResolveParagraphStyle(null).RunFormatting), context?.UsedIncompleteIndex == true);
+            return (WordWholeWords.Mark(WordPictureLines.Mark(html.ToString()), width, _styles.ResolveParagraphStyle(null).RunFormatting), context?.UsedIncompleteIndex == true);
         }
         finally
         {

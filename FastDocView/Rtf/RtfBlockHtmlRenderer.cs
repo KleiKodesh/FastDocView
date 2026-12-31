@@ -1458,6 +1458,6 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             _flow.Inline.Append(mark);
             _flow.HasInline = true;
         }
-        _renderedNotes?.Add(RendersNoteBodies ? new WordDocumentNoteHtml(kind, number, label, body, isProvisional) : new WordDocumentNoteHtml(kind, number, label, ""));
+        _renderedNotes?.Add(RendersNoteBodies ? new WordDocumentNoteHtml(kind, number, label, WordPictureLines.Mark(body), isProvisional) : new WordDocumentNoteHtml(kind, number, label, ""));
     }
 }
