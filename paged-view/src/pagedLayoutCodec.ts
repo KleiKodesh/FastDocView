@@ -2,6 +2,7 @@ import type { PageGeometry } from './pagedGeometry'
 import type { PagedLayoutSnapshot, PagedRegion } from './pagedLayout'
 import { PagedPageList, type PagedPageNote } from './pagedPageList'
 import { isTextOffset, type NoteCarry, type PageStart } from './pagedFlow'
+import type { CutCell, CutCells } from './pagedCutRow'
 
 /**
  * The page index as a few bytes, for the disk: what the layout needs to show the same pages again and nothing else -
@@ -9,7 +10,7 @@ import { isTextOffset, type NoteCarry, type PageStart } from './pagedFlow'
  * its notes, and a small table of the distinct page geometries. About 6 bytes a page: a 10,000-page document is ~60 KB,
  * beside the lines index it belongs to. Lengths and positions are LEB128 varints; px values are kept to 1/64 px.
  */
-const FORMAT_VERSION = 8   // 8: a page that begins its paragraph again (beginsAnew); 7: a branch. 6: the cells a page goes on with from places of their own (CutCells). 5: the row a page begins with though the browser has a piece of it on the page before (PageStart.handsOnRow). 4: a page that ends before a floating object's line (endsAtNextAt). 3: how far a page's last line reaches below its text height (lastLineGapAt). 2: a start where no text begins is a fraction (pagedFlow placeOffset)
+const FORMAT_VERSION = 8   // 8: a page that begins its paragraph again (beginsAnew). 7: the cut of a table in such a cell (InnerCut). 6: the cells a page goes on with from places of their own (CutCells). 5: the row a page begins with though the browser has a piece of it on the page before (PageStart.handsOnRow). 4: a page that ends before a floating object's line (endsAtNextAt). 3: how far a page's last line reaches below its text height (lastLineGapAt). 2: a start where no text begins is a fraction (pagedFlow placeOffset)
 const PIXEL_STEPS = 64
 const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16, IS_PLACE = 32, HAS_LAST_LINE_GAP = 64, ENDS_AT_NEXT = 128, HANDS_ON_ROW = 256, HAS_CUT = 512, BEGINS_ANEW = 1024
 /** The steps a place's fraction is written in (pagedFlow placeOffset: a multiple of 2^-27). */
@@ -50,6 +51,20 @@ class Reader {
   text() { const length = this.varint(); const value = new TextDecoder().decode(this.bytes.subarray(this.position, this.position + length)); this.position += length; return value }
 }
 
+/** (Behind each cell: 0, or 1 + which of its tables the page goes on in, and the cut of that.) */
+function writeCut(out: Writer, { row, into, cells }: CutCells) {
+  out.varint(row); out.signed(into); out.varint(cells.length)
+  for (const [up, cell, shown, inner] of cells) { out.varint(up); out.varint(cell); out.signed(shown); out.varint(inner ? 1 + inner.table : 0); if (inner) writeCut(out, inner) }
+}
+function readCut(input: Reader): CutCells {
+  const row = input.varint(), into = input.signed(), cells: CutCell[] = []
+  for (let n = input.varint(); n > 0; n--) {
+    const up = input.varint(), cell = input.varint(), shown = input.signed(), table = input.varint()
+    cells.push(table > 0 ? [up, cell, shown, { table: table - 1, ...readCut(input) }] : [up, cell, shown])
+  }
+  return { row, into, cells }
+}
+
 function writeStart(out: Writer, start: PageStart, previousBlock: number, flags: number) {
   out.varint(start.block - previousBlock)
   out.varint(Math.floor(start.offset))
@@ -60,11 +75,7 @@ function writeStart(out: Writer, start: PageStart, previousBlock: number, flags:
     for (const carry of start.carry!) { out.varint(carry.block); out.varint(carry.ordinal); out.pixels(carry.shown) }
   }
   if (flags & HAS_BLANKS_BEFORE) out.varint(start.blanksBefore!)
-  if (flags & HAS_CUT) {
-    const { row, into, cells } = start.cut!
-    out.varint(row); out.signed(into); out.varint(cells.length)
-    for (const [up, cell, by] of cells) { out.varint(up); out.varint(cell); out.signed(by) }
-  }
+  if (flags & HAS_CUT) writeCut(out, start.cut!)
   if (flags & HANDS_ON_ROW) out.varint(start.handsOnRow!)
 }
 
@@ -82,11 +93,7 @@ function readStart(input: Reader, previousBlock: number, flags: number): PageSta
     start.carry = carry
   }
   if (flags & HAS_BLANKS_BEFORE) start.blanksBefore = input.varint()
-  if (flags & HAS_CUT) {
-    const row = input.varint(), into = input.signed(), cells: [number, number, number][] = []
-    for (let n = input.varint(); n > 0; n--) cells.push([input.varint(), input.varint(), input.signed()])
-    start.cut = { row, into, cells }
-  }
+  if (flags & HAS_CUT) start.cut = readCut(input)
   if (flags & BEGINS_ANEW) start.beginsAnew = true
   if (flags & HANDS_ON_ROW) start.handsOnRow = input.varint()
   return start
