@@ -1,0 +1,20 @@
+================ CASE new document
+Word 16.0 build 16.0.17932, process 5236
+  type text (197 ms)
+  SaveAs2 .docx (85 ms)
+  ExportAsFixedFormat PDF (219 ms)
+CASE new document made
+================ CASE existing document
+  open read-only (246 ms)
+  SaveAs2 PDF (110 ms)
+  ExportAsFixedFormat PDF (28 ms)
+  SaveAs2 .doc (215 ms)
+  close (8 ms)
+CASE existing document made
+--- output files:
+     13043  new.docx
+     15032  new.pdf
+     75959  sample-export.pdf
+     76034  sample-saveas.pdf
+     27136  sample.doc
+CASES made 2 of 2
