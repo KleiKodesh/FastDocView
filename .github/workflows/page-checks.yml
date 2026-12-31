@@ -42,6 +42,10 @@ jobs:
       - name: The strip and its rows
         if: ${{ matrix.part == 'others' }}
         run: node playwright/stripCheck.mjs
+      # objects placed by the page's areas in all four formats: each on one page, once, at LibreOffice's place
+      - name: Objects placed on the page
+        if: ${{ !cancelled() && matrix.part == 'others' }}
+        run: node playwright/objectPlacesCheck.mjs
       # an edit under a footnote that goes on: no pass without end
       - name: Edit under a long footnote
         if: ${{ matrix.part == 'others' }}

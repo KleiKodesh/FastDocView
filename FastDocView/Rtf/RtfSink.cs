@@ -112,10 +112,19 @@ internal sealed class RtfShapePlacement
     public int Wrap;
     /// <summary>\shpwrk (0 both sides, 1 left, 2 right, 3 largest).</summary>
     public int WrapSide;
-    /// <summary>\shpbxpage or posrelh 1 (rtfdispatchflag.cxx:1229-1232, rtfsdrimport.cxx:711-721): \shpleft counts from the page edge.</summary>
-    public bool IsPageRelative;
-    /// <summary>posrelh 3: the horizontal offset is from the anchor character (RTF 1.9.1 shape property posrelh: 0 margin, 1 page, 2 column, 3 character).</summary>
-    public bool IsCharacterRelative;
+    /// <summary>
+    /// What \shpleft / \shptop count from and posh / posv align in: 0 margin, 1 page, 2 column / paragraph, 3 character / line. As real Word reads it (scripts/make-object-cases.py rtf_cases):
+    /// the words \shpbx* / \shpby* (none = the margin), each axis on its own; where \shpbxignore / \shpbyignore stands, posrelh / posrelv instead (none = column / paragraph).
+    /// LibreOffice does not read the ignore words and lets the property win (rtfsdrimport.cxx posrelh / posrelv).
+    /// </summary>
+    public int HorizontalRelation => IgnoresHorizontalWord ? _horizontalRelationProperty : HorizontalRelationWord;
+    /// <inheritdoc cref="HorizontalRelation"/>
+    public int VerticalRelation => IgnoresVerticalWord ? _verticalRelationProperty : VerticalRelationWord;
+    public int HorizontalRelationWord, VerticalRelationWord;
+    public bool IgnoresHorizontalWord, IgnoresVerticalWord;
+    private int _horizontalRelationProperty = 2, _verticalRelationProperty = 2;
+    /// <summary>fBehindDocument: behind the text. Word goes by it alone; \shpfblwtxt, which LibreOffice reads too (rtfdispatchvalue.cxx SHPFBLWTXT), changes nothing there.</summary>
+    public bool IsBehindText;
     /// <summary>pctHoriz / pctVert (tenths of a percent, 0 = the size is \shpleft .. \shpbottom) and sizerelh / sizerelv (not given = the page).</summary>
     /// <summary>txflTextFlow: the text runs down or up (MSOTXFL: 0 across, 4 across with turned East Asian letters).</summary>
     public bool HasVerticalText;
@@ -125,8 +134,6 @@ internal sealed class RtfShapePlacement
     public int HorizontalPosition;
     /// <summary>posv (0 = not given: placed at \shptop; 1 top, 2 centre, 3 bottom, 4 inside, 5 outside).</summary>
     public int VerticalPosition;
-    /// <summary>What \shptop counts from: \shpby* or posrelv (0 margin, 1 page, 2 paragraph - the default, 3 line).</summary>
-    public int VerticalRelation = 2;
     /// <summary>dxWrapDistLeft, dyWrapDistTop, dxWrapDistRight, dyWrapDistBottom in EMU; left / right not given = Word's 9 pt
     /// (Word 16 leaves the default out of its RTF and reports 9 pt through COM - <see cref="DocBinary.DocBinaryDrawnShapes.DefaultWrapDistance"/>;
     /// LibreOffice's RTF import sets no default, rtfsdrimport.cxx:640-675).</summary>
@@ -279,14 +286,15 @@ internal sealed class RtfShapePlacement
         switch (name)
         {
             case "posh": HorizontalPosition = (int)Math.Max(0, Math.Min(5, number)); break;
-            case "posrelh": IsPageRelative = number == 1; IsCharacterRelative = number == 3; break;
+            case "posrelh": _horizontalRelationProperty = (int)Math.Max(0, Math.Min(3, number)); break;
+            case "fBehindDocument": IsBehindText = number != 0; break;
             case "txflTextFlow": HasVerticalText = number is 1 or 2 or 3 or 5; break;
             case "pctHoriz": WidthPercent = number; break;
             case "pctVert": HeightPercent = number; break;
             case "sizerelh": WidthPercentOf = number; break;
             case "sizerelv": HeightPercentOf = number; break;
             case "posv": VerticalPosition = (int)Math.Max(0, Math.Min(5, number)); break;
-            case "posrelv": VerticalRelation = (int)Math.Max(0, Math.Min(3, number)); break;
+            case "posrelv": _verticalRelationProperty = (int)Math.Max(0, Math.Min(3, number)); break;
             case "dxWrapDistLeft": WrapLeft = number; break;
             case "dyWrapDistTop": WrapTop = number; break;
             case "dxWrapDistRight": WrapRight = number; break;

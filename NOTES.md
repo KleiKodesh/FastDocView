@@ -5584,7 +5584,7 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   the flow and placeOnPage draws each on the page holding its anchor at its place.
 - Word (word-pdf.yml, page starts): page 1 = cp 0 (two empty paragraphs and a page break), page 2 = cp 5 "אגב:"; the paged
   view now gives page 1 the cover, page 2 "אגב: טעם הקנין". Harness --paged-doc PagePlacedShapes.
-- Not yet: page-placed objects in .docx / RTF / ODT, centred / right / inside / outside placements, wraps other than
+- Not yet (.docx below; .odt and .rtf since 2026-12-31, "Objects placed on the page in .odt and .rtf"): centred / right / inside / outside placements, wraps other than
   through (square around a page-placed object), behind / in front order.
 - --fidelity here: the same 262 checks fail with and without this change (Linux code pages etc.), none new.
 - .docx: wp:anchor wrapNone (LibreOffice WrapTextMode_THROUGH, GraphicImport.cxx:1689-1691) with a posOffset from the page
@@ -5947,6 +5947,60 @@ stood on two pages. It is the whole paragraph's height less that line (`splitSta
 
 The probe that finds how far down its table a page begins copied the rows the pass had hidden, so the page after stood too high by them and showed them again (forcepoint-xstor-1.odt: 792 letters twice). It lays the table out
 with all its rows (`PagedMeasurer.probeBlock`).
+
+## Where Word and LibreOffice put an object that does not fit, or stands beside a second part (2026-12-28, read and measured; of the Pages view only what the next section says is built)
+
+94 documents (`scripts/make-object-cases.py`; 34 of them asked later the same day), printed by real Word (`scripts/word-object-places-probe.ps1`) and by LibreOffice; every place in `paged-view/playwright/object-places.json`. LibreOffice's source: a418e2d4.
+
+- An object the text runs through (wrapNone, behind or in front), .docx: both leave it where its offset puts it, cut at the paper's edge or on no page at all (anchoredobjectposition.cxx `GetInfoAboutObj`, the flag from
+  WriterFilter.cxx). It takes no room, in a cell neither. Saved by Word as .doc or .rtf (25 of the cases, `-Saved`): Word puts it where it does in the .docx, LibreOffice moves it onto the page.
+  What Word saves in the .docx is the offset it read, not the place it drew at (one case looked at).
+- Its anchor letter in the paragraph's second part: Word puts it on that page and counts from the top of the paragraph's part there. LibreOffice shows it on no page (offsets 0, 60, 100) or on the page before (-100, -200): not copied.
+  In a row over two pages Word does the same with the anchor's paragraph; with layoutInCell off it counts from the top of the row's part there, under a heading row that is repeated (`*-headed0-0`: 80, the page's text begins at 50).
+- An object with text beside it that does not fit under its line: Word moves it up until it ends at the PAPER's edge, beside the lines above its anchor, a picture, a shape and a text box alike. LibreOffice does so with a picture;
+  a shape or text box of a .docx it leaves, cut at the edge; in the .doc and .rtf it moves them up too.
+  Higher than the paper: from the paper's head on, cut at its foot, the text beside it on the same page (LibreOffice cuts a shape of a .docx from its anchor's line). In a column: the same, the anchor's line stays. Its letter in the paragraph's second part: at the
+  head of that page. In a cell: the row goes to the next page with it (LibreOffice with layoutInCell off: the row stays and a picture is moved up).
+- Moved up, it makes the lines beside it narrower and more, and its own line goes down with them (`full_cases`, 42 cases of real Word and LibreOffice, 2026-12-28). While that line still ends on the page all stays so; where it does
+  not, the page ends before that line, the lines above have their whole width again, and the object begins the next page with its line. Both programs, Word where no mode is named (LibreOffice: objectformattertxtfrm.cxx
+  `CheckMovedFwdCondition`, `DoFormatObj`; `SwLayouter::InsertMovedFwdFrame` keeps the line from coming back, flowfrm.cxx `SwFlowFrame::MoveBwd`). 450 pt high, full lines: with 38 lines before it Word still moves it up, with 40 not; LibreOffice with 41, with 42 not,
+  as Word's lines beside it hold less. Mode 15: Word ends the page before the line at once; LibreOffice as in the others.
+- An object with text above and below only (wrapTopAndBottom) that does not fit: its line goes to the next page with it, in both programs (16 to 45 lines before it), never up beside the lines above. With an offset (60 pt, 100 high) that ends past the paper: moved
+  up to the paper's edge, its line stays. In columns Word leaves its line in column 1 and the object at the paper's foot, LibreOffice takes both to column 2.
+- All of the above is a document that names no compatibility mode, and in Word mode 14 too (all 90 .docx cases asked again, `--mode 14`: the same places). In mode 15 (Word 2013 and later; `--mode 15`, `*-mode15`) Word keeps an object with text beside it in
+  the page's TEXT area, and takes its line to the next page (or column) with it instead of moving it up: with 17 lines before it page 1 ends at 291 and the picture stands at the head of page 2; 60 pt below its line it stands 60 pt below it there. Higher than
+  the text area: at the area's head, cut at the paper's foot. layoutInCell off counts as on. The objects the text runs through stand as in the other modes. LibreOffice 24.2.7 moves it up in mode 15 as well; its source at a418e2d4 keeps it in the text area
+  there (anchoredobjectposition.cxx `ImplAdjustVertRelPos`, bCompat15; not run). Of our 121 .docx with such an object 49 are mode 15, 47 mode 14, 6 mode 12, 19 name none.
+- What an .rtf's \shpleft / \shptop count from (16 cases of real Word, `rtf_cases`): the words \shpbx* / \shpby*, each axis on its own, none = the margin; where \shpbxignore / \shpbyignore stands, posrelh / posrelv instead, none = the
+  column / paragraph. posh / posv align in the same area. Behind the text goes by `fBehindDocument` alone; \shpfblwtxt changes nothing. LibreOffice does not read the ignore words, lets the property win, and reads \shpfblwtxt.
+
+## Objects placed on the page in .odt and .rtf, and across from the page in all formats (2026-12-31; PAGED_LAYOUT_VERSION 62)
+
+The .odt and .rtf readers did not say that an object the text runs through is placed by the page, so it took a block's room in the text. They say it now as the .doc's and .docx's do (`--text-through`, `--story-left`,
+`--story-top`, `--page-left`, `--page-top`), and `placeOnPage` draws it at its place.
+- .odt: style:horizontal-rel / vertical-rel page and page-content (the margins); behind the text by style:run-through "background" (xmloff XMLOpaquePropHdl_Impl). .rtf: what \shpleft / \shptop count from as real Word reads it
+  (the section above; `RtfShapePlacement.HorizontalRelation`), a difference from LibreOffice; behind by fBehindDocument alone.
+- Which page an object belongs to where a page begins inside its paragraph: by the letters on either side of it (`sideOfStart`; LibreOffice: the frame that holds the anchor character, anchoredobject.cxx
+  `SwAnchoredObject::FindAnchorCharFrame`). By its line's place it could be at the edge of both pages: testWORD_2006ml.doc drew three objects twice. An upright line is 0 wide and was drawn on no page (18 of the 285 of tdf133437.rtf).
+- An object with text above and below it only, placed sideways from the page or its margin, stood where that offset leads from its own newspaper column: in a page's second column off the paper (forcepoint75-1.rtf,
+  forcepoint93-1.rtf). LibreOffice counts from the page's own areas in every column (anchoredobjectposition.cxx `SwAnchoredObjectPosition::GetHoriAlignmentValues`). The readers say the area (`WordPictureHtml.AppendPlacement`
+  --story-left) and `placeAcross` (pagedHeaders.ts) puts the drawn object there. Sideways alone: no line and no page end moves. In a table's cell it goes by the cell as before.
+
+The 86 documents of the corpus with such an object (83; LibreOffice makes no PDF of the other three), before and now beside LibreOffice 24.2.7's PDF (letters on the page LibreOffice has them on; the first 40 pages of each): 199,585 -> 202,247, fewer in none.
+Letters within 15 pt of LibreOffice's place: 46,856 -> 48,325, fewer in none.
+
+| | pages before, now, LibreOffice | letters on LibreOffice's page |
+|---|---|---|
+| TCI-TN65GP-DDRHDLL-partial.rtf | 4, 2, 1 | 1 -> 1,597 of 1,631 |
+| tdf133437.rtf | 24, 7, 3 | 525 -> 1,267 of 3,971 |
+| tdf122607_leerzeile.odt | 2, 1, 1 | 583 -> 651 of 651 |
+| tdf117187.odt | 1, 1, 1 | 21 -> 104 of 104 |
+
+Checks: `--object-places` (what the readers say; the .rtf rows are Word's answers) and `playwright/objectPlacesCheck.mjs` (each drawn once, at its place; all seven documents fail on d2c0803d).
+
+Open: an object the text runs through that is placed from its paragraph or column, not from the page, still takes a block's room in the body, in all four formats. To see it: tdf91632_layoutInCellD.doc, two pictures in cells
+(LibreOffice gives them no room: both cells' text stands on the same line, 139 pt down; ours at 151 and 157). And one past the page's edge is cut there or on no page, where LibreOffice moves it onto the page in .doc, .rtf and most .odt (anchoredobjectposition.cxx `GetInfoAboutObj`); no document
+of the corpus has one placed on the page that does.
 
 ## An .odt text box as wide as its text (2026-12-28)
 

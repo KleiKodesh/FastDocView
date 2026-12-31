@@ -23,6 +23,7 @@ public static class PagePlacementFidelityTest
         RtfRowsAndPictures();
         DocxVmlPictures();
         RtfFloatingShapes();
+        ObjectPlacesTest.Run();
         DocBinaryPicturesAndRows();
         DocxTextBoxes();
         DocxShapesFidelityTest.Run();

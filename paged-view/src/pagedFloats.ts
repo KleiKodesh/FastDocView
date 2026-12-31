@@ -1,4 +1,4 @@
-import { BREAKING, endPagesInColumns, textBeforeStart } from './pagedFlow'
+import { BREAKING, endPagesInColumns, isTextOffset, textBeforeStart } from './pagedFlow'
 
 /**
  * Floating objects that do not fit where they are anchored. Every Chromium puts such an object into the next column alone and leaves its text beside it, so that page would
@@ -20,7 +20,7 @@ export const FLOATS = '.paged-block [style*="float:"]'
 /** Out of the line's flow: a float, an object placed on the page; and what the pages before showed (pagedFlow.ts goOnFrom). */
 export const OUT_OF_FLOW = '[style*="float:"], [style*="--page-top"], .paged-line-moves, .paged-cut-hidden'
 export const MEDIA = 'img, svg, canvas, object, table, hr'
-/** What `lift` changed of an object's own style: back with removePageDrawing. */
+/** What `lift` and `moveAcross` changed of an object's own style: back with removePageDrawing. */
 const OWN_STYLE = 'data-paged-own-style'
 
 /** The line a page ends before: a block and its first letter's offset (0: the block's own beginning). */
@@ -235,6 +235,12 @@ export function markObjectsTooLow(block: HTMLElement, html: string, pagePoints: 
   }
 }
 
+/** Draws the object `by` px of the page further to the right; its room in the text stays. */
+export function moveAcross(object: HTMLElement, by: number): void {
+  if (!object.hasAttribute(OWN_STYLE)) object.setAttribute(OWN_STYLE, object.getAttribute('style') ?? '')
+  Object.assign(object.style, { position: 'relative', left: `${(parseFloat(object.style.left) || 0) + by}px` })
+}
+
 /** Takes out of a copy of a drawn block what `lift`, `breakLine` and `moveOn` added. */
 export function removeFloatDrawing(copy: Element): void {
   for (const mover of copy.querySelectorAll('.paged-line-moves, .paged-line-on, .paged-line-full')) { const parent = mover.parentNode!; mover.remove(); parent.normalize() }
@@ -274,6 +280,28 @@ function* textOf(block: Element): Generator<{ node: Text; start: number }> {
     yield { node, start }
     start += node.data.length
   }
+}
+
+/**
+ * Whether an object placed on the page is of the pages before the one that begins at `start` or of that and those after it, by the letters: its line's place may be at both pages' edge. One between
+ * the last letter of the page before and the first of this goes with the first, or with the page before where a line break stands between them: LibreOffice, the frame that holds its anchor character
+ * (anchoredobject.cxx SwAnchoredObject::FindAnchorCharFrame). Null: the page begins in another block or not with a letter; nor of a cell, where the letters of one beside it do not tell what a
+ * page showed of it.
+ */
+export function sideOfStart(object: HTMLElement, { block, offset }: { block: number; offset: number }): 'before' | 'after' | null {
+  const own = object.closest<HTMLElement>('.paged-block')
+  if (offset === 0 || !isTextOffset(offset) || !own || Number(own.dataset.block) !== block || object.closest('td, th')) return null
+  const begins = textBeforeStart(offset)
+  for (const { node, start } of textOf(own)) {
+    if (isIn(node.parentElement, own, OUT_OF_FLOW)) continue
+    const isAfter = (object.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, at = Math.max(0, begins - start)
+    if (isAfter && SHOWN.test(node.data.slice(0, at))) return 'before'
+    if (!SHOWN.test(node.data.slice(at))) continue
+    if (!isAfter) return 'after'
+    const isBetween = (one: Element) => (object.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (one.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+    return [...own.querySelectorAll(BREAKING + ', br')].some(isBetween) ? 'before' : 'after'
+  }
+  return 'before'
 }
 
 /** The box of the block's first letter from `offset` on. */
