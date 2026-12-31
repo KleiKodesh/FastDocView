@@ -1,0 +1,62 @@
+================ CASE high-0-first-line-m14
+Word 16.0 build 16.0.17932, process 5972
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 3, mode 14, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE high-0-first-line-m14 made
+================ CASE high-0-first-line-m15
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 3, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE high-0-first-line-m15 made
+================ CASE high-0-second-line-m14
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 3, mode 14, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE high-0-second-line-m14 made
+================ CASE high-0-second-line-m15
+  anchor on page 2, 2 pages; left -999998 from 2, top 0 from 3, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE high-0-second-line-m15 made
+================ CASE high-33-first-line-m14
+  anchor on page 2, 2 pages; left -999998 from 2, top 0 from 3, mode 14, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE high-33-first-line-m14 made
+================ CASE high-33-first-line-m15
+  anchor on page 2, 2 pages; left -999998 from 2, top 0 from 3, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE high-33-first-line-m15 made
+================ CASE high-33-second-line-m14
+  anchor on page 2, 2 pages; left -999998 from 2, top 0 from 3, mode 14, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE high-33-second-line-m14 made
+================ CASE high-33-second-line-m15
+  anchor on page 3, 3 pages; left -999998 from 2, top 0 from 3, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE high-33-second-line-m15 made
+================ CASE high-4-first-line-m14
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 3, mode 14, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE high-4-first-line-m14 made
+================ CASE high-4-first-line-m15
+  anchor on page 2, 2 pages; left -999998 from 2, top 0 from 3, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE high-4-first-line-m15 made
+================ CASE high-4-second-line-m14
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 3, mode 14, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE high-4-second-line-m14 made
+================ CASE high-4-second-line-m15
+  anchor on page 3, 3 pages; left -999998 from 2, top 0 from 3, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE high-4-second-line-m15 made
+================ CASE high-4-second-par-m14
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 2, mode 14, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE high-4-second-par-m14 made
+================ CASE high-4-second-par-m15
+  anchor on page 2, 2 pages; left -999998 from 2, top 0 from 2, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE high-4-second-par-m15 made
+================ CASE low-28-second-line-m14
+  anchor on page 1, 2 pages; left -999998 from 2, top 0 from 3, mode 14, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE low-28-second-line-m14 made
+================ CASE low-28-second-line-m15
+  anchor on page 2, 2 pages; left -999998 from 2, top 0 from 3, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE low-28-second-line-m15 made
+================ CASE low-32-second-line-m14
+  anchor on page 2, 2 pages; left -999998 from 2, top 0 from 3, mode 14, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE low-32-second-line-m14 made
+================ CASE low-32-second-line-m15
+  anchor on page 2, 2 pages; left -999998 from 2, top 0 from 3, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE low-32-second-line-m15 made
+================ CASE over-4-second-line-m14
+  anchor on page 1, 1 pages; left -999998 from 2, top 0 from 3, mode 14, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE over-4-second-line-m14 made
+================ CASE over-4-second-line-m15
+  anchor on page 3, 4 pages; left -999998 from 2, top 0 from 3, mode 15, layout in cell -1, wrap 0 (3 in front, 5 behind)
+CASE over-4-second-line-m15 made
+CASES made 20 of 20
