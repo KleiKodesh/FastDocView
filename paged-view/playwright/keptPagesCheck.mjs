@@ -916,6 +916,11 @@ try {
         'kept with a line that a high object covers': { blocks: [P(), { html: `<p data-keep-next="" style="margin:0;font:12pt/1.15 Arial;orphans:1;widows:1">${W(0, 1)}</p>` }, P(W(1, 1) + O('left', 560, 920, N))], sections: S() },
         'four words between two objects': { blocks: [P(O('left', 560, 200, N) + 'w91q w92q w93q w94q ' + O('right', 560, 700, M) + 'w9dq w9eq w9fq', 0, 0, 1.15, 2)], sections: S() },
         'two that take the page, in the middle': { blocks: [P(W(0, 5)), P(W(5, 60) + O('left', 200, 1000) + O('right', 560, 1000, M) + W(65, 90)), P(W(155, 5))], sections: S() },
+        // (the shape fills the page's first column, the page's first letter stands in the second: the page was drawn pulled up by a column)
+        'a shape after a page break in columns': { blocks: [P(), P(W(0, 1) + BR + O('left', 560, 931, M, true) + W(1, 1)), P(O('left', 200, 940, N)), P(T(300, 1)), P()], sections: S([1, C, 2], [4, X]) },
+        'the same on a page of its own, more words': { blocks: [P(), P(T(0, 1) + BR + O('right', 560, 931, M, true) + T(1, 60)), P(O('left', 200, 940, N)), P(T(300, 1)), P()], sections: S([1, X, 2], [4, C]) },
+        // (words and a list's number under a picture lifted beside another: what it takes under that one was not counted)
+        'a hanging line and a number under a lifted picture': make(2015, 'columns'),
         'three columns': { blocks: [P(), P(T(0, 1) + BR + O('right', 560, 931, M) + T(1, 1)), P(O('left', 200, 940, N)), P(T(2, 1)), P()], sections: S([1, C, 3], [4, X]) },
       }
     })

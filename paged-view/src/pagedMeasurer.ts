@@ -907,7 +907,7 @@ export class PagedMeasurer {
       return pictures(offset).some(one => [...this.rectsOf(one)].some(piece => piece.height > 0 && this.columnAt(piece, boxLeft, pitch) === at && textColumns.of(piece) === inColumnOfText))
         || !!letter && parseFloat(getComputedStyle(letter).lineHeight) > bodyHeight + 0.5
     }
-    let best: PageStart | null = null, first = Infinity, firstOffset = 0, isFirstLater = false, isOnPage = false
+    let best: PageStart | null = null, first = Infinity, firstOffset = 0, isAfterObject = false, isFirstLater = false, isOnPage = false
     // a page that shows only an object going on or standing alone, its text on a later one: named by the object's place, or this page and that one had the same start
     if (rows.length === 0 && this.objects.some(one => one.block === block && one.column === column)) {
       const objectsOf = (part: HTMLElement) => [...part.querySelectorAll<HTMLElement>('[style*="float:"]')].filter(isObjectBesideText)
@@ -964,7 +964,7 @@ export class PagedMeasurer {
       // a cell that goes on with a picture, its next text on a page after this one: that text names that page
       const isLater = cutRow !== null && later > 0 && !inPieces
       if (!isLater) isOnPage = true
-      if (offset < first) { first = offset; isFirstLater = isLater; firstOffset = lineOffset }
+      if (offset < first) { first = offset; isFirstLater = isLater; firstOffset = lineOffset; isAfterObject = later === 0 && steps > 0 && !inPieces && this.objects.some(one => one.block === block && one.column === column) }
       best = { block: index, offset: first, y0: Math.min(y0, (best as PageStart | null)?.y0 ?? y0) }
     }
     if (best && isFirstLater) best = isOnPage ? { ...(best as PageStart), offset: placeOffset(first, (best as PageStart).y0) } : null      // (no text of the row on this page at all: a place before that text, below)
@@ -989,6 +989,8 @@ export class PagedMeasurer {
       // (its name: by the height shown before, as below for a place without text; y0 is 0)
       const isPast = this.isPastObjects(block, insideOffset(best.offset, best.y0), column), isAnew = isBeside || isPast
       const from = isPast ? placeOffset(textBeforeStart(best.offset), hiddenAbove + [...this.rectsOf(block)].reduce((sum, rect) => inColumn(rect) ? sum : sum + rect.height, 0)) : insideOffset(best.offset, best.y0)
+      // (an object of it takes the page's first columns, the letter stands in a later one: the page begins with the object, at its top)
+      if (isAfterObject && !isPast && this.goOnTop(block, index, sections, nextGeometry, from, true, probe => this.rectOf(probe), 0) !== null) return { ...best, offset: from, y0: 0, beginsAnew: true }
       const y0 = this.goOnTop(block, index, sections, nextGeometry, from, isAnew, probe => this.characterRect(textNodes(probe), best!.offset), firstOffset)
       return { ...best, offset: from, y0: y0 ?? best.y0, ...(isAnew && y0 !== null ? { beginsAnew: true } : {}) }
     }
