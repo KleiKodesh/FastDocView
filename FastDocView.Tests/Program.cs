@@ -177,6 +177,7 @@ for (int i = 0; i < args.Length; i++)
         case "--fields": WordFieldsFidelityTest.Run(); WordFieldsOtherFormatsTest.Run(); OdtFieldsFidelityTest.Run(); EquationLayoutFidelityTest.Run(); skipSynthetic = true; break;   // only the Word field checks (seconds)
         case "--raised-styles": RaisedStylesTest.Run(); skipSynthetic = true; break;   // superscript, subscript and position by a paragraph style (seconds)
         case "--empty-runs": EmptyRunsTest.Run(); DocxEmptiedRunsTest.Run(); skipSynthetic = true; break;   // runs without text have no element (seconds)
+        case "--outline-levels": OwnOutlineLevelTest.Run(); skipSynthetic = true; break;   // headings by the paragraph's own outline level (seconds)
         case "--tab-stops": TabStopsFidelityTest.Run(); skipSynthetic = true; break;
         case "--drop-caps": DropCapsAndHyphenationFidelityTest.Run(); skipSynthetic = true; break;
         case "--borders-cells": BordersAndCellDirectionFidelityTest.Run(); skipSynthetic = true; break;

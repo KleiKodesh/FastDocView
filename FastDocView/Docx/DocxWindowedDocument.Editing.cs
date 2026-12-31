@@ -2195,7 +2195,7 @@ public sealed partial class DocxWindowedDocument
             var table = new DocxCompactBlockTable(scanned, view, _parts.CreateListLabeller);
             if (table.BlockCount != _blocks.BlockCount) { problem = $"a fresh scan finds {table.BlockCount} blocks, the index {_blocks.BlockCount}"; return false; }
             if (!scanned.TextLengthGroupTotals.SequenceEqual(_index!.TextLengthGroupTotals)) { problem = "text-length group totals differ from a fresh scan's"; return false; }
-            if (string.Join("|", scanned.Headings.Select(h => $"{h.BlockIndex}:{h.Level}:{h.Text}")) != string.Join("|", _index.Headings.Select(h => $"{h.BlockIndex}:{h.Level}:{h.Text}")))
+            if (!scanned.Headings.SequenceEqual(_index.Headings))
             { problem = "headings differ from a fresh scan's"; return false; }
             if (!scanned.PageAnchors.SequenceEqual(_index.PageAnchors)) { problem = "saved page breaks differ from a fresh scan's"; return false; }
             // range items: open fields at every block, bookmarks, index entries, sections as a fresh scan finds them

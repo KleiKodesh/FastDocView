@@ -395,7 +395,7 @@ public static class WordFieldEvaluator
 
     /// <summary>
     /// A TOC Word saved without a result, built from the document's headings (17.16.5.68): \o "a-b" heading levels (default
-    /// 1-9 as Word's \o without levels), \n "a-b" levels without page numbers, page numbers as placeholders (no pages in a
+    /// 1-9 as Word's \o without levels), \u those by the paragraph's own level too, \n "a-b" levels without page numbers, page numbers as placeholders (no pages in a
     /// flow view); one line per heading inside the field's block; \h links each entry to its heading's block ("#block-N").
     /// </summary>
     private static WordFieldOutput TableOfContents(WordFieldInstruction instruction, WordFieldContext context)
@@ -410,12 +410,12 @@ public static class WordFieldEvaluator
         }
         (int from, int to) levels = Levels(instruction.SwitchArgument("\\o"), (1, 9));
         (int from, int to)? noNumbers = instruction.Has("\\n") ? Levels(instruction.SwitchArgument("\\n"), (1, 9)) : null;
-        bool links = instruction.Has("\\h");
+        bool links = instruction.Has("\\h"), ownLevels = instruction.Has("\\u");
         var html = new StringBuilder("<span class=\"field-toc\" style=\"display:block\">");
         var text = new StringBuilder();
         foreach (WordDocumentHeading heading in headings)
         {
-            if (heading.Level < levels.from || heading.Level > levels.to) continue;
+            if (heading.Level < levels.from || heading.Level > levels.to || (heading.HasOwnLevel && !ownLevels)) continue;
             html.Append("<span class=\"toc-line\" style=\"display:block;padding-inline-start:").Append((heading.Level - 1) * 1.5).Append("em\">");
             // \h: the entry links to its heading's block (the app's FastDocViewPage jumps by "#block-<index>")
             if (links) html.Append("<a class=\"link\" href=\"#block-").Append(heading.BlockIndex.ToString(CultureInfo.InvariantCulture)).Append("\">");

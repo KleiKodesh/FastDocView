@@ -301,7 +301,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         _renderer.SectionBoundaryCps = DocBinarySectionTable.ReadBoundaryCps(_tableStream, FileInformationBlock.SectionDescriptors, FileInformationBlock.IsWord2);
         _renderer.FieldContext = FieldContext(displayPath);
         _renderer.FormFieldData = FormFieldData;
-        _renderer.HeadingPositions = () => _index is null || _table is null ? [] : Headings.Select(heading => (_table.BlockStartCp(heading.BlockIndex), heading.Level));
+        _renderer.HeadingPositions = () => _index is null || _table is null ? [] : Headings.Where(heading => !heading.HasOwnLevel).Select(heading => (_table.BlockStartCp(heading.BlockIndex), heading.Level));
         _renderer.Pictures = new DocBinaryPictures(_dataStream, isLegacy: FileInformationBlock.IsWord6);
         _renderer.Charts = ReadChart;
         _renderer.FloatingPictures = new DocBinaryFloatingPictures(_tableStream, _wordDocument, _dataStream, FileInformationBlock);

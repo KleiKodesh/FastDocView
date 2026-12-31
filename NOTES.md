@@ -9159,3 +9159,15 @@ document's end: it found the next continuous section, however far on, and the pa
 Now it looks no further than the blocks laid out for the page. The other places that read a missing next page (`footnoteFixpoint`'s callers, `nextAfterNotes`, `appendPages`, `calibrate`, `isLaidOutTo`, the runs an edit cuts,
 `PagedView.pageContent`) were read: there it is missing at the document's end alone, or is asked together with `isEnd`.
 Checks: pageEdgesCheck, seven documents (test-data/paged-footnotes/make-section-after-notes-fixtures.py): six failed before; six have LibreOffice's number of pages, the seventh (400 paragraphs, `far`) 21 before and now, LibreOffice 20 (cause not looked at).
+
+## Headings by the paragraph's own outline level (2026-12-30; .docx index version 39, .doc 20)
+
+A paragraph whose style is no heading but which says an outline level itself (`w:outlineLvl` 0-8, `sprmPOutLvl`) is listed in
+`Headings`, as in Word's navigation pane; before, only the style counted and such documents had an empty or partial outline (.rtf
+always read it). `WordDocumentHeading.HasOwnLevel` marks it, one bit in the saved index. Word 16's answers (word-open run
+52808617612, files in `test-data/outline-levels`): a heading style's level stays whatever the paragraph says, 9 included;
+`TOC \o` lists styled headings alone and `\u` adds the own levels; `SEQ \s` does not begin again at an own level. Work: one tag
+more to know while a block is scanned, nothing per document. Check: `--outline-levels`.
+Not done: a heading inside a content control of the body (`w:sdt`) is not listed in .docx, though Word lists it: the control is
+one block, and the record tree holds one heading a block. .rtf: the paragraph's own level still wins over a heading style's, and own levels
+are not marked, so a `TOC \o` without a result lists them (Word not asked with .rtf files).
