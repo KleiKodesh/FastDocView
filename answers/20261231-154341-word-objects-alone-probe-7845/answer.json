@@ -1,0 +1,14 @@
+{
+  "id": "20261231-154341-word-objects-alone-probe-7845",
+  "script": "scripts/word-objects-alone-probe.ps1",
+  "exit": 1,
+  "problem": "the script ended with exit code 1",
+  "seconds": 9.1,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52992255478",
+  "at": "2026-12-31T15:43:45Z",
+  "args": [],
+  "commit": "061031703a5a0eddfc25e185386d80f9ad09367c",
+  "scriptSeconds": 8.8,
+  "files": [],
+  "leftOut": []
+}

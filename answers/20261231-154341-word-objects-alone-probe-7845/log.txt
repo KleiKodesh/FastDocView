@@ -1,0 +1,13 @@
+================ CASE objects alone in a line
+Word 16.0 build 16.0.17932, process 4188
+CASE objects alone in a line try 1 FAILED: The file appears to be corrupted. line 13
+Word 16.0 build 16.0.17932, process 5560
+CASE objects alone in a line try 2 FAILED: The file appears to be corrupted. line 13
+Word 16.0 build 16.0.17932, process 1684
+CASE objects alone in a line try 3 FAILED: The file appears to be corrupted. line 13
+CASES made 0 of 1
+Exception: D:\a\_temp\word-open\work\20261231-154341-word-objects-alone-probe-7845\scripts\word-probe-cases.ps1:118
+Line |
+ 118 |  … ed.Count) { throw "Not made: $($script:casesAsked.Count - $script:cas …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Not made: 1 (objects alone in a line)
