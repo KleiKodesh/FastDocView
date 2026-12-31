@@ -778,12 +778,17 @@ public sealed class DocBinaryParagraphHtmlRenderer
     private WordRowLines AppendRows(StringBuilder html, List<ReadRow> rows, WordMergedRows.Grid? grid, bool isFirstRow, bool isLastRow, bool hasRowAttributes)
     {
         var lines = new WordRowLines();
+        var underMerge = new WordRowsUnderMerge();
         for (int r = 0; r < rows.Count; r++)
         {
             int rowOpenAt = html.Length;
             WordTableRowHeight.AppendRowOpen(html, rows[r].Info.RowHeightTwips);
             if (hasRowAttributes && RowPaginationAttributes(rows[r].Info) is { } attributes) html.Insert(rowOpenAt + "<tr".Length, " " + attributes);
-            AppendRowCells(html, rows, r, grid?.Rows[r] ?? WordMergedRows.Alone(CountedCells(rows[r])), isFirstRow, isLastRow, ref lines);
+            WordMergedRows.Place[] places = grid?.Rows[r] ?? WordMergedRows.Alone(CountedCells(rows[r]));
+            underMerge.BeginRow();
+            foreach (WordMergedRows.Place place in places) underMerge.Cell(place.Rows);
+            AppendRowCells(html, rows, r, places, isFirstRow, isLastRow, ref lines);
+            underMerge.EndRow(html, rowOpenAt, hasHeight: rows[r].Info.RowHeightTwips != 0);
             html.Append("</tr>");
         }
         return lines;
