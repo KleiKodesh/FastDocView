@@ -1,0 +1,32 @@
+# footnote-tables-v1.docx: tables in footnotes, one narrower and one wider than the text area; their widths are "auto", their columns say how wide they are.
+# rtl-tables-v1.docx: narrow tables in a right-to-left section, right-to-left (bidiVisual) and not, with each w:jc and with an indent; rtl-tables-15-v1.docx: the same as Word 2013 and later lay it out.
+# python3 make-table-place-fixtures.py
+import os, zipfile
+W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+def paragraph(text, inner='', bidi=False): return f'<w:p>{"<w:pPr><w:bidi/></w:pPr>" if bidi else ""}{inner}<w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:p>'
+def table(texts, widths, before='', after=''):
+    line = '<w:tblBorders>' + ''.join(f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="000000"/>' for side in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV')) + '</w:tblBorders>'
+    margins = '<w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar>'
+    return (f'<w:tbl><w:tblPr>{before}<w:tblW w:w="0" w:type="auto"/>{after}{line}<w:tblLayout w:type="fixed"/>{margins}</w:tblPr><w:tblGrid>' + ''.join(f'<w:gridCol w:w="{w}"/>' for w in widths) + '</w:tblGrid><w:tr>'
+            + ''.join(f'<w:tc><w:tcPr><w:tcW w:w="{w}" w:type="dxa"/></w:tcPr>{paragraph(t)}</w:tc>' for t, w in zip(texts, widths)) + '</w:tr></w:tbl>')
+def save(name, body, section='', footnotes=None, mode=14):
+    kinds = [('document', 'document.main'), ('settings', 'settings'), ('styles', 'styles')] + ([('footnotes', 'footnotes')] if footnotes else [])
+    types = HEAD + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' + ''.join(f'<Override PartName="/word/{part}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}+xml"/>' for part, kind in kinds) + '</Types>'
+    office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+    relations = lambda items: HEAD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + ''.join(f'<Relationship Id="rId{i + 1}" Type="{office}/{kind}" Target="{target}"/>' for i, (kind, target) in enumerate(items)) + '</Relationships>'
+    page = '<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>'
+    parts = {'[Content_Types].xml': types, '_rels/.rels': relations([('officeDocument', 'word/document.xml')]), 'word/_rels/document.xml.rels': relations([(part, part + '.xml') for part, _ in kinds[1:]]),
+             'word/document.xml': HEAD + f'<w:document {W}><w:body>{body}<w:sectPr>{page}{section}</w:sectPr></w:body></w:document>',
+             'word/settings.xml': HEAD + f'<w:settings {W}><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="{mode}"/></w:compat></w:settings>',
+             'word/styles.xml': HEAD + f'<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="20"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>'}
+    if footnotes: parts['word/footnotes.xml'] = HEAD + f'<w:footnotes {W}><w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote><w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>{footnotes}</w:footnotes>'
+    with zipfile.ZipFile(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), 'w', zipfile.ZIP_DEFLATED) as package:
+        for part, text in parts.items(): package.writestr(zipfile.ZipInfo(part, (2026, 12, 31, 0, 0, 0)), text)
+reference = lambda n: f'<w:r><w:footnoteReference w:id="{n}"/></w:r>'
+note = lambda n, name, widths: f'<w:footnote w:id="{n}"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> note {n}</w:t></w:r></w:p>{table([name + "A", name + "B", name + "C"], widths)}{paragraph("after")}</w:footnote>'
+save('footnote-tables-v1.docx', paragraph('one', reference(1)) + paragraph('two', reference(2)), footnotes=note(1, 'narrow', [2000, 3000, 1500]) + note(2, 'wide', [4000, 4400, 2400]))
+cases = [('plain', '', ''), ('left', '<w:jc w:val="left"/>', ''), ('center', '<w:jc w:val="center"/>', ''), ('right', '<w:jc w:val="right"/>', ''), ('indent', '<w:tblInd w:w="720" w:type="dxa"/>', '')]
+body = ''.join(paragraph(f'{kind}-{name}', bidi=True) + table([f'{kind}{name}A', f'{kind}{name}B'], [2400, 1800], before, after)
+               for kind, before in (('bidi', '<w:bidiVisual/>'), ('ltr', '')) for name, after, _ in cases) + paragraph('end', bidi=True)
+for mode, name in (14, 'rtl-tables-v1.docx'), (15, 'rtl-tables-15-v1.docx'): save(name, body, '<w:bidi/>', mode=mode)

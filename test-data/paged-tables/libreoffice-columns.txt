@@ -6,3 +6,16 @@ libreoffice/sw/qa/extras/ooxmlexport/data/FDO78292.docx	6.0	90.8 171.8 239.4 342
 apache-poi/simple-table.doc	1.0	147.6 295.2 442.8
 apache-poi/59322.doc	0.0	56.8 127.6 425.3 500.8 524.5
 apache-tika/testRTFVarious.rtf	19.0	159.6 319.2 478.8
+# In footnotes (note.which one on the page), LibreOffice's and Word's. A fourth column: where the table begins on the paper, pt, Word's (its .pdf, the text less the cell's margin).
+paged-tables/footnote-tables-v1.docx	note.0	100 250 325
+paged-tables/footnote-tables-v1.docx	note.1	200 420 540
+paged-tables/rtl-tables-15-v1.docx	1.0	120 210	329.6
+paged-tables/rtl-tables-15-v1.docx	3.0	120 210	329.6
+paged-tables/rtl-tables-15-v1.docx	5.0	120 210	200.8
+paged-tables/rtl-tables-15-v1.docx	7.0	120 210	72
+paged-tables/rtl-tables-15-v1.docx	9.0	120 210	293.6
+paged-tables/rtl-tables-15-v1.docx	11.0	120 210	72.3
+paged-tables/rtl-tables-15-v1.docx	13.0	120 210	72.3
+paged-tables/rtl-tables-15-v1.docx	15.0	120 210	201
+paged-tables/rtl-tables-15-v1.docx	17.0	120 210	329.8
+paged-tables/rtl-tables-15-v1.docx	19.0	120 210	108.3

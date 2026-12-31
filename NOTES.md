@@ -9358,6 +9358,18 @@ The continuous view fits its column as before. Columns that end within 1 pt of L
 .odt has its widths on `<col>`, nothing changes (216 tables). First 60 pages, letters on no page or on two: fewer in 8 documents, more in one (forcepoint-3.rtf, 497 for 490 on Linux, in the
 same places as before; the cause of either not read): open. Page starts move in 36 of 690 documents.
 Check: paged-view/playwright/tableColumnsCheck.mjs (test-data/paged-tables/libreoffice-columns.txt), in page-checks.yml.
+Tables in footnotes have the same rule (`.paged-note`): footnote-tables-v1.docx, a table of 325 and one of 540 pt, columns 12 to 60 pt off before, now within 1 pt of Word's and LibreOffice's.
+
+**Right-to-left tables in a right-to-left section stand on the right, as ours do.** Word 16 (scripts/word-rtl-tables-probe.ps1, rtl-tables-v1.docx and -15-v1): `w:bidiVisual` with no `w:jc`, or "left", begins at the right; "right" puts it at the left; an
+indent counts from the right; a table that is not `w:bidiVisual` begins at the left, its first cell at the left. LibreOffice 24.2 puts the first kind on the left and turns the columns of the second: not followed, Word is asked and clear.
+
+**Open, wide tables and their places** (found by the review, but for the last; numbers against LibreOffice):
+- A table in a cell with `w:tblW` auto: its second column 26 pt off (21 before).
+- A table wider than the text area, in the middle or to the right, begins at the left margin; LibreOffice lets it out on the left too.
+- A wide right-to-left table with an indent in a left-to-right section: 36 pt off (164 before).
+- Cells whose stated widths are unlike the grid: 49 pt off (58 before).
+- A picture with hidden text beside it: 62.9 pt high, LibreOffice 72.9.
+- `w:jc` "right" before Word 2013: Word puts the table 5.4 pt, the cell's margin, further out into the page margin (rtl-tables-v1.docx: text of ltrrightA at 340.9 pt, ours 335.4, LibreOffice 335.3; right-to-left, at the left, likewise).
 
 ## Headings by the paragraph's own outline level (2026-12-30; .docx index version 39, .doc 20)
 
