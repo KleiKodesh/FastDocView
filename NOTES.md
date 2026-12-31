@@ -9243,8 +9243,8 @@ Named differences:
   How (tabs.ts `settleTabs`, one way for the first placement and for tabs an object moved): all tabs are read in one layout, those whose width does not take them from their place to their stop are written, and read
   again, until all are right in the same layout. LibreOffice places a tab once, as its line is formatted (itrform2.cxx `NewPortion`, txttab.cxx `NewTabPortion`). Before, each try set all widths of a paragraph to
   nothing and laid the flow out twice, for each paragraph beside an object and each probe of an object's place. A document of 27 pages with a tab after every seventh word and objects on most (random document 2002
-  plain-tabs; Chromium 147, one machine, layouts counted by the browser): 3,224 layouts at 4.5 s, now 1,256 and 2.0 s; master, where no text goes round, 508 and 0.56 s. An Enter or a letter there: 86-132 layouts,
-  now 38-59, master 20-34; the same in the document eight times as long, at its start and its end.
+  plain-tabs; Chromium 147, one machine): whole layout 4.5 s, now 0.54; master, where no text goes round, 0.53. A letter or an Enter there: 41-71 layouts, the same in the document eight times as long, at its start and
+  its end. The host's `placeTabs` leaves the tabs beside objects to `fitFloats` (`decorateBefore`), or they were placed twice.
   It also mends a line break left before a tab whose word had gone to another line since (tabsCheck: "sent to the next line though a stop was left"). 120 paragraphs with tabs beside LibreOffice 24.2.7, all lines
   the same: 75, before 69, master 65; without any tab 85 (letters' widths).
   testWORD_2006ml.doc and TCI-TN65GP-DDRHDLL-partial.rtf were on two. An upright line at the text's edge is 0 wide and was on none (tdf133437.rtf, 18 of its 285).
@@ -9263,6 +9263,15 @@ What the browser does of itself (Chromium 131 and 147, measured):
 Work: an Enter above a picture as high as its page lays out 56-68 blocks, 118 where it sends the picture to the next page, at 1,000 and at 50,000 paragraphs alike (a plain page 30-43; "an Enter costs the pages
 shown"). A pass through the document that an object ended aims the next one at the pages it kept (`aimAfterObject`). Whole layout, one machine, medians: 1,800 paragraphs with 300 such pictures 1.69 s, before 2.51 s
 (100 pages, not 150; of it in the measurer 0.89 s, before 0.40 s: more for each page, the layouts from nothing); the sample book (4,420 pages) 29-30 s both before and after.
+
+Where the time goes (31 December, Chromium 147, one machine alone, medians, master in brackets). That document of 27 pages: first page 64-78 ms (110-115), a letter 42-45 (19-20), an Enter 50 (19-21). An ordinary one, 300
+paragraphs with 25 pictures: first page 40 (44), whole 384 (265), a letter 22 (11), an Enter 25 (13), the longest frame 21 and 24 (17 and 21). A key measures as many passes as in master; each costs about twice as
+much, for an object's place is found by trials (`lift`, `fitsUnderLine`), and every trial has the tabs and indents down to the object right. What was cut: `fitFloats` settles down to the object it asks about
+(`isWaiting`; in columns nothing waits, their height goes by all of it); an edit's first pass holds at least what the page held before (`measureFrom`, `least`) and no page past the edit (`pagesToEdit`); a pass
+counts the room objects take (`endWithObjects`). A trial that left the tabs as they were was quicker by a quarter, and lost words (hard document 2004 margins-note-tabs).
+
+Still wrong of 330 hard documents (`keptPagesCheck`, 11 kinds, seeds 2000-2029, both browsers): 2016 and 2020 columns, 2018 columns-note (147): in a column an object fills, another is laid over what stands there and
+some words are on it. 2025 columns, Chromium 131 only: a picture of twice the page's height in two columns, 138 words on no page ("endless").
 
 Saved layouts: a document without such an object has the same page starts (931 documents: 14 changed with this step). The version goes up for all of them, as a saved layout does not say which it is; they are
 laid out again once.
