@@ -728,12 +728,16 @@ export function hideRowsHandedOn(body: HTMLElement, next: PageStart | null): voi
     if (one.className === '') one.removeAttribute('class')
   }
   if (next?.handsOnRow === undefined) return
-  body.querySelector(`.paged-block[data-block="${next.block}"]`)?.querySelector<HTMLTableElement>('table:not(.paged-repeated-header)')?.rows[next.handsOnRow]?.classList.add('paged-row-handed-on')
+  const block = body.querySelector<HTMLElement>(`.paged-block[data-block="${next.block}"]`)
+  if (block) ownTable(block)?.rows[next.handsOnRow]?.classList.add('paged-row-handed-on')
 }
+
+/** The block's own table: neither the copy of its header rows over it, nor a table in a cell of that copy. */
+const ownTable = (block: HTMLElement) => block.querySelector<HTMLTableElement>('table:not(.paged-repeated-header, .paged-repeated-header *)')
 
 /** The rows of a block's table, not those of a table in a cell. */
 export function ownRows(block: HTMLElement): HTMLTableRowElement[] {
-  const table = block.querySelector<HTMLTableElement>('table:not(.paged-repeated-header)')
+  const table = ownTable(block)
   return table ? [...table.querySelectorAll('tr')].filter(row => row.closest('table') === table) : []
 }
 
