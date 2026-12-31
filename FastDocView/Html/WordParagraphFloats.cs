@@ -28,8 +28,6 @@ internal static class WordParagraphFloats
             int start = LastIndexOf(text, "<", marker);
             int end = FrameEnd(text, start);
             int paragraph = ParagraphOpenEnd(text, start);
-            // a paragraph that begins with a break is moved whole (pagedFlow.ts joinWaitingBreaks): its objects go with it, not before the break
-            while (paragraph >= 0 && BreakAt(text, paragraph) is var length and > 0 && paragraph + length <= start) paragraph += length;
             ReplaceAt(text, marker, Done);   // same length: positions stay
             if (end < 0 || paragraph < 0 || paragraph == start) continue;
             string frame = text.ToString(start, end - start);
@@ -39,11 +37,6 @@ internal static class WordParagraphFloats
         }
         return text.Replace(Done, "").ToString();   // the markers go: the page sees only the frame's own style
     }
-
-    /// <summary>The length of the .docx break that stands at <paramref name="at"/> and waits for the next text (DocxBlockHtmlRenderer, data-break-waits); 0: none.</summary>
-    private static int BreakAt(StringBuilder text, int at)
-        => StartsWith(text, at, PageBreak) ? PageBreak.Length : StartsWith(text, at, ColumnBreak) ? ColumnBreak.Length : 0;
-    internal const string PageBreak = "<span class=\"page-break\" data-break-waits></span>", ColumnBreak = "<span class=\"column-break\" data-break-waits></span>";
 
     private static void ReplaceAt(StringBuilder text, int at, string value)
     {
