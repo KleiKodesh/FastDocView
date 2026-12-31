@@ -6079,6 +6079,14 @@ Open:
 - as before this: a paragraph that goes on into a continuous section of another width; words on an object ('text beside objects' photos 29: 8, sizes 13: 1); Chromium 131 alone, sizes 22: 235 words
   on no page. All three are the same without the text beside.
 
+## A fault of older Chromium: Arabic runs without a space between them (2026-12-31; nothing built)
+
+`<p dir=rtl><span>الرجل</span>الآ</p>`: a run that ends in lam, and directly after it one that begins with alef, lam, alef (or alef-madda). The page's process dies when the first letter of the second run is asked for its place (`Range`
+rectangles, a collapsed range too), selected, marked by a highlight, or gets the caret; no code of ours is needed. With a space between them, or both in one run: nothing. No Hebrew pair tried does it (points, cantillation, alef and lamed).
+On Windows with its own fonts, 7 fonts by 12 pairs (run 53040671528, branch wip/arabic-run-crash, not landed): Chromium 147 and 131 die in 25 of 84 (Calibri also at a second run of alef, lam, alef maksura), WebView2 158.0.4370.61 and Edge 159 in none:
+mended in the browser by then, the cause not looked up. So no way round is built.
+test-data/libreoffice/sw/qa/extras/ooxmlimport/data/tdf87533_bidi.docx has such a pair: laid out and drawn it is right, but a check that asks each letter's place kills the tab in the older ones.
+
 ## An .odt text box as wide as its text (2026-12-28)
 
 `fo:min-width` was the box's width: tdf135035.odt, 0.041 cm, a letter a line, and 26 of 75 letters below the page. LibreOffice (fly.cxx `SwFlyFrame::Format`, `lcl_CalcAutoWidth`) takes the widest paragraph, at least the
