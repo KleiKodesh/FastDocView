@@ -13,6 +13,8 @@ public static class AutoSpaceTest
         TestReport.Step("Paragraphs with \"auto\" space in cells");
         // Word's own .doc and .rtf of the first
         foreach (string name in (string[])["auto-space-v1.docx", "auto-space-v1-word.doc", "auto-space-v1-word.rtf"]) Check(name);
+        CheckBoxes("space-add-boxes-v1.docx", ["shapeone", "shapetwo", "groupone", "grouptwo", "cellone", "celltwo"]);
+        CheckBoxes("space-add-boxes-v1.odt", ["boxone", "boxtwo", "cellbox", "note"]);
         // a document that adds two spaces up: the lower of two paragraphs in a cell holds both (Word 16 and LibreOffice: 21.5 pt from line to line), the first of a cell its own, one below a nested table its own
         foreach (string name in (string[])["auto-space-off-v1.docx", "auto-space-off-v1-word.doc", "auto-space-off-v1-word.rtf"])
         {
@@ -25,11 +27,23 @@ public static class AutoSpaceTest
         }
     }
 
+    /// <summary>Two paragraphs, 6 pt before and 10 after, in each text box of space-add-boxes-v1: the first has its own 6, whatever box or paragraph was drawn before it, the second both.</summary>
+    private static void CheckBoxes(string name, string[] pairs)
+    {
+        string html = HtmlOf(name);
+        foreach (string pair in pairs)
+            foreach ((string text, string space) in ((string, string)[])[(pair + "A", "6pt"), (pair + "B", "16pt")])
+            {
+                string style = Regex.Match(html, "<(?:p|span)[^>]*style=\"([^\"]*margin-bottom[^\"]*)\"[^>]*>(?:<(?!p[ >])[^>]*>|1)*" + text + "<").Groups[1].Value;
+                TestReport.Check(style.Contains($"margin-top:{space};"), $"{name}, \"{text}\": {space} over it ({style})");
+            }
+    }
+
     private static string HtmlOf(string name)
     {
         string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-spacing", name));
         using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-auto-space") });
-        return string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html));
+        return string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html + string.Concat(block.Notes.Select(note => note.Html))));
     }
 
     private static string StyleOf(string html, string text) => Regex.Match(html, "<p[^>]*style=\"([^\"]*)\"[^>]*>(?:<(?!p[ >])[^>]*>|[0-9]+\\.)*" + text + "<").Groups[1].Value;

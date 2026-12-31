@@ -9559,7 +9559,7 @@ auto-space-v1.docx: every distance within 0.3 pt of LibreOffice's, but behind a 
 - A numbered line of an .rtf is 2.7 pt too high where its text is smaller than 12 pt (the same file: 16.0, Word 13.3): its label's line.
 
 **Two spaces added up in a cell** (`w:doNotUseHTMLParagraphAutoSpacing`, no `\htmautsp`, the .doc's Dop, an .odt without `AddParaTableSpacing`): the paragraphs of a cell stand in one block, where a browser takes the larger of two margins.
-The lower one now holds both (`WordParagraphFormatting.AddSpaceOf`), in the text boxes and notes of .docx, .doc and .rtf too. auto-space-off-v1.docx: 21.5 pt from one to the next, as LibreOffice and Word (16.5 before); the case `cellnone` of
+The lower one now holds both (`WordParagraphFormatting.AddSpaceOf`), in text boxes and notes too (each text box begins anew, of several in one paragraph as well: space-add-boxes-v1.docx, .odt). auto-space-off-v1.docx: 21.5 pt from one to the next, as LibreOffice and Word (16.5 before); the case `cellnone` of
 contextual-spacing-add-v1.docx 24 pt, Word 24.25 (14 before). With contextual spacing on the lower one alone it is 24 as LibreOffice's rule for such documents has it, Word 10 (14 before), as in the text. Of 929 documents 5 .doc (53379, Bug53380_3,
 o_kurs, ob_is, forcepoint92), tdf121374_sectionHF2.doc and tdf116501.odt change, in these margins alone; no letter more lost or twice; the sixth has 2 pages now, as in LibreOffice (1 before). Checks: `--auto-space`, `--contextual-spacing`.
 Open: a .docx header or footer is drawn block by block, and two paragraphs there are still the larger space apart (not checked in Word). A space changed in such a cell shows the paragraph's own alone until the service has drawn the block.
