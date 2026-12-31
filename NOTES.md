@@ -9311,7 +9311,30 @@ word-objects-alone-probe.ps1), ours in the Pages view:
 | **Open:** formula a/b of 11 pt, mark 11 and 48 | 12.65, 55.2 (its run states no size) | 22.6, 22.6; of 48 pt 98.4 | 14.8, 14.8 (states no size) |
 
 A line is told by its breaks: where the browser ends one between a picture and its text, the picture stays on the baseline. Check: paged-view/playwright/pictureLinesCheck.mjs, in page-checks.yml; FDO78292.docx has one page now, as in both.
-**Open: 2 pt too much in every row of a table that states no cell margins** (.rtf, .doc): the stylesheet's `td { padding: 1pt 4pt }` (WordDocumentHtmlStylesheet.cs). tdf158978.rtf: a row 16.6 pt, LibreOffice 15.3 (another font there), and a second page.
+
+### A cell's margins that are not stated, and those of .doc and .rtf (2026-12-31; PAGED_LAYOUT_VERSION 60)
+
+The stylesheet gave every cell 1 pt above and below and 4 pt at the sides unless its format said otherwise, and .doc and .rtf never said. Now a cell has what its row or it states (`WordCellMargins`), and where nothing is stated:
+
+| | LibreOffice 24.2 (read, and its .pdf) | Word 16 (scripts/word-cell-margins-probe.ps1) | Ours |
+|---|---|---|---|
+| .doc | none above and below; at the sides `sprmTDxaGapHalf`, also none, and only where no `sprmTCellPaddingDefault` is there; `sprmTCellPadding` over all (ww8par2.cxx `WW8TabDesc::SetTabBorders`, `WW8TabBandDesc::ProcessSpacing`, `ProcessSpecificSpacing`) | the same | the same |
+| .rtf | the same with `\trgaph`, `\trpadd*`, `\clpad*`; `\clpadl` is the top margin and `\clpadt` the left one (rtfdispatchvalue.cxx) | the same, the swap too | the same |
+| .docx | sides 0.19 cm, 5.4 pt (DomainMapperTableHandler.cxx `DEF_BORDER_DIST`), none above and below | sides 0.5 pt (breaks-v1.docx, Bug66263-table.docx) | LibreOffice's: the layout is its. 5 of the 308 .docx here say it nowhere |
+| .odt | none (a file without `fo:padding`) | not asked | none |
+
+Text, .mht and Torat Emet pages keep 1 pt and 4 pt (`--cell-margins`). Before Word 2013 a table's indent is less by the cell's side margin, 5.4 pt too where none is stated (`TablePlacementCss`; DomainMapperTableHandler.cxx).
+Check: paged-view/playwright/cellMarginsCheck.mjs (page-checks.yml), harness `--tables`; test-data/cell-margins: the .rtf by hand (make-cell-margins-fixture.py), the .doc is Word's own of it.
+
+Measured beside LibreOffice's .pdf (124 documents with tables, the first word of each cell on the first 4 pages; Linux): text within 1 pt across, .rtf 23 of 154 and now 76 of 177, .doc 222 of 452 and 362 of 472, .docx 413 and 437
+of 686; from one row to the next within 0.75 pt, .rtf 3 of 74 and 36 of 90, .doc 9 of 229 and 19 of 245, .docx 248 and 272 of 369. All 929 .doc, .rtf, .odt, .docx: 71 move, 8 have another count of pages (tdf158978.rtf 2 and now 1,
+LibreOffice 1; tdf158982.rtf 3, 4, LibreOffice 4; wDateValueFormat.docx 21, 20, 18).
+
+**Open, found beside it:**
+- **Two lines between the rows of a .doc or .rtf table on a page, 0.75 pt too much a row** (simple-table.doc: 12.98 pt from row to row, 12.23 without the second line, LibreOffice 12.05): each row is a table of its own with its upper
+  and its lower line, and the rule that takes the upper one away (`table.table-row + table.table-row td`) reaches no row on a page and none with borders of its own.
+- **tdf91632_layoutInCellD.doc has 2 pages, LibreOffice 1** (it had 1): its cells begin where LibreOffice's do now, 36 pt lower in one, and its two pictures that text runs through take the room of a block (62 pt), as before.
+- **forcepoint50-rows-1.doc: 130 pages, LibreOffice 66.** The cause is not read.
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 

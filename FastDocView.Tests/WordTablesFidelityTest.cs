@@ -14,6 +14,7 @@ public static class WordTablesFidelityTest
 {
     public static void Run()
     {
+        RunCellMargins();
         TestReport.Step("Tables: RTF merges, nesting, right-to-left rows, cell borders, vertical alignment");
         string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "word-tables", "tables-v1.rtf"));
         if (!File.Exists(path)) { TestReport.Check(false, "test-data/word-tables/tables-v1.rtf present"); return; }
@@ -243,6 +244,21 @@ public static class WordTablesFidelityTest
         string two = Render(twoPath, "tables-two-nested").FirstOrDefault(block => block.Contains(">a1<")) ?? "";
         TestReport.Check(Regex.Matches(two, "<table class=\"nested-table\"").Count == 1 && two.Contains(">b3<"), "RTF: two nested tables with no paragraph between are one table, as Word 16 opens them");
         TestReport.Check(Regex.IsMatch(two, "<td style=\"width:50pt[^>]*>(<[^>]+>)*a1<"), "RTF: a text box's table inside a nested row definition does not replace it (a1 keeps its 1000-twip width)");
+    }
+
+    /// <summary>What a row and its cells state of their margins (.rtf \trgaph, \trpadd*, \clpad*), and Word's own .doc of it (sprmTDxaGapHalf, sprmTCellPaddingDefault, sprmTCellPadding): Word 16's numbers.</summary>
+    private static void RunCellMargins()
+    {
+        string[] first = ["", "0 5.4pt 0 5.4pt", "0 15pt 0 15pt", "0 10pt 0 20pt", "10pt 5.4pt 5pt 5.4pt", "20pt 5.4pt 0 5.4pt", "0 5.4pt 0 20pt", "0 20pt 15pt 5.4pt", "0 0 0 5pt"];
+        string[] second = ["", "0 5.4pt 0 5.4pt", "0 15pt 0 15pt", "0 10pt 0 20pt", "10pt 5.4pt 5pt 5.4pt", "0 5.4pt 0 5.4pt", "0 5.4pt 0 5.4pt", "0 5.4pt 0 5.4pt", "0 0 0 20pt"];
+        foreach (string name in (string[])["cell-margins-v1.rtf", "cell-margins-word-v1.doc"])
+        {
+            string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "cell-margins", name));
+            string[] rows = Render(path, name).Where(block => block.Contains("<td")).ToArray();
+            string[] Paddings(int cell) => rows.Select(row => Regex.Match(Regex.Matches(row, "<td[^>]*>")[cell].Value, "padding:([^;]*);").Groups[1].Value).ToArray();
+            TestReport.Check(Paddings(0).SequenceEqual(first), $"{name}: the first cells' margins are Word's: {string.Join(", ", Paddings(0))}");
+            TestReport.Check(Paddings(1).SequenceEqual(second), $"{name}: the second cells' margins are Word's: {string.Join(", ", Paddings(1))}");
+        }
     }
 
     private static List<string> Render(string path, string cache)

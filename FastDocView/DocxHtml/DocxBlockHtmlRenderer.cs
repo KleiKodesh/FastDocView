@@ -2238,7 +2238,7 @@ public sealed class DocxBlockHtmlRenderer
         {
             XElement? firstCellMargins = (In(table, "tr").FirstOrDefault() is { } firstRow ? In(firstRow, "tc").FirstOrDefault() : null)?.Element(W + "tcPr")?.Element(W + "tcMar");
             static int? StartMargin(XElement? margins) => DocxStyleCascade.TwipsAttribute(margins?.Element(W + "start") ?? margins?.Element(W + "left"), "w");
-            indent -= Math.Max(0, StartMargin(firstCellMargins) ?? StartMargin(tableCellMargins) ?? 0);
+            indent -= Math.Max(0, StartMargin(firstCellMargins) ?? StartMargin(tableCellMargins) ?? DocxTableFormatting.DefaultSideMarginTwips);
         }
         return (indent == 0 ? "" : "margin-inline-start:" + WordParagraphFormatting.TwipsToPt(indent) + "pt;") + "margin-inline-end:auto;";
     }

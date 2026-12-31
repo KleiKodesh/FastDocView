@@ -21,7 +21,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         public readonly List<NestedRow> PendingRows = new();
     }
 
-    private sealed record NestedRow(RtfCellDefinition[] Cells, RtfBorder[] RowBorders, bool IsRightToLeft, string[] Html, int HeightTwips);
+    private sealed record NestedRow(RtfCellDefinition[] Cells, RtfBorder[] RowBorders, bool IsRightToLeft, string[] Html, int HeightTwips, WordCellMargins Margins);
 
     /// <summary>Where paragraphs go: the block (or a note body) and the paragraph being built.</summary>
     private sealed class Flow
@@ -1257,7 +1257,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         if (level > 1)
         {
             // Word writes the nested row's definition ({\*\nesttableprops}) right before its \nestrow
-            table.PendingRows.Add(new NestedRow(_parser.NestedCells.ToArray(), _parser.NestedRowBorders.ToArray(), _parser.IsNestedRowRightToLeft, cellsHtml, _parser.NestedRowHeightTwips));
+            table.PendingRows.Add(new NestedRow(_parser.NestedCells.ToArray(), _parser.NestedRowBorders.ToArray(), _parser.IsNestedRowRightToLeft, cellsHtml, _parser.NestedRowHeightTwips, _parser.NestedRowMargins));
             return;
         }
         var html = new StringBuilder(256);
@@ -1283,7 +1283,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         if ((_parser.RowPagination & RtfRowPagination.HeaderRow) != 0) html.Insert(rowOpen + 3, " data-header-row");
         if ((_parser.RowPagination & RtfRowPagination.CantSplit) != 0) html.Insert(rowOpen + 3, " data-cant-split");
         ulong mergedBelow = _flow == _bodyFlow ? _cellsMergedBelow : 0;
-        AppendRowCells(html, cells, _parser.RowBorders, cellsHtml, rowLeft, rowSpans: null, mergedBelow, _parser.RowHeightTwips);
+        AppendRowCells(html, cells, _parser.RowBorders, cellsHtml, rowLeft, rowSpans: null, mergedBelow, _parser.RowHeightTwips, _parser.RowMargins);
         html.Append("</tr></table>");
         _flow.Output.Append(html);
     }
@@ -1315,7 +1315,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                 rowSpans[i] = span;
             }
             WordTableRowHeight.AppendRowOpen(html, rows[row].HeightTwips);
-            AppendRowCells(html, cells, rows[row].RowBorders, rows[row].Html, 0, rowSpans, 0, rows[row].HeightTwips);
+            AppendRowCells(html, cells, rows[row].RowBorders, rows[row].Html, 0, rowSpans, 0, rows[row].HeightTwips, rows[row].Margins);
             html.Append("</tr>");
         }
         html.Append("</table>");
@@ -1328,7 +1328,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     /// (\clbrdr*, else the row's \trbrdr*; none named = no line, as Word draws it).
     /// </summary>
     private void AppendRowCells(StringBuilder html, IReadOnlyList<RtfCellDefinition> cells, IReadOnlyList<RtfBorder> rowBorders, string[] cellsHtml,
-                                int rowLeft, int[]? rowSpans, ulong mergedBelow, int rowHeightTwips)
+                                int rowLeft, int[]? rowSpans, ulong mergedBelow, int rowHeightTwips, WordCellMargins rowMargins)
     {
         int count = Math.Max(cells.Count, cellsHtml.Length);
         // a row that names no border at all keeps the stylesheet's cell lines (old writers save none; drawn as before)
@@ -1346,6 +1346,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             while (i + span < cells.Count && (cells[i + span].Merge & RtfCellMerge.Continue) != 0 && (cells[i + span].Merge & RtfCellMerge.First) == 0) span++;
             int last = i + span - 1;
             var css = new StringBuilder();
+            cell.Margins.Over(rowMargins).AppendCss(css);
             if (i < cells.Count)
             {
                 int width = cells[Math.Min(last, cells.Count - 1)].Boundary - (i == 0 ? rowLeft : cells[i - 1].Boundary);

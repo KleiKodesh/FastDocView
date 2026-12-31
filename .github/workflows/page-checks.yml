@@ -127,6 +127,10 @@ jobs:
       - name: Lines that hold only a picture
         if: ${{ !cancelled() && matrix.part == 0 }}
         run: cd paged-view && node playwright/pictureLinesCheck.mjs
+      # and where a cell's text begins by the margins its row and cells state (test-data/cell-margins)
+      - name: Margins of table cells
+        if: ${{ !cancelled() && matrix.part == 0 }}
+        run: cd paged-view && node playwright/cellMarginsCheck.mjs
       - name: Every word on one page, 32 documents
         run: cd paged-view && node playwright/breakWordsCheck.mjs --floats --whole --documents 32 --seed $((${{ inputs.float_seed || '101' }} + 32 * ${{ matrix.part }}))
       # beside an object a word goes below it whole, and no word marked for that is wider than its line (WordWholeWords)

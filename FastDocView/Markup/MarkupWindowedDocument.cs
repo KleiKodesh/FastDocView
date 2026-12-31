@@ -411,7 +411,7 @@ public sealed class MarkupWindowedDocument : IWordWindowedDocument, IWordDocumen
         _webArchiveStylesheet = index.DocumentCss.Length == 0 ? WebArchiveStylesheet.Empty : WebArchiveStylesheet.ParseShared(index.DocumentCss);
         Stylesheet = WordDocumentHtmlStylesheet.Build(new WordRunFormatting(), index.IsRightToLeft)
                      // a web page's cell: its width and height leave the margins out, as in a browser (paged-view PAGED_FLOW_CSS; a Word document's hold them)
-                     + "\n.word-document { --cell-sizing: content-box; }"
+                     + "\n.word-document { --cell-sizing: content-box; --cell-margins: 1pt 4pt; }"
                      + "\n.word-document .text-line { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1em; }"
                      + "\n.word-document .image-placeholder { color: #999; font-style: italic; }\n"
                      + (index.ToratEmet is not null ? ToratEmetFormat.Stylesheet : index.Kind == MarkupSourceKind.PlainText ? MarkupBlockRenderer.PlainTextHeadingStylesheet : "")

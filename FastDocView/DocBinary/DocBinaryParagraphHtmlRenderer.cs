@@ -34,7 +34,8 @@ public sealed class DocBinaryParagraphHtmlRenderer
                                                      int Justification = 0, int? LeftEdgeTwips = null, int? RowWidthTwips = null,
                                                      int Depth = 1, bool IsInnerCellEnd = false, bool IsInnerRowEnd = false,
                                                      int[]? CellEdgesTwips = null, DocBinaryTableCell[]? Cells = null, int RowHeightTwips = 0,
-                                                     bool IsCantSplit = false, bool IsHeaderRow = false);
+                                                     bool IsCantSplit = false, bool IsHeaderRow = false,
+                                                     WordCellMargins Margins = default, WordCellMargins[]? CellMargins = null);
 
     public DocBinaryParagraphHtmlRenderer(DocBinaryPieceTable pieces, DocBinaryFormattedDiskPages pages, DocBinaryStyleSheet styles,
                                           DocBinaryNoteReferences? notes = null)
@@ -156,6 +157,8 @@ public sealed class DocBinaryParagraphHtmlRenderer
         int rowHeight = 0;
         bool isCantSplit = false, isHeaderRow = false;
         int justification = 0, gapHalf = 0;
+        WordCellMargins? defaultMargins = null;
+        WordCellMargins[]? cellMargins = null;
         int? dxaLeft = null, firstCenter = null, lastCenter = null, preferredWidth = null;
         void ReadSprms(byte[] grpprl, int start, int length)
         {
@@ -183,6 +186,17 @@ public sealed class DocBinaryParagraphHtmlRenderer
                     case 0x548A: case 0x5400: justification = grpprl[operandAt] & 0x3; break;   // sprmTJc / sprmTJc90
                     case 0x9601: dxaLeft = BitConverter.ToInt16(grpprl, operandAt); break;       // sprmTDxaLeft
                     case 0x9602: gapHalf = BitConverter.ToInt16(grpprl, operandAt); break;       // sprmTDxaGapHalf
+                    // sprmTCellPaddingDefault: itcFirst, itcLim, grfbrc, ftsWidth, wWidth; LibreOffice reads the sides and the width alone (ww8par2.cxx WW8TabBandDesc::ProcessSpacing)
+                    case 0xD634 when operandLength == 6:
+                        WordCellMargins margins = defaultMargins ?? default;
+                        StateMargins(ref margins, grpprl, operandAt);
+                        defaultMargins = margins;
+                        break;
+                    // sprmTCellPadding: the same, for the cells it names, in twips (ftsWidth 3) or not at all (ProcessSpecificSpacing)
+                    case 0xD632 when operandLength == 6 && grpprl[operandAt + 3] == 3:
+                        cellMargins ??= new WordCellMargins[64];
+                        for (int i = grpprl[operandAt]; i < grpprl[operandAt + 1] && i < cellMargins.Length; i++) StateMargins(ref cellMargins[i], grpprl, operandAt);
+                        break;
                     case 0xF614:                                                                 // sprmTTableWidth: ftsWidth, wWidth
                         if (operandLength >= 3 && grpprl[operandAt] == 3) preferredWidth = grpprl[operandAt + 2] * 0x100 + grpprl[operandAt + 1];
                         break;
@@ -230,7 +244,15 @@ public sealed class DocBinaryParagraphHtmlRenderer
         int? leftEdge = firstCenter is { } first ? (dxaLeft is { } left ? left - gapHalf : first) : null;
         int? rowWidth = preferredWidth ?? (firstCenter is { } a && lastCenter is { } b && b > a ? b - a : null);
         return new TableParagraphInfo(isInTable || isRowEnd || isInnerRowEnd, isRowEnd, widths, isRightToLeft, shading, borders ?? borders80, justification, leftEdge, rowWidth,
-                                      Math.Max(1, depth + depthChange), isInnerCellEnd, isInnerRowEnd, edges, cells, rowHeight, isCantSplit, isHeaderRow);
+                                      Math.Max(1, depth + depthChange), isInnerCellEnd, isInnerRowEnd, edges, cells, rowHeight, isCantSplit, isHeaderRow,
+                                      // half the gap between the cells is the side margin only where the row states no default margin at all (ww8par2.cxx WW8TabDesc::SetTabBorders)
+                                      defaultMargins ?? WordCellMargins.Sides(gapHalf), cellMargins);
+    }
+
+    private static void StateMargins(ref WordCellMargins margins, byte[] grpprl, int operandAt)
+    {
+        for (int side = WordCellMargins.Top; side <= WordCellMargins.Right; side++)
+            if ((grpprl[operandAt + 2] & (1 << side)) != 0) margins.State(side, BitConverter.ToUInt16(grpprl, operandAt + 4));
     }
 
     private DocBinaryFormattedDiskPages.PropertyRun? ParagraphRunOf(int cpStart, int cpEnd)
@@ -755,6 +777,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
                 css.Append("width:").Append(WordParagraphFormatting.TwipsToPt(widths[i])).Append("pt;");
             if (row.CellShadingHex is { } shading && i < shading.Length && shading[i] is { } fill)
                 css.Append("background:").Append(WordHtmlColor.Css(fill)).Append(';');
+            (row.CellMargins is { } own && i < own.Length ? own[i].Over(row.Margins) : row.Margins).AppendCss(css);
             if (cell is { VerticalAlignment: 1 or 2 } aligned) css.Append("vertical-align:").Append(aligned.VerticalAlignment == 1 ? "middle" : "bottom").Append(';');
             if (DocxTableFormatting.TextDirectionCss(cell?.TextDirectionName) is { } direction) css.Append(direction);
             if (hasBorders)

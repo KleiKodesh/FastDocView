@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using FastDocView.Html;
 
 namespace FastDocView.Rtf;
 
@@ -120,6 +121,18 @@ internal struct RtfCellDefinition
     public byte VerticalAlignment;   // 0 top, 1 centre, 2 bottom
     public RtfCellTextDirection TextDirection;   // \cltx*
     public RtfBorder Top, Left, Bottom, Right;
+    public WordCellMargins Margins;  // \clpad*: the cell's own
+}
+
+/// <summary>
+/// The margins a row definition gives its cells: \trpadd*, and at a side it does not state half the gap between the cells (\trgaph); LibreOffice rtfdispatchvalue.cxx sets \trpadd* on each cell too, so
+/// \trgaph, a table's default, never goes over it.
+/// </summary>
+internal struct RtfRowMargins
+{
+    public WordCellMargins Stated;
+    public int GapHalf;
+    public readonly WordCellMargins Margins => Stated.Over(WordCellMargins.Sides(GapHalf));
 }
 
 internal enum RtfBorderStyle : byte { Absent, Single, Double, Dotted, Dashed, None }

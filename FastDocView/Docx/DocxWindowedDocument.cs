@@ -46,7 +46,8 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     public string FilePath { get; }
     public bool IsRightToLeft { get; }
     /// <summary>Built on first use (embedded font faces + document defaults): a search or text-only pass never asks for it.</summary>
-    public string Stylesheet => _stylesheet ??= _parts.EmbeddedFonts.StylesheetRules() + WordDocumentHtmlStylesheet.Build(_styles.ResolveParagraphStyle(null).RunFormatting, IsRightToLeft);
+    public string Stylesheet => _stylesheet ??= _parts.EmbeddedFonts.StylesheetRules() + WordDocumentHtmlStylesheet.Build(_styles.ResolveParagraphStyle(null).RunFormatting, IsRightToLeft)
+                                        + "\n.word-document { --cell-margins: 0 " + WordParagraphFormatting.TwipsToPt(DocxTableFormatting.DefaultSideMarginTwips) + "pt; }";
     private string? _stylesheet;
     public WordIndexDecision Decision { get; }
 

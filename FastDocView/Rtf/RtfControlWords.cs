@@ -49,6 +49,7 @@ internal enum RtfWord : ushort
     RightToLeftParagraph, LeftToRightParagraph, InTable, NestingLevel, PageBreakBefore, KeepTogether, KeepWithNext, WidowControl, NoWidowControl, DropCapLines, DropCapType, FrameDistance, FrameHorizontalDistance, FrameVerticalDistance, FrameX, FrameY, FrameWidth, FrameHeight, FrameFlag, ParagraphHyphenation,
     TabPosition, TabBar, TabRight, TabCenter, TabDecimal, TabLeaderDot, TabLeaderMiddleDot, TabLeaderHyphen, TabLeaderUnderline, TabLeaderThick, TabLeaderEqual, DefaultTab,
     // ── table row ──
+    RowGapHalf, RowMarginTop, RowMarginLeft, RowMarginBottom, RowMarginRight, CellMarginTop, CellMarginLeft, CellMarginBottom, CellMarginRight,
     RowDefault, CellBoundary, CellShading, RightToLeftRow, LeftToRightRow, RowLeft, RowHeight, RowAlignLeft, RowAlignCenter, RowAlignRight,
     RowKeepTogether, RowHeader, CellMergeFirst, CellMergeContinue, CellVerticalMergeFirst, CellVerticalMergeContinue, CellAlignTop, CellAlignCenter, CellAlignBottom, CellShadingPercent,
     CellTextLeftToRight, CellTextTopToBottom, CellTextBottomToTop, CellTextLeftToRightVertical, CellTextTopToBottomVertical,
@@ -209,6 +210,8 @@ internal static class RtfControlWords
         ("frmtxlrtb", RtfWord.FrameFlag), ("frmtxlrtbv", RtfWord.FrameFlag), ("frmtxtbrl", RtfWord.FrameFlag), ("frmtxtbrlv", RtfWord.FrameFlag), ("frmtxbtlr", RtfWord.FrameFlag),
         ("hyphpar", RtfWord.ParagraphHyphenation), ("lang", RtfWord.Language),
         ("trowd", RtfWord.RowDefault), ("cellx", RtfWord.CellBoundary), ("clcbpat", RtfWord.CellShading), ("rtlrow", RtfWord.RightToLeftRow), ("ltrrow", RtfWord.LeftToRightRow),
+        ("trgaph", RtfWord.RowGapHalf), ("trpaddt", RtfWord.RowMarginTop), ("trpaddl", RtfWord.RowMarginLeft), ("trpaddb", RtfWord.RowMarginBottom), ("trpaddr", RtfWord.RowMarginRight),
+        ("clpadt", RtfWord.CellMarginTop), ("clpadl", RtfWord.CellMarginLeft), ("clpadb", RtfWord.CellMarginBottom), ("clpadr", RtfWord.CellMarginRight),
         ("trleft", RtfWord.RowLeft), ("trrh", RtfWord.RowHeight), ("trql", RtfWord.RowAlignLeft), ("trqc", RtfWord.RowAlignCenter), ("trqr", RtfWord.RowAlignRight),
         // cell merges, vertical alignment, shading percentage (LibreOffice rtfdispatchflag.cxx:804-845 CLMGF / CLMRG / CLVMGF / CLVMRG / CLVERTAL*,
         // rtfdispatchvalue.cxx:477 CLSHDNG)
