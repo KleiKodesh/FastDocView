@@ -64,6 +64,12 @@ export function decorateBefore(container: HTMLElement, decorate: () => void): vo
 }
 /** A justified paragraph with tabs while objects are placed: a tab goes by its line before that is stretched (tabs.ts placeTabs). */
 const LEVEL = 'paged-tabs-level'
+/** The justified paragraphs of the blocks, made so. */
+function levelled(blocks: readonly HTMLElement[]): HTMLElement[] {
+  const level = blocks.flatMap(block => [...block.querySelectorAll<HTMLElement>(PARAGRAPH_SELECTOR)]).filter(one => { const { textAlign, textAlignLast } = getComputedStyle(one); return textAlign === 'justify' || textAlignLast === 'justify' })
+  for (const one of level) one.classList.add(LEVEL)
+  return level
+}
 
 /** The columns a block's lines stand in: the page's one, or those of its section. A place is a column counted through the pages. */
 interface Area { wrapper: HTMLElement | null; count: number; of: (rect: DOMRect, side?: 'left' | 'right') => number; top: number; height: number; /** Its height in whole layout units. */ room: number }
@@ -221,15 +227,22 @@ export function fitColumns(container: HTMLElement, height: number, columns: Flow
 
 /**
  * Puts the first page's objects where they belong: lifts those that have nothing above them, moves lines on to the next column with theirs, and ends the page before a line that
- * goes to the next one. `end`: the line a drawn page ends before; what is after it stays as it is. Returns the first page that ends before an object's line (the page of a later column gets a layout that begins with it). `staysLevel`: justified paragraphs with tabs stay unstretched, as nobody sees them. Null: every object stands with its text.
+ * goes to the next one. `end`: the line a drawn page ends before; what is after it stays as it is. Returns the first page that ends before an object's line (the page of a later column gets a layout that begins with it). `pageEnd`: the last block with lines on a drawn page, none after it is settled. `staysLevel`: justified paragraphs with tabs stay unstretched, as nobody sees them. Null: every object stands with its text.
  */
-export function fitFloats(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null = null, staysLevel = false): number | null {
+export function fitFloats(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null = null, staysLevel = false, pageEnd: HTMLElement | null = null): number | null {
   const floats = [...container.querySelectorAll<HTMLElement>(FLOATS)].filter(float => {
     const parent = float.closest('.paged-block')!.parentElement!
     return (parent === container || (parent.parentElement === container && parent.classList.contains('paged-columns')))
       && isObjectBesideText(float)
   })
-  if (floats.length === 0) { takeLayoutBack(container); placeMovedTabs(tabbedBeside(container), columns.perPixel * 4 / 3); return null }
+  if (floats.length === 0) {
+    takeLayoutBack(container)
+    // (the decoration left the tabs to here, decorateBefore)
+    const tabbed = tabbedBeside(container), level = levelled(tabbed)
+    placeMovedTabs(tabbed, columns.perPixel * 4 / 3)
+    if (!staysLevel) for (const one of level) one.classList.remove(LEVEL)
+    return null
+  }
   // (read before the first layout, or that one was made for the paragraphs' margins alone and thrown away)
   leaveLayout(container)
   keepWordsWhole(container)
@@ -237,15 +250,14 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   const indented = indentedBeside(container, floats)
   // (forgotten only once the styles are read without it, which neither of these may have done: a flow of columns fitted again, balanced after it was filled, kept an object where it had stood)
   void getComputedStyle(floats[0]!).display
-  const tabbed = tabbedBeside(container), level = tabbed.flatMap(block => [...block.querySelectorAll<HTMLElement>(PARAGRAPH_SELECTOR)]).filter(one => { const { textAlign, textAlignLast } = getComputedStyle(one); return textAlign === 'justify' || textAlignLast === 'justify' })
-  for (const one of level) one.classList.add(LEVEL)
+  const tabbed = tabbedBeside(container), level = levelled(tabbed)
   takeLayoutBack(container)
   let isFresh = true
   // (whether an object reaches past its block is read only while none did: the reading alone lays out all that changed)
   let isPast = false
   /** The last block that is settled: those after it wait (null: all are). While an object is being placed it is the last that has a part in where that stands: its own, or one that is kept with. */
   let last: HTMLElement | null = null, hasWaiting = false
-  /** The last block that begins on the flow's first page, as it first stood (null: all do). */
+  /** The last block that begins on the flow's first page, as it first stood (null: all do): more may, once an object is lifted. */
   let firstPage: HTMLElement | null = null, isFirst = true
   /** An object was moved since all up to `last` was settled. */
   let isMoved = false, placing: HTMLElement | null = null
@@ -324,14 +336,14 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   /** The object it comes to is placed next: false where that is on none of a drawn page's lines. */
   const turnTo = (float: HTMLElement) => {
     placing = float
-    const block = withKept(float.closest<HTMLElement>('.paged-block')!), isLater = firstPage !== null && isAfter(block, firstPage)
-    if (isLater && !staysLevel) return false
-    settleTo(isLater ? null : block)
+    const block = withKept(float.closest<HTMLElement>('.paged-block')!), own = pageEnd && withKept(pageEnd)
+    if (own && isAfter(block, own)) return false
+    settleTo(!own && firstPage !== null && isAfter(block, firstPage) ? null : block)
     return true
   }
   const { cut, isWhole } = placeObjects(container, height, columns, end, floats, { settle, trySettle, turnTo, move: () => { isMoved = true } })
-  // (what comes after a page that ends before an object is laid out again; what follows a drawn page is not on it)
-  if (isWhole) settleTo(staysLevel ? null : firstPage)
+  // (what comes after a page that ends before an object is laid out again; what follows a drawn page is not on it, but its own lines down to an object past its end are)
+  if (isWhole || !staysLevel) settleTo(pageEnd && withKept(pageEnd))
   if (hasWaiting) for (const block of tabbed) if (isWaiting(block)) tabsLeft.add(block)
   if (level.length > 0 && !staysLevel) { for (const one of level) one.classList.remove(LEVEL); if (isPast) forgetLayout(container) }
   return cut
@@ -744,7 +756,8 @@ export function fitPage(container: HTMLElement, height: number, columns: FlowCol
     endPagesInColumns(container)
   }
   // first the objects, as the measurer has them: a line sent on before them took the one above along, with its object. (Not those after the page's end; in columns these too: their height goes by it)
-  fitFloats(container, height, columns, isInColumns ? null : end)
+  const last = next && container.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${next.offset > 0 ? next.block : next.block - 1}"]`)
+  fitFloats(container, height, columns, isInColumns ? null : end, false, last)
   if (!end && next && next.offset > 0 && isTextOffset(next.offset)) {
     // the line the next page begins with stands here all the same: Chromium sends the last line that has room beside an object on with a single one after it (widows) or keeps it, by how the
     // flow was laid out before (147 and 131, a screen at 125 %)
