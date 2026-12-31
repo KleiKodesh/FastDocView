@@ -2222,7 +2222,8 @@ public sealed class DocxBlockHtmlRenderer
     /// DomainMapperTableManager.cxx: bidiVisual = WritingMode RL_TB). w:tblInd (17.4.51) only for a start-aligned table.
     /// Before Word 2013 (compatibilityMode below 15) the indent places the first cell's TEXT, so the table's edge is the
     /// indent less the first cell's start margin (LibreOffice DomainMapperTableHandler.cxx, "nMode &lt; 15": nLeftMargin -
-    /// nLeftBorderDistance, the first row's first cell's margin winning over the table's; no indent given = no shift).
+    /// nLeftBorderDistance, the first row's first cell's margin winning over the table's; no indent given = no shift). Its left margin whatever the table's direction:
+    /// the left border distance is taken there (PROP_LEFT_BORDER_DISTANCE), and w:start and w:left are both that (CellMarginHandler.cxx lcl_sprm).
     /// </summary>
     private string TablePlacementCss(XElement? justification, XElement? indentElement, XElement? tableCellMargins, XElement table)
     {
