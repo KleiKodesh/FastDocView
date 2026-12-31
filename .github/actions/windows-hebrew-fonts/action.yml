@@ -1,0 +1,35 @@
+# The Windows Hebrew fonts (David, Miriam, FrankRuehl, Narkisim, ...) on a Windows runner, for development and tests only: they are Microsoft's, part of the
+# runner's own Windows, never shipped, committed or uploaded as an artifact (NOTES.md, "Hebrew fonts for development"; kept by the user's decision, 2026-12-31).
+# Installed once for each Windows image (11 to 19 minutes) and kept in this repository's Actions cache; after that put back in seconds.
+#   step: begin      puts the kept ones back, or begins the installation beside the next steps
+#   step: wait       waits for that installation, and keeps what it added
+name: Windows Hebrew fonts
+description: The Windows Hebrew fonts, from the cache or installed beside the job's steps
+inputs:
+  step:
+    description: begin or wait
+    required: true
+runs:
+  using: composite
+  steps:
+    - if: inputs.step == 'begin'
+      shell: pwsh
+      run: |
+        "HEBREW_FONTS_KEPT=$env:RUNNER_TEMP\hebrew-fonts" >> $env:GITHUB_ENV
+        "HEBREW_FONTS_KEY=windows-hebrew-fonts-$env:ImageOS-$((Get-FileHash scripts/install-hebrew-fonts.ps1).Hash.Substring(0, 16))" >> $env:GITHUB_ENV
+    - id: kept
+      if: inputs.step == 'begin'
+      uses: actions/cache/restore@v4
+      with: { path: '${{ runner.temp }}/hebrew-fonts', key: '${{ env.HEBREW_FONTS_KEY }}' }
+    - if: inputs.step == 'begin'
+      shell: pwsh
+      run: |
+        if ('${{ steps.kept.outputs.cache-hit }}' -eq 'true') { ./scripts/install-hebrew-fonts.ps1 -Kept $env:HEBREW_FONTS_KEPT; 'HEBREW_FONTS_NEW=' >> $env:GITHUB_ENV }
+        else { ./scripts/beside.ps1 -Begin scripts/install-hebrew-fonts.ps1; 'HEBREW_FONTS_NEW=1' >> $env:GITHUB_ENV }
+    - if: inputs.step == 'wait' && env.HEBREW_FONTS_NEW
+      shell: pwsh
+      run: ./scripts/beside.ps1 -Wait scripts/install-hebrew-fonts.ps1
+    # (the jobs beside this one keep the same: the first one's stays, the others are told so, no error)
+    - if: inputs.step == 'wait' && env.HEBREW_FONTS_NEW
+      uses: actions/cache/save@v4
+      with: { path: '${{ runner.temp }}/hebrew-fonts', key: '${{ env.HEBREW_FONTS_KEY }}' }
