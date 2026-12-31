@@ -7,6 +7,7 @@ import { blockStart, compareStarts, isSamePage, sameStart, textBeforeStart, type
 import { PagedHeaderFooters } from './pagedHeaders'
 import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
 import { MeasuredKind, TABLE_EDGE, type MeasuredNoteReference, type MeasuredPass, type NoteLine, type PagedMeasurer } from './pagedMeasurer'
+import { objectOf } from './pagedReach'
 import { shortenFlow, type BlockHeight } from './pagedKeptHeights'
 import { PagedPageList, type PagedPageNote } from './pagedPageList'
 
@@ -83,6 +84,9 @@ const MAX_BLOCKS_PER_PASS = 400
 const BLOCK_WEIGHT_OVERHEAD = 40
 /** The footnote separator's height (CSS px) when the document has no separator story of its own (ftnfrm.cxx:258-272). */
 export const FOOTNOTE_SEPARATOR_HEIGHT = 18
+/** The most blocks in a row that stay with the next one looked at behind an edit (restartAt): a heading or a few. */
+const MOST_KEPT_APART = 8
+
 /** Tries of a pass whose first page's end was not where the kept heights foretold it; the next one lays out every block. */
 const MAX_KEPT_TRIES = 3
 
@@ -549,7 +553,10 @@ export class PagedLayout {
       // (the edited block begins its page, and the page before it begins inside a block: that may be a table's last row, there only because this block did not fit under it. Another block may:
       // measured from the page the row left; pagedFlow.ts movedRow)
       const isMoved = page > 1 && pages.compareStartAt(page, probe) === 0 && pages.offsetAt(page - 1) > 0
-      const pageIndex = Math.max(0, page - (isMoved ? 2 : 1))
+      // (or only paragraphs that stay with it stand on the page before its own, which had no room for it: another block may let them go back to the page before that)
+      const isKeptApart = page > 1 && pages.compareStartAt(page, probe) === 0 && pages.offsetAt(page - 1) === 0 && first - pages.blockAt(page - 1) <= MOST_KEPT_APART
+        && Array.from({ length: first - pages.blockAt(page - 1) }, (_, i) => this.cache.heightOf(first - 1 - i)).every(height => height?.keepsNext === true)
+      const pageIndex = Math.max(0, page - (isMoved || isKeptApart ? 2 : 1))
       return { run, pageIndex, start: pages.startAt(pageIndex) }
     }
     return null
@@ -661,8 +668,10 @@ export class PagedLayout {
   }
 
   private compareWhole(pass: MeasuredPass, whole: MeasuredPass): void {
-    const told = (one: MeasuredPass) => JSON.stringify([one.starts.slice(0, pass.starts.length), pass.isComplete ? [one.starts.length, one.trailingBlanks] : null,
-      [...one.footnotes].filter(([page]) => pass.isComplete || page < pass.starts.length - 1)])
+    // (what is taken of it: the pages from one on that ends before a floating object's line are laid out in a pass of their own, measurePass)
+    const pages = pass.floatCut === undefined ? pass.starts.length : Math.min(pass.starts.length, Math.max(1, pass.floatCut) + 1), isWhole = pass.isComplete && pages === pass.starts.length && pass.floatCut === undefined
+    const told = (one: MeasuredPass) => JSON.stringify([one.floatCut === 0, one.starts.slice(0, pages), isWhole ? [one.starts.length, one.trailingBlanks] : null,
+      [...one.footnotes].filter(([page]) => isWhole || page < pages - 1)])
     this.keptChecks[0]!++
     if (told(pass) === told(whole)) return
     this.keptChecks[1]!++
@@ -939,6 +948,11 @@ export class PagedLayout {
       await Promise.all([...[...touched].map(i => this.headers.prepare(sections[i]!)), this.prepareSeparator()])
       // from the block before the start: its space after spaces the first block (buildFlow previousHtml)
       const blocks = await this.cache.get(Math.max(0, start.block - 1), end - Math.max(0, start.block - 1))
+      // a paragraph with an object stands by what follows it (pagedReach.ts): not the last of a pass
+      while (!endsAtBoundary && end < reach && objectOf(blocks.at(-1)!.html) !== null) {
+        if (isGeometryBoundary(end)) endsAtBoundary = true
+        else blocks.push(...await this.cache.get(end++, 1))
+      }
       this.weighRead(blocks)
       if (isInterrupted?.()) {
         this.interruptedPasses++
@@ -1104,7 +1118,7 @@ export class PagedLayout {
   /** True when the flow of `items` may end before block `end`: it continues no paragraph of inline blocks and splits no section of columns. */
   private isFlowEnd(items: { index: number; html: string }[], end: number): boolean {
     const after = items.find(item => item.index === end)
-    if (!after || /^\s*<[^>]*\bdata-paged-inline\b/.test(after.html)) return false
+    if (!after || /^\s*<[^>]*\bdata-paged-inline\b/.test(after.html) || objectOf(items.find(item => item.index === end - 1)?.html ?? '') !== null) return false
     const sections = this.sections
     const section = sectionIndexAt(sections, end)
     if (section !== sectionIndexAt(sections, end - 1)) return true
