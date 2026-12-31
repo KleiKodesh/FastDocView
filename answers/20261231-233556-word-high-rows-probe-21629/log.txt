@@ -1,0 +1,20 @@
+================ CASE nested-caret-v1
+Word 16.0 build 16.0.17932, process 1548
+  pages 1
+CASE nested-caret-v1 made
+================ CASE caret
+  1 as opened: rows at 72.8 85.5 97.5 110.3 123.0; caret at 0 in k||xplain||||n||m||||||xnested||||k||xunder||||n||m||||||xspaced||||k||xlast||||end|
+  the paragraph: 15-16 [||], nesting 2
+  row 2: caret at 85.5 down, in a table True, cell paragraphs 4
+  2 caret in row 2: rows at 72.8 85.5 97.5 110.3 123.0; caret at 10 in k||xplain||||n||m||||||xnested||||k||xunder||||n||m||||||xspaced||||k||xlast||||end|
+  3 x typed in row 2: rows at 72.8 85.5 97.5 110.3 123.0; caret at 11 in k||xplain||||xn||m||||||xnested||||k||xunder||||n||m||||||xspaced||||k||xlast||||end|
+  4 x gone in row 2: rows at 72.8 85.5 97.5 110.3 123.0; caret at 10 in k||xplain||||n||m||||||xnested||||k||xunder||||n||m||||||xspaced||||k||xlast||||end|
+  5 caret away from row 2: rows at 72.8 85.5 97.5 110.3 123.0; caret at 0 in k||xplain||||n||m||||||xnested||||k||xunder||||n||m||||||xspaced||||k||xlast||||end|
+  the paragraph: 40-41 [||], nesting 2
+  row 4: caret at 110.3 down, in a table True, cell paragraphs 4
+  6 caret in row 4: rows at 72.8 85.5 97.5 110.3 123.0; caret at 35 in k||xplain||||n||m||||||xnested||||k||xunder||||n||m||||||xspaced||||k||xlast||||end|
+  7 x typed in row 4: rows at 72.8 85.5 97.5 110.3 123.0; caret at 36 in k||xplain||||n||m||||||xnested||||k||xunder||||xn||m||||||xspaced||||k||xlast||||end|
+  8 x gone in row 4: rows at 72.8 85.5 97.5 110.3 123.0; caret at 35 in k||xplain||||n||m||||||xnested||||k||xunder||||n||m||||||xspaced||||k||xlast||||end|
+  9 caret away from row 4: rows at 72.8 85.5 97.5 110.3 123.0; caret at 0 in k||xplain||||n||m||||||xnested||||k||xunder||||n||m||||||xspaced||||k||xlast||||end|
+CASE caret made
+CASES made 2 of 2
