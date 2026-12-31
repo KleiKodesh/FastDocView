@@ -9569,6 +9569,13 @@ number Word writes beside it, 5 pt for 14, in cells too. Word's own .doc of the 
 In a cell of an .rtf LibreOffice 24.2 keeps the 14 pt over the first paragraph (auto-space-v1-word.rtf: "one" stands 14 pt under the plain text beside it), unlike in a .docx and a .doc; Word has none there in all three, and so have ours.
 (Word's lines in the .docx fixture are 13.3 pt, LibreOffice's 11.5, and it has 8 pt after a plain paragraph: Word gives a document without a Normal style its own; its .doc says so in full.)
 
+### Header rows of a table in a cell, and a merged cell at a page's foot: Word's answers (2027-01-01)
+
+Asked: scripts/word-nested-header-rows-probe.ps1 (Word 16.0.17932), test-data/paged-tables/nested-header-*.docx. A table in a cell has its header rows (`w:tblHeader`) on its first page only in Word: one or two of them, beside other text,
+in a table in a table, and where the outer table repeats its own (that one does). LibreOffice 24.2 makes them again on every page in all of these. Ours are as Word's; `headerRowPagesCheck` holds four of the cases. LibreOffice's way was not built.
+A merged cell over rows that may not be split ends in Word with the last row on the page, with a line under it, as in LibreOffice (nested-header-merged-foot-v1.docx: M27 beside the end of the fourth row, M28 on the next page).
+Open: ours has no line under the merged cell there.
+
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 
 | | LibreOffice (read) | Before | Now |
