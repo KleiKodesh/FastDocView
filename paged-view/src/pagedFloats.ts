@@ -512,11 +512,15 @@ function indentFromObjects(container: HTMLElement, floats: readonly HTMLElement[
       const padding = isRight ? room(own.paddingRight, own.borderRightWidth) : room(own.paddingLeft, own.borderLeftWidth), other = isRight ? room(own.paddingLeft, own.borderLeftWidth) : room(own.paddingRight, own.borderRightWidth)
       const before = floats.flatMap((float, i) => {
         if (rects[i]!.length === 0 || (!paragraph.contains(float) && !(float.compareDocumentPosition(paragraph) & Node.DOCUMENT_POSITION_FOLLOWING))) return []
-        const style = styles[i]!, isBeside = objects.includes(float), last = rects[i]!.length - 1
-        return [{ float, i, isOwn: paragraph.contains(float), pieces: rects[i]!.map((rect, at) => ({
-          column: area.of(rect), top: rect.top - (at === 0 ? room(style.marginTop) : 0), bottom: rect.bottom + (at === last ? room(style.marginBottom) : 0),
-          from: styles[i]!.float === (isRight ? 'left' : 'right') ? inwards(isRight ? rect.right : rect.left, isRight) - room(isRight ? style.marginRight : style.marginLeft) : Infinity,
-          past: isBeside ? inwards(isRight ? rect.left : rect.right, isRight) + room(isRight ? style.marginLeft : style.marginRight) : -Infinity })) }]
+        const isBeside = objects.includes(float), isEnd = styles[i]!.float === (isRight ? 'left' : 'right')
+        /** The room a float takes: its pieces, the space around it too. */
+        const taken = (rects: DOMRect[], style: CSSStyleDeclaration) => rects.map((rect, at) => ({
+          column: area.of(rect), top: rect.top - (at === 0 ? room(style.marginTop) : 0), bottom: rect.bottom + (at === rects.length - 1 ? room(style.marginBottom) : 0),
+          from: isEnd ? inwards(isRight ? rect.right : rect.left, isRight) - room(isRight ? style.marginRight : style.marginLeft) : Infinity,
+          past: isBeside ? inwards(isRight ? rect.left : rect.right, isRight) + room(isRight ? style.marginLeft : style.marginRight) : -Infinity }))
+        // (one lifted beside others takes the rest of its width under them by a float of its own: lift)
+        const under = float.nextElementSibling?.classList.contains('paged-line-under') ? float.nextElementSibling : null
+        return [{ float, i, isOwn: paragraph.contains(float), pieces: [...taken(rects[i]!, styles[i]!), ...under ? taken([...under.getClientRects()].filter(rect => rect.height > 0), getComputedStyle(under)) : []] }]
       })
       pieces.forEach((piece, at) => {
         const column = area.of(piece), isLower = (one: typeof before[number]) => one.pieces[0]!.column > column || (one.pieces[0]!.column === column && one.pieces[0]!.top > piece.top + 0.5)
@@ -1105,7 +1109,8 @@ function lift(float: HTMLElement, area: Area, at: number, { perPixel, units }: F
   const takenBesideOthers = (): number => {
     const box = pieceHere(), leftEdge = () => { const rect = firstRect(float); return rect && rect.left - (parseFloat(getComputedStyle(float).marginLeft) || 0) * perPixel }
     if (!box) return 0
-    // (nothing wide, it stands at the end of the room on its side)
+    // (nothing wide, it stands at the end of the room on its side; where it goes on as high as it is, asked with next to no height)
+    if (placeOfFloat(float, area) !== at) { Object.assign(float.style, { height: leastHeight(units), marginTop: '0', marginBottom: px(least - 1) }); settle() }
     const here = leftEdge()
     float.style.cssFloat = isRight ? 'left' : 'right'
     settle()
