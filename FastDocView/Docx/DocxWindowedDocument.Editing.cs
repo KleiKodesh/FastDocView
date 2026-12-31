@@ -489,15 +489,25 @@ public sealed partial class DocxWindowedDocument
     /// <param name="placesBefore">How many of what counts no text and stands at <paramref name="offset"/> (a content control, a link holding a field's code) are before the selection (<see cref="DocxParagraphEdit.PlacesBefore"/>); null: none.</param>
     /// <param name="endPlacesBefore">How many of those at <paramref name="endOffset"/> are before the selection's end, and so taken; null: not told, taken at the paragraph's end only.</param>
     /// <param name="isCell">The range is one cell of a table, selected as a cell and not as its text.</param>
-    public string SelectionText(int block, int offset, int endBlock, int endOffset, int? placesBefore = null, int? endPlacesBefore = null, bool isCell = false)
+    public string SelectionText(int block, int offset, int endBlock, int endOffset, int? placesBefore = null, int? endPlacesBefore = null, bool isCell = false) =>
+        SelectionText(PartOfTable(block, offset, endBlock, endOffset, isCell), block, offset, endBlock, endOffset, placesBefore, endPlacesBefore);
+
+    /// <summary>What a copy puts on the clipboard: <see cref="SelectionText"/> and <see cref="SelectionHtml"/> of one range; a table's rows are read once for both.</summary>
+    public (string Text, string Html) SelectionCopy(int block, int offset, int endBlock, int endOffset, int? placesBefore = null, int? endPlacesBefore = null, bool isCell = false)
+    {
+        TablePart part = PartOfTable(block, offset, endBlock, endOffset, isCell);
+        return (SelectionText(part, block, offset, endBlock, endOffset, placesBefore, endPlacesBefore), SelectionHtml(part, block, offset, endBlock, endOffset, placesBefore, endPlacesBefore));
+    }
+
+    private string SelectionText(TablePart part, int block, int offset, int endBlock, int endOffset, int? placesBefore, int? endPlacesBefore)
     {
         const int BlocksPerRead = 64;
         var text = new StringBuilder();
         if (block < 0) { block = 0; offset = 0; }
-        if (CopiedCells(block, offset, endBlock, endOffset, isCell) is var (table, cells)) return string.Join("\n", CellLines(table, cells)).TrimEnd('\n');
+        if (part.Cells is var (table, cells)) return string.Join("\n", CellLines(table, cells)).TrimEnd('\n');
         // a collapsed selection takes nothing (not even a link or text box anchored at the caret)
         if (block == endBlock && (offset > endOffset || offset == endOffset && (endPlacesBefore ?? 0) <= (placesBefore ?? 0))) return "";
-        if (ParagraphInTable(block, offset, endBlock, endOffset) is var (inTable, paragraph, fromHere, toHere))
+        if (part.Paragraph is var (inTable, paragraph, fromHere, toHere))
         {
             try { return DocxParagraphFormatter.RangeText(inTable.XmlOf(paragraph), fromHere, fromHere == 0 && toHere == paragraph.TextLength && placesBefore is null or 0 && endPlacesBefore is null ? int.MaxValue : toHere, placesBefore, endPlacesBefore); }
             catch (DocxEditRefusedException) { return string.Join("\n", DocxParagraphFormatter.PlainParagraphs(inTable.XmlOf(paragraph))); }
@@ -547,57 +557,61 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
-    /// The cells a copy takes, when they are what is selected (LibreOffice fecopy.cxx SwFEShell::Copy -> CopySelToDoc: the selected boxes alone), and the rows they are in; null: the
-    /// selection is text. Before the document's first change, and with a field in those rows whose text is drawn anew, the table is read whole.
+    /// What a copy takes of one table: the cells, when they are what is selected (LibreOffice fecopy.cxx SwFEShell::Copy -> CopySelToDoc: the selected boxes alone), and the rows they are in; else the one
+    /// paragraph it is a part of, and the range in it. Neither: the selection is text over paragraphs.
     /// </summary>
-    private (DocxTableText Table, DocxTableEditor.SelectedCells Cells)? CopiedCells(int block, int offset, int endBlock, int endOffset, bool isCell) =>
-        CellsSelected(block, offset, endBlock, endOffset, isCell, showsFields: true) is var (table, _, cells) ? (table, cells) : null;
+    private readonly record struct TablePart((DocxTableText Table, DocxTableEditor.SelectedCells Cells)? Cells, (DocxTableText Table, DocxTableText.Paragraph Paragraph, int From, int To)? Paragraph);
 
-    /// <summary>
-    /// The one paragraph of a table a copy is a part of, and the range in it, from the rows it is in (<see cref="CopiedCells"/>: when the table is read whole); null: it is no part of one.
-    /// </summary>
-    private (DocxTableText Table, DocxTableText.Paragraph Paragraph, int From, int To)? ParagraphInTable(int block, int offset, int endBlock, int endOffset)
+    /// <summary>The same, from the rows the selection is in, read once, before the document's first change too; a table is read whole only with a field in those rows whose text is drawn anew, or while the document is still being indexed.</summary>
+    private TablePart PartOfTable(int block, int offset, int endBlock, int endOffset, bool isCell)
     {
         lock (_readLock)
         {
-            if (block != endBlock || endOffset == int.MaxValue || block >= BlockCount || !IsTableLocked(block)) return null;
+            if (block < 0 || block != endBlock || endOffset < offset || endOffset == int.MaxValue || block >= BlockCount || !IsTableLocked(block)) return default;
             ThrowIfSavedOver();
             if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
             try
             {
-                (DocxTableText table, int textStart) = (null!, 0);
-                if (_live is { } live && RowsOfRangeLocked(live, block, Math.Max(0, offset), (int)Math.Min(endOffset, Math.Max(0, TableRowsLocked(live, block).TextTotal - 1)), keepsCodes: false) is { } read && !DocxNoteFields.MayHold(read.Table.Xml))
+                DocxTableText table;
+                int textStart = 0;
+                DocxTableEditor.SelectedCells? cells = null;
+                // (places past the table's text are at its end, as they are in the whole table below)
+                if (LiveLocked() is { } live && (int)Math.Max(0, TableRowsLocked(live, block).TextTotal - 1) is var end && RowsOfSelectionLocked(live, block, Math.Min(Math.Max(0, offset), end), Math.Min(endOffset, end), keepsCodes: false, out cells) is { } read
+                    && !DocxNoteFields.MayHold(read.Table.Xml))
                     (table, textStart) = (read.Table, read.TextStart);
-                else table = DocxTableText.Read(WithShownFieldsLocked(block, CurrentBlockXmlLocked(block)));
-                if (table.Paragraphs.Count == 0) return null;
+                else
+                {
+                    table = DocxTableText.Read(WithShownFieldsLocked(block, CurrentBlockXmlLocked(block)));
+                    cells = endOffset > offset ? DocxTableEditor.CellsOf(table, offset, Math.Min(endOffset, table.Text.Length)) : null;
+                }
+                if (endOffset > offset && (cells ?? (isCell ? DocxTableEditor.CellAt(table, offset - textStart) : null)) is { } selected) return new TablePart((table, selected), null);
+                if (table.Paragraphs.Count == 0) return default;
                 int to = Math.Min(endOffset - textStart, table.Text.Length), from = Math.Min(Math.Max(0, offset) - textStart, to), held = table.ParagraphAt(from);
-                if (held != table.ParagraphAt(to)) return null;
+                if (held != table.ParagraphAt(to)) return default;
                 DocxTableText.Paragraph paragraph = table.Paragraphs[held];
-                return (table, paragraph, Math.Max(0, from - paragraph.TextStart), Math.Min(paragraph.TextLength, to - paragraph.TextStart));
+                return new TablePart(null, (table, paragraph, Math.Max(0, from - paragraph.TextStart), Math.Min(paragraph.TextLength, to - paragraph.TextStart)));
             }
-            catch (DocxEditRefusedException) { return null; }
+            catch (DocxEditRefusedException) { return default; }      // not edited, or places in two tables, which LibreOffice cannot select: copied as its paragraphs' plain text
             finally { _releasableFile?.Release(); }
         }
     }
 
-    /// <param name="showsFields">See <see cref="CopiedCells"/>; else the table's text is that of the edits and the find.</param>
-    private (DocxTableText Table, int TextStart, DocxTableEditor.SelectedCells Cells)? CellsSelected(int block, int offset, int endBlock, int endOffset, bool isCell, bool showsFields)
+    /// <summary>The cells a selection inside one table takes, for the find: the table's text is that of the edits.</summary>
+    private (DocxTableText Table, int TextStart, DocxTableEditor.SelectedCells Cells)? CellsSelected(int block, int offset, int endOffset, bool isCell)
     {
         lock (_readLock)
         {
-            if (block != endBlock || endOffset <= offset || endOffset == int.MaxValue || block >= BlockCount || !IsTableLocked(block)) return null;
+            if (endOffset <= offset || endOffset == int.MaxValue || block >= BlockCount || !IsTableLocked(block)) return null;
             ThrowIfSavedOver();
             if (_releasableFile is not null && _isReadingFromFile && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
             try
             {
-                if (_live is { } live && RowsOfSelectionLocked(live, block, offset, (int)Math.Min(endOffset, TableRowsLocked(live, block).TextTotal - 1), keepsCodes: false, out DocxTableEditor.SelectedCells? cells) is { } read
-                    && !(showsFields && DocxNoteFields.MayHold(read.Table.Xml)))
+                if (LiveLocked() is { } live && RowsOfSelectionLocked(live, block, offset, (int)Math.Min(endOffset, TableRowsLocked(live, block).TextTotal - 1), keepsCodes: false, out DocxTableEditor.SelectedCells? cells) is { } read)
                     return cells is not null ? (read.Table, read.TextStart, cells) : isCell ? (read.Table, read.TextStart, DocxTableEditor.CellAt(read.Table, offset - read.TextStart)) : null;
-                string xml = CurrentBlockXmlLocked(block);
-                DocxTableText table = DocxTableText.Read(showsFields ? WithShownFieldsLocked(block, xml) : xml);
+                DocxTableText table = DocxTableText.Read(CurrentBlockXmlLocked(block));
                 return DocxTableEditor.CellsOf(table, offset, Math.Min(endOffset, table.Text.Length)) is { } whole ? (table, 0, whole) : isCell ? (table, 0, DocxTableEditor.CellAt(table, offset)) : null;
             }
-            catch (DocxEditRefusedException) { return null; }      // not edited, or places in two tables, which LibreOffice cannot select: copied as its paragraphs' plain text
+            catch (DocxEditRefusedException) { return null; }
             finally { _releasableFile?.Release(); }
         }
     }
@@ -608,7 +622,7 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     /// <param name="isCell">One cell is selected, as a cell.</param>
     public bool IsWholeTable(int block, int offset, int endOffset, bool isCell = false) =>
-        CopiedCells(block, offset, block, endOffset, isCell) is var (_, cells) && cells.Range.Table is { RowsBefore: 0, RowsAfter: 0 } && DocxTableEditor.IsWholeTable(cells);
+        PartOfTable(block, offset, block, endOffset, isCell).Cells is var (_, cells) && cells.Range.Table is { RowsBefore: 0, RowsAfter: 0 } && DocxTableEditor.IsWholeTable(cells);
 
     /// <summary>
     /// A block to copy, its fields that are one character with the text the page shows for each, which may not be the saved result (a caption's number counted anew): LibreOffice copies the shown
@@ -639,16 +653,19 @@ public sealed partial class DocxWindowedDocument
     /// ends; a block the editor does not model gives its paragraphs' plain text. A part of one paragraph is its letters alone (<see cref="DocxClipboardHtml.AddLetters"/>). Only the result is built.
     /// <see cref="DocxEditRefusedException"/>: such a part of a paragraph the editor does not model.
     /// </summary>
-    public string SelectionHtml(int block, int offset, int endBlock, int endOffset, int? placesBefore = null, int? endPlacesBefore = null, bool isCell = false)
+    public string SelectionHtml(int block, int offset, int endBlock, int endOffset, int? placesBefore = null, int? endPlacesBefore = null, bool isCell = false) =>
+        SelectionHtml(PartOfTable(block, offset, endBlock, endOffset, isCell), block, offset, endBlock, endOffset, placesBefore, endPlacesBefore);
+
+    private string SelectionHtml(TablePart part, int block, int offset, int endBlock, int endOffset, int? placesBefore, int? endPlacesBefore)
     {
         const int BlocksPerRead = 64;
         if (block < 0) { block = 0; offset = 0; }
         if (block == endBlock && (offset > endOffset || offset == endOffset && (endPlacesBefore ?? 0) <= (placesBefore ?? 0))) return "";
         DocxClipboardHtml html;
         lock (_readLock) html = ClipboardHtmlLocked(_parts.HyperlinkTargets);
-        if (CopiedCells(block, offset, endBlock, endOffset, isCell) is var (copied, cells))
+        if (part.Cells is var (copied, cells))
             lock (_readLock) { html.AddCells(copied, cells); return html.ToString(); }
-        if (ParagraphInTable(block, offset, endBlock, endOffset) is var (inTable, paragraph, fromHere, toHere))
+        if (part.Paragraph is var (inTable, paragraph, fromHere, toHere))
             lock (_readLock)
             {
                 html.AddLetters(inTable.XmlOf(paragraph), fromHere, toHere, placesBefore, endPlacesBefore, new DocxTableCellConditions(inTable, paragraph.Cell.Row.Table, _styles).StyleId);

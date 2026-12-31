@@ -503,6 +503,39 @@ public static class DocxCellSelectionTest
         TestReport.Check(both.Contains("<span style=\"font-weight:normal;\">ab</span>") && both.Contains("<span dir=\"rtl\" style=\"mso-ansi-font-weight:bold;font-size:20pt;mso-ansi-font-size:10pt;\">\u05D0</span>"), $"letters say what they take off, and right-to-left ones what they show (szCs, bCs): {both}");
         RunCopiedLettersForWord();
         RunCopiedPartOfParagraph();
+        RunWordCopiedInBigTable();
+    }
+
+    /// <summary>A word copied in a cell reads its row once, for the text and the HTML, in a table of any length, before the document's first change as after it; two cells their rows.</summary>
+    private static void RunWordCopiedInBigTable()
+    {
+        foreach (bool isSidecar in new[] { false, true })
+        {
+            var read = new List<string>();
+            foreach (int rows in new[] { 20, 20_000 })
+            {
+                string body = P("before") + "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w=\"1000\"/><w:gridCol w:w=\"1000\"/></w:tblGrid>" + string.Concat(Enumerable.Range(0, rows).Select(row => $"<w:tr><w:tc>{P($"word{row % 10} a")}</w:tc><w:tc>{P("beside it")}</w:tc></w:tr>")) + "</w:tbl>" + P("after");
+                using DocxWindowedDocument document = DocxWindowedDocument.Open(DocxFormatEditTest.WritePackage("cell-selection-big.docx", Styles, body), isSidecar ? new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar } : InMemory);
+                document.ScanAhead(int.MaxValue);
+                int row = rows / 2, start = row * ("word0 a".Length + "beside it".Length + 2);
+                document.ParagraphText(1);      // (the caret came into the table)
+                string Copied(int from, int to)
+                {
+                    (int before, int tables, long characters) = (document.TableRowsReadForTest, document.TablesReadForTest, DocxTableText.CharactersReadForTest);
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    (string text, string html) = document.SelectionCopy(1, from, 1, to);
+                    double took = watch.Elapsed.TotalMilliseconds;
+                    string work = $"{document.TableRowsReadForTest - before} rows, {document.TablesReadForTest - tables} tables, {DocxTableText.CharactersReadForTest - characters} characters";
+                    Console.WriteLine($"   {rows} rows{(isSidecar ? ", sidecar" : "")}: {text.Replace('\n', '|')} copied in {took:0.00} ms, {work}");
+                    TestReport.Check(text == document.SelectionText(1, from, 1, to) && html == document.SelectionHtml(1, from, 1, to), $"{rows} rows: the text and the HTML of a copy are those asked for apart");
+                    return $"{text}: {work}";
+                }
+                string word = Copied(start, start + 5), cells = Copied(start, start + 12);
+                document.ApplyParagraphEdit(0, new DocxParagraphReplaceText(0, 0, "x"));
+                read.Add(string.Join("; ", word, cells, Copied(start, start + 5)));
+            }
+            TestReport.Check(read[0] == read[1] && read[0].StartsWith("word0: 1 rows, 0 tables", StringComparison.Ordinal), $"a word and two cells copied read the same in 20 and in 20,000 rows: {read[0]} and {read[1]}");
+        }
     }
 
     /// <summary>
