@@ -4,7 +4,7 @@ namespace FastDocView.DocBinary;
 
 /// <summary>A .doc drawing object's placement properties (<see cref="DocBinaryDrawnShapes.Placement"/>): posh, posrelh (null = the FSPA's bx), wrap distances in points.</summary>
 internal readonly record struct DocBinaryShapePlacement(int HorizontalAlignment, int? HorizontalRelation, double WrapLeftPt, double WrapTopPt, double WrapRightPt, double WrapBottomPt,
-                                                       int VerticalAlignment = 0, int? VerticalRelation = null, WordRelativeSize Size = default, bool FitsText = false, bool HasVerticalText = false)
+                                                       int VerticalAlignment = 0, int? VerticalRelation = null, WordRelativeSize Size = default, bool FitsText = false, bool HasVerticalText = false, bool IsLaidOutInCell = true)
 {
     public static DocBinaryShapePlacement Default => new(0, null, DocBinaryDrawnShapes.DefaultWrapDistance / 12700, 0, DocBinaryDrawnShapes.DefaultWrapDistance / 12700, 0);
 }
@@ -149,7 +149,9 @@ internal static class DocBinaryDrawnShapes
             values.TryGetValue(0x0391, out uint posv) ? (int)Math.Min(5, posv) : 0,
             values.TryGetValue(0x0392, out uint posrelv) ? (int)(posrelv > 3 ? 1 : posrelv) : null,
             WordRelativeSize.FromOfficeArt(Value(0x07C0, 0), Value(0x07C1, 0), Value(0x07C4, 1), Value(0x07C5, 1)),   // pctHoriz, pctVert, sizerelh, sizerelv
-            (Value(PropertyFitText, 0) & 2) != 0, Value(PropertyTextFlow, 0) is 1 or 2 or 3 or 5);
+            (Value(PropertyFitText, 0) & 2) != 0, Value(PropertyTextFlow, 0) is 1 or 2 or 3 or 5,
+            // fLayoutInCell, true where not given (MS-ODRAW 2.3.4.44; ww8graf.cxx IsObjectLayoutInTableCell); from the character or the line: always (ww8graf.cxx ProcessEscherAlign)
+            !(values.TryGetValue(0x03BF, out uint group) && (group & 0x80008000) == 0x80000000) || posrelh == 3 || posrelv == 3);
     }
 
     /// <summary>Word's left / right gap to the text when the file gives none: 114300 EMU = 9 pt (see <see cref="Placement"/>).</summary>

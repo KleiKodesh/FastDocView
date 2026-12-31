@@ -120,7 +120,7 @@ internal sealed class DocBinaryFloatingPictures
                                                   : WordPictureTextSides.Both;
         return new WordPictureLayout(widthPt, heightPt, wrap, side, 0, 0, 0, 0, offsetPt, sides,
                                      OffsetOrigin: pageRelative ? WordPictureOffsetOrigin.Page : WordPictureOffsetOrigin.Column,
-                                     IsBehindText: (fspa.flags & 0x4000) != 0);   // fBelowText
+                                     IsBehindText: (fspa.flags & 0x4000) != 0, IsKeptOnPage: true);   // fBelowText
     }
 
     /// <summary>
@@ -135,6 +135,7 @@ internal sealed class DocBinaryFloatingPictures
         // (ww8graf.cxx:2318-2320) - page text area / column = the column's edge, page = the page edge, character = not convertible
         layout = layout with
         {
+            CellPlace = placement.IsLaidOutInCell ? WordCellPlace.InCell : WordCellPlace.OnPage,
             LeftPt = placement.WrapLeftPt, TopPt = placement.WrapTopPt, RightPt = placement.WrapRightPt, BottomPt = placement.WrapBottomPt,
             OffsetOrigin = placement.HorizontalRelation switch
             {
@@ -157,10 +158,10 @@ internal sealed class DocBinaryFloatingPictures
             && (placement.HorizontalRelation ?? fspaHorizontal) is int horizontalRelation and (0 or 1) && horizontalRelation == fspaHorizontal
             && placement.HorizontalAlignment == 0)
             layout = layout with { PageLeftPt = xaLeft / 20.0, PageLeftFromMargin = horizontalRelation == 0, PageTopPt = yaTop / 20.0, PageTopFromMargin = verticalRelation == 0 };
-        // a header's / footer's object on the paged view's page, each axis on its own: aligned in its area, or at its offset when
+        // an object on the paged view's page, each axis on its own: aligned in its area, or at its offset when
         // that counts from the same origin
         string? acrossArea = (placement.HorizontalRelation ?? fspaHorizontal) switch { 0 => "margin", 1 => "page", 2 => "column", _ => null };
-        string? downArea = verticalRelation switch { 0 => "margin", 1 => "page", _ => null };
+        string? downArea = verticalRelation switch { 0 => "margin", 1 => "page", 2 => "paragraph", _ => null };
         string? acrossAlign = placement.HorizontalAlignment switch { 1 => "left", 2 => "center", 3 => "right", 4 => "inside", 5 => "outside", _ => null };
         string? downAlign = placement.VerticalAlignment switch { 1 => "top", 2 => "center", 3 => "bottom", 4 => "inside", 5 => "outside", _ => null };
         if (acrossArea is not null && (acrossAlign is not null || (placement.HorizontalRelation ?? fspaHorizontal) == fspaHorizontal))

@@ -68,6 +68,9 @@ public sealed partial class OdtBlockHtmlRenderer
     /// <summary>settings.xml TabsRelativeToIndent (<see cref="OdtPackage.ReadTabsRelativeToIndent"/>): stops count from the start indent.</summary>
     public bool AreTabStopsRelativeToIndent { get; set; } = true;
 
+    /// <summary>settings.xml DoNotCaptureDrawObjsOnPage (<see cref="OdtPackage.ReadSettingFlags"/>): an object the text runs through may stand past the page's edge.</summary>
+    public bool LeavesObjectsOffPage { get; set; }
+
     /// <summary>Computes the fields LibreOffice recomputes when it prints (<see cref="OdtFieldComputer"/>); null: every field shows its saved text.</summary>
     internal OdtFieldComputer? Fields { get; set; }
 
@@ -935,6 +938,21 @@ public sealed partial class OdtBlockHtmlRenderer
         if (wrap != WordPictureWrap.Inline && Property(OdtStyleCascade.Style, "vertical-pos") == "from-top"
             && Property(OdtStyleCascade.Style, "vertical-rel") is null or "paragraph" or "paragraph-content" or "char" or "line")
             top += Math.Max(0, y);
+        // on the page, for the paged view, in DrawingML's names (ODF 1.3 part 3 20.290, 20.398; xmloff txtprhdl.cxx pXML_HoriRel_Enum, pXML_VertRel_Enum); "paragraph-content" is taken as the paragraph
+        string? down = Property(OdtStyleCascade.Style, "vertical-pos");
+        string? acrossArea = Property(OdtStyleCascade.Style, "horizontal-rel") switch
+        {
+            "page" => "page", "page-content" => "margin", "page-start-margin" => "leftMargin", "page-end-margin" => "rightMargin",
+            null or "paragraph" or "paragraph-content" => "column", _ => null,
+        };
+        string? downArea = Property(OdtStyleCascade.Style, "vertical-rel") switch
+        {
+            "page" => "page", "page-content" => "margin", "page-content-top" => "topMargin", "page-content-bottom" => "bottomMargin",
+            null or "paragraph" or "paragraph-content" => "paragraph", _ => null,
+        };
+        string? acrossAlign = position is "left" or "center" or "right" or "inside" or "outside" ? position : null;
+        string? downAlign = down switch { "top" or "bottom" => down, "middle" => "center", _ => null };
+        bool isOnPage = acrossArea is "page" or "margin" && downArea is "page" or "margin" && acrossAlign is null && downAlign is null && down != "below";
         WordPictureTextSides sides = wrapValue switch { "left" => WordPictureTextSides.LeftOnly, "right" => WordPictureTextSides.RightOnly, _ => WordPictureTextSides.Both };
         return new WordPictureLayout(width, height, wrap, side, top, Gap("right"), Gap("bottom"), Gap("left"), offset, sides,
                                      ColumnWidthPt: ColumnWidthPt, ColumnLeftPt: ColumnLeftPt,
@@ -945,7 +963,15 @@ public sealed partial class OdtBlockHtmlRenderer
                                          "page" or "page-start-margin" => WordPictureOffsetOrigin.Page,
                                          "page-end-margin" => WordPictureOffsetOrigin.EndMargin,
                                          _ => WordPictureOffsetOrigin.Other,
-                                     });
+                                     },
+                                     PageLeftPt: isOnPage ? x : double.NaN, PageLeftFromMargin: acrossArea == "margin", PageTopPt: isOnPage ? y : double.NaN, PageTopFromMargin: downArea == "margin",
+                                     StoryLeft: acrossArea is null ? null : new WordStoryPlace(acrossArea, acrossAlign, x),
+                                     StoryTop: downArea is null || down == "below" ? null : new WordStoryPlace(downArea, downAlign, y),
+                                     // 20.342 style:run-through; none: in front (xmloff XMLOpaquePropHdl_Impl, sw SvxOpaqueItem)
+                                     IsBehindText: Property(OdtStyleCascade.Style, "run-through") == "background",
+                                     // anchoredobjectposition.cxx GetInfoAboutObj: by the document's setting, and always where the object follows the text's flow
+                                     IsKeptOnPage: !LeavesObjectsOffPage || Property(OdtStyleCascade.Style, "flow-with-text") == "true",
+                                     CellPlace: Property(OdtStyleCascade.Style, "flow-with-text") == "true" ? WordCellPlace.InCell : WordCellPlace.OnPageOrParagraph);
     }
 
     // -- text boxes and shapes -------------------------------------------------------------
