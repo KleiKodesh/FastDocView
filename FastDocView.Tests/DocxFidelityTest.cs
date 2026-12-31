@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.IO.Compression;
 using System.Text;
 
@@ -40,11 +41,17 @@ public static partial class DocxFidelityTest
         yield return RtfRunDirection;
     }
 
+    /// <summary>Without what the runs say of their look without direct formatting (data-cleared: a style's raise is told on each).</summary>
+    internal static string AsShown(string html) => Regex.Replace(Regex.Replace(html, "<span style=\"\" data-cleared=\"[^\"]*\">((?:(?!<span |</span>).|<span [^>]*>[^<]*</span>)*)</span>", "$1"), " data-cleared=\"[^\"]*\"", "");
+
+    /// <summary>The HTML without the marks of places without text (DocxPlaceMarks.cs), which DocxCaretPlacesTest checks.</summary>
+    internal static string WithoutPlaces(string html) => Regex.Replace(html, "</?fdv-place( kept)?>| data-place(=\"kept\")?(?=>)", "");
+
     /// <summary>Writes a minimal package and returns every block's HTML.</summary>
     internal static List<string> RenderAll(string name, string body, string styles = "", string? numbering = null,
                                            string extraDocumentRelationships = "", string? settings = null,
                                            string? footnotes = null, string footnoteRelationships = "", List<string>? noteHtml = null,
-                                           IReadOnlyDictionary<string, byte[]>? binaryParts = null, Action<IWordWindowedDocument>? inspect = null)
+                                           IReadOnlyDictionary<string, byte[]>? binaryParts = null, Action<IWordWindowedDocument>? inspect = null, bool isAsShown = true)
     {
         string path = Path.Combine(TestReport.OutputDirectory, "fidelity-v1-" + name + ".docx");
         if (File.Exists(path)) File.Delete(path);
@@ -88,7 +95,7 @@ public static partial class DocxFidelityTest
         IReadOnlyList<WordDocumentBlockHtml> blocks = document.RenderBlocks(0, document.BlockCount);
         noteHtml?.AddRange(blocks.SelectMany(block => block.Notes).Select(note => note.Html));
         inspect?.Invoke(document);
-        return blocks.Select(block => block.Html).ToList();
+        return blocks.Select(block => isAsShown ? AsShown(block.Html) : block.Html).ToList();
     }
 
     internal static string Paragraph(string? paragraphStyle, string runProperties, string text, string paragraphProperties = "")

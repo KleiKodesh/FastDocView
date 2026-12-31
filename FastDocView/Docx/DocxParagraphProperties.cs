@@ -10,7 +10,7 @@ namespace FastDocView.Docx;
 /// <list type="bullet">
 /// <item><see cref="Alignment"/>: <c>w:jc</c> ST_Jc "left" / "center" / "right" / "both" ("" removes it). Logical, as the renderer
 /// reads it (DocxStyleCascade.ApplyParagraphProperties: left = start, right = end, so a bidi paragraph's "left" is drawn on the right);
-/// the page turns Word's visual buttons (Align Left / Right) into the logical value from the paragraph's direction.</item>
+/// Word's visual buttons (Align Left / Right) are "visualLeft" / "visualRight": the logical value by the first paragraph's direction.</item>
 /// <item><see cref="RightToLeft"/>: <c>w:bidi</c> (§17.3.1.6).</item>
 /// <item><see cref="IndentStart"/>, <see cref="IndentEnd"/>, <see cref="FirstLine"/> (negative = hanging): <c>w:ind</c> (§17.3.1.12),
 /// written as w:left / w:right / w:firstLine / w:hanging (transitional names); character units that would win over them go (<see cref="DocxParagraphIndents"/>).</item>
@@ -25,6 +25,10 @@ namespace FastDocView.Docx;
 /// or "-" (removed): top, bottom, left, right, between.</item>
 /// <item><see cref="List"/>: <c>w:numPr</c> (§17.3.1.19): "none", "bullet:&lt;char&gt;", "number:&lt;ST_NumberFormat&gt;:&lt;lvlText&gt;" ("continue:" before it: joins the number list above)
 /// or "multilevel:&lt;scheme&gt;" (<see cref="DocxParagraphLists"/>).</item>
+/// <item><see cref="Toggle"/>: a button pressed: what the format gives is taken away instead where it is there already. What is there is read in the edit
+/// itself, as LibreOffice's command asks SelectionHasBullet / SelectionHasNumber itself (txtnum.cxx SwTextShell::ExecEnterNum).
+/// "bullet", "number", "list" (of either kind): the paragraphs of the range are such items, by SelectionHasBullet's rule (<see cref="IsWholeRange"/>);
+/// "borders" (every side given), "spaceBefore", "spaceAfter": the first paragraph has them.</item>
 /// </list>
 /// </summary>
 public sealed record DocxParagraphFormat
@@ -46,13 +50,15 @@ public sealed record DocxParagraphFormat
     public string? List { get; init; }
     /// <summary>This many characters at the start of the first paragraph's text deleted in the same edit (a list marker typed as text: "1. ").</summary>
     public int DeleteTextStart { get; init; }
+    /// <summary>What a press takes away where it is there already (see the type's summary); null: the format is set whatever is there.</summary>
+    public string? Toggle { get; init; }
 
     private static readonly string[] Sides = ["top", "bottom", "left", "right", "between"];
 
     /// <summary>Refuses a value Word's schema does not have (nothing changes then).</summary>
     public void Validate()
     {
-        if (Alignment is not (null or "" or "left" or "center" or "right" or "both")) throw new ArgumentException($"Alignment \"{Alignment}\" is not left, center, right or both.");
+        if (Alignment is not (null or "" or "left" or "center" or "right" or "both" or "visualLeft" or "visualRight")) throw new ArgumentException($"Alignment \"{Alignment}\" is not left, center, right or both.");
         if (LineRule is not (null or "auto" or "exact" or "atLeast")) throw new ArgumentException($"Line rule \"{LineRule}\" is not auto, exact or atLeast.");
         if (Line is <= 0) throw new ArgumentException("Line spacing must be positive.");
         if (SpaceBefore is < 0 || SpaceAfter is < 0) throw new ArgumentException("Paragraph spacing cannot be negative.");
@@ -64,6 +70,46 @@ public sealed record DocxParagraphFormat
                 if (side.Length < 2 || side[side.Length - 1] is not ('+' or '-') || Array.IndexOf(Sides, side.Substring(0, side.Length - 1)) < 0)
                     throw new ArgumentException($"Border \"{side}\" is not a side with + or -.");
         if (List is { } list && list != "none") DocxParagraphLists.Levels(list);
+        bool isGiven = Toggle switch
+        {
+            null => true, "bullet" or "number" or "list" => List is not (null or "none"), "borders" => Borders is not (null or "none"),
+            "spaceBefore" => SpaceBefore is not null, "spaceAfter" => SpaceAfter is not null, _ => false,
+        };
+        if (!isGiven) throw new ArgumentException($"Toggle \"{Toggle}\" is not one the format gives.");
+    }
+
+    /// <summary>The format as it is set: a toggle and a visual alignment decided by what is there.</summary>
+    /// <param name="first">The first paragraph's look; null: it has none that is read.</param>
+    /// <param name="isListed">Whether the range is a list of this kind ("bullet", "number", "list").</param>
+    /// <param name="isBordered">Whether every paragraph of the range has all of these sides' borders.</param>
+    internal DocxParagraphFormat Decided(Func<DocxParagraphLooks?> first, Func<string, bool> isListed, Func<string[], bool> isBordered)
+    {
+        DocxParagraphFormat format = this;
+        if (Alignment is "visualLeft" or "visualRight")
+            format = format with { Alignment = (Alignment == "visualLeft") != (first()?.RightToLeft ?? true) ? "left" : "right" };
+        return Toggle switch
+        {
+            null => format,
+            "borders" => format with { Toggle = null, Borders = isBordered(Borders!.Split(',').Select(side => side.TrimEnd('+', '-')).ToArray()) ? Borders.Replace('+', '-') : Borders },
+            "spaceBefore" => format with { Toggle = null, SpaceBefore = first()?.SpaceBefore > 0 ? 0 : SpaceBefore },
+            "spaceAfter" => format with { Toggle = null, SpaceAfter = first()?.SpaceAfter > 0 ? 0 : SpaceAfter },
+            _ => format with { Toggle = null, List = isListed(Toggle) ? "none" : List },
+        };
+    }
+
+    /// <summary>
+    /// Every paragraph with text is one, and at least one is: LibreOffice ednumber.cxx SwEditShell::SelectionHasBullet / SelectionHasNumber
+    /// (an empty paragraph after one that is does not count, one before is passed over). Stops at the first that decides.
+    /// </summary>
+    internal static bool IsWholeRange(IEnumerable<(bool Is, Func<bool> HasText)> paragraphs)
+    {
+        bool isWhole = false;
+        foreach ((bool isOne, Func<bool> hasText) in paragraphs)
+        {
+            if (isOne) { isWhole = true; continue; }
+            if (hasText()) return false;
+        }
+        return isWhole;
     }
 
     /// <summary>One line, for the edit journal (key=value;..., values escaped).</summary>
@@ -78,7 +124,7 @@ public sealed record DocxParagraphFormat
         Add("items", ListItemsOnly ? "1" : null);
         Add("before", Number(SpaceBefore)); Add("after", Number(SpaceAfter)); Add("line", Number(Line)); Add("rule", LineRule);
         Add("shd", Shading); Add("bdr", Borders); Add("list", List);
-        Add("cut", DeleteTextStart == 0 ? null : Number(DeleteTextStart));
+        Add("cut", DeleteTextStart == 0 ? null : Number(DeleteTextStart)); Add("toggle", Toggle);
         return text.ToString();
     }
 
@@ -98,7 +144,7 @@ public sealed record DocxParagraphFormat
             Alignment = S("jc"), RightToLeft = S("bidi") is { } bidi ? bidi == "1" : null,
             IndentStart = N("start"), IndentEnd = N("end"), FirstLine = N("first"), IndentSteps = N("steps") ?? 0, ListItemsOnly = S("items") == "1",
             SpaceBefore = N("before"), SpaceAfter = N("after"), Line = N("line"), LineRule = S("rule"),
-            Shading = S("shd"), Borders = S("bdr"), List = S("list"), DeleteTextStart = N("cut") ?? 0,
+            Shading = S("shd"), Borders = S("bdr"), List = S("list"), DeleteTextStart = N("cut") ?? 0, Toggle = S("toggle"),
         };
     }
 }

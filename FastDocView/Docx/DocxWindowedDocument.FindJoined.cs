@@ -63,7 +63,7 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>Goes through the batches of a range in order.</summary>
-    private sealed class JoinedSearch(DocxWindowedDocument document, DocxExpressionFind find, DocxExpressionFind.JoinedRange range, DocxReplaceText? with, ReplaceRun? run, int limit)
+    private sealed class JoinedSearch(DocxWindowedDocument document, DocxExpressionFind find, DocxExpressionFind.JoinedRange range, DocxReplaceText? with, ReplaceRun? run, int limit, int[]? cells = null)
     {
         private readonly List<JoinedSlot> _live = [];
         private readonly Stack<JoinedSlot> _free = new();
@@ -244,11 +244,11 @@ public sealed partial class DocxWindowedDocument
         }
 
         /// <summary>The thread's work, without the document (<see cref="BlockSearch"/>).</summary>
-        private static Task Searched(JoinedGroup group, DocxExpressionFind find, DocxExpressionFind.JoinedRange range, (int Block, int Offset)? from, bool isGoingOn, DocxReplaceText? with, int limit, bool replaces, bool isAgain,
+        private Task Searched(JoinedGroup group, DocxExpressionFind find, DocxExpressionFind.JoinedRange range, (int Block, int Offset)? from, bool isGoingOn, DocxReplaceText? with, int limit, bool replaces, bool isAgain,
                                      DocxExpressionFind.JoinedMatches? known, CancellationToken stop) => DocxSearchThreads.Run(() =>
         {
             using var low = new DocxSearchThreads.LowOnceStopped(stop);
-            DocxExpressionFind.JoinedMatches found = find.MatchesIn(group.Joined ??= find.Joined(group.Blocks, group.Before, range), range, group.First, group.Last, from, isGoingOn, with, limit, stop, known);
+            DocxExpressionFind.JoinedMatches found = find.MatchesIn(group.Joined ??= find.Joined(group.Blocks, group.Before, range), range, group.First, group.Last, from, isGoingOn, with, limit, stop, known, cells);
             group.Found = found;
             if (!replaces) return;
             // what the first search made stays from the first match on that both found; with none, behind the last one of either
@@ -362,7 +362,7 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     /// <param name="start">Where the range searched begins; what stands before it is not seen.</param>
     /// <param name="seesLines">Find next: the paragraphs are seen to their end, and a match that ends past the range's is none.</param>
-    private DocxPlainMatches FindJoined(DocxExpressionFind find, DocxFindStart start, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds, DocxReplaceText? with, bool seesLines, string finder)
+    private DocxPlainMatches FindJoined(DocxExpressionFind find, DocxFindStart start, int fromBlock, int fromOffset, int endBlock, int endOffset, int limit, int milliseconds, DocxReplaceText? with, bool seesLines, string finder, DocxFindCells? cells)
     {
         var range = new DocxExpressionFind.JoinedRange(start.Block, start.Offset, endBlock == int.MaxValue ? int.MaxValue : endBlock + 1, seesLines ? int.MaxValue : endOffset);
         lock (_readLock) range = range with { End = Math.Min(BlockCount, range.End) };
@@ -371,7 +371,7 @@ public sealed partial class DocxWindowedDocument
         List<string>? texts = with is { Fixed: null } ? [] : null;
         DocxPlainMatches Answer(int nextBlock, int nextOffset = -1) => new(places.ToArray(), nextBlock) { Ends = ends.ToArray(), NextOffset = nextOffset, Texts = texts?.ToArray() };
         if (range.Block >= range.End || fromBlock >= range.End) return Answer(-1);
-        string What(bool isGoingOn) => $"{find.Key}\n{with?.Key}\n{seesLines} {start.Block} {start.Offset} {isGoingOn}";
+        string What(bool isGoingOn) => $"{find.Key}\n{with?.Key}\n{seesLines} {start.Block} {start.Offset} {isGoingOn} {cells}";
         AskedFind asked = Asked(What(start.IsGoingOn), fromBlock, fromOffset, endBlock, endOffset);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         bool IsOver(int time) => watch.ElapsedMilliseconds >= time || IsWaitedFor?.Invoke() == true;
@@ -384,7 +384,7 @@ public sealed partial class DocxWindowedDocument
         bool isHeld = false;
         if (held is null)
         {
-            held = new HeldJoined(new JoinedSearch(this, find, range, with, null, limit), limit) { IsGoingOn = start.IsGoingOn };
+            held = new HeldJoined(new JoinedSearch(this, find, range, with, null, limit, cells is { } selected ? CellPlaces(fromBlock, selected) : null), limit) { IsGoingOn = start.IsGoingOn };
             // from the start of a block the search goes by whole batches
             if (start.IsGoingOn || (fromBlock, fromOffset) != (range.Block, range.Offset) && (fromOffset > 0 || fromBlock == range.Block)) held.From = (fromBlock, fromOffset);
             if (start.IsGoingOn) held.Ended = held.From;
@@ -446,7 +446,7 @@ public sealed partial class DocxWindowedDocument
         var run = new ReplaceRun(this, live) { MayMatchAgain = true, Stop = edit.Stop, SearchedFrom = firstBlock };
         var range = new DocxExpressionFind.JoinedRange(firstBlock, edit.Offset, edit.EndBlock + 1, edit.EndOffset);
         var changes = new List<DocxTextChange>();
-        var search = new JoinedSearch(this, find, range, edit.With, run, int.MaxValue);
+        var search = new JoinedSearch(this, find, range, edit.With, run, int.MaxValue, edit.Cells is { } selected ? CellPlaces(firstBlock, selected) : null);
         // what the batches searched become, in order: a block as it is or replaced, or a match over a paragraph's end with the ones that begin where it goes: one replacement, made once the first block
         // after them is reached. While paragraphs are being made the batches after them are searched, and their own groups begun: the steps wait, of so many batches at most (and see ReplaceRun.MadeAheadBytes)
         const int HeldBatches = 16;

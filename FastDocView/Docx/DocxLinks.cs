@@ -156,9 +156,29 @@ internal static class DocxLinks
     }
 
     /// <summary>
+    /// The paragraph without those of <paramref name="emptied"/> (runs, by number) that hold nothing any more: Word keeps no run a deletion emptied, and what is typed there has the look of the
+    /// text before it, at the paragraph's start of the text after it, with no text left of the mark (scripts/word-emptied-runs-probe.ps1; LibreOffice keeps the attribute: ndtxt.cxx
+    /// EraseText). Those of a link with nothing left are <see cref="WithoutEmptied"/>'s.
+    /// </summary>
+    public static string WithoutEmptiedRuns(string paragraphXml, IReadOnlyCollection<int> emptied)
+    {
+        if (emptied.Count == 0) return paragraphXml;
+        List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraphXml);
+        List<int> runs = DocxRunEditor.RunIndexes(paragraphXml, tags);
+        foreach (int run in emptied.OrderByDescending(run => run))
+        {
+            int index = runs[run];
+            if (!DocxParagraphEditor.HoldsNothing(tags, index) || Enumerable.Range(1, index - 1).Any(tag => tags[tag].Kind == DocxEditXmlTagKind.Open && tags[tag].LocalName is "hyperlink" or "fldSimple"
+                    && DocxEditXmlTags.CloseOf(tags, tag) > index && IsLink(paragraphXml, tags, tag) && HoldsNothing(paragraphXml, tags, tag))) continue;
+            paragraphXml = paragraphXml.Remove(tags[index].Start, tags[DocxEditXmlTags.CloseOf(tags, index)].End - tags[index].Start);
+        }
+        return paragraphXml;
+    }
+
+    /// <summary>
     /// The paragraph after a deletion, or a half of a split one, without the links that have nothing left (LibreOffice: an emptied RES_TXTATR_INETFMT is taken
     /// away, sw/source/core/txtnode/ndtxt.cxx EraseText and GCAttr): their marks (a bookmark's ends, ...) stay in their place,
-    /// their empty runs go - one stays, without the link's character style, when the paragraph has no other run to type in.
+    /// their empty runs go, also with no other run in the paragraph (Word: scripts/word-emptied-runs-probe.ps1).
     /// </summary>
     public static string WithoutEmptied(string paragraphXml)
     {
@@ -178,7 +198,6 @@ internal static class DocxLinks
         }
         Find(0);
         if (emptied.Count == 0) return paragraphXml;
-        bool keepsRun = runs.All(run => emptied.Any(link => link < run && run < DocxEditXmlTags.CloseOf(tags, link)));
         var result = new StringBuilder(paragraphXml.Length);
         int copied = 0;
         foreach (int link in emptied)
@@ -190,16 +209,7 @@ internal static class DocxLinks
             {
                 if (tags[i].Kind == DocxEditXmlTagKind.Close || IsLink(paragraphXml, tags, i)) continue;
                 int end = DocxEditXmlTags.CloseOf(tags, i);
-                if (tags[i].LocalName == "r")
-                {
-                    if (keepsRun)
-                    {
-                        string? properties = i + 1 < end && tags[i + 1].LocalName == "rPr" ? PropertiesOutside(paragraphXml.Substring(tags[i + 1].Start, tags[DocxEditXmlTags.CloseOf(tags, i + 1)].End - tags[i + 1].Start)) : null;
-                        result.Append($"<{tags[0].Prefix}r>{properties}</{tags[0].Prefix}r>");
-                        keepsRun = false;
-                    }
-                }
-                else if (tags[i].LocalName != "fldData") result.Append(paragraphXml, tags[i].Start, tags[end].End - tags[i].Start);
+                if (tags[i].LocalName is not ("r" or "fldData")) result.Append(paragraphXml, tags[i].Start, tags[end].End - tags[i].Start);
                 i = end;
             }
         }
