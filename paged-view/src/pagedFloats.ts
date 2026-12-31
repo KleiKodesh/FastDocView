@@ -1105,7 +1105,7 @@ function lift(float: HTMLElement, area: Area, at: number, { perPixel, units }: F
     settle()
     return line
   }
-  /** What it covers, its margins too, of the room the others leave there, in layout units: the text goes round this much more (LibreOffice txtfly.cxx SwTextFly::ForEach: round every object of the line). */
+  /** What it covers, its margins too, of the room the others leave there, in layout units: the text goes round this much more (LibreOffice: round one object of the line after the other, itrform2.cxx CalcFlyWidth, txtfly.cxx SwTextFly::ForEach). */
   const takenBesideOthers = (): number => {
     const box = pieceHere(), leftEdge = () => { const rect = firstRect(float); return rect && rect.left - (parseFloat(getComputedStyle(float).marginLeft) || 0) * perPixel }
     if (!box) return 0
