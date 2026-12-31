@@ -984,6 +984,41 @@ try {
     tell(`pages that would begin again where they began end (pictures: ${told.ended} pages ended by the layout, ${told.unseen} words on no page: widow control puts the page's own first line on the next)`, told.wrong.length === 0 ? null : { count: told.wrong.length, first: told.wrong.slice(0, 30) })
   }
 
+  // a cell over three rows with more text than they are high, two page ends in it: the page goes on lower in the row than the row is high in the whole table (settleCutRow), and is laid out with the rows from
+  // that one on (pagedTableRows.ts show). By the height a later row was taken for it, and the rest of the cell was on no page
+  if (only.test('a long cell over low rows')) {
+    const told = await page.evaluate(async () => {
+      const cell = (inner, wide = false, more = '', keep = '') => `<td${more} style="border:1px solid;padding:${wide ? '0 7px' : 0};font:12pt/1.15 Arial">${inner === null ? '' : `<p${keep} style="margin:0pt 0;font:12pt/1.15 Arial">${inner}</p>`}</td>`
+      const words = (first, count) => Array.from({ length: count }, (_, i) => `${(parseInt(first, 36) + i).toString(36)}q `).join(''), row = (cells, height = 0) => `<tr${height ? ` style="height:${height}px"` : ''}>${cells.join('')}</tr>`, wrong = []
+      const stylesheet = '.word-document p { min-height: 1lh; } .word-document td { vertical-align: top; }'
+      for (const above of [500, 600, 700]) for (const high of [600, 700, 800]) {
+        const rows = [row([cell(null, false, ' rowspan="5"'), cell(null), cell(words('w359', 1))]), row([cell(words('w35d', 100), true), cell(null, true)], 30), row([cell(null, true), cell(null, true)], 931), row([cell(null), cell(null, true)], above), row([cell(null, true), cell(null)], 60),
+          row([cell(words('w5hp', 105), true, '', ' data-keep-next=""'), cell(null), cell(null)]), row([cell(words('w68d', 420), true, ' rowspan="3"'), cell(null, true), cell(null)]), row([cell('', true), cell(null, true)]), row([cell(null), cell(null)], high), row([cell(null), cell(null, true), cell(null, true)], high),
+          row([cell(null, true), cell(null, true), cell(null)])]
+        const doc = await openText([{ table: 1, html: `<table style="border-collapse:collapse;width:300px"><tbody>${rows.join('')}</tbody></table>` }], [plainSection], { source: { stylesheet } }), { view } = doc, seen = [], body = document.createElement('div')
+        await settled(view)
+        body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
+        doc.viewport.box.append(body)
+        for (let entry = 0; entry < view.strip.length; entry++) if (view.strip.isPage(entry)) {
+          const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
+          await element.filled
+          const area = element.querySelector('.paged-page-body').getBoundingClientRect(), range = document.createRange()
+          for (const paragraph of element.querySelectorAll('.paged-page-body td p')) if (paragraph.firstChild) for (const match of paragraph.firstChild.data.matchAll(/w[0-9a-z]+q/g)) {
+            range.setStart(paragraph.firstChild, match.index); range.setEnd(paragraph.firstChild, match.index + match[0].length)
+            const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
+            if (y > area.top && y < area.bottom && rect.left < area.right) seen.push(match[0])
+          }
+          element.remove()
+        }
+        const wanted = (words('w359', 1) + words('w35d', 100) + words('w5hp', 105) + words('w68d', 420)).trim().split(' '), lost = wanted.filter(one => !seen.includes(one)), twice = seen.filter((one, i) => seen.indexOf(one) !== i)
+        if (lost.length + twice.length > 0) wrong.push(`${above} above, a row of ${high}: ${lost.length} lost (${lost[0] ?? ''}), ${twice.length} twice (${twice[0] ?? ''})`)
+        doc.dispose()
+      }
+      return wrong
+    })
+    tell('a long cell over low rows: every word on one page', told.length === 0 ? null : told)
+  }
+
   // a table all of whose rows keep, in a section of columns and higher than one: split as if none kept (tabfrm.cxx MakeAll, bAllowSplitOfRow); it filled page after page with the same column
   if (only.test('rows that keep in columns')) {
     const told = await page.evaluate(async () => {

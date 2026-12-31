@@ -231,7 +231,9 @@ export class PagedTableRows {
       if (first >= count || this.texts[first] !== text || !this.isJoint[first]) { this.makeWhole(); return false }
       y0 = this.tops[first]!
     } else {
-      for (let high = count; from < high;) { const middle = (from + high) >> 1; if (this.tops[middle]! <= y0) from = middle + 1; else high = middle }
+      // (the row a page goes on in is named by its cut. By height it is a later one where a cell over it held it higher there than it is in the whole table: settleCutRow)
+      if (start.cut) from = start.cut.row + 1
+      else for (let high = count; from < high;) { const middle = (from + high) >> 1; if (this.tops[middle]! <= y0) from = middle + 1; else high = middle }
       // (a row more: the first one laid out has the table's own border above it)
       first = before(Math.max(0, before(Math.max(0, from - 1)) - 1))
     }
