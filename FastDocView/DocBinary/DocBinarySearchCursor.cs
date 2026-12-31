@@ -67,7 +67,7 @@ internal sealed class DocBinarySearchCursor
     {
         const int NormalBufferCharacters = 2 << 20;
         if (_buffer.Length <= NormalBufferCharacters || _source is not null) return;
-        DropBefore(_scanner.BlockCount > _emitted ? _scanner.BlockStartCps[_emitted] : _scanner.ScannedEndCp);
+        DropBefore(_scanner.BlockCount > _emitted ? _scanner.BlockStartCps[_emitted] : _scanner.AddedBlocksEndCp);
         Array.Resize(ref _buffer, Math.Max(ChunkCharacters, _bufferLength));
     }
 
@@ -146,7 +146,7 @@ internal sealed class DocBinarySearchCursor
             _isFinished = true;
             return;
         }
-        DropBefore(_scanner.BlockCount > _emitted ? _scanner.BlockStartCps[_emitted] : _scanner.ScannedEndCp);
+        DropBefore(_scanner.BlockCount > _emitted ? _scanner.BlockStartCps[_emitted] : _scanner.AddedBlocksEndCp);
         int to = (int)Math.Min((long)_scannedTo + ChunkCharacters, _mainTextCharacterCount);
         _pieces.ScanCharacters(_scannedTo, to, (characters, count, chunkCp) =>
         {

@@ -1161,7 +1161,7 @@ public sealed partial class OdtBlockHtmlRenderer
                 _listLabel = null; _listLevel = -1;
                 var content = new StringBuilder();
                 foreach (XElement child in cell.Elements()) RenderBlock(child, content, isTopLevel: false);
-                WordTableRowHeight.AppendCellContent(html, content.ToString(), rowHeight, (int?)cell.Attribute(TableNs + "number-rows-spanned") ?? 1);
+                WordTableRowHeight.AppendCellContent(html, content.ToString(), (int?)cell.Attribute(TableNs + "number-rows-spanned") > 1 ? 0 : rowHeight);
                 _listLabel = savedLabel; _listLevel = savedLevel;
                 html.Append("</td>");
             }

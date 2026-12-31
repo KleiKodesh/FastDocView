@@ -116,6 +116,20 @@ public sealed class WordDocumentSearchMatcher
     /// <summary>The text of capture entry <paramref name="count"/> (a batch's hit count), without trailing line breaks.</summary>
     internal string CapturedText(int count) => _captured![count - 1].ToString().TrimEnd('\n');
 
+    /// <summary>The count of a block read in two parts: <paramref name="before"/>, the first part's, and what was fed since the last <see cref="Reset"/>. Capturing, the texts become one entry.</summary>
+    internal int CountWith(int before)
+    {
+        if (before == 0) return Count;
+        if (_captured is null) return before + Count;
+        if (_entry is not null)
+        {
+            System.Text.StringBuilder first = _captured[before - 1];
+            if (first.Length > 0 && first[first.Length - 1] != '\n') first.Append('\n');
+            first.Append(_entry);
+        }
+        return before;
+    }
+
     /// <summary>Text capture: the next characters extend entry <paramref name="count"/> (a block's later texts, e.g. .odt charts).</summary>
     internal void ResumeCapture(int count)
     {

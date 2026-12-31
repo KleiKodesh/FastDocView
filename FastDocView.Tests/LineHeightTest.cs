@@ -61,14 +61,14 @@ internal static class LineHeightTest
             string? html = (document as IWordDocumentWithNoteSeparator)?.RenderFootnoteSeparator();
             TestReport.Check(html is not null && html.Contains("\u200B"), $".rtf: the {{\\*\\ftnsep}} footnote separator is rendered (got {html})");
         }
-        // a list label is part of its first line like a run: Bug51834.doc block 44, a 12 pt Times New Roman paragraph whose label and
+        // a list label is part of its first line like a run: Bug51834.doc block 38, a 12 pt Times New Roman paragraph whose label and
         // text are 10 pt Tahoma - the label's own line (Tahoma's 1.207: Word spaces its 10 pt lines 12 pt apart), no strut
         string labelled = Path.Combine(data, "apache-poi", "Bug51834.doc");
         if (!File.Exists(labelled)) TestReport.Check(false, "test-data/apache-poi/Bug51834.doc present");
         else
         {
             using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(labelled, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory });
-            string html = document.RenderBlocks(44, 1)[0].Html;
+            string html = document.RenderBlocks(38, 1)[0].Html;
             TestReport.Check(html.Substring(0, html.IndexOf('>')).Contains("line-height:0;") && html.Contains("<span class=\"list-marker\" style=\"line-height:1.207;font-weight:bold;font-size:10pt;font-family:'Tahoma';"),
                 $".doc: a list label in a paragraph of other sizes gets its own line (1.207 at 10 pt Tahoma), no strut (got {html.Substring(0, Math.Min(400, html.Length))})");
         }
