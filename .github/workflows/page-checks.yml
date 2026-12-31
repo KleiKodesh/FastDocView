@@ -28,6 +28,8 @@ jobs:
       fail-fast: false
       matrix:
         chromium: [current, old]
+        # the longest check by itself: 11 to 13 of the 26 minutes one job took (run 52965926165)
+        part: [kept, others]
     defaults:
       run:
         shell: bash
@@ -38,47 +40,49 @@ jobs:
         with: { chromium: '${{ matrix.chromium }}' }
       # the page list, the strip and the rows against a plain walk over all pages; what a page more costs
       - name: The strip and its rows
+        if: ${{ matrix.part == 'others' }}
         run: node playwright/stripCheck.mjs
       # an edit under a footnote that goes on: no pass without end
       - name: Edit under a long footnote
+        if: ${{ matrix.part == 'others' }}
         run: node playwright/noteEditCheck.mjs
       # the rows after an edit stay while the layout is on its way to them
       - name: Page rows after an edit
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'others' }}
         run: node playwright/rowsAfterEditCheck.mjs
       # blocks changed while the layout reads them: the pass is made again
       - name: A layout pass overtaken by a change
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'others' }}
         run: node playwright/overtakenPassCheck.mjs
       # an index still building: the layout waits for it, and reads again what it drew from a part of it
       - name: The index grows while the pages are laid out
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'others' }}
         run: node playwright/growingIndexCheck.mjs
       # a small edit keeps the page rows after it, draws the shown pages only, and ends with the pages of a fresh layout
       - name: Rows and pages an edit keeps
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'kept' }}
         run: node playwright/keptPagesCheck.mjs && node playwright/keptPagesCheck.mjs --only 'kept heights' --scale 1.25
       # blocks changed in place while the caret's page is in the DOM far from the reader: only the pages shown are laid out at once
       - name: Pages shown far apart
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'others' }}
         run: node playwright/farPagesCheck.mjs
       # headers and footers of other heights on odd, even and first pages: every page has the room its own leave it, and the pages an edit leaves are those of a fresh layout
       - name: Header and footer heights
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'others' }}
         run: node playwright/headerHeightsCheck.mjs
       # headers and footers edited while the pages are shown: what is drawn again, what is laid out again, and what it costs in 1,000 and 50,000 paragraphs
       - name: Headers and footers edited
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'others' }}
         run: node playwright/headerEditCheck.mjs
       - name: Tab stops in level and turned text
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'others' }}
         run: node playwright/tabsCheck.mjs
       # answers for the design of tables drawn by rows (docs/paged-view/TABLE-ROWS-DESIGN.md), not a check
       - name: What Chromium does with a table cut into parts
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && matrix.part == 'others' }}
         run: node playwright/tablePartsProbe.mjs
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && matrix.part == 'others' }}
         with:
           name: table-parts-probe-${{ matrix.chromium }}
           path: paged-view/probe-out
