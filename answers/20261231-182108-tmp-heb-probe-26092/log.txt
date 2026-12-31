@@ -1,0 +1,22 @@
+================ CASE neg360-15.docx
+Word 16.0 build 16.0.17932, process 6856
+  compatibility mode 15, pages 1, direction of the section 0
+  direction 1, alignment 0, indent -36: ltrminusA 42 to 84 | ltrminusB 162 to 204 | ltrminusC 282 to 324
+  direction 0, alignment 0, indent -36: bidiminusA 460.5 to 509.25 | bidiminusB 340.5 to 389.25 | bidiminusC 220.5 to 270
+CASE neg360-15.docx made
+================ CASE neg480-15.docx
+  compatibility mode 15, pages 1, direction of the section 0
+  direction 1, alignment 0, indent -36: ltrminusA 42 to 84 | ltrminusB 201.75 to 243.75 | ltrminusC 361.5 to 403.5
+  direction 0, alignment 0, indent -36: bidiminusA 420.75 to 469.5 | bidiminusB 261 to 309.75 | bidiminusC 100.5 to 150
+CASE neg480-15.docx made
+================ CASE neg540-15.docx
+  compatibility mode 15, pages 1, direction of the section 0
+  direction 1, alignment 0, indent -36: ltrminusA 42 to 84 | ltrminusB 222 to 264 | ltrminusC 402 to 444
+  direction 0, alignment 0, indent -36: bidiminusA 437.25 to 486 | bidiminusB 257.25 to 306 | bidiminusC 77.25 to 126.75
+CASE neg540-15.docx made
+================ CASE neg600-15.docx
+  compatibility mode 15, pages 1, direction of the section 0
+  direction 1, alignment 0, indent -36: ltrminusA 42 to 84 | ltrminusB 241.5 to 283.5 | ltrminusC 441.75 to 483.75
+  direction 0, alignment 0, indent -36: bidiminusA 477.75 to 526.5 | bidiminusB 277.5 to 326.25 | bidiminusC 77.25 to 126.75
+CASE neg600-15.docx made
+CASES made 4 of 4
