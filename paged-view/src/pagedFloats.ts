@@ -65,8 +65,8 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   const again = new Set<HTMLElement>()
   for (let i = 0; i < floats.length; i++) {
     const float = floats[i]!, block = float.closest<HTMLElement>('.paged-block')!, area = areaOf(container, block, height, columns), found = placeOfFloat(float, area)
-    // (one that reaches past its paragraph the browser may leave hanging over the page's foot: it does not fit, as if it stood in the next column. One higher than a page only where its paragraph does not begin the page)
-    const hangs = found !== null && !area.wrapper && block.classList.contains('paged-beside') && float.getBoundingClientRect().bottom > bottom + columns.perPixel
+    // (one that reaches past its paragraph the browser may leave hanging over the page's foot: it does not fit, as if it stood in the next column. With the space under it: the browser moves one for that too, or not, by what it laid out before. One higher than a page only where its paragraph does not begin the page)
+    const hangs = found !== null && !area.wrapper && block.classList.contains('paged-beside') && footOf(float, columns.perPixel) > bottom + columns.perPixel
       && (outerHeight(float, columns.perPixel) <= height || block.getClientRects()[0]!.top > top + columns.perPixel)
     const place = hangs ? found + 1 : found
     if (place === null || place === 0) continue
@@ -220,6 +220,9 @@ export function sendHangingLinesOn(container: HTMLElement, block: HTMLElement, h
   }
   for (const line of found.reverse()) moveOn(line, 1)
 }
+
+/** Where the object and the space under it end, in the window's px. */
+const footOf = (float: HTMLElement, perPixel: number) => float.getBoundingClientRect().bottom + (parseFloat(float.ownerDocument.defaultView!.getComputedStyle(float).marginBottom) || 0) * perPixel
 
 /** An object in a line of its own that no page holds under its line. */
 const TOO_LOW = 'paged-object-too-low'
