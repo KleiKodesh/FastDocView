@@ -682,12 +682,13 @@ public sealed class DocBinaryParagraphHtmlRenderer
 
         var html = new StringBuilder(1024);
         // the column order is the table's (sprmTFBiDi - LibreOffice ww8par2.cxx:1871-1872 m_bIsBiDi), not the row-end paragraph's direction
-        WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;" + RowPlacementCss(rowInfo), "table-row", rowInfo.IsRightToLeft);
+        var cells = new StringBuilder(1024);
+        WordRowLines lines = AppendRowCells(cells, rowInfo, row.Cells, null, cellsMergedBelow, isFirstRow, isLastRow);
+        WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;" + RowPlacementCss(rowInfo) + lines.Css, "table-row", rowInfo.IsRightToLeft);
         int rowOpenAt = html.Length;
         WordTableRowHeight.AppendRowOpen(html, rowInfo.RowHeightTwips);
         if (RowPaginationAttributes(rowInfo) is { } rowAttributes) html.Insert(rowOpenAt + "<tr".Length, " " + rowAttributes);
-        AppendRowCells(html, rowInfo, row.Cells, null, cellsMergedBelow, isFirstRow, isLastRow);
-        html.Append("</tr></table>");
+        html.Append(cells).Append("</tr></table>");
         return html.ToString();
     }
 
@@ -750,7 +751,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
     /// Outer rows draw a cell merged into the one above (fVertMerge) empty, without its top line (class merged-up); nested
     /// tables skip it under the rowspan (<paramref name="covered"/>).
     /// </summary>
-    private void AppendRowCells(StringBuilder html, in TableParagraphInfo row, List<string> cellsHtml, bool[]? covered, ulong cellsMergedBelow,
+    private WordRowLines AppendRowCells(StringBuilder html, in TableParagraphInfo row, List<string> cellsHtml, bool[]? covered, ulong cellsMergedBelow,
                                 bool isFirstRow, bool isLastRow, int[]? rowSpans = null)
     {
         DocBinaryTableCell[]? cells = row.Cells;
@@ -758,6 +759,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
         // a row that names no border keeps the stylesheet's cell lines (as before)
         bool hasBorders = row.DefaultBorders is not null || cellsMergedBelow != 0
                           || (cells?.Any(cell => cell.IsVerticallyMerged || cell.Borders.Any(border => border is not null)) ?? false);
+        WordRowLines lines = hasBorders ? default : WordRowLines.OfStylesheet;
         for (int i = 0; i < count; i++)
         {
             DocBinaryTableCell? cell = cells is not null && i < cells.Length ? cells[i] : null;
@@ -787,8 +789,10 @@ public sealed class DocBinaryParagraphHtmlRenderer
                 bool isFirstCell = i == 0, isLastCell = last >= count - 1;
                 bool isMergedBelow = i < 64 && (cellsMergedBelow & (1UL << i)) != 0;
                 string Side(string? own, string? fallback) => own ?? fallback ?? "none";
-                css.Append("border-top:").Append(isMergedUp ? "none" : Side(cell?.Borders[DocBinaryTableCell.Top], isFirstRow ? table[0] : table[4])).Append(';');
-                css.Append("border-bottom:").Append(isMergedBelow ? "none" : Side(cell?.Borders[DocBinaryTableCell.Bottom], isLastRow ? table[2] : table[4])).Append(';');
+                string over = isMergedUp ? "none" : Side(cell?.Borders[DocBinaryTableCell.Top], isFirstRow ? table[0] : table[4]);
+                string under = isMergedBelow ? "none" : Side(cell?.Borders[DocBinaryTableCell.Bottom], isLastRow ? table[2] : table[4]);
+                lines.Add(over, under);
+                css.Append("border-top:").Append(over).Append(";border-bottom:").Append(under).Append(';');
                 css.Append("border-left:").Append(Side(cell?.Borders[DocBinaryTableCell.Left], isFirstCell ? table[1] : table[5])).Append(';');
                 css.Append("border-right:").Append(Side(lastCell?.Borders[DocBinaryTableCell.Right], isLastCell ? table[3] : table[5])).Append(';');
             }
@@ -803,6 +807,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
                 WordTableRowHeight.AppendCellContent(html, cellsHtml[i], row.RowHeightTwips, rowSpans is not null && i < rowSpans.Length ? rowSpans[i] : 1);
             html.Append("</td>");
         }
+        return lines;
     }
 
     /// <summary>

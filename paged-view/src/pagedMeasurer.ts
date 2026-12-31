@@ -1,3 +1,4 @@
+import { shareLinesWithin } from './pagedRowLines'
 import type { PagedSection } from './pagedDocumentSource'
 import type { BlockHeight } from './pagedKeptHeights'
 import type { PageGeometry } from './pagedGeometry'
@@ -695,6 +696,7 @@ export class PagedMeasurer {
     const note = this.probe.ownerDocument.createElement('div')
     note.className = className
     note.innerHTML = html
+    shareLinesWithin(note)
     this.probe.replaceChildren(note)
     this.decorate(note)
     const height = this.rectOf(note).height

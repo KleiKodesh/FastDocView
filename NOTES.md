@@ -9342,10 +9342,23 @@ of 686; from one row to the next within 0.75 pt, .rtf 3 of 74 and 36 of 90, .doc
 LibreOffice 1; tdf158982.rtf 3, 4, LibreOffice 4; wDateValueFormat.docx 21, 20, 18).
 
 **Open, found beside it:**
-- **Two lines between the rows of a .doc or .rtf table on a page, 0.75 pt too much a row** (simple-table.doc: 12.98 pt from row to row, 12.23 without the second line, LibreOffice 12.05): each row is a table of its own with its upper
-  and its lower line, and the rule that takes the upper one away (`table.table-row + table.table-row td`) reaches no row on a page and none with borders of its own.
 - **tdf91632_layoutInCellD.doc has 2 pages, LibreOffice 1** (it had 1): its cells begin where LibreOffice's do now, 36 pt lower in one, and its two pictures that text runs through take the room of a block (62 pt), as before.
 - **forcepoint50-rows-1.doc: 130 pages, LibreOffice 66.** The cause is not read.
+
+### The line between two rows of a .doc or .rtf table (2026-12-31; PAGED_LAYOUT_VERSION 61)
+
+Each row is a block and a table of its own and drew its upper and its lower line, so two stood where rows meet, 0.75 pt too much a row. LibreOffice draws one, as wide as the wider (tabfrm.cxx, collapsing borders:
+`SwRowFrame::GetTopMarginForLowers`, `GetBottomLineSize`). Now a row says its widest lines (`--row-lines`, WordRowLines.cs) and the page puts the row below over the line above it (paged-view pagedRowLines.ts, buildFlow; a header's
+rows: `shareLinesWithin`). The margin is under the upper row, so a row that begins or ends a page keeps its own line. The stylesheet's rule for it reached no row and is gone. The continuous view is as before.
+
+simple-table.doc: 12.98 pt from row to row, now 12.23, LibreOffice 12.05 (its line of 0.5 pt is a whole pixel, 0.75, here). From one row to the next within 0.75 pt of LibreOffice's: .doc 19 of 245 and now 146 of 247, .rtf 36 and 57 of 90,
+no document worse. Of 429 .doc and .rtf 26 move, no letter lost; ProblemExtracting.doc 24 pages, now 21, LibreOffice 15; tdf121374_sectionHF2.doc 2, now 1, LibreOffice 2 (its text begins about 11 pt lower there, under the header: not read).
+Check: paged-view/playwright/rowLinesCheck.mjs (row-lines-v1.rtf), in page-checks.yml.
+
+**Open, found beside it (on master too):**
+- A table in a footnote of a .doc or .rtf is drawn as running text (seen with row-lines-v1.rtf and a footnote holding rows, as .rtf and as .doc).
+- A .doc row that names no line is drawn with grey ones, on pages too; LibreOffice draws none (tdf121374_sectionHF2.doc).
+- In that document the text of a cell merged down over two rows of exact height is cut at the first row's end ("hyvaksytty", "hylatty" are not seen): the merged rows as one block will mend it.
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 

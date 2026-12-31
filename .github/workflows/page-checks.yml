@@ -131,6 +131,10 @@ jobs:
       - name: Margins of table cells
         if: ${{ !cancelled() && matrix.part == 0 }}
         run: cd paged-view && node playwright/cellMarginsCheck.mjs
+      # and the one line two rows of a .rtf or .doc table share (test-data/paged-tables/row-lines-v1.rtf)
+      - name: Lines between rows
+        if: ${{ !cancelled() && matrix.part == 0 }}
+        run: cd paged-view && node playwright/rowLinesCheck.mjs
       - name: Every word on one page, 32 documents
         run: cd paged-view && node playwright/breakWordsCheck.mjs --floats --whole --documents 32 --seed $((${{ inputs.float_seed || '101' }} + 32 * ${{ matrix.part }}))
       # beside an object a word goes below it whole, and no word marked for that is wider than its line (WordWholeWords)

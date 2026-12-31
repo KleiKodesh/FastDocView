@@ -1267,6 +1267,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         // \trqc / \trqr centre it / put it at the right.
         int rowLeft = _parser.RowLeftTwips;
         int rowWidth = cells.Count > 0 ? cells[cells.Count - 1].Boundary - rowLeft : 0;
+        ulong mergedBelow = _flow == _bodyFlow ? _cellsMergedBelow : 0;
+        var cellsOut = new StringBuilder(256);
+        WordRowLines lines = AppendRowCells(cellsOut, cells, _parser.RowBorders, cellsHtml, rowLeft, rowSpans: null, mergedBelow, _parser.RowHeightTwips, _parser.RowMargins);
         string rowCss = "table-layout:fixed;" + (rowWidth > 0 ? "width:" + WordParagraphFormatting.TwipsToPt(rowWidth) + "pt;" : "")
                       + (_parser.RowAlignment switch
                       {
@@ -1275,16 +1278,14 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                           // \trleft: "the leftmost edge of the table with respect to the left edge of its column" (RTF 1.5 spec,
                           // Row Formatting) - a physical left, also in a right-to-left row
                           _ => "margin-left:" + (rowLeft != 0 ? WordParagraphFormatting.TwipsToPt(rowLeft) + "pt" : "0") + ";margin-right:auto;",
-                      });
+                      }) + lines.Css;
         WordHtmlText.AppendOpenTag(html, "table", rowCss, "table-row", _parser.IsRowRightToLeft ? true : null);
         int rowOpen = html.Length;
         WordTableRowHeight.AppendRowOpen(html, _parser.RowHeightTwips);
         // \trkeep / \trhdr (the paged view's row attributes, PAGINATION-CONTRACT.md §3), right after "<tr"
         if ((_parser.RowPagination & RtfRowPagination.HeaderRow) != 0) html.Insert(rowOpen + 3, " data-header-row");
         if ((_parser.RowPagination & RtfRowPagination.CantSplit) != 0) html.Insert(rowOpen + 3, " data-cant-split");
-        ulong mergedBelow = _flow == _bodyFlow ? _cellsMergedBelow : 0;
-        AppendRowCells(html, cells, _parser.RowBorders, cellsHtml, rowLeft, rowSpans: null, mergedBelow, _parser.RowHeightTwips, _parser.RowMargins);
-        html.Append("</tr></table>");
+        html.Append(cellsOut).Append("</tr></table>");
         _flow.Output.Append(html);
     }
 
@@ -1327,7 +1328,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     /// empty with no top border (outer rows: one block each), fill (\clcbpat, \clshdng), \clvertalc / b, and the borders
     /// (\clbrdr*, else the row's \trbrdr*; none named = no line, as Word draws it).
     /// </summary>
-    private void AppendRowCells(StringBuilder html, IReadOnlyList<RtfCellDefinition> cells, IReadOnlyList<RtfBorder> rowBorders, string[] cellsHtml,
+    private WordRowLines AppendRowCells(StringBuilder html, IReadOnlyList<RtfCellDefinition> cells, IReadOnlyList<RtfBorder> rowBorders, string[] cellsHtml,
                                 int rowLeft, int[]? rowSpans, ulong mergedBelow, int rowHeightTwips, WordCellMargins rowMargins)
     {
         int count = Math.Max(cells.Count, cellsHtml.Length);
@@ -1336,6 +1337,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                           || cells.Any(cell => cell.Top.Style != RtfBorderStyle.Absent || cell.Left.Style != RtfBorderStyle.Absent
                                                || cell.Bottom.Style != RtfBorderStyle.Absent || cell.Right.Style != RtfBorderStyle.Absent)
                           || mergedBelow != 0 || cells.Any(cell => (cell.Merge & RtfCellMerge.VerticalContinue) != 0);
+        WordRowLines lines = hasBorders ? default : WordRowLines.OfStylesheet;
         for (int i = 0; i < count; i++)
         {
             RtfCellDefinition cell = i < cells.Count ? cells[i] : default;
@@ -1356,7 +1358,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                 if (DocxTableFormatting.TextDirectionCss(TextDirectionName(cell.TextDirection)) is { } direction) css.Append(direction);
                 bool isFirst = i == 0, isLast = last >= cells.Count - 1;
                 RtfCellDefinition lastCell = cells[Math.Min(last, cells.Count - 1)];
-                if (hasBorders) AppendCellBorders(css, cell, lastCell, rowBorders, isFirst, isLast, isCoveredBelow, (mergedBelow & (1UL << Math.Min(i, 63))) != 0);
+                if (hasBorders) AppendCellBorders(css, ref lines, cell, lastCell, rowBorders, isFirst, isLast, isCoveredBelow, (mergedBelow & (1UL << Math.Min(i, 63))) != 0);
             }
             html.Append("<td");
             if (span > 1) html.Append(" colspan=\"").Append(span.ToString(CultureInfo.InvariantCulture)).Append('"');
@@ -1368,6 +1370,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                 WordTableRowHeight.AppendCellContent(html, cellsHtml[i], rowHeightTwips, rowSpans is not null && i < rowSpans.Length ? rowSpans[i] : 1);
             html.Append("</td>");
         }
+        return lines;
     }
 
     /// <summary>\cltx* as the .docx ST_TextDirection name LibreOffice maps it to (rtfdispatchflag.cxx:486-500).</summary>
@@ -1380,20 +1383,21 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         _ => null,
     };
 
-    private void AppendCellBorders(StringBuilder css, in RtfCellDefinition cell, in RtfCellDefinition lastCell, IReadOnlyList<RtfBorder> rowBorders,
+    private void AppendCellBorders(StringBuilder css, ref WordRowLines lines, in RtfCellDefinition cell, in RtfCellDefinition lastCell, IReadOnlyList<RtfBorder> rowBorders,
                                    bool isFirst, bool isLast, bool isCoveredBelow, bool isMergedBelow)
     {
-        AppendCellBorder(css, "top", cell.Top, rowBorders[0], rowBorders[4], forceNone: isCoveredBelow);
-        AppendCellBorder(css, "bottom", cell.Bottom, rowBorders[2], rowBorders[4], forceNone: isMergedBelow);
+        lines.Add(AppendCellBorder(css, "top", cell.Top, rowBorders[0], rowBorders[4], forceNone: isCoveredBelow),
+                  AppendCellBorder(css, "bottom", cell.Bottom, rowBorders[2], rowBorders[4], forceNone: isMergedBelow));
         AppendCellBorder(css, "left", cell.Left, isFirst ? rowBorders[1] : rowBorders[5], default, forceNone: false);
         AppendCellBorder(css, "right", lastCell.Right, isLast ? rowBorders[3] : rowBorders[5], default, forceNone: false);
     }
 
     /// <summary>One side: the cell's own border, else the row's for that side (\trbrdrt / b / l / r, inner \trbrdrh / v), else none.</summary>
-    private void AppendCellBorder(StringBuilder css, string side, in RtfBorder own, in RtfBorder row, in RtfBorder inner, bool forceNone)
+    private string AppendCellBorder(StringBuilder css, string side, in RtfBorder own, in RtfBorder row, in RtfBorder inner, bool forceNone)
     {
         string? value = forceNone ? "none" : BorderCss(own) ?? BorderCss(row) ?? BorderCss(inner) ?? "none";
         css.Append("border-").Append(side).Append(':').Append(value).Append(';');
+        return value;
     }
 
     /// <summary>

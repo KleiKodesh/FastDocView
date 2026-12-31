@@ -1,5 +1,6 @@
 import type { PagedSection } from './pagedDocumentSource'
 import { FLOATS, markObjectsTooLow, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAILING } from './pagedFloats'
+import { rowLines, shareLine, sharedLine } from './pagedRowLines'
 import { sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 
 /**
@@ -270,6 +271,11 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
   let previousEndsWithBreak = false
   /** The space after of the block before, less what the next one takes back of it (spaceTakenBack). */
   const takeBack = (points: number) => { if (points > 0 && previousParagraph?.element && !previousEndsWithBreak) setSpace(previousParagraph.element, 'marginBottom', `${Math.max(0, previousParagraph.afterPt - points)}pt`) }
+  /** The block before is a row of a .doc or .rtf table: its lines, and its table where it stands in this flow. */
+  let rowAbove: { lines: { over: number; under: number }; element?: HTMLElement } | null = null
+  const pixelRatio = document.defaultView?.devicePixelRatio ?? 1
+  const shareLineWith = (html: string) => { if (rowAbove?.element) shareLine(rowAbove.element, sharedLine(rowAbove.lines, rowLines(html), pixelRatio)) }
+  const standsAbove = (html: string, element?: HTMLElement) => { const lines = rowLines(html); rowAbove = lines && { lines, element } }
   /** The block before is a break alone: this one begins a page. */
   let previousIsBreakOnly = false
   /** The block before ends with a page break that waits for this one's text (.docx: joinWaitingBreaks). */
@@ -281,6 +287,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
   let breaksAfterPrevious = false
   /** The block before the next one is block `index`, laid out elsewhere or not at all: what the next one's space and break take from it. */
   const goOnAfter = (index: number, html: string) => {
+    standsAbove(html)
     const template = document.createElement('template')
     template.innerHTML = html
     const before = template.content.firstElementChild
@@ -296,6 +303,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
   for (const [place, item] of items.entries()) {
     if (item.kept) {
       takeBack(spaceTakenBack(item.kept.firstHtml, pagePoints))
+      shareLineWith(item.kept.firstHtml)
       const box = document.createElement('div')
       box.className = 'paged-kept'
       box.dataset.block = String(item.index)
@@ -312,7 +320,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     const beside = drawn && [decoratedBy, previousBreakWaits, previousIsBreakOnly, previousEndsWithBreak, breaksAfterPrevious, isPageDue, section.usesLargerParagraphSpacing ? previousParagraph?.afterPt ?? '' : '',
       item.index === 0, isFirstOfSection(item.index), sectionIndex > 0 && startsNewPage(section), section.columnCount, section.isRightToLeft].join('|')
     const under = drawn && [pagePoints, item.index === start.block ? [start.offset, start.y0, start.repeatsHeader] : '', beside].join('|')
-    const nextTakes = drawn ? spaceTakenBack(items[place + 1]?.html, pagePoints) : 0
+    const nextTakes = drawn ? spaceTakenBack(items[place + 1]?.html, pagePoints) + sharedLine(rowLines(item.html), rowLines(items[place + 1]?.html), pixelRatio) : 0
     if (drawn) {
       while (held < drawn.length && drawn[held]!.index < item.index) held++
       const old = drawn[held]
@@ -323,6 +331,8 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
         if (old.element.dataset.block !== String(item.index)) old.element.dataset.block = String(item.index)
         if (isPulled) { old.element.style.marginTop = start.repeatsHeader ? '' : `${-start.y0}px`; old.under = under! }      // (its rows as the page has them: pagedTableRows.ts)
         takeBack(old.takesBack)
+        shareLineWith(item.html)
+        standsAbove(item.html, old.element.firstElementChild as HTMLElement)
         columnsWrapper = paragraph = null
         columnsSection = -1
         previousBreakWaits = old.leaves.breakWaits
@@ -441,6 +451,8 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     }
     const inlineClasses = root?.getAttribute('data-paged-inline') ?? null
     const isInline = inlineClasses != null
+    shareLineWith(item.html)
+    standsAbove(item.html, root as HTMLElement)
     if (isInline) {
       // no y0: a page inside the paragraph starts it again at the cut
       block.classList.add('paged-inline')
