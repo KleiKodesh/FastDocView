@@ -6000,7 +6000,7 @@ Checks: `--object-places` (what the readers say; the .rtf rows are Word's answer
 
 Open then, done in the next section: an object placed from its paragraph or column; one past the page's edge.
 
-## An object the text runs through takes no room, wherever it is placed from (2026-12-31; Pages view, all formats; PAGED_LAYOUT_VERSION 64)
+## An object the text runs through takes no room, wherever it is placed from (2026-12-31; Pages view, all formats; PAGED_LAYOUT_VERSION 68)
 
 Word's "behind text" and "in front of text". Only one placed from the page on both axes stood out of the text (`--page-top`); one placed from its paragraph, column, line or character was a block of its own height there. LibreOffice's
 lines and breaks pass every such object over (WrapTextMode_THROUGH: txtfly.cxx `SwTextFly::ForEach`). Now all are out of the flow (`.paged-block [style*="--text-through:"]`), and `placeOnPage` draws each on the page of its

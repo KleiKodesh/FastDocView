@@ -42,10 +42,6 @@ jobs:
       - name: The strip and its rows
         if: ${{ matrix.part == 'others' }}
         run: node playwright/stripCheck.mjs
-      # objects placed by the page's areas in all four formats: each on one page, once, at LibreOffice's place
-      - name: Objects placed on the page
-        if: ${{ !cancelled() && matrix.part == 'others' }}
-        run: node playwright/objectPlacesCheck.mjs
       # an edit under a footnote that goes on: no pass without end
       - name: Edit under a long footnote
         if: ${{ matrix.part == 'others' }}
@@ -123,6 +119,10 @@ jobs:
       - name: Header rows over empty rows and rows too high for them
         if: ${{ !cancelled() && matrix.part == 0 }}
         run: cd paged-view && node playwright/headerRowPagesCheck.mjs
+      # objects the text runs through, in all four formats: each on one page, once, at LibreOffice's place, and those placed across from the page
+      - name: Objects placed on the page
+        if: ${{ !cancelled() && matrix.part == 0 }}
+        run: cd paged-view && node playwright/objectPlacesCheck.mjs
       - name: Every word on one page, 32 documents
         run: cd paged-view && node playwright/breakWordsCheck.mjs --floats --whole --documents 32 --seed $((${{ inputs.float_seed || '101' }} + 32 * ${{ matrix.part }}))
       # beside an object a word goes below it whole, and no word marked for that is wider than its line (WordWholeWords)
