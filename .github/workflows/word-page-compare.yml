@@ -27,11 +27,10 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Windows Hebrew fonts (David, Miriam, ...)
-        shell: pwsh
-        run: |
-          $r = Add-WindowsCapability -Online -Name 'Language.Fonts.Hebr~~~und-HEBR~0.0.1.0' -ErrorAction Continue; "Hebrew fonts -> restart needed: $($r.RestartNeeded)"
-          Get-ChildItem C:\Windows\Fonts -Include david*,miriam*,frank*,narkis*,times*,arial.ttf,calibri*,tahoma* -Recurse -Name
+      - uses: ./.github/actions/windows-hebrew-fonts
+        with: { step: begin }
+      - uses: ./.github/actions/windows-hebrew-fonts
+        with: { step: wait }
 
       - name: Install Word with the Office Deployment Tool (no activation)
         shell: pwsh

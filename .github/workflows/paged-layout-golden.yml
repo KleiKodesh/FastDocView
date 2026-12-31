@@ -57,10 +57,9 @@ jobs:
         with:
           submodules: recursive
           fetch-depth: 0
-      # 13 minutes, beside the steps after it
-      - name: Windows Hebrew fonts, begun
-        shell: pwsh
-        run: ./scripts/beside.ps1 -Begin scripts/install-hebrew-fonts.ps1
+      # kept between runs; a new Windows image installs them, 13 minutes beside the steps after it
+      - uses: ./.github/actions/windows-hebrew-fonts
+        with: { step: begin }
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
@@ -82,9 +81,8 @@ jobs:
           tree="${TREE:-$PWD}"
           dotnet build "$tree/FastDocView.DevServer" -c Release -nologo -v q
           [ -n "$TREE" ] && (cd "$TREE/paged-view" && npm ci --no-audit --no-fund) || true
-      - name: Windows Hebrew fonts, there
-        shell: pwsh
-        run: ./scripts/beside.ps1 -Wait scripts/install-hebrew-fonts.ps1
+      - uses: ./.github/actions/windows-hebrew-fonts
+        with: { step: wait }
       - name: Lay out the corpus
         shell: bash
         run: |
