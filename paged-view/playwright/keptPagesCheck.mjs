@@ -37,7 +37,8 @@ try {
   page.on('console', message => { if (message.type() === 'error' && !message.text().includes('Failed to load resource')) { console.log('console', message.text().slice(0, 400)); failures++ } })
   await page.goto(vite.resolvedUrls.local[0])
   await page.evaluate(async ({ source, appStylesheet }) => {
-    const { PagedView, placeTabs } = await import(source)
+    const { PagedView, placeTabs, encodePagedLayout, decodePagedLayout } = await import(source)
+    window.savedAndRead = view => decodePagedLayout(encodePagedLayout(view.layout.snapshot()))
     // (appForm.mjs; a paragraph with tabs: a stop every 45 pt)
     window.placeTabs = placeTabs
     window.TAB_STOPS = ' data-tabs="45 0 0 0"'
@@ -603,6 +604,55 @@ try {
     const uneven = Object.entries(counts).filter(([, [a, b]]) => a !== b)
     return wrong.length === 0 && uneven.length === 0 ? null : { wrong, uneven }`)
   // what random edits and the corpus found beside them, made small
+  // a section of columns beside an object that ends on a page: its height is found once, by the measurer. The page has it, the saved layout keeps it, an edit far above it renumbers it
+  if (only.test('columns beside an object, their height')) tell('columns beside an object, their height', await page.evaluate(async () => {
+    const p = (inner, css = '') => ({ html: `<p style="margin:0 0 8pt;font:12pt/1.15 Arial;${css}">${inner}</p>` }), w = n => Array.from({ length: n }, (_, i) => `word${i}`).join(' ')
+    const object = `<span class="word-shape" style="float:left;width:120px;height:420px;margin:0 12px 0 0;background:red"></span>`
+    const blocks = Array.from({ length: 200 }, (_, i) => p(i === 20 || i === 150 ? object + w(12) : w(40)))
+    const columns = first => ({ ...plainSection, columnCount: 2, textWidthTwips: 9026, start: 'Continuous', firstBlockIndex: first }), one = first => ({ ...plainSection, start: 'Continuous', firstBlockIndex: first })
+    const doc = await openText(blocks, [plainSection, columns(20), one(23), columns(150), one(153)]), wrong = []
+    /** Of every page: its start and the sections that end on it. */
+    const told = regions => regions.flatMap(({ run }) => run ? Array.from({ length: run.pages.length }, (_, i) => ({ ...run.pages.startAt(i), columns: run.pages.columnsAt(i) })) : [])
+    const pages = async (what, view) => {
+      await settled(view)
+      const now = told(view.layout.regions), read = told(window.savedAndRead(view).regions)
+      if (now.length !== read.length || now.some((page, i) => JSON.stringify(page.columns) !== JSON.stringify(read[i].columns) || page.block !== read[i].block)) wrong.push({ what, saved: 'another', now: now.flatMap(one => one.columns), read: read.flatMap(one => one.columns) })
+      return now.flatMap(page => page.columns)
+    }
+    const drawn = async (what, view, ends) => {
+      const body = document.createElement('div')
+      body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
+      doc.viewport.box.append(body)
+      const heights = []
+      for (let entry = 0; entry < view.strip.length; entry++) if (view.strip.isPage(entry)) {
+        const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
+        await element.filled
+        for (const wrapper of element.querySelectorAll('.paged-columns')) if (wrapper.style.height) {
+          heights.push(wrapper.style.height)
+          const foot = wrapper.getBoundingClientRect().bottom, float = wrapper.querySelector('.word-shape')?.getBoundingClientRect()
+          if (float && float.bottom > foot + 1) wrong.push({ what, clipped: [float.bottom, foot] })
+        }
+        element.remove()
+      }
+      body.remove()
+      // (the browser tells a length to a thousandth)
+      if (heights.length !== ends.length || heights.some((height, i) => Math.abs(parseFloat(height) - ends[i].height) > 0.001)) wrong.push({ what, heights, ends })
+    }
+    const first = await pages('opened', doc.view)
+    if (first.length !== 2 || String(first.map(one => one.block)) !== '22,152') wrong.push({ first })
+    await drawn('opened', doc.view, first)
+    const undo = await doc.edit(3, 3, [blocks[3], p(w(3)), p(w(5))]), after = await pages('edited', doc.view)
+    if (String(after.map(one => one.block)) !== '24,154') wrong.push({ after })
+    await drawn('edited', doc.view, after)
+    const fresh = await openText(doc.blocks.slice(), doc.sections.map(one => ({ ...one }))), want = await pages('fresh', fresh.view)
+    if (JSON.stringify(want) !== JSON.stringify(after)) wrong.push({ after, want })
+    fresh.dispose()
+    await undo()
+    const back = await pages('taken back', doc.view)
+    if (JSON.stringify(back) !== JSON.stringify(first)) wrong.push({ back, first })
+    doc.dispose()
+    return wrong.length === 0 ? null : wrong
+  }))
   await check('objects at a page\'s end and beside columns', `
     let word = 0
     const w = n => Array.from({ length: n }, () => 'w' + (word++).toString(36) + ' ').join(''), p = (inner, at = '') => ({ html: '<p ' + at + ' style="margin:0;font:12pt/1.15 Arial;orphans:1;widows:1">' + inner + '</p>' })
