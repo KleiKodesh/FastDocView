@@ -1,0 +1,16 @@
+{
+  "id": "20261231-160952-word-cell-margins-probe-13469",
+  "script": "scripts/word-cell-margins-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 7.5,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52992255478",
+  "at": "2026-12-31T16:10:00Z",
+  "args": [],
+  "commit": "061031703a5a0eddfc25e185386d80f9ad09367c",
+  "scriptSeconds": 6.2,
+  "files": [
+    "scripts/probe-out/cell-margins-word-v1.doc"
+  ],
+  "leftOut": []
+}

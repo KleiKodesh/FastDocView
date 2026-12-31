@@ -1,0 +1,43 @@
+================ CASE cell-margins-v1.rtf
+Word 16.0 build 16.0.17932, process 2700
+  compatibility mode 11, pages 1, tables 9
+  table 1 'says nothing': table paddings 0 0 0 0; cell 1 text at 72, 72.75; paddings top 0 left 0 bottom 0 right 0 | cell 2 text at 272.25, 72.75; paddings top 0 left 0 bottom 0 right 0; after it 87
+  table 2 'gap half 108': table paddings 0 5.4 0 5.4; cell 1 text at 77.25, 101.25; paddings top 0 left 5.4 bottom 0 right 5.4 | cell 2 text at 277.5, 101.25; paddings top 0 left 5.4 bottom 0 right 5.4; after it 115.5
+  table 3 'gap half 300': table paddings 0 15 0 15; cell 1 text at 87, 129.75; paddings top 0 left 15 bottom 0 right 15 | cell 2 text at 287.25, 129.75; paddings top 0 left 15 bottom 0 right 15; after it 144
+  table 4 'row left 400 right 200': table paddings 0 20 0 10; cell 1 text at 91.5, 158.25; paddings top 0 left 20 bottom 0 right 10 | cell 2 text at 291.75, 158.25; paddings top 0 left 20 bottom 0 right 10; after it 172.5
+  table 5 'row top 200 bottom 100': table paddings 10 5.4 5 5.4; cell 1 text at 77.25, 197.25; paddings top 10 left 5.4 bottom 5 right 5.4 | cell 2 text at 277.5, 197.25; paddings top 10 left 5.4 bottom 5 right 5.4; after it 216
+  table 6 'cell clpadl 400': table paddings 0 5.4 0 5.4; cell 1 text at 77.25, 250.5; paddings top 20 left 5.4 bottom 0 right 5.4 | cell 2 text at 277.5, 250.5; paddings top 0 left 5.4 bottom 0 right 5.4; after it 264.75
+  table 7 'cell clpadt 400': table paddings 0 5.4 0 5.4; cell 1 text at 91.5, 279; paddings top 0 left 20 bottom 0 right 5.4 | cell 2 text at 277.5, 279; paddings top 0 left 5.4 bottom 0 right 5.4; after it 293.25
+  table 8 'cell clpadr 400 clpadb 300': table paddings 0 5.4 0 5.4; cell 1 text at 77.25, 308.25; paddings top 0 left 5.4 bottom 15 right 20 | cell 2 text at 277.5, 308.25; paddings top 0 left 5.4 bottom 0 right 5.4; after it 336.75
+  table 9 'row left 400, cell clpadt 100': table paddings 0 20 0 0; cell 1 text at 76.5, 351.75; paddings top 0 left 5 bottom 0 right 0 | cell 2 text at 291.75, 351.75; paddings top 0 left 20 bottom 0 right 0; after it 365.25
+CASE cell-margins-v1.rtf made
+================ CASE breaks-v1.docx
+  compatibility mode 12, pages 4, tables 1
+  table 1 'cell onestill cell one': table paddings 0 0.5 0 0.5; cell 1 text at 72.75, 96.75; paddings top 0 left 0.5 bottom 0 right 0.5 | cell 2 text at 273, 96.75; paddings top 0 left 0.5 bottom 0 right 0.5; after it 122.25
+CASE breaks-v1.docx made
+================ CASE Bug66263-table.docx
+  compatibility mode 12, pages 1, tables 1
+  table 1 'SDT Cell 1': table paddings 0 0.5 0 0.5; cell 1 text at 72.75, 72; paddings top 0 left 0.5 bottom 0 right 0.5 | cell 2 text at 126, 72; paddings top 0 left 0.5 bottom 0 right 0.5; after it 96.75
+CASE Bug66263-table.docx made
+================ CASE tdf158978.rtf
+  compatibility mode 11, pages 1, tables 6
+  table 1 'Informazioni personalixxxxx': table paddings 0 5.4 0 5.4; cell 1 text at 42.75, 108.75; paddings top 0 left 5.4 bottom 0 right 5.4; after it 136.5
+  table 2 'Nome': table paddings 0 5.4 0 5.4; cell 1 text at 42.75, 150.75; paddings top 0 left 5.4 bottom 0 right 5.4 | cell 2 text at 189.75, 150.75; paddings top 0 left 5.4 bottom 0 right 5.4; after it 321.75
+  table 3 'Esperienze lavorative': table paddings 0 5.4 0 5.4; cell 1 text at 42.75, 359.25; paddings top 0 left 5.4 bottom 0 right 5.4 | cell 2 text at 189.75, 359.25; paddings top 0 left 5.4 bottom 0 right 5.4; after it 372.75
+  table 4 '• Periodo (da – a)': table paddings 0 5.4 0 5.4; cell 1 text at 42.75, 391.5; paddings top 0 left 5.4 bottom 0 right 5.4 | cell 2 text at 189.75, 391.5; paddings top 0 left 5.4 bottom 0 right 5.4; after it 463.5
+  table 5 '• Periodo (da – a)': table paddings 0 5.4 0 5.4; cell 1 text at 42.75, 481.5; paddings top 0 left 5.4 bottom 0 right 5.4 | cell 2 text at 189.75, 481.5; paddings top 0 left 5.4 bottom 0 right 5.4; after it 554.25
+  table 6 '• Periodo (da – a)': table paddings 0 5.4 0 5.4; cell 1 text at 42.75, 572.25; paddings top 0 left 5.4 bottom 0 right 5.4 | cell 2 text at 189.75, 572.25; paddings top 0 left 5.4 bottom 0 right 5.4; after it 645
+CASE tdf158978.rtf made
+================ CASE cell-margins-v1.rtf saved as .doc
+  compatibility mode 11, pages 1, tables 9
+  table 1 'says nothing': table paddings 0 0 0 0; cell 1 text at 72, 72.75; paddings top 0 left 0 bottom 0 right 0 | cell 2 text at 272.25, 72.75; paddings top 0 left 0 bottom 0 right 0; after it 87
+  table 2 'gap half 108': table paddings 0 5.4 0 5.4; cell 1 text at 77.25, 101.25; paddings top 0 left 5.4 bottom 0 right 5.4 | cell 2 text at 277.5, 101.25; paddings top 0 left 5.4 bottom 0 right 5.4; after it 115.5
+  table 3 'gap half 300': table paddings 0 15 0 15; cell 1 text at 87, 129.75; paddings top 0 left 15 bottom 0 right 15 | cell 2 text at 287.25, 129.75; paddings top 0 left 15 bottom 0 right 15; after it 144
+  table 4 'row left 400 right 200': table paddings 0 20 0 10; cell 1 text at 91.5, 158.25; paddings top 0 left 20 bottom 0 right 10 | cell 2 text at 291.75, 158.25; paddings top 0 left 20 bottom 0 right 10; after it 172.5
+  table 5 'row top 200 bottom 100': table paddings 10 5.4 5 5.4; cell 1 text at 77.25, 197.25; paddings top 10 left 5.4 bottom 5 right 5.4 | cell 2 text at 277.5, 197.25; paddings top 10 left 5.4 bottom 5 right 5.4; after it 216
+  table 6 'cell clpadl 400': table paddings 0 5.4 0 5.4; cell 1 text at 77.25, 250.5; paddings top 20 left 5.4 bottom 0 right 5.4 | cell 2 text at 277.5, 250.5; paddings top 0 left 5.4 bottom 0 right 5.4; after it 264.75
+  table 7 'cell clpadt 400': table paddings 0 5.4 0 5.4; cell 1 text at 91.5, 279; paddings top 0 left 20 bottom 0 right 5.4 | cell 2 text at 277.5, 279; paddings top 0 left 5.4 bottom 0 right 5.4; after it 293.25
+  table 8 'cell clpadr 400 clpadb 300': table paddings 0 5.4 0 5.4; cell 1 text at 77.25, 308.25; paddings top 0 left 5.4 bottom 15 right 20 | cell 2 text at 277.5, 308.25; paddings top 0 left 5.4 bottom 0 right 5.4; after it 336.75
+  table 9 'row left 400, cell clpadt 100': table paddings 0 20 0 0; cell 1 text at 76.5, 351.75; paddings top 0 left 5 bottom 0 right 0 | cell 2 text at 291.75, 351.75; paddings top 0 left 20 bottom 0 right 0; after it 365.25
+CASE cell-margins-v1.rtf saved as .doc made
+CASES made 5 of 5
