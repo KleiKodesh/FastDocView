@@ -9286,6 +9286,20 @@ A clipboard write the browser never settles would hold what waits for it; not se
 Letters typed behind a copy whose answer takes 1.5 s, Linux rig, both views: drawn after 2 to 5 ms; about 1.5 s before `readsToAsk`.
 Checks: harness `--cell-selection` (`RunWordCopiedInBigTable`); live `notebook-text` "key on key" and "leaves the clipboard as it was" (both views); vitest notebookRefusedCut (each way a copy or cut can end), useFastDocViewClipboard, links, nested, waitingKeys (cuts among random keys), inFlight and useFastDocViewPagedEditing.
 
+### Page starts moved by the rows in content controls and the margins side by side (2026-12-31; PAGED_LAYOUT_VERSION 55)
+
+Four documents of the layout corpus (LibreOffice: a run of 24.2.7; test-data/libreoffice, ooxmlexport):
+
+| Document | Cause | Before | Now | LibreOffice |
+|---|---|---|---|---|
+| FDO78292.docx | rows and cells in controls | 1 page, 319 of 884 letters missing | 2 pages, all there | 1 page, all there (the open bug below) |
+| tdf102466.docx | a cell's margins over the table's, side by side | page 9 begins at block 198 | at 200 | at 200 ("Detalle de Requerimientos funcionales") |
+| tdf158349_SDTstreamStateStack.docx | controls, margins | 9 letters missing, page 2 begins two items early | all there, one item early | 3 pages, 4 here (compared without the control tags: 24.2 does not open the file) |
+| tdf160077_layoutInCellB.docx | controls in the footer | the footer's four labels missing | there, the body 7.6 pt less high | the labels there |
+
+**Open: a table wider than the text area is squeezed to it.** FDO78292.docx: columns of 478.8 pt in 468; two labels wrap ("Requester/Trainer:", "Location/Bldg./Room:"), 11 pt each, and the last lines go to a second page. LibreOffice keeps the
+478.8 pt (measured in its PDF; its source not read). Older than the change above: with the control tags taken out of the file the version before makes the same two pages. It moves pages in many documents: a piece of its own.
+
 ## Headings by the paragraph's own outline level (2026-12-30; .docx index version 39, .doc 20)
 
 A paragraph whose style is no heading but which says an outline level itself (`w:outlineLvl` 0-8, `sprmPOutLvl`) is listed in
