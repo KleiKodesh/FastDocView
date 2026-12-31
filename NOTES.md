@@ -9264,14 +9264,26 @@ Work: an Enter above a picture as high as its page lays out 56-68 blocks, 118 wh
 shown"). A pass through the document that an object ended aims the next one at the pages it kept (`aimAfterObject`). Whole layout, one machine, medians: 1,800 paragraphs with 300 such pictures 1.69 s, before 2.51 s
 (100 pages, not 150; of it in the measurer 0.89 s, before 0.40 s: more for each page, the layouts from nothing); the sample book (4,420 pages) 29-30 s both before and after.
 
-Where the time goes (31 December, Chromium 147, one machine alone, medians, master in brackets). That document of 27 pages: first page 64-78 ms (110-115), a letter 42-45 (19-20), an Enter 50 (19-21). An ordinary one, 300
-paragraphs with 25 pictures: first page 40 (44), whole 384 (265), a letter 22 (11), an Enter 25 (13), the longest frame 21 and 24 (17 and 21). A key measures as many passes as in master; each costs about twice as
-much, for an object's place is found by trials (`lift`, `fitsUnderLine`), and every trial has the tabs and indents down to the object right. What was cut: `fitFloats` settles down to the object it asks about
-(`isWaiting`; in columns nothing waits, their height goes by all of it); an edit's first pass holds at least what the page held before (`measureFrom`, `least`) and no page past the edit (`pagesToEdit`); a pass
-counts the room objects take (`endWithObjects`). A trial that left the tabs as they were was quicker by a quarter, and lost words (hard document 2004 margins-note-tabs).
+OPEN BUG: a key is slower than in master beside objects (31 December, Chromium 147, one machine alone, medians of two runs, master e966fec0 in brackets). That document of 27 pages: a letter 43 ms (17), an Enter
+40-46 (19-20); its first page 65-69 (113-116), whole 516 (533). An ordinary one, 300 paragraphs with 25 pictures: a letter 21-22 (11), an Enter 24-26 (12), the longest frame 20-25 (17-22); first page 41 (40-44),
+whole 383-390 (250-265). Cause: a key measures as many passes as in master, each costs about twice as much, for an object's place is found by trials (`lift`, `fitsUnderLine`) and every trial has the tabs and
+indents down to the object right. A trial that left the tabs as they were was quicker by a quarter, and lost words (hard document 2004 margins-note-tabs). What keeps it down: `fitFloats` settles down to the object
+it asks about (`isWaiting`; in columns nothing waits, their height goes by all of it); an edit's first pass holds at least what the page held before (`measureFrom`, `least`) and no page past the edit
+(`pagesToEdit`); a pass counts the room objects take (`endWithObjects`).
+Idea, not built and not measured, for a piece of its own after row spans: a page that begins right after the edited block is always laid out again, in master too (`isKeptStart`: start.block <= newLast + 1;
+`PagedPageList.pagesAfter`). It takes four things from that block (pagedFlow.ts `buildFlow` goOnAfter): its space after, whether it ends with a break, is a break alone, or has a break that waits. With these the
+same before and after the edit, the page could stay.
 
-Still wrong of 330 hard documents (`keptPagesCheck`, 11 kinds, seeds 2000-2029, both browsers): 2016 and 2020 columns, 2018 columns-note (147): in a column an object fills, another is laid over what stands there and
-some words are on it. 2025 columns, Chromium 131 only: a picture of twice the page's height in two columns, 138 words on no page ("endless").
+Text and objects in a column with no room for both (31 December). LibreOffice lets an object lie over another (tocntntanchoredobjectposition.cxx `SwToContentAnchoredObjectPosition::CalcOverlap` returns at once where
+overlap is allowed), and the text goes round each of them (txtfly.cxx `SwTextFly::ForEach` asks every object on the line; itrform2.cxx `CalcFlyWidth`: a line without room goes below). So here:
+- An object that finds no room at its line only because its section of columns is lower than the page: `lift` says how high it needs them (`heightWanted`) and `fitColumns` grows them (wsfrm.cxx
+  `SwLayoutFrame::FormatWidthCols`, `lcl_IsFlyHeightClipped`). It was painted over the column without the text knowing.
+- A picture as wide as its column and as high as the page, with more lines of its own paragraph: these stand at its foot, on it (`OWN_LINES`), and nothing that follows does. Our choice: there is no place without it.
+- A hanging first line goes below the object also where its first word is wider than the room (`firstWordWidth`), as the browser does with any other line; past the page's foot it begins the next one (`Indents.sent`).
+- Chromium 131 cuts a picture higher than its column in pieces, 147 does not: it stays in the column of its first piece, as high as that.
+
+Hard documents (`keptPagesCheck`, 11 kinds, Chromium 147 and 131): seeds 2000-2029 all right. Seeds 2030-2049, not looked at before that day: 218 of 220 right after the mends they led to. OPEN: 2038 margins-note-tabs,
+both browsers, one word at the end of a tight line with tabs on no page (cause not found; master loses 81 words there); 2045 columns3, Chromium 131 only, 58 words of one paragraph on two pages (master loses 97).
 
 Saved layouts: a document without such an object has the same page starts (931 documents: 14 changed with this step). The version goes up for all of them, as a saved layout does not say which it is; they are
 laid out again once.

@@ -807,10 +807,20 @@ try {
           // (any part of the word across the object: a hanging first line, or a list's number, stands on it by its beginning)
           const on = at => { const y = (at.top + at.bottom) / 2; return objects.filter(({ rect }) => rect.left < at.right - 1 && rect.right > at.left + 1 && rect.top < y - 1 && rect.bottom > y + 1) }
           for (const marker of box.querySelectorAll('.list-marker')) { const at = marker.getBoundingClientRect(), block = marker.closest('.paged-block'); if (at.width > 0 && at.left >= area.left - 100 && at.right < area.right && at.top > area.top && at.bottom < area.bottom && on(at).some(one => one.block !== block)) numbers.push(`${block.dataset.block}:number@${pages}`) }
+          /** How far the word at `at` may stand out in the page's margin: by its line's hang, where that is the first of a paragraph that hangs; no other word (one cut off at the edge is lost). */
+          const hangOut = (node, at) => {
+            const p = node.parentElement.closest('p, h1, h2, h3, h4, h5, h6'), hang = p ? -parseFloat(getComputedStyle(p).textIndent) || 0 : 0
+            if (hang <= 0) return 0
+            const place = index => { range.setStart(node, index); range.setEnd(node, index + 1); return range.getBoundingClientRect() }, own = place(at)
+            range.selectNodeContents(p)
+            const first = [...range.getClientRects()].find(r => r.width > 0 && r.height > 0)
+            range.setStart(node, at); range.setEnd(node, at + /^w[0-9a-z]+q/.exec(node.data.slice(at))[0].length)
+            return first && Math.abs(first.top - own.top) < 3 && Math.abs(first.left - own.left) < area.width * 2 ? hang + 1 : 0
+          }
           for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+q/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
-            // (a hanging first line may stand out in the page's margin by its hang, 30 px)
-            if (![...range.getClientRects()].some(r => r.width > 0 && r.left < area.right + 31 && r.right > area.left - 31 && (r.top + r.bottom) / 2 > area.top && (r.top + r.bottom) / 2 < area.bottom)) continue
+            const out = hangOut(node, match.index)
+            if (![...range.getClientRects()].some(r => r.width > 0 && r.left < area.right + out && r.right > area.left - out && (r.top + r.bottom) / 2 > area.top && (r.top + r.bottom) / 2 < area.bottom)) continue
             const w = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
             map.set(w, [...map.get(w) ?? [], pages])
             const at = range.getBoundingClientRect(), block = node.parentElement.closest('.paged-block'), over = on(at)
@@ -978,6 +988,16 @@ try {
         'the same in columns': make(2008, 'columns3'),
         'tabs of a paragraph that came up onto the page as an object was lifted': make(2022, 'plain-tabs'),
         'a hanging line beside two objects, one laid over the other': make(2025, 'rtl-margins'),
+        'columns that grow for an object that found no height at its line': make(2016, 'columns'),
+        'the same with a note': make(2018, 'columns-note'),
+        'a picture that fills its column, more lines of its own paragraph': make(2020, 'columns'),
+        'a picture twice as high as the page in columns': make(2025, 'columns'),
+        'shapes cut in pieces by the columns': make(2005, 'columns'),
+        'the same in three columns': make(2044, 'columns3'),
+        'a hanging line whose first word has no room between two objects': make(2030, 'margins-note-tabs'),
+        'the same without tabs': make(2030, 'columns3-low-note'),
+        'a hanging line sent below an object as high as its page': make(2037, 'columns'),
+        'a number sent below an object': make(2041, 'margins-note-tabs'),
         'three columns': { blocks: [P(), P(T(0, 1) + BR + O('right', 560, 931, M) + T(1, 1)), P(O('left', 200, 940, N)), P(T(2, 1)), P()], sections: S([1, C, 3], [4, X]) },
       }
     })
