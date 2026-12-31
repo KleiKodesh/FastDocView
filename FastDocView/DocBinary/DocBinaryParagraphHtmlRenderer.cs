@@ -421,14 +421,16 @@ public sealed class DocBinaryParagraphHtmlRenderer
     {
         var html = new StringBuilder(512);
         DocBinaryFieldReader? outer = _fields;
+        WordParagraphFormatting? drawnAbove = null;                  // a block's own space is the view's
         if (_textBoxDepth == 0) _fields = NewFieldReader(cpStart, restore: true);
-        AppendParagraph(html, cpStart, cpEnd, above, below, noteLabel, listLabel, dropCapParagraph, isFirst: cpStart == 0);
+        AppendParagraph(html, cpStart, cpEnd, above, below, noteLabel, ref drawnAbove, listLabel, dropCapParagraph, isFirst: cpStart == 0);
         if (_textBoxDepth == 0) _fields = outer;
         return html.ToString();
     }
 
-    private void AppendParagraph(StringBuilder html, int cpStart, int cpEnd, (int start, int end)? above, (int start, int end)? below, string? noteLabel, string? listLabel = null,
-                                 (int cpStart, int cpEnd)? dropCapParagraph = null, bool isFirst = false, bool isLast = false)
+    /// <param name="drawnAbove">The paragraph drawn right above in the same cell, text box or note; this one after it.</param>
+    private void AppendParagraph(StringBuilder html, int cpStart, int cpEnd, (int start, int end)? above, (int start, int end)? below, string? noteLabel, ref WordParagraphFormatting? drawnAbove,
+                                 string? listLabel = null, (int cpStart, int cpEnd)? dropCapParagraph = null, bool isFirst = false, bool isLast = false)
     {
         (WordParagraphFormatting formatting, int styleIndex) = ResolveParagraph(cpStart, cpEnd);
         formatting.IsHyphenated = IsAutoHyphenation && !formatting.IsAutoHyphenationSuppressed;
@@ -437,6 +439,8 @@ public sealed class DocBinaryParagraphHtmlRenderer
         if (formatting.IsContextualSpacing)
             formatting.ResolveContextualSpacing(above is { } upper && StyleIndexOf(upper) == styleIndex, below is { } lower && StyleIndexOf(lower) == styleIndex, UsesLargerParagraphSpacing,
                                                 () => ResolveParagraph(above!.Value.start, above.Value.end).formatting.IsContextualSpacing);
+        formatting.AddSpaceOf(above is null ? null : drawnAbove, UsesLargerParagraphSpacing);
+        drawnAbove = formatting;
         if (formatting.Frame is { } frame && IsBodyAt(cpStart))
         {
             formatting.BodyFrame = frame;
@@ -624,6 +628,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
         public readonly List<string> Cells = new();
         public readonly List<ReadRow> Rows = new();
         public (int start, int end)? Above;                 // the paragraph before in the same cell
+        public WordParagraphFormatting? DrawnAbove;         // the last one drawn, that one where there is one
     }
 
     private string RenderRowsWithFields(int cpStart, int cpEnd, bool isFirstRow, bool isLastRow)
@@ -672,7 +677,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
             (int start, int end)? below = null;
             if (!endsCell && i + 1 < paragraphs.Count && (paragraphs[i + 1].start, paragraphs[i + 1].end) is var next
                 && ReadTableInfo(next.start, next.end) is { IsRowEnd: false } nextInfo && (nextInfo.IsInTable || paragraphs[i + 1].mark == CellOrRowMark ? nextInfo.Depth : 1) == depth) below = next;
-            AppendParagraph(table.Cell, start, end, table.Above, below, null, isFirst: table.Cell.Length == 0, isLast: endsCell);
+            AppendParagraph(table.Cell, start, end, table.Above, below, null, ref table.DrawnAbove, isFirst: table.Cell.Length == 0, isLast: endsCell);
             table.Above = (start, end);
             if (endsCell) { table.Cells.Add(table.Cell.ToString()); table.Cell.Clear(); table.Above = null; }
         }
@@ -881,12 +886,13 @@ public sealed class DocBinaryParagraphHtmlRenderer
         string text = _pieces.ReadText(textStartCp, textEndCp);
         int paragraphStart = textStartCp;
         (int start, int end)? above = null;
+        WordParagraphFormatting? drawnAbove = null;
         for (int i = 0; i < text.Length; i++)
         {
             if (text[i] != '\r' && i != text.Length - 1) continue;
             int end = textStartCp + i + 1, next = i + 1 < text.Length ? text.IndexOf('\r', i + 1) : -1;
             (int start, int end)? below = i + 1 < text.Length ? (end, next < 0 ? textEndCp : textStartCp + next + 1) : null;
-            AppendParagraph(html, paragraphStart, end, above, below, label, isFirst: html.Length == 0);
+            AppendParagraph(html, paragraphStart, end, above, below, label, ref drawnAbove, isFirst: html.Length == 0);
             (above, paragraphStart) = ((paragraphStart, end), end);
         }
         return html.ToString();
@@ -1304,6 +1310,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
     private void AppendStoryText(StringBuilder html, (int start, int end) range, bool hasFrames = false)
     {
         string text = _pieces.ReadText(range.start, range.end);
+        WordParagraphFormatting? drawnAbove = null;
         Dictionary<int, string>? frames = null;                    // by a frame's first paragraph, what opens it
         HashSet<int> frameEnds = [];
         if (hasFrames)
@@ -1359,7 +1366,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
                     (int start, int end)? below = i + 1 < text.Length ? (end, next < 0 ? range.end : range.start + next + 1) : null;
                     if (below is { } following && (text.IndexOf(CellOrRowMark, i + 1, following.end - following.start) >= 0 || ReadTableInfo(following.start, following.end).IsInTable)) below = null;
                     if (frames?.TryGetValue(paragraphStart, out string? open) == true) html.Append(open);
-                    AppendParagraph(html, paragraphStart, end, above, below, null, isFirst: paragraphStart == range.start);
+                    AppendParagraph(html, paragraphStart, end, above, below, null, ref drawnAbove, isFirst: paragraphStart == range.start);
                     if (frameEnds.Contains(paragraphStart)) html.Append(WordParagraphFrame.Close);
                     above = (paragraphStart, end);
                 }

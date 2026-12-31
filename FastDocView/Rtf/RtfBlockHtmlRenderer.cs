@@ -590,6 +590,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     /// the same borders and indents right after the last one written to the same place joins its box, as Word prints them
     /// (borders-cell-groups-v1 Word PDF) and LibreOffice frmtool.cxx SwBorderAttrs::JoinWithCmp :2566-2582: the previous
     /// paragraph's open tag is re-drawn open at the bottom, this one's open at the top. "Auto" space: none between two of one list (WordParagraphFormatting.ResolveAutoSpacing).
+    /// Two spaces added up: WordParagraphFormatting.AddSpaceOf.
     /// </summary>
     private void JoinPrevious(StringBuilder target, StringBuilder html, int tagStart, int tagLength, string tag, WordParagraphFormatting formatting, double? lineEm)
     {
@@ -600,7 +601,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             if (isOneBox) last.Formatting.IsBorderJoinedBelow = formatting.IsBorderJoinedAbove = true;
             if (isOneList && last.Formatting.IsSpaceAfterAuto) last.Formatting.SpaceAfterTwips = 0;
             if (isOneList && formatting.IsSpaceBeforeAuto) formatting.SpaceBeforeTwips = 0;
-            if (isOneBox || isOneList)
+            formatting.AddSpaceOf(last.Formatting, UsesLargerParagraphSpacing);
+            if (isOneBox || isOneList || formatting.SpaceAddedAboveTwips > 0)
             {
                 var previous = new StringBuilder();
                 AppendParagraphTag(previous, last.Tag, last.Formatting, last.IsTextBox);
