@@ -9202,7 +9202,7 @@ Work: only the selected cells' text is searched (`MatchesInCells`), and a limit 
 outside are not looked at. The table's text is read once a search, 25 ms there, as by every find in that table; the cells' places, by the rows between the two ends once the document has changed: 27 ms for the column, under 0.1 ms for 3 cells
 (before the first change the table is read whole: about 30 ms). The page keeps two numbers for each stretch of selected cells. An expression the service cannot read is searched by the page in the whole table's text, the limit counted after the cells are told apart.
 
-## Text beside an object goes over paragraphs (2026-12-28; Pages view, PAGED_LAYOUT_VERSION 55, codec version 6)
+## Text beside an object goes over paragraphs (2026-12-28; Pages view, PAGED_LAYOUT_VERSION 56, codec version 6)
 
 An object higher than its paragraph pushed the next one down to its foot: every block was a formatting context of its own (`display: flow-root`). Now the paragraphs after it stand beside it.
 From the block with an object that text goes round on, the blocks of its flow are plain blocks (`.paged-beside`) until one that begins with a break; the page's flow and each box of columns apart.
