@@ -589,8 +589,7 @@ function holdRowsAbove(block: HTMLElement, { cut }: PageStart): void {
   if (!cut) return
   const rows = ownRows(block), rest = block.querySelector<HTMLElement>(':scope > .paged-cut-rest > *')
   // (up to a row no cell reaches into: without one that begins above them the cells of the rows left would stand a column aside)
-  let from = cut.row
-  for (let above = -1; above !== from;) { above = from; from = Math.min(from, ...spanningCells(rows[from]!).map(cell => rows.indexOf(cell.parentElement as HTMLTableRowElement))) }
+  const from = firstJoined(rows, cut.row)
   for (const row of rows.slice(0, from)) row.classList.add('paged-row-shown-before')
   // (nor is a group left with no row: setRowsApart)
   for (const group of new Set(rows.slice(0, from).map(row => row.parentElement!))) if (group.lastElementChild!.classList.contains('paged-row-shown-before')) group.classList.add('paged-row-shown-before')
@@ -612,6 +611,13 @@ function rowStarts(block: HTMLElement): Map<HTMLTableRowElement, number> {
     offset += node.data.length
   }
   return starts
+}
+
+/** The row at or above `at` that no cell of a row before reaches into, by the cells that tie the rows between together. */
+function firstJoined(rows: readonly HTMLTableRowElement[], at: number): number {
+  let from = at
+  for (let above = -1; above !== from;) { above = from; from = Math.min(from, ...spanningCells(rows[from]!).map(cell => rows.indexOf(cell.parentElement as HTMLTableRowElement))) }
+  return from
 }
 
 /** The cells of rows before `row`, in its own row group, whose row span reaches `row` (a vertically merged cell crossing into it). */
@@ -847,14 +853,16 @@ export function settleCutRow(block: HTMLElement, cut: CutCells, top: number, per
     return [{ cell, shown, first, last }]
   }).sort((a, b) => a.last - b.last)
   if (over.length > 0) {
-    const from = Math.min(...over.map(one => one.first)), end = Math.max(...over.map(one => one.last)) + 1, own = rows.slice(from, end)
+    // (from a row no cell reaches into: one that ends among them shares its height with those above them too)
+    const from = firstJoined(rows, Math.min(...over.map(one => one.first))), end = Math.max(...over.map(one => one.last)) + 1, own = rows.slice(from, end)
     // (in the browser's own steps of 1/64 px: one a hair under a step, by the scale's last digit, it cuts down to the step below, and a page filled again lost one each time)
     const heightOf = (one: Element) => Math.round([...one.getClientRects()].reduce((sum, piece) => sum + piece.height, 0) / perPixel * 64) / 64
     const hold = (one: HTMLElement, height: number) => { if (!one.hasAttribute(HELD_ROW)) one.setAttribute(HELD_ROW, one.style.height); one.style.height = `${height}px` }
     const sumOf = (heights: readonly number[], first: number, past: number) => heights.slice(first - from, past - from).reduce((sum, height) => sum + height, 0)
     for (const { cell } of over) cell.style.setProperty(RAISED_BY, `${NOTHING_LEFT}px`)
     const heights = own.map(heightOf)
-    own.forEach((one, i) => { if (from + i < cut.row) hold(one, heights[i]!) })
+    // (also the page's own and those under it: with the last one higher, a row that shares another cell's height with it would give its part back, and the browser made up for it in rows above the page)
+    own.forEach((one, i) => { if (from + i < end - 1) hold(one, heights[i]!) })
     // (stretched by such a cell on the page before, it may have shown more than all of its own)
     if (row && heights[cut.row - from]! < cut.into) hold(row, heights[cut.row - from] = cut.into)
     for (const { cell, shown, first, last } of over) {

@@ -986,32 +986,41 @@ try {
 
   // a cell over three rows with more text than they are high, two page ends in it: the page goes on lower in the row than the row is high in the whole table (settleCutRow), and is laid out with the rows from
   // that one on (pagedTableRows.ts show). By the height a later row was taken for it, and the rest of the cell was on no page
+  // Two more, where rows the page before showed grew back above this one's top, and a line stood above it: a short cell shares its height with the rows of the long one (settleCutRow holds those too), and one that
+  // ends in them has begun above them (firstJoined)
   if (only.test('a long cell over low rows')) {
     const told = await page.evaluate(async () => {
-      const cell = (inner, wide = false, more = '', keep = '') => `<td${more} style="border:1px solid;padding:${wide ? '0 7px' : 0};font:12pt/1.15 Arial">${inner === null ? '' : `<p${keep} style="margin:0pt 0;font:12pt/1.15 Arial">${inner}</p>`}</td>`
-      const words = (first, count) => Array.from({ length: count }, (_, i) => `${(parseInt(first, 36) + i).toString(36)}q `).join(''), row = (cells, height = 0) => `<tr${height ? ` style="height:${height}px"` : ''}>${cells.join('')}</tr>`, wrong = []
-      const stylesheet = '.word-document p { min-height: 1lh; } .word-document td { vertical-align: top; }'
-      for (const above of [500, 600, 700]) for (const high of [600, 700, 800]) {
-        const rows = [row([cell(null, false, ' rowspan="5"'), cell(null), cell(words('w359', 1))]), row([cell(words('w35d', 100), true), cell(null, true)], 30), row([cell(null, true), cell(null, true)], 931), row([cell(null), cell(null, true)], above), row([cell(null, true), cell(null)], 60),
-          row([cell(words('w5hp', 105), true, '', ' data-keep-next=""'), cell(null), cell(null)]), row([cell(words('w68d', 420), true, ' rowspan="3"'), cell(null, true), cell(null)]), row([cell('', true), cell(null, true)]), row([cell(null), cell(null)], high), row([cell(null), cell(null, true), cell(null, true)], high),
-          row([cell(null, true), cell(null, true), cell(null)])]
-        const doc = await openText([{ table: 1, html: `<table style="border-collapse:collapse;width:300px"><tbody>${rows.join('')}</tbody></table>` }], [plainSection], { source: { stylesheet } }), { view } = doc, seen = [], body = document.createElement('div')
+      const F = 'font:12pt/1.15 Arial', words = (first, count) => Array.from({ length: count }, (_, i) => `${(parseInt(first, 36) + i).toString(36)}q `).join(''), p = (first, count, keep = '') => `<p${keep} style="margin:0pt 0;${F}">${words(first, count)}</p>`
+      const make = border => ({ cell: (inner = '', span = 0) => `<td${span ? ` rowspan="${span}"` : ''} style="border:${border};padding:0;${F}">${inner}</td>`, wide: (inner = '', span = 0) => `<td${span ? ` rowspan="${span}"` : ''} style="border:${border};padding:0 7px;${F}">${inner}</td>` })
+      const row = (cells, height = 0) => `<tr${height ? ` style="height:${height}px"` : ''}>${cells.join('')}</tr>`, table = (width, rows) => ({ table: 1, html: `<table style="border-collapse:collapse;width:${width}"><tbody>${rows.join('')}</tbody></table>` })
+      const thin = make('1px solid'), none = make('0'), thick = make('3px solid'), documents = {}, wrong = []
+      for (const above of [500, 700]) for (const high of [600, 700, 800]) { const { cell, wide } = thin
+        documents[`long, ${above} above, a row of ${high}`] = [table('300px', [row([cell('', 5), cell(), cell(p('w359', 1))]), row([wide(p('w35d', 100)), wide()], 30), row([wide(), wide()], 931), row([cell(), wide()], above), row([wide(), cell()], 60),
+          row([wide(p('w5hp', 105, ' data-keep-next=""')), cell(), cell()]), row([wide(p('w68d', 420), 3), wide(), cell()]), row([wide('<p style="margin:0pt 0"></p>'), wide()]), row([cell(), cell()], high), row([cell(), wide(), wide()], high), row([wide(), wide(), cell()])])] }
+      { const { cell, wide } = thin
+        documents['a short cell beside it'] = [table('300px', [row([cell(), cell(), wide(p('wx3', 30))]), row([wide(), cell(p('w10s', 30) + p('w11m', 25)), cell()]), row([cell(), wide(), wide(p('w135', 30), 5)]), row([wide('', 2)]), row([], 30), row([cell(p('w143', 10), 2)], 60), row([], 60)])] }
+      { const { cell, wide } = thick
+        documents['a cell that ends beside it'] = [table('100%', [row([none.cell(), none.cell(p('h1gu', 30))]), row([none.wide(p('w1ho', 19)), none.cell()])]), table('100%', [row([wide(), cell(), wide(p('h1jb', 25))]),
+          row([wide(`${p('w1lg', 9)}<table style="border-collapse:collapse"><tr><td style="border:1px solid;${F}">${words('w1m2', 7)}</td></tr></table>`, 3), wide('', 5), cell()]), row([wide(), wide()]), row([wide(), cell('', 5)]), row([cell('', 5), wide()]),
+          row([wide(), wide(), wide(p('w1tf', 30))]), row([wide(p('w1v7', 24), 3), cell()]), row([cell('', 2), cell(p('w1x0', 12))]), row([cell(p('w1xc', 24), 5), cell()]), row([cell(p('w212', 25)), wide(), cell()])])] }
+      for (const [name, blocks] of Object.entries(documents)) {
+        const doc = await openText(blocks, [plainSection], { source: { stylesheet: '.word-document p { min-height: 1lh; } .word-document td { vertical-align: top; }' } }), { view } = doc, seen = [], body = document.createElement('div')
         await settled(view)
         body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
         doc.viewport.box.append(body)
         for (let entry = 0; entry < view.strip.length; entry++) if (view.strip.isPage(entry)) {
           const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
           await element.filled
-          const area = element.querySelector('.paged-page-body').getBoundingClientRect(), range = document.createRange()
-          for (const paragraph of element.querySelectorAll('.paged-page-body td p')) if (paragraph.firstChild) for (const match of paragraph.firstChild.data.matchAll(/w[0-9a-z]+q/g)) {
-            range.setStart(paragraph.firstChild, match.index); range.setEnd(paragraph.firstChild, match.index + match[0].length)
+          const area = element.querySelector('.paged-page-body').getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(element.querySelector('.paged-page-body'), NodeFilter.SHOW_TEXT)
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/[wh][0-9a-z]+q/g)) {
+            range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
             const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
             if (y > area.top && y < area.bottom && rect.left < area.right) seen.push(match[0])
           }
           element.remove()
         }
-        const wanted = (words('w359', 1) + words('w35d', 100) + words('w5hp', 105) + words('w68d', 420)).trim().split(' '), lost = wanted.filter(one => !seen.includes(one)), twice = seen.filter((one, i) => seen.indexOf(one) !== i)
-        if (lost.length + twice.length > 0) wrong.push(`${above} above, a row of ${high}: ${lost.length} lost (${lost[0] ?? ''}), ${twice.length} twice (${twice[0] ?? ''})`)
+        const wanted = blocks.flatMap(block => [...block.html.replace(/<[^>]*>/g, ' ').matchAll(/[wh][0-9a-z]+q/g)].map(match => match[0])), lost = wanted.filter(one => !seen.includes(one)), twice = seen.filter((one, i) => seen.indexOf(one) !== i)
+        if (lost.length + twice.length > 0) wrong.push(`${name}: ${lost.length} lost (${lost[0] ?? ''}), ${twice.length} twice (${twice[0] ?? ''})`)
         doc.dispose()
       }
       return wrong

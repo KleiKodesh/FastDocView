@@ -8769,6 +8769,9 @@ A page that goes on in a row had one top for all its cells. Where the lines of t
   | a cell filled from the middle or the bottom | its rest is aligned anew on the next page | its rest begins at the top: a difference |
 
 - Rows whose cells all stand level begin as before, with no `cut`.
+- The heights `settleCutRow` measures without the cells over the page's row are held for all rows from the first one no cell reaches into (`firstJoined`) to the last but one: a row that shares another cell's height gave its part back once the last one was
+  higher, the browser made up for it in a row above the page's top, and a line of the cell stood above the page. The committed check has both (`a long cell over low rows`).
+- Under high header rows the browser may find its best place to end a page before a row above the page's top; where the page's row does not stand on the page, the rows above it give none (`paged-row-stays`).
 - `settleCutRow` found a cell's place step by step, the browser sharing the height the cell needs among all its rows. Where all had set heights the steps ran away (a row 6,532 px high). Now at once, by the last row; no steps.
 - In columns the rows above the page's are taken out (`holdRowsAbove`), so (2026-12-31):
   - they stay in up to a row no cell reaches into: without a row whose cell reaches into the first one left, the cells left stood a column aside;
@@ -8815,7 +8818,10 @@ A page that goes on in a row had one top for all its cells. Where the lines of t
 6. 131, `tc 131 heights 20`, still and with edits: 1 / 0 (5 / 0): a cell's last line is drawn over by the next row's cell. `keptPagesCheck --only "header cells" --rounds 1 --seed 4`, 131: 1 / 0 (557 / 25).
 7. Older, the same before: `PASSES=1,2,3,4,5,8 tc 131 heights 11`, both: page 64 begins at block 78 or 79, a paragraph with a footnote, by how many pages a pass takes. `keptPagesCheck --only among.tables --rounds 1 --seed 30`, both: 6 words lost. `pageEdgesCheck`, both: forcepoint-xstor-1.odt, a row of page 27 not painted where it is told.
    fdo74605 (line 616): cause unknown.
-8. A block that begins with a table in a cell of a row: `rowStarts` gives the first text to the inner row, by reading; not tried.
+8. 131, one column, `KINDS=spankeephead FROM=5017 TO=5017 scripts/row-spans/rev.sh 131 <port> <tag>`: 16 / 0 (13 / 0): header rows leave 189 px of the page. `KINDS=spanheight` 5526: 0 / 3, 5544: 0 / 4 (both the same before). Not looked into.
+9. Speed, the code before too: a letter in a table of 2,000 rows takes 1.2 to 2.3 s, and it grows with the table, against our rule that a small change costs a small change. A letter after 24 words put into the middle row, and 24 words near the top, 0.3 s more than before. First piece after the landing: read
+   what grows (the rows made ready again, or the whole table laid out), then a design.
+10. A block that begins with a table in a cell of a row: `rowStarts` gives the first text to the inner row, by reading; not tried.
 
 - Work of an edit, beside the code before (147, 2026-12-31, on a machine busy with other checks: the times are rough), two edits each, passes / rectangles read / ms. It grows with the table, before too: to be mended with the tables laid out page by page.
   - a row of 21 pages: 4 / 389 / 155 and 3 / 385 / 129 (4 / 160 / 120 and 3 / 156 / 105).
