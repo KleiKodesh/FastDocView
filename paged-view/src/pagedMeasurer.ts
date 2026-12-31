@@ -862,6 +862,8 @@ export class PagedMeasurer {
     const isCutLine = (rect: DOMRect, offset: number) => cutRow !== null && (cutRow.parentElement as HTMLTableSectionElement).rows.length > 1 && misplacesRows(block.ownerDocument)
       && this.columnAt(rect, boxLeft, pitch) === column - 1 && hangsOverFoot(rect.top - boxTop, rect.bottom - boxTop, runPast(texts, offset)?.node.parentElement ?? null, bodyHeight)
     let isBelowSpan = false
+    // (the cells of a table in a cell go on from different places: the page begins at the highest, and draws of the others what the page before showed too: it holds less than this flow)
+    let isUnlevelInside = false
     let hasCutLine = false, handedOnTop: number | null = null, movedOn: { row: Element; top: number } | null = null
     const ranges: [number, number, Element?][] = []
     /** The cells of a cut row, and those over it, that do not all go on from one place. */
@@ -961,7 +963,7 @@ export class PagedMeasurer {
     const withTableCut = (from: PageStart): PageStart => {
       const start = isSentOn ? { ...from, handsOnRow: split.placeOf(at) } : from
       if (isHandedOn) return { ...start, cutsTable: true, handsOnRow: split.placeOf(at) }
-      if (hasCutLine) return { ...start, cutsTable: true }
+      if (hasCutLine || isUnlevelInside) return { ...start, cutsTable: true }
       // (a row as high as the page: under the rows above it, which the page draws clipped, the browser may put it on the next one for half its border)
       if (isWholeRow && [...this.rectsOf(rows[at]!)].some(rect => rect.height > bodyHeight - TABLE_EDGE)) return { ...start, cutsTable: true }
       if (rows.length === 0 || start.y0 <= 0 || this.probed?.block !== block) return start
@@ -1024,7 +1026,14 @@ export class PagedMeasurer {
       if (y0 === null) continue
       // a cell that goes on with a picture, its next text on a page after this one: that text names that page
       const isLater = cutRow !== null && later > 0 && !inPieces && !(isBelowSpan && part === movedOn?.row)
-      if (!isLater) { isOnPage = true; if (part && hasLetter(offset, to)) restTops.set(part, Math.min(y0, restTops.get(part) ?? y0)) }
+      if (!isLater) {
+        isOnPage = true
+        if (part && hasLetter(offset, to)) {
+          const other = restTops.get(part)
+          if (other !== undefined && Math.abs(other - y0) > 0.5) isUnlevelInside = true
+          restTops.set(part, Math.min(y0, other ?? y0))
+        }
+      }
       if (offset < first) { first = offset; isFirstLater = isLater; firstOffset = lineOffset }
       best = { block: index, offset: first, y0: Math.min(y0, (best as PageStart | null)?.y0 ?? y0) }
     }
