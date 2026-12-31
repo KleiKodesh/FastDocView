@@ -56,6 +56,7 @@ function areaOf(container: HTMLElement, block: HTMLElement, height: number, colu
  * goes to the next one. Returns the first page that ends before an object's line (the page of a later column gets a layout that begins with it). Null: every object stands with its text.
  */
 export function fitFloats(container: HTMLElement, height: number, columns: FlowColumns): number | null {
+  keepRowsWhole(container, columns)
   const floats = [...container.querySelectorAll<HTMLElement>(FLOATS)].filter(float => {
     const parent = float.closest('.paged-block')!.parentElement!
     return (parent === container || (parent.parentElement === container && parent.classList.contains('paged-columns')))
@@ -112,6 +113,32 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
     if (now > at || !again.has(float)) { again.add(float); i-- }
   }
   return null
+}
+
+/** A row that goes to the next page whole, for an object in one of its cells has no room (PAGED_FLOW_CSS). */
+const ROW_WHOLE = 'paged-row-whole'
+/** A paragraph in a cell that goes on to the next page with its object. */
+const CELL_GOES_ON = 'paged-cell-goes-on'
+
+/**
+ * A row that may split, cut by a page where an object in it and the object's own line stand on two pages. The browser leaves the text of the row on this page and puts it beside the object on the next one as well. The object's
+ * paragraph goes there with it (LibreOffice SwObjectFormatterTextFrame::CheckMovedFwdCondition), and where nothing stays in its cell then, the whole row (tabfrm.cxx lcl_RecalcSplitLine: a row whose objects do not fit in the
+ * part that stays, DoesObjsFit, or one of whose cells keeps nothing there, is not split; SwTabFrame::Split parts the table between its rows instead).
+ */
+function keepRowsWhole(container: HTMLElement, columns: FlowColumns): void {
+  for (const name of [ROW_WHOLE, CELL_GOES_ON]) for (const one of container.querySelectorAll(`.${name}`)) one.classList.remove(name)
+  for (const float of container.querySelectorAll<HTMLElement>(`.paged-block :is(td, th) [style*="float:"]`)) {
+    const cell = float.closest<HTMLTableCellElement>('td, th')!, row = cell.parentElement!, paragraph = float.closest('p, h1, h2, h3, h4, h5, h6') ?? cell
+    // (a cell over several rows is cut with them; in columns the page's end is not theirs; the rest of a row the page before cut goes on where it is)
+    if (cell.rowSpan !== 1 || float.closest('.paged-cut-hidden, .paged-columns, .paged-repeated-header') || float.parentElement!.closest('.text-box, .word-shape, [style*="float:"]') || row.matches('.paged-row-cut, .paged-row-goes-on')) continue
+    const place = firstRect(float), text = [...textOf(paragraph)].filter(({ node }) => SHOWN.test(node.data) && !isIn(node.parentElement, paragraph, OUT_OF_FLOW))
+    const after = text.find(({ node }) => (float.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)?.node, line = after ? letterRect(after, after.data.search(SHOWN)) : firstRect(paragraph)
+    if (!place || !line || columns.of(place) === columns.of(line)) continue
+    const at = Math.min(columns.of(place), columns.of(line)), before = cell.contains(paragraph) && paragraph !== cell ? [...textOf(cell)].filter(({ node }) => (paragraph.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) !== 0
+      && SHOWN.test(node.data) && !isIn(node.parentElement, cell, OUT_OF_FLOW)).at(-1)?.node : undefined
+    const last = before && letterRect(before, before.data.length - 1 - [...before.data].reverse().findIndex(letter => SHOWN.test(letter)))
+    if (last && columns.of(last) === at) paragraph.classList.add(CELL_GOES_ON); else row.classList.add(ROW_WHOLE)
+  }
 }
 
 /** A drawn page's objects as the measurer left them, and its end: before the line of `end`, where an object of that line did not fit. */

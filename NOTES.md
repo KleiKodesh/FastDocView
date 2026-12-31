@@ -6102,6 +6102,23 @@ lower than measured; up to 66 words were on no page (keptPagesCheck `reach` seed
 Check: keptPagesCheck 'text beside objects': no object on a page without a word of its paragraph while words stand above it, in every document; `raised` (every other picture first in its paragraph, written as the .docx reader does): 26 of 50
 wrong before, now none.
 
+## An object in a row that may split goes with its paragraph, or its row (2026-12-31; Pages view, PAGED_LAYOUT_VERSION 75)
+
+A picture with text beside it in a table's cell, no room for it above the page's foot: the browser leaves the text of the row on this page, puts the picture on the next and the text beside it, so the words of all the row's cells stood on
+both. In ordinary documents: 24 to 48 of 288 words in 9 of 10 short tables.
+LibreOffice: the object's paragraph moves forward with it (objectformattertxtfrm.cxx `SwObjectFormatterTextFrame::CheckMovedFwdCondition`). tabfrm.cxx `lcl_RecalcSplitLine`: a row is not split where its objects do not fit in the part that
+stays (`DoesObjsFit`) or a cell of it keeps nothing there; `SwTabFrame::Split` then parts the table between its rows. `keepRowsWhole` does so: where the object and its line come to two pages, the paragraph goes on (`.paged-cell-goes-on`, a forced
+break in the cell; the other cells stay) if letters of its cell stand before it on this page, else the row goes whole (`.paged-row-whole`). Decided again at every layout, in the measurer and on the page alike.
+
+47 .docx beside LibreOffice 24.2.7 (12 rows with a picture first in its cell or after a paragraph, rows higher than a page, rows that may not split, inline pictures): 632 words twice before, now none, none lost, Chromium 147 and 131. Page ends:
+32 as LibreOffice's; the others:
+- a paragraph before the picture's in the cell: in some LibreOffice moves the whole row though that paragraph would fit (`DoesObjsFit` is asked for the row before the paragraph has moved), in others it leaves lines of the picture's paragraph on
+  the page without the picture. Here the paragraph before stays and the picture's goes, always;
+- rows higher than a page, and inline pictures: a line more or less, as before.
+Not done: a cell over several rows, and a table in columns (as before). The line at the page's end of a cut row is not drawn, as before.
+
+Check: keptPagesCheck 'text beside objects', kind `cells`: random tables, ten edits in each: 38 of 40 wrong before, now none.
+
 ## A fault of older Chromium: Arabic runs without a space between them (2026-12-31; nothing built)
 
 `<p dir=rtl><span>الرجل</span>الآ</p>`: a run that ends in lam, and directly after it one that begins with alef, lam, alef (or alef-madda). The page's process dies when the first letter of the second run is asked for its place (`Range`

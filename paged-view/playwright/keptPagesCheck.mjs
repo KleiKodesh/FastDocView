@@ -678,6 +678,16 @@ try {
           return { blocks, sections, some: () => of12(plain(int(5, 60)), font) }
         }
         const p = (inner, more = '', attributes = '', tag = 'p') => ({ html: `<${tag} ${attributes} style="margin:${of(0, 0, int(0, 14))}pt 0 ${of(0, 8, 10)}pt;font:12pt/${of(1, 1.15, 1.15, 1.5, 2)} Arial;orphans:2;widows:2;text-align:${of('left', 'justify', 'justify', 'center')};${more}">${inner}</${tag}>` })
+        if (kind === 'cells') {
+          // rows that may split, with a picture beside text in one of their cells: first in it, or after paragraphs of its own
+          const own = (inner, after = 0) => `<p style="margin:0 0 ${after}pt;font:12pt/1.15 Arial;overflow-wrap:normal">${inner}</p>`, cell = inner => `<td style="border:1px solid;padding:0 5px;vertical-align:top">${inner}</td>`
+          const picture = () => `${PICTURE} style="float:${of('left', 'right')};width:${int(60, 130)}px;height:${int(40, 260)}px;margin:0 9px">`
+          const pictured = () => (next() < 0.5 ? '' : own(words(int(1, 60)), of(0, 8))) + own((next() < 0.3 ? words(int(1, 9)) : '') + picture() + words(int(1, 50))) + (next() < 0.3 ? own(words(int(1, 30))) : '')
+          const row = () => { const cells = next() < 0.6 ? [cell(pictured()), cell(own(words(int(1, 60))))] : [cell(own(words(int(1, 60)))), cell(next() < 0.5 ? pictured() : own(words(int(1, 90))))]; return `<tr>${cells.join('')}</tr>` }
+          const table = () => ({ html: `<table style="border-collapse:collapse;table-layout:fixed;width:600px"><tbody>${Array.from({ length: int(2, 14) }, row).join('')}</tbody></table>` })
+          const some = () => next() < 0.4 ? table() : p(words(int(1, 90)))
+          return { blocks: [p(words(int(1, 120))), table(), ...Array.from({ length: int(4, 10) }, some)], sections, some }
+        }
         const broken = n => { let text = ''; for (let left = n; left > 0;) { const some = Math.min(left, int(1, 9)); left -= some; text += words(some) + of('', '<br>', '<br>', '<br><br>') } return text }
         const some = () => {
           const k = next(), n = 1 + Math.floor(next() * next() * 130)
@@ -743,7 +753,7 @@ try {
         return { words: wanted.length, fault: lost.length + twice.length + covered.length + alone.length === 0 ? null : { ...(alone.length ? { alone } : {}), lost: lost.length, twice: twice.length, covered: covered.length, first: [...lost, ...twice, ...covered].slice(0, 3) } }
       }
       window.besideCase = async (seed, kind) => {
-        const { blocks, sections, some, isOutside } = (/^(reach|strut|raised|breaks)/.test(kind) ? reachText : besideText)(seed, kind), next = random(seed + 99991), bad = []
+        const { blocks, sections, some, isOutside } = (/^(reach|strut|raised|breaks|cells)/.test(kind) ? reachText : besideText)(seed, kind), next = random(seed + 99991), bad = []
         const doc = await openText(blocks, sections, { ...APP, verifyKept: true }), measurer = Object.getPrototypeOf(doc.view.layout.measurer), measure = measurer.measure
         let beside = 0
         measurer.measure = function (...args) { const pages = measure.apply(this, args); beside = Math.max(beside, this.box.querySelectorAll('.paged-beside').length); return pages }
@@ -793,7 +803,7 @@ try {
       return bad.length === 0 ? null : bad.slice(0, 3)
     }))
     const INSIDE = ['letters', 'photos', 'offsets', 'sizes', 'reach', 'reach-short', 'breaks', 'strut', 'raised']
-    for (const kind of [...INSIDE, 'several', 'not plain', 'columns']) {
+    for (const kind of [...INSIDE, 'cells', 'several', 'not plain', 'columns']) {
       const sum = { words: 0, pages: 0, beside: 0, anew: 0 }, bad = []
       for (let seed = firstSeed; seed < firstSeed + rounds; seed++) {
         const result = await page.evaluate(([seed, kind]) => besideCase(seed, kind), [seed, kind])
