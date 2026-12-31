@@ -51,6 +51,11 @@ const draw = async isHidden => {
   root.remove()
   return pages
 }
+/** The same markup but for the rounding of a length measured at another place of the window: thousandths of a pixel. */
+const isSame = (a, b) => {
+  const lengths = /-?\d+\.\d+(?=px)/g, others = b.match(lengths) ?? []
+  return a.replace(lengths, '') === b.replace(lengths, '') && (a.match(lengths) ?? []).every((one, i) => Math.abs(one - others[i]) < 0.005)
+}
 let failed = 0, pagesSeen = 0
 try {
   for (let i = 0; i < 150 && !(await fetch(`${devUrl}/api/memory`).then(r => r.ok, () => false)); i++) await new Promise(r => setTimeout(r, 200))
@@ -66,7 +71,7 @@ try {
     else for (const [n, one] of shown.entries()) {
       const at = one.places.findIndex((place, i) => hidden[n].places.length !== one.places.length || place.some((value, k) => k === 0 ? value !== hidden[n].places[i][0] : Math.abs(value - hidden[n].places[i][k]) > 0.1))
       if (at >= 0) faults.push(`page ${n + 1}: ${JSON.stringify(one.places[at])} is at ${JSON.stringify(hidden[n].places[at])}`)
-      else if (one.html !== hidden[n].html) faults.push(`page ${n + 1}: another markup`)
+      else if (!isSame(one.html, hidden[n].html)) faults.push(`page ${n + 1}: another markup`)
     }
     for (const [n, one] of hidden.entries()) if (one?.unnumbered) faults.push(`page ${n + 1}: ${one.unnumbered} references without a page number`)
     pagesSeen += shown.length
