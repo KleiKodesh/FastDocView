@@ -239,9 +239,9 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   // (whether an object reaches past its block is read only while none did: the reading alone lays out all that changed)
   let isPast = false
   const tabbed = tabbedBeside(container)
-  /** The object being placed: the tabs after its block wait until it is, they move nothing of it. */
-  let placing: HTMLElement | null = null, hasWaiting = false
-  const isWaiting = (block: HTMLElement) => placing !== null && !block.contains(placing) && (placing.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+  /** The last block that has a part in where the object being placed stands: its own, or one that is kept with. Those after it wait until it is placed (null: none is being placed). */
+  let last: HTMLElement | null = null, hasWaiting = false
+  const isWaiting = (block: HTMLElement) => last !== null && block !== last && (last.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
   const settle = () => {
     for (let pass = 0; ; pass++) {
       for (const drawn of container.querySelectorAll(`.paged-begins-on, .${LINE_INDENT}`)) drawn.remove()
@@ -250,16 +250,18 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
       else if (floats.some(reachesPast)) { isPast = true; forgetLayout(container) }
       else { isFresh = false; indentFromObjects(container, floats, indented, height, columns); return }
       isFresh = false
-      beginWithText(container, floats, height, columns)
+      const due = last === null ? indented : indented.filter(({ block }) => !isWaiting(block))
+      if (last !== null) hasWaiting = true
+      beginWithText(container, floats, height, columns, isWaiting)
       // (narrower by its indent, a paragraph may have no line beside the object any more, and goes on: the others' indents then stand elsewhere)
-      while (indentFromObjects(container, floats, indented, height, columns) && beginWithText(container, floats, height, columns)) { /* each time a paragraph more goes on */ }
+      while (indentFromObjects(container, floats, due, height, columns) && beginWithText(container, floats, height, columns, isWaiting)) { /* each time a paragraph more goes on */ }
       // a tab's width goes by where its line stands, and that by the objects beside it as they are now (LibreOffice txttab.cxx SwTextFormatter::NewTabPortion: from the line's left edge and the
       // place reached in it, as the line is formatted). What a tab moves may move another: twice at the most. One paragraph after the other, as what stands above moves those below, and only where the
       // tabs or the paragraph's pieces moved in it
       if (pass === 2) return
       let isPlaced = false, isWritten = false
       for (const block of tabbed) {
-        if (isWaiting(block)) { hasWaiting = true; break }
+        if (isWaiting(block)) break
         tabsLeft.delete(block)
         const at = placeInBlock(block)
         if (at !== null && tabsPlaced.get(block) === at) continue
@@ -279,11 +281,12 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   isPast = floats.some(float => float.closest('.paged-beside'))
   settle()
   isPast &&= floats.some(reachesPast)
-  /** The tabs that waited and are due now. */
+  /** The blocks that waited and are due now. */
   const turnTo = (float: HTMLElement | null) => {
-    const first = hasWaiting ? tabbed.find(isWaiting) : undefined
-    placing = float
-    if (!first || isWaiting(first)) return
+    const before = last
+    last = float && float.closest<HTMLElement>('.paged-block')
+    while (last?.classList.contains('paged-keep-next') && last.nextElementSibling instanceof HTMLElement && last.nextElementSibling.matches('.paged-block')) last = last.nextElementSibling
+    if (!hasWaiting || last === before) return
     hasWaiting = false
     settle()
   }
@@ -452,10 +455,10 @@ function keepWordsWhole(container: HTMLElement): void {
  * first line of a frame with a GetIndPrev makes no split, the frame moves). The browser leaves an empty piece of it there, and Chromium 131 then tells its lines' places from that piece,
  * though it draws them in the next column (a box at the text's start is told right by both).
  */
-function beginWithText(container: HTMLElement, floats: readonly HTMLElement[], height: number, columns: FlowColumns): boolean {
+function beginWithText(container: HTMLElement, floats: readonly HTMLElement[], height: number, columns: FlowColumns, isWaiting: (block: HTMLElement) => boolean): boolean {
   let hasMoved = false
   const begins = (block: HTMLElement) => [...block.getClientRects()].find(piece => piece.height > 0)!
-  const blocks = [...container.querySelectorAll<HTMLElement>('.paged-block.paged-beside')]
+  const blocks = [...container.querySelectorAll<HTMLElement>('.paged-block.paged-beside')].filter(block => !isWaiting(block))
   // one after the other: where a paragraph stands goes by those before it that went on
   for (let from = 0; ;) {
     const objects = floats.flatMap(float => [...float.getClientRects()]), marks: { at: number; mark: HTMLElement }[] = []
