@@ -9297,7 +9297,13 @@ Four documents of the layout corpus (LibreOffice: a run of 24.2.7; test-data/lib
 | tdf158349_SDTstreamStateStack.docx | controls, margins | 9 letters missing, page 2 begins two items early | all there, one item early | 3 pages, 4 here (compared without the control tags: 24.2 does not open the file) |
 | tdf160077_layoutInCellB.docx | controls in the footer | the footer's four labels missing | there, the body 7.6 pt less high | the labels there |
 
-**Open: a line that holds only a picture is higher here than in LibreOffice.** FDO78292.docx, its first paragraph: 100.5 pt, LibreOffice 93.7, the picture's own height; its e-mail line still goes to a second page for it. The cause is not read yet.
+**Open: an object alone in its line** (test-data/line-height/objects-alone-v1.docx, objects of 100 pt, marks of 11 and 48 pt; LibreOffice 24.2 / ours, Pages view; what Word does is asked: scripts/word-picture-line-probe.ps1,
+word-objects-alone-probe.ps1). A drawn shape and a chart are right: 100 / 100. To be mended one by one:
+- A picture: 100.0, 100.0 / 102.9, 111.7. It stands on the baseline, and the mark's font reaches below it; LibreOffice counts the line's portions, the mark is none (porlay.cxx `SwLineLayout::CalcLine`). FDO78292.docx keeps a second page
+  by it (its first paragraph 100.5 pt, LibreOffice 93.7).
+- A picture in a line of exactly 60 pt: 60 / 126. LibreOffice clips (itrform2.cxx `SwTextFormatter::CalcRealHeight`, SvxLineSpaceRule::Fix: `SetClipping`, the baseline at 80 % of the line): the picture's lowest 48 pt are seen, nothing over the line above.
+- A text box: 100.05 / 104.0, with either mark. The cause is not read.
+- A formula, a/b: 12.65, 55.2 / 14.8, 14.8: its height does not follow the mark's size here. The cause is not read.
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 
