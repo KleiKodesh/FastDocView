@@ -43,6 +43,24 @@ export const wholeUnits = (length: number, units: number) => Math.floor(length *
 export type Decorate = (part: HTMLElement) => void
 /** What the decoration gives a width that goes by where its line stands. */
 const PLACED_BY_LINE = '[data-tabs], [data-ptab]'
+const tabbedBeside = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('.paged-beside')].filter(block => block.querySelector(PLACED_BY_LINE))
+/** Where a block's tabs stood in it when they were given their widths (placeInBlock). */
+const tabsPlaced = new WeakMap<HTMLElement, string>()
+/** Where the block's tabs stand in it, and its paragraphs' pieces: with these the same, their widths are the same. Null: a tab whose width goes by the text after it too (tabs.ts: right, centred, decimal, placed on the page). */
+function placeInBlock(block: HTMLElement): string | null {
+  if (block.querySelector('[data-ptab]') || [...block.querySelectorAll<HTMLElement>('[data-tabs]')].some(one => /;[^;]* [rcd]\b/.test(one.dataset.tabs!))) return null
+  const pieces = [...block.getClientRects()].filter(rect => rect.height > 0), own = pieces[0]
+  if (!own) return null
+  const at = (left: number, top: number) => `${(left - own.left).toFixed(2)},${(top - own.top).toFixed(2)}`
+  return [...pieces.map(rect => `${at(rect.left, rect.top)} ${rect.width.toFixed(2)}`), ...[...block.querySelectorAll('.tab-space')].map(tab => { const { left, top } = tab.getBoundingClientRect(); return at(left, top) })].join(' ')
+}
+/** Blocks whose tabs were left as they stood before the objects were placed: they are not on the page (fitFloats). */
+const tabsLeft = new WeakSet<HTMLElement>()
+export const hasTabsLeft = (block: HTMLElement) => tabsLeft.has(block)
+/** The host has just decorated this part of the flow, its tabs in their places as they are now: fitFloats places again only those that move. (Not a block kept from an earlier drawing: its tabs are as remembered then.) */
+export function rememberTabs(part: HTMLElement): void {
+  for (const block of part.matches('.paged-beside') ? part.querySelector(PLACED_BY_LINE) ? [part] : [] : tabbedBeside(part)) { const at = placeInBlock(block); if (at) tabsPlaced.set(block, at); else tabsPlaced.delete(block) }
+}
 
 /** The columns a block's lines stand in: the page's one, or those of its section. A place is a column counted through the pages. */
 interface Area { wrapper: HTMLElement | null; count: number; of: (rect: DOMRect, side?: 'left' | 'right') => number; top: number; height: number; /** Its height in whole layout units. */ room: number }
@@ -220,9 +238,10 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   let isFresh = true
   // (whether an object reaches past its block is read only while none did: the reading alone lays out all that changed)
   let isPast = false
-  const tabbed = [...container.querySelectorAll<HTMLElement>('.paged-beside')].filter(block => block.querySelector(PLACED_BY_LINE))
-  /** Where the tabs stood when they were given their widths. */
-  let placed = ''
+  const tabbed = tabbedBeside(container)
+  /** The object being placed: the tabs after its block wait until it is, they move nothing of it. */
+  let placing: HTMLElement | null = null, hasWaiting = false
+  const isWaiting = (block: HTMLElement) => placing !== null && !block.contains(placing) && (placing.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
   const settle = () => {
     for (let pass = 0; ; pass++) {
       for (const drawn of container.querySelectorAll(`.paged-begins-on, .${LINE_INDENT}`)) drawn.remove()
@@ -235,25 +254,52 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
       // (narrower by its indent, a paragraph may have no line beside the object any more, and goes on: the others' indents then stand elsewhere)
       while (indentFromObjects(container, floats, indented, height, columns) && beginWithText(container, floats, height, columns)) { /* each time a paragraph more goes on */ }
       // a tab's width goes by where its line stands, and that by the objects beside it as they are now (LibreOffice txttab.cxx SwTextFormatter::NewTabPortion: from the line's left edge and the
-      // place reached in it, as the line is formatted). What a tab moves may move another: twice at the most
-      if (tabbed.length === 0 || pass === 2) return
-      const now = tabbed.flatMap(block => [...block.querySelectorAll('.tab-space')].map(tab => { const { left, top } = tab.getBoundingClientRect(); return `${left.toFixed(2)},${top.toFixed(2)}` })).join(' ')
-      if (now === placed) return
-      placed = now
-      const before = tabbed.map(block => block.innerHTML)
-      for (const block of tabbed) decorate(block)
+      // place reached in it, as the line is formatted). What a tab moves may move another: twice at the most. One paragraph after the other, as what stands above moves those below, and only where the
+      // tabs or the paragraph's pieces moved in it
+      if (pass === 2) return
+      let isPlaced = false, isWritten = false
+      for (const block of tabbed) {
+        if (isWaiting(block)) { hasWaiting = true; break }
+        tabsLeft.delete(block)
+        const at = placeInBlock(block)
+        if (at !== null && tabsPlaced.get(block) === at) continue
+        const before = block.innerHTML
+        decorate(block)
+        const now = placeInBlock(block)
+        if (now !== null) tabsPlaced.set(block, now); else tabsPlaced.delete(block)
+        isWritten = true
+        if (block.innerHTML !== before) isPlaced = true
+      }
       // (written again, though the same: laid out from nothing all the same, or Chromium goes by what stood)
-      if (tabbed.every((block, i) => block.innerHTML === before[i])) { forgetLayout(container); return }
+      if (!isPlaced) { if (isWritten) forgetLayout(container); return }
     }
   }
   // (at the start forgotten before it is read: the tabs were placed by a layout of their own)
   isPast = floats.some(float => float.closest('.paged-beside'))
   settle()
   isPast &&= floats.some(reachesPast)
+  /** The tabs that waited and are due now. */
+  const turnTo = (float: HTMLElement | null) => {
+    const first = hasWaiting ? tabbed.find(isWaiting) : undefined
+    placing = float
+    if (!first || isWaiting(first)) return
+    hasWaiting = false
+    settle()
+  }
+  const { cut, isWhole } = placeObjects(container, height, columns, end, floats, settle, turnTo)
+  // (what comes after a page that ends before an object is laid out again, or is the next page's)
+  if (isWhole) turnTo(null)
+  else if (hasWaiting) for (const block of tabbed) if (isWaiting(block)) tabsLeft.add(block)
+  return cut
+}
+
+/** fitFloats, one object after the other; `turnTo`: the one it comes to. `isWhole`: all of them were asked, the flow stands to its end. */
+function placeObjects(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null, floats: readonly HTMLElement[], settle: () => void, turnTo: (float: HTMLElement) => void): { cut: number | null; isWhole: boolean } {
   const top = container.getBoundingClientRect().top, bottom = top + height * columns.perPixel, again = new Set<HTMLElement>()
   for (let i = 0; i < floats.length; i++) {
     // (those after the page's end are the next page's)
-    if (end && isAfterStart(floats[i]!, end)) return null
+    if (end && isAfterStart(floats[i]!, end)) return { cut: null, isWhole: false }
+    turnTo(floats[i]!)
     const float = floats[i]!, block = float.closest<HTMLElement>('.paged-block')!, area = areaOf(container, block, height, columns), place = placeOfFloat(float, area)
     if (place === null || place === 0) continue
     const anchor = anchorRect(float, block)
@@ -262,7 +308,7 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
     // (a line below the page's end, of an object that runs over it; one above its top: of a box that goes on here)
     if (at >= place || anchor.top >= bottom || (anchor.bottom <= top && anchor.top < top)) continue
     const page = Math.floor(at / area.count)
-    if (page > 0) return page
+    if (page > 0) return { cut: page, isWhole: false }
     const line = lineOf(float, block, anchor, area),
       // (it may stand far below its line: where it fits under the line itself it is lifted within that room, and the lines above it keep their place)
       isAbove = isShownAbove(container, block, line.before, float, area, at, top) && !fitsUnderLine(float, area, at, columns, settle)
@@ -272,7 +318,7 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
           const mover = breakLine(container, { block, offset }, height, columns)
           settle()
           const moved = anchorRect(float, block), now = moved && lineOf(float, block, moved, area), isGone = !moved || area.of(moved) > at
-          if (now && isGone && (isShownAbove(container, block, now.before, float, area, at, top) || isBlockAbove(block, area, at))) return 0
+          if (now && isGone && (isShownAbove(container, block, now.before, float, area, at, top) || isBlockAbove(block, area, at))) return { cut: 0, isWhole: false }
           removeMover(mover)
           // the lines above are as wide as the page again without the object, and the one before took this one's words: that is its line now, and goes
           if (now && !isGone && now.offset < offset && isShownAbove(container, block, now.before, float, area, at, top)) { offset = now.offset; continue }
@@ -307,13 +353,13 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
     settle()
     // where it came to, not what was counted: a heading kept with it that stood in this column stands at the end of the one before again, and it begins this one
     const now = areaOf(container, block, height, columns).of(anchorRect(float, block) ?? anchor)
-    if (now >= area.count) return 0
+    if (now >= area.count) return { cut: 0, isWhole: false }
     endPagesInColumns(container)                                                      // the breaks after it stand elsewhere now, as after a lift
     settle()
     // (its object may not fit there either; it begins its column now, so it is lifted there or goes to the next page: once more at the most in each column)
     if (now > at || !again.has(float)) { again.add(float); i-- }
   }
-  return null
+  return { cut: null, isWhole: true }
 }
 
 /**
