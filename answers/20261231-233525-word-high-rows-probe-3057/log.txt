@@ -1,0 +1,45 @@
+================ CASE header-spaces-v1
+Word 16.0 build 16.0.17932, process 5808
+  pages 1
+CASE header-spaces-v1 made
+================ CASE high-rows-first-v1
+  pages 3
+CASE high-rows-first-v1 made
+================ CASE high-rows-plain-splits-v1
+  pages 2
+CASE high-rows-plain-splits-v1 made
+================ CASE high-rows-plain-v1
+  pages 3
+CASE high-rows-plain-v1 made
+================ CASE high-rows-tied-long-splits-v1
+  pages 2
+CASE high-rows-tied-long-splits-v1 made
+================ CASE high-rows-tied-long-v1
+  pages 3
+CASE high-rows-tied-long-v1 made
+================ CASE high-rows-tied-second-v1
+  pages 3
+CASE high-rows-tied-second-v1 made
+================ CASE high-rows-tied-splits-v1
+  pages 2
+CASE high-rows-tied-splits-v1 made
+================ CASE high-rows-tied-v1
+  pages 3
+CASE high-rows-tied-v1 made
+================ CASE nested-caret-v1
+  pages 1
+CASE nested-caret-v1 made
+================ CASE caret
+  as opened: rows at 72.8 85.5 97.5 110.3 123.0
+  row 2: caret at 85.5 down, in a table True, cell paragraphs 4
+  caret in row 2: rows at 72.8 85.5 97.5 110.3 123.0
+  x typed in row 2: rows at 72.8 85.5 97.5 110.3 123.0
+  x gone in row 2: rows at 72.8 85.5 97.5 110.3 123.0
+  caret away from row 2: rows at 72.8 85.5 97.5 110.3 123.0
+  row 4: caret at 110.3 down, in a table True, cell paragraphs 4
+  caret in row 4: rows at 72.8 85.5 97.5 110.3 123.0
+  x typed in row 4: rows at 72.8 85.5 97.5 110.3 123.0
+  x gone in row 4: rows at 72.8 85.5 97.5 110.3 123.0
+  caret away from row 4: rows at 72.8 85.5 97.5 110.3 123.0
+CASE caret made
+CASES made 11 of 11

@@ -1,0 +1,25 @@
+{
+  "id": "20261231-233525-word-high-rows-probe-3057",
+  "script": "scripts/word-high-rows-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 5.2,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/53055943806",
+  "at": "2026-12-31T23:35:31Z",
+  "args": [],
+  "commit": "9050b84b03338e528afcb50f456774752401fae9",
+  "scriptSeconds": 4.8,
+  "files": [
+    "scripts/probe-out/header-spaces-v1.pdf",
+    "scripts/probe-out/nested-caret-v1.pdf",
+    "scripts/probe-out/high-rows-plain-splits-v1.pdf",
+    "scripts/probe-out/high-rows-first-v1.pdf",
+    "scripts/probe-out/high-rows-tied-splits-v1.pdf",
+    "scripts/probe-out/high-rows-plain-v1.pdf",
+    "scripts/probe-out/high-rows-tied-v1.pdf",
+    "scripts/probe-out/high-rows-tied-long-splits-v1.pdf",
+    "scripts/probe-out/high-rows-tied-second-v1.pdf",
+    "scripts/probe-out/high-rows-tied-long-v1.pdf"
+  ],
+  "leftOut": []
+}
