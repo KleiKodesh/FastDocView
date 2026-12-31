@@ -387,9 +387,17 @@ export class PagedMeasurer {
     const floatCut = cut !== null && !isEndedByRow && cut < column && startColumns.includes(cut) ? startColumns.indexOf(cut) : undefined
     // (header rows that go over the page's foot too: Chromium 131 tells the row the page goes on in beside them)
     const second = starts[1], isOverFoot = (header: Element) => [...this.rectsOf(header)].some(rect => rect.height > TABLE_EDGE && columnOf(rect) > 0)
-    const isStuck = start.repeatsHeader === true && second !== undefined && (compareStarts(second, start) <= 0 || [...flow[0]!.querySelectorAll('.paged-repeated-header')].some(isOverFoot))
-    const withoutHeaderRows = isStuck ? { ...start, y0: start.y0 > 0 ? start.y0 : this.rowTopAt(start, flow[0]!, sections, geometry) } : undefined
-    if (withoutHeaderRows) delete withoutHeaderRows.repeatsHeader
+    // (in a section of columns, header rows higher than a column: they went on in the next one of the same page, and the rows after them were drawn over them and cut off. LibreOffice repeats none that do not fit,
+    // tabfrm.cxx SwTabFrame::Split SetRowsToRepeat(0). A difference: it does so only out of sections, where it counts on the section to grow (tdf#150149); a page's columns do not)
+    const isOverColumn = start.repeatsHeader === true && flow[0]!.closest('.paged-columns') !== null && this.isHeaderOverColumn(flow[0]!, bodyHeight)
+    const isStuck = isOverColumn || (start.repeatsHeader === true && second !== undefined && (compareStarts(second, start) <= 0 || [...flow[0]!.querySelectorAll('.paged-repeated-header')].some(isOverFoot)))
+    const place = isStuck && (isOverColumn || start.y0 <= 0) ? this.rowPlaceAt(start, flow[0]!, sections, geometry) : null
+    const withoutHeaderRows = isStuck ? { ...start, y0: start.y0 > 0 ? start.y0 : place!.top } : undefined
+    if (withoutHeaderRows) {
+      delete withoutHeaderRows.repeatsHeader
+      // (the rows above the page's own are not drawn in columns: pagedFlow.ts holdRowsAbove, which goes by the cut)
+      if (isOverColumn && !withoutHeaderRows.cut && place!.row >= 0) withoutHeaderRows.cut = { row: place!.row, into: withoutHeaderRows.y0 - place!.top, cells: [] }
+    }
     const pass: MeasuredPass = { starts, withoutHeaderRows, floatCut, footnotes, isComplete, undecidedAt, trailingBlanks, milliseconds: performance.now() - began,
       laidOutHeight: Math.max(0, column - 1) * bodyHeight + lastColumnUsed + start.y0, laidOutColumnsHeight: column * bodyHeight + start.y0 }
     this.shown = pass
@@ -738,13 +746,29 @@ export class PagedMeasurer {
     }
   }
 
+  /**
+   * Whether the header rows made again over the page that begins in `block`, in a section of columns, are higher than a column. In a table of their own (pagedFlow.ts repeatHeaderOverCut) they keep with one another:
+   * they stand in two columns only where one does not hold them.
+   */
+  private isHeaderOverColumn(block: HTMLElement, bodyHeight: number): boolean {
+    const header = block.querySelector<HTMLTableElement>('.paged-repeated-header')
+    if (header) { const lefts = [...this.rectsOf(header)].filter(rect => rect.height > TABLE_EDGE).map(rect => rect.left); return Math.max(...lefts) - Math.min(...lefts) > 1 }
+    const rows = ownRows(block), end = rows.findIndex(row => !row.hasAttribute('data-header-row'))
+    return (end < 0 ? rows : rows.slice(0, end)).reduce((sum, row) => [...this.rectsOf(row)].reduce((height, rect) => height + rect.height, sum), 0) > bodyHeight - TABLE_EDGE
+  }
+
   /** How far below the top of its table's block, laid out whole, the row stands that begins at `start`. */
-  private rowTopAt(start: PageStart, block: HTMLElement, sections: PagedSection[], geometry: PageGeometry): number {
-    return this.probeTop(block, start.block, sections, geometry, whole => {
+  private rowTopAt(start: PageStart, block: HTMLElement, sections: PagedSection[], geometry: PageGeometry): number { return this.rowPlaceAt(start, block, sections, geometry).top }
+
+  /** That, and which row of the table it is (-1: none). */
+  private rowPlaceAt(start: PageStart, block: HTMLElement, sections: PagedSection[], geometry: PageGeometry): { row: number; top: number } {
+    let row = -1
+    const top = this.probeTop(block, start.block, sections, geometry, whole => {
       const run = runPast(this.probed?.clone === whole ? this.probedTexts() : textNodes(whole), textBeforeStart(start.offset)), rows = ownRows(whole)
-      const row = run && rows.find(row => row.contains(run.node))
-      return row ? this.rectOf(row) : null
+      row = run ? rows.findIndex(row => row.contains(run.node)) : -1
+      return row >= 0 ? this.rectOf(rows[row]!) : null
     }, 0) ?? 0
+    return { row, top }
   }
 
   /** The page last found by splitStart begins with a whole row, the table's first after its header rows. */

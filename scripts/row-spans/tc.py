@@ -17,4 +17,12 @@ r("        const state = view.state().keptChecks","""        { const w=new Map()
           console.warn('TRACE seed '+seed+' pages '+view.layout.regions.reduce((n,r)=>n+r.run.pages.length,0)+' lost '+L.length+' twice '+T.length+' halves '+halves+' of '+wanted.length+(hasColumns?' columns':'')); for (const x of [...L.slice(0,4),...T.slice(0,4)]) console.warn('TRACEW '+x+' '+(window.WHERE?.get(x)??[]).filter((one,i,a)=>one.includes('*')||a[i-1]?.includes('*')||a[i+1]?.includes('*')||Math.abs(parseInt(one.split(' y')[1]))<2500&&/ x-?\\d{1,4} /.test(one)).slice(0,6).join(' ; '))
           console.warn('TRACES '+view.layout.regions.flatMap(r=>Array.from({length:r.run.pages.length},(_,i)=>{const p=r.run.pages.startAt(i);return p.block+':'+Math.round(p.offset)+'/'+p.y0.toFixed(1)+(p.repeatsHeader?'H':'')+(p.cut?'c'+JSON.stringify(p.cut):'')+(p.handsOnRow!==undefined?'>'+p.handsOnRow:'')})).map((x,i)=>i+'='+x).join(' ')) }
         const state = view.state().keptChecks""")
+if env.get('PASSES'): r("        let pages = 0, beside = 0\n", '''        { const starts = view => view.layout.regions.flatMap(r => Array.from({ length: r.run.pages.length }, (_, i) => { const p = r.run.pages.startAt(i); return `${p.block}:${p.offset}/${p.y0.toFixed(1)}${p.repeatsHeader ? 'H' : ''}${p.handsOnRow !== undefined ? '>' + p.handsOnRow : ''}` }))
+          let first = null
+          for (const pagesPerPass of [%s]) { const one = await openText(doc.blocks, sections, { ...options, pagesPerPass }); await settled(one.view); const now = starts(one.view); one.dispose()
+            const at = first ? now.findIndex((start, i) => start !== first[i]) : -1
+            console.warn(`TRACE seed ${seed} per pass ${pagesPerPass} pages ${now.length} ` + (first === null ? 'the first' : at < 0 && now.length === first.length ? 'the same' : `OTHER from page ${at + 1}: ${now.slice(Math.max(0, at - 1), at + 2)} not ${first.slice(Math.max(0, at - 1), at + 2)}`)); first ??= now }
+          return { edits: 0, letters: 0, wrong: [], missed: [], lost: null, difference: null, different: 0, log: [] } }
+        let pages = 0, beside = 0
+''' % env['PASSES'])
 s=h+s; open(p,'w').write(s)

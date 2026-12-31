@@ -1,4 +1,4 @@
-# [STILL=1|0] [NEST=1] [PAGE=n] [T=tree] [SRC=folder] [TAG=x] [LIMIT=s] tc.sh <131|147> <columns|heights> <seed>: one random document of keptPagesCheck "spans, ..."
+# [PASSES=1,2,3,8,30: only the page starts, by how many pages a pass aims at] [STILL=1|0] [NEST=1] [PAGE=n] [T=tree] [SRC=folder] [TAG=x] [LIMIT=s] tc.sh <131|147> <columns|heights> <seed>: one random document of keptPagesCheck "spans, ..."
 H=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); S=${ROWSPANS_WORK:?a scratch folder}; F=${FDV:-$(cd "$H/../.." && pwd)}; export H S F ROWSPANS_WORK FDV=$F
 v=$1; k=$2; s=$3; t=${T:-$F}; n=$k${NEST:+N}$( [ "${STILL:-1}" = 1 ] || echo E ); tag=${TAG:-e}; d=$S/tcw/$tag-$n-$v-$s; mkdir -p $S/tcw $S/tco
 case "$d" in $S/tcw/?*) rm -rf "$d";; esac; mkdir -p $d; cp -r $t/paged-view/{demo,playwright,package.json,tsconfig.json} $d; cp -r ${SRC:-$t/paged-view/src} $d/src; ln -s $F/paged-view/node_modules $d/node_modules
