@@ -9617,7 +9617,11 @@ padding (right in all three browsers, but its column takes a share of a table wi
 went to the next page all together: "whole" stood on the row the merged cell begins in, and that cell is the row's. Now that row's own cells are kept whole, not the row (pagedFlow.ts PAGED_FLOW_CSS; not where the page
 goes on in it or it stays). 40 paragraphs and 30 such rows: 15 + 15, LibreOffice the same (0 + 30 before); the other cases in tiedRowsCheck.mjs, alike in Chromium 131, 147 and 159. A page that begins in such a group lays the
 table out whole, as for any merged cell: a .docx of 2,000 rows in groups of 8 shows its first page after 0.78 s, as without `w:cantSplit`, 0.52 when its pages ended only between groups. A letter costs the same.
-Open: a row higher than a page that may not be split begins on a page of its own, in LibreOffice right under the one before it; with a cell over it or without.
+The cell over them ends with the last row on the page, not at the page's foot (the same Split: what is left of it goes on in the follow table): such a page has a body height of its own (`MeasuredPass.rowsEnd`), as one with
+footnotes has, and is laid out once more for it. Before, lines of the cell stood under the rows without a side line. In Chromium 131 the row that moved was also told at the place it had left, though painted on its own page
+(selection and find marks right): the app asks each page's copy where a place is (`copyShowing`), so a caret or a find in its first lines would go to the page before. Pages of a section with text columns are left as they were: columns have one height.
+Open: a row higher than a page that may not be split begins on a page of its own, in LibreOffice right under the one before it; with a cell over it or without. Where that is the last row under such a cell (it is as high as the rest of the cell), the cell's text goes on under the rows before it, without a side line, and Chromium 131 tells the row's first lines there.
+Open: at a page's foot the cell over the rows has no line below it; LibreOffice draws one.
 A row that begins further in under a merged cell: Word draws the cell as a step ("case-in"), ours and LibreOffice's are two cells.
 
 ## Pages of an .rtf whose index is still being made (2026-12-31)

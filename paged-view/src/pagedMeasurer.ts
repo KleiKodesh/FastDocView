@@ -46,6 +46,11 @@ export interface MeasuredPass {
   withoutHeaderRows?: PageStart
   /** The first page (in `starts`) that ends before the line of a floating object that does not fit there (pagedFloats.ts). 0: it ends so in this flow; a later one: only in a flow that begins with it. */
   floatCut?: number
+  /**
+   * The first page (in `starts`, which ends with the next one) that ends between two rows tied by a cell over them, and how high it is down to the foot of the last row on it: the cell ends there too, not at the
+   * page's foot (LibreOffice tabfrm.cxx SwTabFrame::Split: what is left of the cell goes on in the follow table). To be laid out at that height.
+   */
+  rowsEnd?: { page: number; height: number }
   /** Footnote references per column (page), in DOM order; columns without any are absent. */
   footnotes: Map<number, MeasuredNoteReference[]>
   /** All of the pass's blocks fitted: every start is a complete page. Otherwise the last start begins the next pass. */
@@ -280,7 +285,7 @@ export class PagedMeasurer {
     })
     if (learn) this.learnHeights(geometry, sections, start, flow, spans, learn)
     let undecidedAt: number | undefined, movedFrom = Infinity
-    let handedOn: HTMLTableRowElement | null = null
+    let handedOn: HTMLTableRowElement | null = null, rowsEnd: MeasuredPass['rowsEnd']
     /** What stands before block `at` on the page of `column` (movedRow): text, and whether some of it does not keep with the block. */
     const before = (at: number, column: number): BeforeTable => {
       let from = at
@@ -325,6 +330,7 @@ export class PagedMeasurer {
         if (column > last && !this.handedOn) break
         starts.push(next)
         if (this.handedOn) { handedOn = this.handedOn; limit = starts.length - 1 }
+        if (this.rowsFoot !== null) { rowsEnd = { page: starts.length - 2, height: this.rowsFoot }; limit = starts.length - 1 }
         startColumns.push(column++)
         // only a table's header rows would stay at the page's foot: the table goes to the next page, with what keeps with it before it (LibreOffice SwTabFrame::Split gives up at the first row that is
         // none of them, and MakeAll moves the table). Where the page begins with the table they stay alone.
@@ -399,7 +405,7 @@ export class PagedMeasurer {
       // (the rows above the page's own are not drawn in columns: pagedFlow.ts holdRowsAbove, which goes by the cut)
       if (isOverColumn && !withoutHeaderRows.cut && place!.row >= 0) withoutHeaderRows.cut = { row: place!.row, into: withoutHeaderRows.y0 - place!.top, cells: [] }
     }
-    const pass: MeasuredPass = { starts, withoutHeaderRows, floatCut, footnotes, isComplete, undecidedAt, trailingBlanks, milliseconds: performance.now() - began,
+    const pass: MeasuredPass = { starts, withoutHeaderRows, floatCut, rowsEnd, footnotes, isComplete, undecidedAt, trailingBlanks, milliseconds: performance.now() - began,
       laidOutHeight: Math.max(0, column - 1) * bodyHeight + lastColumnUsed + start.y0, laidOutColumnsHeight: column * bodyHeight + start.y0 }
     this.shown = pass
     this.split = null
@@ -777,6 +783,8 @@ export class PagedMeasurer {
   private isFirstRow = false
   /** splitStart: the row that begins the page found last though a piece of it, or of rows after it, stands on the page before in this flow (movedRow). */
   private handedOn: HTMLTableRowElement | null = null
+  /** Set by splitStart: MeasuredPass.rowsEnd's height, of the page before the one it found; null: that page is as high as any. */
+  private rowsFoot: number | null = null
 
   /**
    * The cells of row `at`, which the page of `inColumn` goes on in, and those over it from rows above, each from its own place: CutCells, with the y0 they are told by, that of the row's highest rest, or its own top where the
@@ -844,6 +852,7 @@ export class PagedMeasurer {
     const standsIn = (rect: DOMRect | null) => rect !== null && this.columnAt(rect, boxLeft, pitch) >= column
     const inColumn = (rect: DOMRect | null) => rect !== null && (isHandedOn || standsIn(rect))
     this.handedOn = null
+    this.rowsFoot = null
     const near = this.tableRows?.block === block ? this.tableRows : null
     const split = this.split?.block === block ? this.split : (this.split = splitBlock(block, near))
     const { texts, total } = split
@@ -936,6 +945,19 @@ export class PagedMeasurer {
         // (LibreOffice tabfrm.cxx:1517-1539, GetLayoutRowSpan 6669-6681): the page starts inside them as inside a cut row
         const spanning = (split.joints[at] ? [] : spanningCells(row)).filter(cell => [...this.rectsOf(cell)].some(rect => rect.height > 0 && inColumn(rect)))
         const isWhole = spanning.length === 0 && (isHandedOn || isMovedOn || [...this.rectsOf(row)].every(rect => rect.height === 0 || inColumn(rect)))
+        // the row went on whole from under the rows before it, and a cell over both has text beside the room it left
+        if (spanning.length > 0 && !block.closest('.paged-columns') && (isHandedOn || isMovedOn || [...this.rectsOf(row)].every(rect => rect.height === 0 || inColumn(rect)))) {
+          const above = [...this.rectsOf(rows[at - 1]!)].reverse().find(rect => rect.height > 0 && this.columnAt(rect, boxLeft, pitch) === column - 1), foot = above ? above.bottom - boxTop : bodyHeight
+          const isBeside = (cell: HTMLTableCellElement) => {
+            if (cell.querySelector(MEDIA)) return true
+            const range = textRange(texts, cell), last = range && this.characterRectBefore(texts, search(range[0], range[1], standsIn))
+            return !!last && this.columnAt(last, boxLeft, pitch) === column - 1 && last.bottom - boxTop > foot + TABLE_EDGE
+          }
+          // (not where the row is higher than a page: LibreOffice begins that one here and splits it, SetForceRowSplitAllowed; ours begins its own page, and the text beside it stays)
+          const isTooHigh = [...this.rectsOf(row)].reduce((sum, rect) => sum + rect.height, 0) > geometry.bodyHeight + TABLE_EDGE
+          // (one that tells the row at the place it left tells it there as well as on its own page)
+          if (foot < bodyHeight - TABLE_EDGE && (spanning.some(isBeside) ? !isTooHigh : misplacesRows(block.ownerDocument))) this.rowsFoot = foot
+        }
         for (const part of isWhole ? [row] : [...isMovedOn || isHandedOn ? [row] : row.cells, ...spanning]) for (const range of textRanges(part.parentElement === row || part === row ? split.textsOf(at) : texts, part, part !== row)) ranges.push([...range, part])
         // a whole row after the table's leading header rows: the page repeats them on top (buildFlow)
         isWholeRow = isWhole

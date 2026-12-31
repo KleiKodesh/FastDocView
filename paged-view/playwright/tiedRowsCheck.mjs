@@ -14,7 +14,7 @@ const repository = path.join(path.dirname(fileURLToPath(import.meta.url)), '../.
 const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188', channel = process.env.PAGED_VIEW_BROWSER
 // rows on each page. LibreOffice's are the same but for "keep-long" (53, 37) and "groups" (53, 53, 6), whose lines are 11.5 pt high there and here a little more, "higher-than-page", where it begins a row
 // higher than a page under the one before it (NOTES.md: so too where no cell is over them), and "long-text" (4), whose last row, as high as the rest of the text beside it, begins on the first page there and on the next here
-const cases = [['keep-after', [15, 15]], ['keep-long', [52, 38]], ['exact', [31, 32, 27]], ['groups', [52, 52, 8]], ['tall-rows', [3, 9]], ['first-low', [0, 6]], ['higher-than-page', [0, 1, 1, 1, 1, 1, 1]], ['long-text', [3, 1]]]
+const cases = [['keep-after', [15, 15]], ['keep-long', [52, 38]], ['exact', [31, 32, 27]], ['groups', [52, 52, 8]], ['tall-rows', [3, 9]], ['first-low', [0, 6]], ['higher-than-page', [0, 1, 1, 1, 1, 1, 1]], ['long-text', [3, 1]], ['beside-text', [3, 3]], ['notes', [3, 3]]]
 const isUp = () => new Promise(resolve => {
   const request = http.get(`${devUrl}/api/memory`, response => { response.resume(); resolve(response.statusCode === 200) })
   request.on('error', () => resolve(false)); request.setTimeout(500, () => { request.destroy(); resolve(false) })
@@ -35,8 +35,9 @@ try {
   for (const [name, wanted] of cases) {
     await open(`merged-rows/tied-rows-${name}-v1.rtf`)
     await page.waitForFunction(() => { const pages = [...document.querySelectorAll('.paged-page')]; return pages.length === window.__pagedViewTest.pageStarts().length && pages.every(one => !one.classList.contains('paged-page-loading')) }, null, { timeout: 20_000 }).catch(() => {})
-    const { rows, lines, twice, split, wantedLines } = await page.evaluate(async file => {
-      const seen = new Map(), pagesOf = new Map()
+    const { rows, lines, twice, split, below, told, wantedLines } = await page.evaluate(async file => {
+      const seen = new Map(), pagesOf = new Map(), feet = []
+      let told = 0
       const rows = [...document.querySelectorAll('.paged-page')].map((paper, number) => {
         const body = paper.querySelector('.paged-page-body'), box = body.getBoundingClientRect(), here = new Set(), walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), range = document.createRange()
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -44,20 +45,25 @@ try {
           if (!line) continue
           range.selectNodeContents(node)
           const rect = range.getClientRects()[0], x = rect && rect.left + rect.width / 2, y = rect && rect.top + rect.height / 2
-          if (!rect || y < box.top || y > box.bottom || x < box.left || x > box.right || document.caretRangeFromPoint(x, y)?.startContainer !== node) continue
+          if (!rect || y < box.top || y > box.bottom || x < box.left || x > box.right) continue
+          if (document.caretRangeFromPoint(x, y)?.startContainer !== node) { told++; continue }
           seen.set(line[0], (seen.get(line[0]) ?? 0) + 1)
-          if (!/r/.test(line[1])) continue
+          const foot = feet[number] ??= { row: 0, over: 0 }, kind = /r/.test(line[1]) ? 'row' : 'over'
+          foot[kind] = Math.max(foot[kind], rect.bottom)
+          if (kind === 'over') continue
           here.add(line[1])
           pagesOf.set(line[1], new Set([...pagesOf.get(line[1]) ?? [], number]))
         }
         return here.size
       })
-      return { rows, lines: seen.size, twice: [...seen.values()].filter(count => count > 1).length, split: [...pagesOf.values()].filter(pages => pages.size > 1).length, wantedLines: file }
+      // (the cell over the rows ends with the last of them, but where no row comes after)
+      const below = feet.filter((foot, i) => foot && foot.row > 0 && feet.slice(i + 1).some(later => later?.row > 0) && foot.over > foot.row + 4).length
+      return { rows, below, told, lines: seen.size, twice: [...seen.values()].filter(count => count > 1).length, split: [...pagesOf.values()].filter(pages => pages.size > 1).length, wantedLines: file }
     }, new Set(fs.readFileSync(path.join(folder, `merged-rows/tied-rows-${name}-v1.rtf`), 'latin1').match(/\b[a-h]\d*x?[rM]\d+(l\d+)?\b/g)).size)
-    // (one higher than a page is cut, whatever it says)
-    const isRight = JSON.stringify(rows) === JSON.stringify(wanted) && twice === 0 && lines === wantedLines && (split === 0 || name === 'higher-than-page')
+    // (one higher than a page is cut, whatever it says; where such a one is the last, the text beside it goes on under the rows before it)
+    const isRight = JSON.stringify(rows) === JSON.stringify(wanted) && twice === 0 && lines === wantedLines && (split === 0 || name === 'higher-than-page') && (name === 'long-text' || (below === 0 && told === 0))
     if (!isRight) failures++
-    console.log(`${isRight ? 'PASS' : 'FAIL'} ${name}: rows a page ${rows.join(', ')}; ${lines} lines, ${twice} twice, ${split} rows on two pages${isRight ? '' : `; wanted ${wanted.join(', ')} and ${wantedLines} lines, each once`}`)
+    console.log(`${isRight ? 'PASS' : 'FAIL'} ${name}: rows a page ${rows.join(', ')}; ${lines} lines, ${twice} twice, ${split} rows on two pages, ${below} pages with the merged cell's text under their rows, ${told} lines told where they are not${isRight ? '' : `; wanted ${wanted.join(', ')} and ${wantedLines} lines, each once`}`)
   }
 } finally {
   await browser.close()
