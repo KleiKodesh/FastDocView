@@ -1,5 +1,5 @@
 import type { PageGeometry } from './pagedGeometry'
-import type { NoteCarry, PageStart } from './pagedFlow'
+import type { CutCells, NoteCarry, PageStart } from './pagedFlow'
 
 /**
  * A footnote shown on a page: the block holding its reference, which footnote of that block it is, and the part shown
@@ -19,6 +19,8 @@ const NO_NOTES: readonly PagedPageNote[] = Object.freeze([])
 /** What few pages have. */
 interface PageExtras {
   repeatsHeader?: true
+  /** The cells that go on from places of their own. */
+  cut?: CutCells
   /** The row it begins with, a piece of which the browser put on the page before. */
   handsOnRow?: number
   beginsAnew?: true
@@ -119,6 +121,8 @@ export class PagedPageList {
     const start: PageStart = { block: this.blockAt(i), offset: this.offsetAt(i), y0: this.y0At(i) }
     if (this.repeatsHeaderAt(i)) start.repeatsHeader = true
     if (this.beginsAnewAt(i)) start.beginsAnew = true
+    const cut = this.extrasAt(i)?.cut
+    if (cut) start.cut = cut
     const row = this.extrasAt(i)?.handsOnRow
     if (row !== undefined) start.handsOnRow = row
     const carry = this.carryAt(i)
@@ -298,11 +302,12 @@ function shifted<T extends { block: number }, L extends readonly T[]>(notes: L |
 }
 
 function extrasOf(start: PageStart, bodyHeight: number | undefined, notes: readonly PagedPageNote[], lastLineGap: number, endsAtNext: boolean): PageExtras | undefined {
-  if (lastLineGap <= 0 && !endsAtNext && !start.repeatsHeader && !start.beginsAnew && start.handsOnRow === undefined && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
+  if (lastLineGap <= 0 && !endsAtNext && !start.repeatsHeader && !start.cut && !start.beginsAnew && start.handsOnRow === undefined && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
   const extras: PageExtras = {}
   if (start.repeatsHeader) extras.repeatsHeader = true
   if (start.beginsAnew) extras.beginsAnew = true
   if (start.handsOnRow !== undefined) extras.handsOnRow = start.handsOnRow
+  if (start.cut) extras.cut = start.cut
   if (start.carry?.length) extras.carry = start.carry
   if (start.blanksBefore) extras.blanksBefore = start.blanksBefore
   if (bodyHeight !== undefined) extras.bodyHeight = bodyHeight

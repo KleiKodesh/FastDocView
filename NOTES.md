@@ -6062,7 +6062,7 @@ Checks:
   marks on their pages and those of test-data/paged-float;
 - `playwright/keptPagesCheck.mjs --only 'text beside objects'`: random documents, ten random edits in each: every word on one page and on no object, the same pages whatever a pass holds, the pages of the document opened anew;
   with several objects, unlike paragraphs or columns no paragraph goes round.
-  Ran here with seeds 11-50 beside the state before (ae5da133's tree), Chromium 147 and 131: 160 documents in which text goes round, no fault that is not there without it; 120 outside the limits, every page begins at the same letter.
+  Ran here with seeds 11-50 beside the state before (ae5da133), Chromium 147 and 131: 160 documents in which text goes round, no fault that is not there without it; 120 outside the limits, every page begins at the same letter.
 
 Time (Chromium 147, one machine alone, three runs of each in turn, medians; without / with text beside): 300 paragraphs, an object of 200 x 220 px in every twelfth.
 | | tabs in every third paragraph | plain text throughout |
@@ -8882,9 +8882,90 @@ had not moved (`misplacesRows`).
   tdf38575_fullWidthLine.docx, pages 48 px high, 45 -> 46 (24.2.7 comes to no end with it).
   In Chromium 131.0.6778: on no page 3,372 -> 3,305, on two 260 -> 154, no document worse; 883 with the same page starts, most others by a start a rounding below its line before (`1e-8`) and at the line now.
 - Known, as before: a picture as high as most of a column, in a section of columns: the page after it is drawn from above its first letter, so lines are there twice (`movesOn` lets such a layout go on).
-- Not right, as before (`keptPagesCheck --only spans`, run only when named): cells over several rows across a page's end show lines twice. Tables in a section of columns, where the browser still breaks, show words twice, up to 300 of them, and one lost 383: 10 of the 56 random documents of a review with two columns of a real width, whose header rows repeat or whose rows keep (master: 14, 12 of which never settle). A page has one top for all cells of a row: where their lines do not stand level a line shown
-  on the page before is cut by it (`halves` in the check). 131 alone leaves an empty page after a table of one row of just that height (a page less half a border).
+- 131 alone leaves an empty page after a table of one row of just that height (a page less half a border).
 Checks: `headerRowPagesCheck`, `keptPagesCheck`, `pageEdgesCheck`, `rowsAfterEditCheck`; the corpus beside another tree in any browser: `layoutBeside.mjs`.
+
+### Each cell goes on from its own place (`PageStart.cut`, 2026-12-31, layout version 69)
+
+A page that goes on in a row had one top for all its cells. Where the lines of the cells do not stand level, or a cell over several rows (w:vMerge) ends lower than the row beside it, lines were on two pages or on none.
+
+  | | LibreOffice (tabfrm.cxx) | ours |
+  | --- | --- | --- |
+  | what a cut row goes on with | a follow row with cell frames of its own, each with what is left of that cell (`Split`, `lcl_InsertNewFollowFlowLine`) | `CutCells`: the page's row, how far below its top y0 is, and of each cell how much the pages before showed; `raiseCells` pulls each cell up by its own part |
+  | a cell over several rows across the page's end | goes on beside the row, as high as what is left of it (`lcl_AdjustRowSpanCells`); the row span line itself has height zero (`lcl_CalcMinRowHeight`, `SwRowFrame::Format`) | the same: `cut.cells` names it by how many rows above it begins; `settleCutRow` keeps the rows above at the height they have without it |
+  | the last row of such a cell | is as high as what is left of the cell (`lcl_CalcMinRowHeight`, -1 == nRowSpan) | the same: `settleCutRow` measures the rows without the cells over them, holds them so and gives the last one the rest |
+  | header rows that do not fit | not repeated (`SwTabFrame::Split`, 24.2.7 lines 1157-1177: `SetRowsToRepeat(0)`), but in a section they stay (`IsInSct`: `bKeepNextRow`, tdf#150149) | not repeated, in columns either (`isHeaderOverColumn`): a difference, below |
+  | rows of the pages before, in columns | are not on the page | taken out but for those a cell of which reaches the page's row (`holdRowsAbove`); left there they were places to end a column |
+  | a table in a cell | a table frame of its own, cut by the same `Split` as the outer one (`MakeAll`: `GetUpper()->IsInTab()`, not where the outer row may not be split); its rest goes on in the cell's follow (`GetNextCellLeaf`) | cut as the cell's text; where it goes on is looked for in each innermost cell (`textRanges`): they stand beside one another, not in the order of the text |
+  | a row of exact height | never splits (`IsRowSplitAllowed`: `HasFixSize`) | `data-cant-split`, in all four formats (`WordTableRowHeight.MaySplit`). Word the same (`word-exact-rows-probe.ps1`) |
+  | a cell filled from the middle or the bottom | its rest is aligned anew on the next page | its rest begins at the top: a difference |
+
+- Rows whose cells all stand level begin as before, with no `cut`.
+- The heights `settleCutRow` measures without the cells over the page's row are held for all rows from the first one no cell reaches into (`firstJoined`) to the last but one: a row that shares another cell's height gave its part back once the last one was
+  higher, the browser made up for it in a row above the page's top, and a line of the cell stood above the page. The committed check has both (`a long cell over low rows`).
+- Under high header rows the browser may find its best place to end a page before a row above the page's top; where the page's row does not stand on the page, the rows above it give none (`paged-row-stays`).
+- `settleCutRow` found a cell's place step by step, the browser sharing the height the cell needs among all its rows. Where all had set heights the steps ran away (a row 6,532 px high). Now at once, by the last row; no steps.
+- In columns the rows above the page's are taken out (`holdRowsAbove`), so (2026-12-31):
+  - they stay in up to a row no cell reaches into: without a row whose cell reaches into the first one left, the cells left stood a column aside;
+  - a cell over the page's row is told also where it is level with it: the row it begins in is not as high without those above;
+  - a row that goes on with its height alone tells its `cut` too, from its own height, not from a cell over it that stands higher in the table laid out whole.
+- Header rows higher than a column, a difference: LibreOffice 24.2.7 makes them again at the top of every column, where they fill it and are cut off, and none of the 80 words of the rows after them is shown on any of its
+  13 pages (`scripts/row-spans/header-rows-lo.py`); the same table out of columns has them once and all 80 words. Here it is as out of columns: the other way loses the text.
+- In a section of columns the browser keeps rows by `data-keep-next`. Only the first paragraph of a row's first cell says so (`SwRowFrame::ShouldRowKeepWithNext`, `rowKeeps`); in a cell it is no paragraph's own
+  (`SwFlowFrame::IsKeep`, flowfrm.cxx 24.2.7: "ignored for frames inside table cells"). The others no longer hold a cell's text whole or a row to the next one.
+- A paragraph that keeps, begun on the page before, is not held whole where it goes on (`goOnInside`), and one that ended there, with more after it in its cell, keeps with nothing: a column's end sent it on from its first line, or its last line with the next one.
+- 131 tells a row without height at the table's outer edge, and what is above the top of the table's rest at the foot of the column before: `settleCutRow` asks no row without height, and compares along the columns (`flowTopIn`).
+- A row that keeps with one higher than the page, beside a cell from the row above: in columns Chromium puts it below ALL that is left of that cell, pages further on. The page then held only that cell, and the layout ended it itself with a row lost (seed 36; the code before this too). It begins the next page now, beside the cell (`isBelowSpan`).
+- A table in a cell of a header row: the copy of the header rows over the page holds one too, and it was taken for the block's own table (`ownTable`, was in `ownRows` and `hideRowsHandedOn`): the wrong rows, and in two columns no page after it.
+- Word moves a row of at least 120 pt with 72 pt left whole to the next page where LibreOffice splits it (same probe). Not followed: layout goes by LibreOffice.
+- A keeping row higher than what header rows leave of the page: split under them, as LibreOffice 24.2.7 does (asked). One that may not split goes without them (`bOmitHeadline`). As the newer source reads, the keeping one would too, on `Split`'s second try; no such version was run.
+- In columns 131 tells a row it moved whole at its old place and draws it at the new one. Which rows it moved is told from the marks (`isTold`, `isTiedWhole`, `isSliver`): a keeping row goes along, unless it stands at its column's top.
+- Header rows that go over the page's foot leave no room for the row under them: the page is laid out again without them. That is read from the header rows themselves, as 131 tells the row beside them (`isOverFoot` in `measure`).
+- A page that begins where the cells of a table in a cell go on from different places begins at the highest and gets a layout of its own (`isUnlevelInside`): it holds less than the flow it was found in.
+- A drawn page has to end where it was measured to end (2026-12-31). Its scale goes by the height the browser gave the body, not by the page's own (0.99998 over a pull of 8,905 px: 0.14 px, and a row did not fit any more); the heights rows are held at
+  are put on the browser's steps of 1/64 px, or a page filled again lost one each time; in columns `fitPage` looks where the page's end came to, as `fitFloats` does.
+- What is drawn only: no code that writes a file is changed (read in the diff; saving was not run).
+
+**Checks, 2026-12-31** (147 = the golden's 147.0.7727.15, 131 = 131.0.6778.204; "before" = 6c9a6ca6, the tree of master e966fec0; how to run them: `scripts/row-spans/README.md`). Words or letters lost / twice.
+
+  | | before | now |
+  | --- | --- | --- |
+  | 931 documents (29c686da and 31e859d8) | | one worse in both, forcepoint-3.rtf, below; forcepoint92.doc 1 / 15 -> 1 / 0, LIBREOFFICE-N4LA0OHZ.rtf 0 / 2 -> 0 / 0; no page more or less on Linux. The two long books run out of the 90 s there |
+  | 368 random documents, 147 | tables in cells 22: 7 / 32, and others | none wrong |
+  | the same, 131 | | 5 wrong, below; none loses more |
+  | two columns, rows that keep, 104 documents | 131: 56 wrong | none wrong in both |
+  | two columns, 32, and 32 with edits; the 84 cases | | none wrong in both |
+  | two columns, cells over rows with set heights, 600 (31e859d8) | | 147: 1 wrong; 131: 18 by the told places, 9 of them, with 4034, also in the page's picture |
+  | the same by the page's picture, 60 | 147: 1,019 / 6,322; 131: 794 / 6,070 | 147: 6 / 0; 131: 86 / 0 |
+  | header rows with a table in a cell (`keptPagesCheck --only "header cells"`) | 147: 6 of 8 wrong, up to 973 lost | 147: none of 24; 131: 1 of 20 |
+
+**Open bugs, to be mended next.** `tc` = `scripts/row-spans/tc.sh`, with edits `STILL=0`, tables in cells `NEST=1`; `rev` = `COLS=1 KINDS=spanheightkeephead FROM=n TO=n scripts/row-spans/rev.sh <engine> <port> <tag>`, `PAINTED=1` by the picture. In brackets the code before.
+1. forcepoint-3.rtf (line 403 of layout-corpus.txt; `layoutGolden.mjs` with `--letters`), both: 497 / 113 letters (490 / 33). A table in a cell is cut; one inner cell has a tall line that goes on whole, the others go on some 46 px further down, and the page has one place for them
+   all: up to three of their lines are on both pages, and a text box of 8 letters goes past the last column. LibreOffice cuts the inner table by the same `Split` as the outer one, each of its cells going on from its own place; here `PageStart.cut` knows only the cells of the block's own rows. A design to be shown before code.
+2. 131, `rev 131` 4034: 60 / 0 by the picture (23 / 58). It breaks a paragraph where it tells the row and paints the row a column further on; the rest is on no page of ours.
+3. 131, `rev 131` by the picture: 4021 21 / 0 (118 lost): the first paragraph of a row that keeps, in a cell over several rows, moves whole and the rows do not grow with it. 4194: 3 / 0 (0 / 414), three words painted to a third or less. 4010 (0 / 261), 4146 (0 / 1), 4209 (0 / 52), 4140 (13 / 273), 4243 (192 / 397), 4482 (22 / 140): 1 / 0 each.
+   147 4001, 4002, 4003, 4033, 4036, 4049 (131: 4001, 4002, 4003, 4049): 1 / 0. Seen in some of them: a cell over several rows that crosses a column's end gets no height for the few pixels left at its foot, and its last line touches the next row's. Not traced one by one.
+4. `rev` 4212, both: 0 / 2 by the picture (154 / 396, and pages the layout had to end by itself); 131 4471: 0 / 8 (0 / 127). Cause not known.
+5. 131, `NEST=1 tc 131 columns` 8: 0 / 128 (198 / 206), a table in a cell drawn on two pages; 20: 44 / 0 (860 / 205), words of blocks 31 and 48; 24: 0 / 178 (415 / 124). Causes of 20 and 24 not known.
+6. 131, `tc 131 heights 20`, still and with edits: 1 / 0 (5 / 0): a cell's last line is drawn over by the next row's cell. `keptPagesCheck --only "header cells" --rounds 1 --seed 4`, 131: 1 / 0 (557 / 25).
+7. Older, the same before: `PASSES=1,2,3,4,5,8 tc 131 heights 11`, both: page 64 begins at block 78 or 79, a paragraph with a footnote, by how many pages a pass takes. `keptPagesCheck --only among.tables --rounds 1 --seed 30`, both: 6 words lost. `pageEdgesCheck`, both: forcepoint-xstor-1.odt, a row of page 27 not painted where it is told.
+   fdo74605 (line 616): cause unknown.
+   Cells set in the middle or at the foot (`KINDS=...valign`): 131, `spanheadvalign` 2043 17 / 0 (13 / 133), 2039 other page starts with one page a pass, no word lost (0 / 61); 147, `spankeepheadvalign` 2145 0 / 4 (0 / 5), two columns, `spanheightvalign` 2202 13 / 0 (13 / 27), 2234 0 / 3 (0 / 39).
+8. 131, one column, `KINDS=spankeephead FROM=5017 TO=5017 scripts/row-spans/rev.sh 131 <port> <tag>`: 16 / 0 (13 / 0): header rows leave 189 px of the page. `KINDS=spanheight` 5526: 0 / 3, 5544: 0 / 4 (both the same before). Not looked into.
+9. Speed, the code before too: a letter in a table of 2,000 rows takes 1.2 to 2.3 s, and it grows with the table, against our rule that a small change costs a small change. A letter after 24 words put into the middle row, and 24 words near the top, 0.3 s more than before. First piece after the landing: read
+   what grows (the rows made ready again, or the whole table laid out), then a design.
+10. A block that begins with a table in a cell of a row: `rowStarts` gives the first text to the inner row, by reading; not tried.
+
+- Work of an edit, beside the code before (147, 2026-12-31, on a machine busy with other checks: the times are rough), two edits each, passes / rectangles read / ms. It grows with the table, before too: to be mended with the tables laid out page by page.
+  - a row of 21 pages: 4 / 389 / 155 and 3 / 385 / 129 (4 / 160 / 120 and 3 / 156 / 105).
+  - a cell over five rows at every page's end, 250 rows: 5 / 635 / 293 and 3 / 594 / 161 (4 / 454 / 160 and 3 / 433 / 141); 1,000 rows: 9 / 3,904 / 1,435 and 5 / 2,304 / 717 (9 / 3,002 / 1,188 and 5 / 1,693 / 848).
+  - 2,000 rows, some with a cell over three, 250 pages: a page beside such a cell gets a layout of its own, and all that was left of the table was laid out again after each (14 passes, 6.6 s until all pages stood). The page starts found behind it are kept
+    now (`flowAhead`, pagedLayout.ts): that page is laid out with the rows near it, and where the page after it begins as found, so do the rest: 2 to 60 ms each but the first. On a quiet machine, two runs, a letter or 12 or 24 words in the middle and near the top:
+    the letter on the page after 1.4 to 2.2 s (before 1.2 to 2.3), all pages after 1.4 to 2.2 s (1.6 to 3.6), the browser held at one time for 2.2 s at most (2.3). A letter after 24 words in the middle, and 24 words near the top, are some 0.3 s slower than before: the first such page
+    after an edit makes the table's rows ready (400 to 700 ms).
+- Work in columns: a page that begins in a table whose rows keep, or under header rows, ends the pass before it, and each pass lays out the rest of the table: 2,000 rows that keep, up to 1,939 rows a page in 24 passes, the probe whole 25 times (header rows: 1,935 in 22; plain rows once whole). The code before took two passes but lost words. It grows with the table: to be mended with
+  the tables laid out page by page.
+- Open: whether the pages after a row handed on can share a pass (above). Not looked into; what a page begins with after such a row is known today only from the page before.
 
 ## A run that draws nothing has no element (2026-12-28)
 
@@ -9454,3 +9535,11 @@ more to know while a block is scanned, nothing per document. Check: `--outline-l
 Not done: a heading inside a content control of the body (`w:sdt`) is not listed in .docx, though Word lists it: the control is
 one block, and the record tree holds one heading a block. .rtf: the paragraph's own level still wins over a heading style's, and own levels
 are not marked, so a `TOC \o` without a result lists them (Word not asked with .rtf files).
+
+## Pages of an .rtf whose index is still being made (2026-12-31)
+
+The pages of a long or slowly read .rtf lost whole pages of text: forcepoint-4.rtf under load in Chromium 147, 15 to 20 % of the runs, up to 4,771 letters. Its partial index is re-made less often than the pass moves on (`IsRefreshDue`:
+twice the blocks, or half a second), and `Sections` are the partial index's; the pages were told of all blocks known, so a pass took a section's first block for one of the section before, without its page break, and the page
+drawn with the finished sections ended there. `RtfWindowedDocument.SettledBlockCount` says how far the sections reach, as in .doc and .docx, and no page is laid out past it.
+Not only under load: a .rtf of 8 MB, 30,000 paragraphs in 60 sections, had 1,964, 1,969, 1,966 and 1,971 pages in four openings, now 1,974 in each; first page and whole layout as fast (0.46 s and 5.9 s). 126 runs of forcepoint-4.rtf, 9 at
+once: 62 pages each. Check: `--paged-rtf`, 400 sections read 37 blocks at a time.

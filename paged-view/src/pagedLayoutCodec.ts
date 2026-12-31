@@ -9,9 +9,9 @@ import { isTextOffset, type NoteCarry, type PageStart } from './pagedFlow'
  * its notes, and a small table of the distinct page geometries. About 6 bytes a page: a 10,000-page document is ~60 KB,
  * beside the lines index it belongs to. Lengths and positions are LEB128 varints; px values are kept to 1/64 px.
  */
-const FORMAT_VERSION = 8   // 8 (6, 7: branches): a page that begins its paragraph again (beginsAnew). 5: the row a page begins with though the browser has a piece of it on the page before (PageStart.handsOnRow). 4: a page that ends before a floating object's line (endsAtNextAt). 3: how far a page's last line reaches below its text height (lastLineGapAt). 2: a start where no text begins is a fraction (pagedFlow placeOffset)
+const FORMAT_VERSION = 8   // 8: a page that begins its paragraph again (beginsAnew); 7: a branch. 6: the cells a page goes on with from places of their own (CutCells). 5: the row a page begins with though the browser has a piece of it on the page before (PageStart.handsOnRow). 4: a page that ends before a floating object's line (endsAtNextAt). 3: how far a page's last line reaches below its text height (lastLineGapAt). 2: a start where no text begins is a fraction (pagedFlow placeOffset)
 const PIXEL_STEPS = 64
-const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16, IS_PLACE = 32, HAS_LAST_LINE_GAP = 64, ENDS_AT_NEXT = 128, HANDS_ON_ROW = 256, BEGINS_ANEW = 512
+const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16, IS_PLACE = 32, HAS_LAST_LINE_GAP = 64, ENDS_AT_NEXT = 128, HANDS_ON_ROW = 256, HAS_CUT = 512, BEGINS_ANEW = 1024
 /** The steps a place's fraction is written in (pagedFlow placeOffset: a multiple of 2^-27). */
 const PLACE_FRACTION_STEPS = 2 ** 27
 const NOTE_HAS_FROM = 1, NOTE_HAS_TO = 2
@@ -31,6 +31,8 @@ class Writer {
     while (rest >= 128) { this.byte((rest % 128) | 128); rest = Math.floor(rest / 128) }
     this.byte(rest)
   }
+  /** A length that may be below zero. */
+  signed(value: number) { this.byte(value < 0 ? 1 : 0); this.pixels(Math.abs(value)) }
   pixels(value: number) { this.varint(Math.round(value * PIXEL_STEPS)) }
   float(value: number) { this.ensure(8); new DataView(this.bytes.buffer).setFloat64(this.length, value, true); this.length += 8 }
   text(value: string) { const encoded = new TextEncoder().encode(value); this.varint(encoded.length); this.ensure(encoded.length); this.bytes.set(encoded, this.length); this.length += encoded.length }
@@ -43,6 +45,7 @@ class Reader {
   byte() { if (this.position >= this.bytes.length) throw new Error('paged layout: truncated'); return this.bytes[this.position++]! }
   varint() { let value = 0, scale = 1; for (;;) { const next = this.byte(); value += (next & 127) * scale; if (next < 128) return value; scale *= 128 } }
   pixels() { return this.varint() / PIXEL_STEPS }
+  signed() { return (this.byte() === 1 ? -1 : 1) * this.pixels() }
   float() { const value = new DataView(this.bytes.buffer, this.bytes.byteOffset).getFloat64(this.position, true); this.position += 8; return value }
   text() { const length = this.varint(); const value = new TextDecoder().decode(this.bytes.subarray(this.position, this.position + length)); this.position += length; return value }
 }
@@ -57,12 +60,17 @@ function writeStart(out: Writer, start: PageStart, previousBlock: number, flags:
     for (const carry of start.carry!) { out.varint(carry.block); out.varint(carry.ordinal); out.pixels(carry.shown) }
   }
   if (flags & HAS_BLANKS_BEFORE) out.varint(start.blanksBefore!)
+  if (flags & HAS_CUT) {
+    const { row, into, cells } = start.cut!
+    out.varint(row); out.signed(into); out.varint(cells.length)
+    for (const [up, cell, by] of cells) { out.varint(up); out.varint(cell); out.signed(by) }
+  }
   if (flags & HANDS_ON_ROW) out.varint(start.handsOnRow!)
 }
 
 /** The flags a page start itself needs (repeated header, continued notes, empty pages before it). */
 function startFlags(start: PageStart): number {
-  return (start.repeatsHeader ? HAS_REPEATED_HEADER : 0) | (start.beginsAnew ? BEGINS_ANEW : 0) | (start.carry?.length ? HAS_CARRY : 0) | (start.blanksBefore ? HAS_BLANKS_BEFORE : 0) | (isTextOffset(start.offset) ? 0 : IS_PLACE) | (start.handsOnRow === undefined ? 0 : HANDS_ON_ROW)
+  return (start.repeatsHeader ? HAS_REPEATED_HEADER : 0) | (start.carry?.length ? HAS_CARRY : 0) | (start.blanksBefore ? HAS_BLANKS_BEFORE : 0) | (isTextOffset(start.offset) ? 0 : IS_PLACE) | (start.handsOnRow === undefined ? 0 : HANDS_ON_ROW) | (start.cut ? HAS_CUT : 0) | (start.beginsAnew ? BEGINS_ANEW : 0)
 }
 
 function readStart(input: Reader, previousBlock: number, flags: number): PageStart {
@@ -74,6 +82,11 @@ function readStart(input: Reader, previousBlock: number, flags: number): PageSta
     start.carry = carry
   }
   if (flags & HAS_BLANKS_BEFORE) start.blanksBefore = input.varint()
+  if (flags & HAS_CUT) {
+    const row = input.varint(), into = input.signed(), cells: [number, number, number][] = []
+    for (let n = input.varint(); n > 0; n--) cells.push([input.varint(), input.varint(), input.signed()])
+    start.cut = { row, into, cells }
+  }
   if (flags & BEGINS_ANEW) start.beginsAnew = true
   if (flags & HANDS_ON_ROW) start.handsOnRow = input.varint()
   return start

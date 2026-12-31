@@ -96,6 +96,15 @@ interface OldPages { oldLast: number; newLast: number; aim: number }
 /** What a measuring pass found: its pages, and where the next one starts (null: the document's end). */
 interface MeasuredPages { pages: PagedMeasuredPage[]; next: PageStart | null; end: number }
 
+/** Page starts a pass found behind its end, the first one a page that gets a layout of its own (flowAhead); where the page after them begins, their body, and the block the pass read to. */
+interface FlowAhead { starts: PageStart[]; next: PageStart | null; geometry: PageGeometry; end: number }
+
+/** Whether a page begins beside a cell over several rows, and only so needs a layout of its own: the pages behind it are those of a flow with its body and no header rows made again. */
+const isBesideCell = (start: PageStart) => start.cutsTable === true && start.cut !== undefined && !start.repeatsHeader && start.handsOnRow === undefined && !start.carry?.length
+
+/** Whether a page laid out by itself goes on where the flow had it: the same page (isSamePage), laid out the same way. */
+const goesOnAt = (a: PageStart, b: PageStart | null) => b !== null && isSamePage(a, b) && a.cutsTable === b.cutsTable && a.repeatsHeader === b.repeatsHeader
+
 /**
  * Whether `next` can be the page after `at`: it begins further on, or at the same place with less left of the footnotes that went on to `at`. Or lower in the block at an earlier letter: a picture as high as
  * most of a column, whose page is drawn from above its first letter (as before; the lines above are there twice). Such a layout comes to its end, for a block has only its height.
@@ -435,8 +444,9 @@ export class PagedLayout {
     this.editEpoch = epoch
     // the notes measured so far are named by block: renumbered or edited, measured again
     this.noteHeights.clear()
-    // the next note page's start is named by block too
+    // the next note page's start is named by block too, and the pages a pass found behind its end
     this.notePageAhead = null
+    this.flowAhead = null
     this.noteLines.clear()
     const restart = this.editRestart(first, oldLast), number = restart ? this.numberOf(restart.run, restart.pageIndex) : 1
     // blocks changed in place (any edit that keeps the block count: typing in one paragraph, a Replace All, its undo / redo): the pages as they were bound each pass's blocks (measurePass)
@@ -901,7 +911,7 @@ export class PagedLayout {
     // odd and even pages of different heights: the page after this one has another body, so each is laid out by itself (measurePass goes on with the next)
     const startSection = this.sections[sectionIndexAt(this.sections, start.block)]!
     if (startSection.hasEvenAndOddHeaders) await this.headers.prepare(startSection)
-    const isOneByOne = this.isOneByOne(start)
+    const flow = this.takeFlowAhead(start, number), isOneByOne = flow !== null || this.isOneByOne(start)
     const aim = isOneByOne ? 1 : Math.min(this.pagesPerPass, old?.aim ?? this.pagesPerPass)
     let wanted = (aim + 1) * this.weightPerPage
     let isFirstTry = true
@@ -1018,14 +1028,38 @@ export class PagedLayout {
         return { pages: [{ ...page.page, number }], next: page.next ?? this.nextAfterNotes(geometry, start, blocks, page.carry, nextAfterAll), end }
       }
       if (firstNotePage !== undefined && firstNotePage < cut) cut = firstNotePage
+      // the page after the one laid out by itself begins where the flow before had it: so do those behind it
+      if (flow && cut === 1 && pass.starts.length > 1 && goesOnAt(pass.starts[1]!, flow.starts[1] ?? flow.next)) return this.pagesOfFlow(flow, number)
       // the note page the next pass starts at, and its next page's start here: the next pass's bounded layout ends there
       if (firstNotePage !== undefined && firstNotePage === cut && firstNotePage + 1 < pass.starts.length) this.notePageAhead = { start: pass.starts[firstNotePage]!, next: pass.starts[firstNotePage + 1]! }
       const pages = pass.starts.slice(0, cut).map((s, i) => ({ start: s, number: numbers[i]!, geometry, bodyHeight: geometry.bodyHeight, notes: [], endsAtNext: i === pass.floatCut }))
       // a forced break right before a new-page section leaves empty pages: the section's first page counts them
       const nextAtBoundary = nextAfterAll && pass.trailingBlanks > 0 ? { ...nextAfterAll, blanksBefore: pass.trailingBlanks } : nextAfterAll
       const next = cut < pageCount ? pass.starts[cut]! : pass.isComplete ? nextAtBoundary : pass.starts[pageCount]!
+      // (as far as no page has footnotes, which take room this flow left to the text, or ends before an object's line)
+      const known = Math.min(pageCount, ...pass.footnotes.keys(), pass.floatCut ?? pageCount)
+      if (cut < known && isBesideCell(pass.starts[cut]!)) this.flowAhead = { starts: pass.starts.slice(cut, known), next: known < pageCount ? pass.starts[known]! : pass.isComplete ? nextAtBoundary : pass.starts[pageCount]!, geometry, end }
       return { pages, next, end }
     }
+  }
+
+  /**
+   * The pages a pass found behind the one it ended at, that begins beside a cell over several rows and gets a layout of its own (cutsTable). That layout moves the rows under the cell, seldom the page's end: the pages
+   * behind it stand where it ends as they were found, and are not laid out again, each time with all that is left of the table (as an edit's pages do, joinFollowing; LibreOffice formats on only as far as a frame
+   * still moves, SwLayAction::FormatContent).
+   */
+  private flowAhead: FlowAhead | null = null
+  private takeFlowAhead(start: PageStart, number: number): FlowAhead | null {
+    const flow = this.flowAhead
+    this.flowAhead = null
+    return flow && isSamePage(flow.starts[0]!, start) && this.measuringGeometry(start, number).key === flow.geometry.key ? flow : null
+  }
+
+  /** The first page of `flow`, laid out, and those behind it up to the next one that needs a layout of its own. */
+  private pagesOfFlow({ starts, next, geometry, end }: FlowAhead, number: number): MeasuredPages {
+    const numbers = this.numbersFrom(number, starts), cut = this.ownLayoutAt(geometry, starts, numbers, starts.length)
+    if (cut < starts.length && isBesideCell(starts[cut]!)) this.flowAhead = { starts: starts.slice(cut), next, geometry, end }
+    return { pages: starts.slice(0, cut).map((start, i) => ({ start, number: numbers[i]!, geometry, bodyHeight: geometry.bodyHeight, notes: [], endsAtNext: false })), next: starts[cut] ?? next, end }
   }
 
   /**

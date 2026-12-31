@@ -2083,8 +2083,9 @@ public sealed class DocxBlockHtmlRenderer
             html.Append("<tr");
             if (rowHeight is > 0) html.Append(" style=\"height:").Append(WordParagraphFormatting.TwipsToPt(rowHeight.Value)).Append("pt\"");
             // pagination data for the paged view (PAGINATION-CONTRACT.md §3): w:cantSplit (17.4.6, LibreOffice
-            // TablePropertiesHandler.cxx:149-155 IsSplitAllowed = !cantSplit) and the repeated header rows
-            if (_textBoxDepth == 0 && trPr?.Element(W + "cantSplit") is { } cantSplit && DocxStyleCascade.IsOn(cantSplit.Attribute(W + "val"))) html.Append(" data-cant-split");
+            // TablePropertiesHandler.cxx:149-155 IsSplitAllowed = !cantSplit), a row of exact height, which never splits either
+            // (WordTableRowHeight.MaySplit), and the repeated header rows
+            if (_textBoxDepth == 0 && (isExactHeight || (trPr?.Element(W + "cantSplit") is { } cantSplit && DocxStyleCascade.IsOn(cantSplit.Attribute(W + "val"))))) html.Append(" data-cant-split");
             if (rowIndex < headerRowEnd) html.Append(" data-header-row");
             html.Append('>');
             // w:gridBefore / w:gridAfter: grid columns the row leaves empty before its first / after its last cell.
