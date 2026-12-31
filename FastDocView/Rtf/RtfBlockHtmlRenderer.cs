@@ -1332,12 +1332,12 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                                 int rowLeft, int[]? rowSpans, ulong mergedBelow, int rowHeightTwips, WordCellMargins rowMargins)
     {
         int count = Math.Max(cells.Count, cellsHtml.Length);
-        // a row that names no border at all keeps the stylesheet's cell lines (old writers save none; drawn as before)
+        // a row that names no border at all has no lines (Word 16: scripts/word-borderless-tables-probe.ps1; LibreOffice the same)
         bool hasBorders = rowBorders.Any(border => border.Style != RtfBorderStyle.Absent)
                           || cells.Any(cell => cell.Top.Style != RtfBorderStyle.Absent || cell.Left.Style != RtfBorderStyle.Absent
                                                || cell.Bottom.Style != RtfBorderStyle.Absent || cell.Right.Style != RtfBorderStyle.Absent)
                           || mergedBelow != 0 || cells.Any(cell => (cell.Merge & RtfCellMerge.VerticalContinue) != 0);
-        WordRowLines lines = hasBorders ? default : WordRowLines.OfStylesheet;
+        var lines = new WordRowLines();
         for (int i = 0; i < count; i++)
         {
             RtfCellDefinition cell = i < cells.Count ? cells[i] : default;

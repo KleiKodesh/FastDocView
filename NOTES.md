@@ -9357,8 +9357,15 @@ Check: paged-view/playwright/rowLinesCheck.mjs (row-lines-v1.rtf), in page-check
 
 **Open, found beside it (on master too):**
 - A table in a footnote of a .doc or .rtf is drawn as running text (seen with row-lines-v1.rtf and a footnote holding rows, as .rtf and as .doc).
-- A .doc row that names no line is drawn with grey ones, on pages too; LibreOffice draws none (tdf121374_sectionHF2.doc).
-- In that document the text of a cell merged down over two rows of exact height is cut at the first row's end ("hyvaksytty", "hylatty" are not seen): the merged rows as one block will mend it.
+- In tdf121374_sectionHF2.doc the text of a cell merged down over two rows of exact height is cut at the first row's end ("hyvaksytty", "hylatty" are not seen): the merged rows as one block will mend it.
+
+### A table that names no line has none (2026-12-31; PAGED_LAYOUT_VERSION 62)
+
+The stylesheet drew a grey line of 1 px round every cell whose format named none: in 33 .doc, 21 .docx, 7 .odt and 6 .rtf of 929. Word 16 (scripts/word-borderless-tables-probe.ps1: .docx, .doc, .rtf, a Word 2003 .xml) and LibreOffice
+(its .fodt of the same documents) have no line there, but for that .xml, where LibreOffice puts the thin line of its own new tables. The rule is gone, for the continuous view too: it shows what prints. A web page's `border=1` is the browser's.
+Rows within 0.75 pt of LibreOffice's in those .doc: 57 of 127 and now 114 of 154. Bug49933.doc and word95err.doc 3 pages, now 2 as in LibreOffice; ProblemExtracting.doc 21, 19 (15).
+**Worse: fdo76316.docx 2, now 3 pages, LibreOffice 1**: its outer row is just as high as a page and now goes to the next one whole. The space over and under the paragraphs in its cells (14 pt, "auto") is not there in LibreOffice: not read.
+**Open:** in tdf121374_sectionHF2.doc the header is about 16 pt higher in LibreOffice (its last paragraph is four tabs: not read), so its last line goes to a second page there. Word does not open that file by itself (its call fails).
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 

@@ -10,9 +10,6 @@ public struct WordRowLines
 {
     private double _over, _under;
 
-    /// <summary>A row that names no line has the stylesheet's, 1 px.</summary>
-    public static WordRowLines OfStylesheet => new() { _over = 0.75, _under = 0.75 };
-
     /// <summary>A cell's lines as CSS ("0.5pt solid #000", "none").</summary>
     public void Add(string? over, string? under)
     {

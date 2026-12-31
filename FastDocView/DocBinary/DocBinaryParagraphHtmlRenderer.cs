@@ -756,10 +756,10 @@ public sealed class DocBinaryParagraphHtmlRenderer
     {
         DocBinaryTableCell[]? cells = row.Cells;
         int count = Math.Max(cells?.Length ?? 0, cellsHtml.Count);
-        // a row that names no border keeps the stylesheet's cell lines (as before)
+        // a row that names no border has no lines (Word 16: scripts/word-borderless-tables-probe.ps1; LibreOffice the same)
         bool hasBorders = row.DefaultBorders is not null || cellsMergedBelow != 0
                           || (cells?.Any(cell => cell.IsVerticallyMerged || cell.Borders.Any(border => border is not null)) ?? false);
-        WordRowLines lines = hasBorders ? default : WordRowLines.OfStylesheet;
+        var lines = new WordRowLines();
         for (int i = 0; i < count; i++)
         {
             DocBinaryTableCell? cell = cells is not null && i < cells.Length ? cells[i] : null;
