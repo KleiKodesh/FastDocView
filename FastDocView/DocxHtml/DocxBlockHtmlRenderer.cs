@@ -22,7 +22,7 @@ public sealed class DocxBlockHtmlRenderer
     public double ColumnLeftPt { get; set; } = -1;
     /// <summary>The page of what is being rendered: sizes in percent are of it (<see cref="Html.WordRelativeSize"/>).</summary>
     public Html.WordPageBox PageBox { get; set; }
-    /// <summary>Set when a drawing's size or side was worked out from the section's page (a size in percent, an offset across): not final while the section is not known.</summary>
+    /// <summary>Set when a drawing's size or side, or a table's place, was worked out from the section's page (a size in percent, an offset across, a table wider than the text): not final while the section is not known.</summary>
     public bool UsedSection { get; set; }
     private static readonly XNamespace W = DocxStyleCascade.W;
 
@@ -2036,7 +2036,7 @@ public sealed class DocxBlockHtmlRenderer
         else if ((columnsWidth = OwnColumnsWidth(table)) > 0) tableCss.Append("--columns-width:").Append(WordParagraphFormatting.TwipsToPt(columnsWidth)).Append("pt;");
         // the width in points, of a table that stands in the text itself: where it goes on a page when it is wider than the text
         int statedWidth = columnsWidth > 0 ? columnsWidth : IsInCellOrTextBox(table) || (string?)Last("tblW")?.Attribute(W + "type") is "pct" or "auto" or "nil" ? 0 : DocxStyleCascade.TwipsAttribute(Last("tblW"), "w") ?? 0;
-        tableCss.Append(TablePlacementCss(Last("jc"), Last("tblInd"), Last("tblCellMar"), table, statedWidth));
+        tableCss.Append(TablePlacementCss(Last("jc"), Last("tblInd"), Last("tblCellMar"), table, statedWidth, isRightToLeft));
         if (DocxStyleCascade.TwipsAttribute(Last("tblCellSpacing"), "w") is { } spacing and > 0)
             tableCss.Append("border-collapse:separate;border-spacing:").Append(WordParagraphFormatting.TwipsToPt(spacing * 2)).Append("pt;");
         if ((string?)Last("tblLayout")?.Attribute(W + "type") == "fixed") tableCss.Append("table-layout:fixed;");
@@ -2213,21 +2213,23 @@ public sealed class DocxBlockHtmlRenderer
     /// nLeftBorderDistance, the first row's first cell's margin winning over the table's; no indent given = no shift). Its left margin whatever the table's direction:
     /// the left border distance is taken there (PROP_LEFT_BORDER_DISTANCE), and w:start and w:left are both that (CellMarginHandler.cxx lcl_sprm).
     /// </summary>
-    private string TablePlacementCss(XElement? justification, XElement? indentElement, XElement? tableCellMargins, XElement table, int widthTwips)
+    private string TablePlacementCss(XElement? justification, XElement? indentElement, XElement? tableCellMargins, XElement table, int widthTwips, bool isRightToLeft)
     {
+        UsedSection |= widthTwips > 0;
+        bool staysAtLeft = PageBox.IsRightToLeft && _styles.Compatibility.CompatibilityMode >= 15;
         string? value = (string?)justification?.Attribute(W + "val");
-        if (value == "center") return "margin-inline:auto;" + WordTableSides.Centered(widthTwips, ColumnWidthPt);
-        if (value is "right" or "end") return "margin-inline-start:auto;" + WordTableSides.AtEnd(widthTwips, ColumnWidthPt);
+        if (value == "center") return "margin-inline:auto;" + (staysAtLeft ? WordTableSides.AtLeft(widthTwips, ColumnWidthPt, isRightToLeft) : WordTableSides.Centered(widthTwips, ColumnWidthPt));
+        if (value is "right" or "end") return "margin-inline-start:auto;" + (staysAtLeft ? WordTableSides.AtLeft(widthTwips, ColumnWidthPt, isRightToLeft) : WordTableSides.AtEnd(widthTwips, ColumnWidthPt));
         // start-aligned: from the table's own start edge, whatever the direction of the paragraphs around it (a bidiVisual
         // table in a left-to-right document starts at the right, a plain one in a right-to-left document at the left)
-        if (DocxStyleCascade.TwipsAttribute(indentElement, "w") is not { } indent) return WordTableSides.StartCss(0) + WordTableSides.AtStart(widthTwips, 0, ColumnWidthPt);
-        if (_styles.Compatibility.CompatibilityMode < 15)
+        if (DocxStyleCascade.TwipsAttribute(indentElement, "w") is not { } indent) indent = 0;
+        else if (_styles.Compatibility.CompatibilityMode < 15)
         {
             XElement? firstCellMargins = (In(table, "tr").FirstOrDefault() is { } firstRow ? In(firstRow, "tc").FirstOrDefault() : null)?.Element(W + "tcPr")?.Element(W + "tcMar");
             static int? StartMargin(XElement? margins) => DocxStyleCascade.TwipsAttribute(margins?.Element(W + "start") ?? margins?.Element(W + "left"), "w");
             indent -= Math.Max(0, StartMargin(firstCellMargins) ?? StartMargin(tableCellMargins) ?? DocxTableFormatting.DefaultSideMarginTwips);
         }
-        return WordTableSides.StartCss(indent) + WordTableSides.AtStart(widthTwips, indent, ColumnWidthPt);
+        return WordTableSides.StartCss(indent) + (staysAtLeft && isRightToLeft ? WordTableSides.AtLeft(widthTwips, ColumnWidthPt - indent / 20.0, true) : WordTableSides.AtStart(widthTwips, indent, ColumnWidthPt));
     }
 
     private bool IsInCellOrTextBox(XElement table) => _textBoxDepth > 0 || table.Ancestors(W + "tc").Any();

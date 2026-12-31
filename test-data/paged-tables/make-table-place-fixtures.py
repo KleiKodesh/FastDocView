@@ -1,6 +1,8 @@
 # footnote-tables-v1.docx: tables in footnotes, one narrower and one wider than the text area; their widths are "auto", their columns say how wide they are.
 # rtl-tables-v1.docx: narrow tables in a right-to-left section, right-to-left (bidiVisual) and not, with each w:jc and with an indent; rtl-tables-15-v1.docx: the same as Word 2013 and later lay it out.
 # wide-places-v1.docx: tables wider than the text area (540 pt in 468), their width stated or only their columns', with each w:jc, left-to-right and right-to-left; wide-places-v1.rtf: rows as wide with \\trql, \\trqc, \\trqr.
+# off-paper-v1.docx: tables of 600 pt, more than the paper holds beside the margin, right-to-left and not, in a left-to-right section; off-paper-rtl-v1.docx (and -14-, as Word 2010 lays it out): in a right-to-left one; wide-rtl-v1.docx,
+# near-rtl-v1.docx: tables of 480 and 440 pt there, with an indent of 36 pt inwards and outwards too.
 # python3 make-table-place-fixtures.py
 import os, zipfile
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
@@ -41,3 +43,13 @@ rows = ''.join(rf'\pard\plain\fs20 {name}\par\trowd{word}\trgaph108\trleft0{dire
                for direction, kind in (('', 'ltr'), (r'\rtlrow', 'rtl')) for name, word in ((kind + 'left', r'\trql'), (kind + 'center', r'\trqc'), (kind + 'right', r'\trqr')))
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'wide-places-v1.rtf'), 'w', newline='\n') as out:
     out.write(r'{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}\paperw12240\paperh15840\margl1440\margr1440\margt1440\margb1440' + '\n' + rows + r'\pard\plain end\par}')
+def far(name, columns, places, section='', mode=15):
+    save(name, ''.join(paragraph(f'{kind}-{place}', bidi=bool(section)) + table([f'{kind}{place}{cell}' for cell in 'ABC'], columns, before, after).replace('<w:tblW w:w="0" w:type="auto"/>', f'<w:tblW w:w="{sum(columns)}" w:type="dxa"/>')
+                       for kind, before in (('ltr', ''), ('bidi', '<w:bidiVisual/>')) for place, after in places) + paragraph('end', bidi=bool(section)), section, mode=mode)
+places = [(name, after) for name, after, _ in cases[:1] + cases[2:4]]
+indents = [('indent', cases[4][1]), ('minus', '<w:tblInd w:w="-720" w:type="dxa"/>')]
+far('off-paper-v1.docx', [4000] * 3, places)
+far('off-paper-rtl-v1.docx', [4000] * 3, places + indents, '<w:bidi/>')
+far('off-paper-rtl-14-v1.docx', [4000] * 3, places, '<w:bidi/>', mode=14)
+far('wide-rtl-v1.docx', [3200] * 3, places + indents, '<w:bidi/>')
+far('near-rtl-v1.docx', [2933] * 3, places + indents, '<w:bidi/>')

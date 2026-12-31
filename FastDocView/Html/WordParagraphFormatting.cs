@@ -158,7 +158,7 @@ public sealed class WordParagraphFormatting
 
     /// <summary>
     /// Automatic spacing: 280 twips, or 100 where the document adds two spaces up (doNotUseHTMLParagraphAutoSpacing); unless it does, none before the first paragraph of the document, a cell or a text box and none
-    /// after the last one of a cell or text box, but for a numbered one; and none between list paragraphs of the same list. LibreOffice: DomainMapper_Impl.cxx finishParagraph, ClearPreviousParagraph (.docx, .rtf),
+    /// after the last one of a cell or text box, but for a numbered one; and none between list paragraphs of the same list. LibreOffice: DomainMapper_Impl.cxx finishParagraph, ClearPreviousParagraph (.docx; in an .rtf's cell 24.2 keeps the space before, Word does not),
     /// ww8par.cxx AppendTextNode, ww8par2.cxx WW8TabDesc::SetPamInCell (.doc); Word 16: scripts/word-auto-space-probe.ps1.
     /// </summary>
     public void ResolveAutoSpacing(bool usesLargerSpacing, bool isFirst, bool isLast, Func<bool> isSameListAbove, Func<bool> isSameListBelow)

@@ -9462,6 +9462,7 @@ auto-space-v1.docx: every distance within 0.3 pt of LibreOffice's, but behind a 
 
 **.doc and .rtf** read the setting now: `sprmPFDyaBeforeAuto`, `sprmPFDyaAfterAuto` (LibreOffice ww8par6.cxx `Read_ParaAutoBefore`), `\sbauto`, `\saauto`; one rule for the three formats (`WordParagraphFormatting.ResolveAutoSpacing`). They drew the
 number Word writes beside it, 5 pt for 14, in cells too. Word's own .doc of the fixture (auto-space-v1-word.doc): every distance within 0.5 pt of Word's but one (0.9). Of 429 .doc and .rtf 2 move (Bug51890.doc, tdf77964.doc), no page counts, no letters.
+In a cell of an .rtf LibreOffice 24.2 keeps the 14 pt over the first paragraph (auto-space-v1-word.rtf: "one" stands 14 pt under the plain text beside it), unlike in a .docx and a .doc; Word has none there in all three, and so have ours.
 (Word's lines in the .docx fixture are 13.3 pt, LibreOffice's 11.5, and it has 8 pt after a plain paragraph: Word gives a document without a Normal style its own; its .doc says so in full.)
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
@@ -9482,6 +9483,9 @@ indent counts from the right; a table that is not `w:bidiVisual` begins at the l
 
 **A table wider than the text area goes out on the side its place says** (`WordTableSides`, `--side-start`, pages only): in the middle on both sides, set to its end at its start, else at its end, a right-to-left one from the right margin
 (Word 16, the same probe: wide-places-v1.docx and .rtf). By "auto" margins the browser began it at the left margin, and its text ran off the paper: bug59058.docx lost 161 letters of the first 60 pages, now none.
+In a right-to-left section of Word 2013 or later (compatibility mode 15) no table begins left of the text: one that would begins at the text's left edge and goes out at the right, whatever its w:jc and direction;
+only a left-to-right table's own indent takes it further left. In mode 14 and in a left-to-right section it goes out on the left, off the paper too (600 pt in 468). `WordTableSides.AtLeft`; Word 16, the same probe: off-paper-, wide- and
+near-rtl-v1.docx, 38 places in `tableColumnsCheck.mjs`. LibreOffice 24.2 begins the right-to-left ones at the left in a left-to-right section too.
 A table that fits has the margins it had.
 
 **A row of an .rtf or .doc stands at its own side** (PAGED_LAYOUT_VERSION 64). Word 16 (scripts/word-rtl-rows-probe.ps1: rtl-rows-v1.rtf, 32 rows, and its own .doc and .docx of it): `\trql`, `\trqr` and `\trleft` count from the row's own start, in
