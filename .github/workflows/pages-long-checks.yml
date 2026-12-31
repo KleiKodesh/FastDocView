@@ -28,7 +28,7 @@ permissions:
 jobs:
   part:
     name: ${{ matrix.part }} ${{ matrix.slice }} (${{ matrix.chromium }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04      # Playwright 1.59 knows no newer one
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -55,6 +55,10 @@ jobs:
         run: |
           sudo apt-get install -y -q culmus fonts-crosextra-carlito fonts-crosextra-caladea > /dev/null && fc-match David
           dotnet build FastDocView.DevServer -c Release -nologo -v q
+      - name: The browser, by its path
+        run: |
+          shell=$(find "$PLAYWRIGHT_BROWSERS_PATH" -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1); test -n "$shell"
+          echo "PAGED_VIEW_BROWSER=$shell" >> "$GITHUB_ENV"; "$shell" --version
       - name: The corpus beside the other commit
         if: matrix.part == 'corpus'
         run: |
@@ -72,7 +76,7 @@ jobs:
           print('\n'.join(lines[slice::slices]))
           P
           echo "$(wc -l < "$RUNNER_TEMP/corpus.txt") of $(wc -l < playwright/layout-corpus.txt) documents"
-          node playwright/layoutBeside.mjs ../../base "$RUNNER_TEMP/beside" --corpus "$RUNNER_TEMP/corpus.txt"
+          node playwright/layoutBeside.mjs ../../base "$RUNNER_TEMP/beside" --corpus "$RUNNER_TEMP/corpus.txt" | tee "$RUNNER_TEMP/said.txt" || { grep -q '^0 documents' "$RUNNER_TEMP/said.txt" && tail -n 5 "$RUNNER_TEMP"/beside/*.log; exit 1; }
       - name: The random documents
         if: matrix.part == 'random'
         env:
@@ -81,8 +85,7 @@ jobs:
           if [ ! -f scripts/row-spans/tc.sh ]; then echo "::notice::this commit has no scripts/row-spans: no random documents"; exit 0; fi
           v=${{ matrix.chromium == 'old' && '131' || '147' }}; export ROWSPANS_WORK="$RUNNER_TEMP/spans" TAG=B
           mkdir -p "$ROWSPANS_WORK/c$v/chrome-headless-shell-linux64"
-          shell=$(find "$PLAYWRIGHT_BROWSERS_PATH" -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1); test -n "$shell"
-          ln -s "$shell" "$ROWSPANS_WORK/c$v/chrome-headless-shell-linux64/chrome-headless-shell"
+          ln -s "$PAGED_VIEW_BROWSER" "$ROWSPANS_WORK/c$v/chrome-headless-shell-linux64/chrome-headless-shell"
           { for s in $(seq 1 56); do echo "0 0 columns $s"; echo "0 0 heights $s"; done; for s in $(seq 1 24); do echo "1 0 columns $s"; echo "1 0 heights $s"; echo "1 1 columns $s"; done; } |
             awk -v n=$SLICES -v i=${{ matrix.slice }} 'NR % n == i' |
             V=$v xargs -P4 -L1 bash -c 'export STILL=$0; [ $1 = 1 ] && export NEST=1; bash scripts/row-spans/tc.sh $V $2 $3' 2>&1 | tee "$RUNNER_TEMP/random.txt"
