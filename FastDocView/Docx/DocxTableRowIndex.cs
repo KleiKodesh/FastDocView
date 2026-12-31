@@ -5,7 +5,8 @@ namespace FastDocView.Docx;
 /// <summary>
 /// Where the rows of one table stand in its bytes and in its text (<see cref="DocxTableText"/>), so a letter in a cell reads its row and not the table. Numbers only:
 /// per row its bytes (up to the next row) and its text, summed in groups of <see cref="GroupSize"/>; no text, no XML. Rows are the block's own w:tr: a table nested in a
-/// cell is part of its row. An edit changes its rows' entries and their groups' sums. VS Code finds a place by the sums in its tree and changes those on the way up
+/// cell is part of its row. What opens before a row (a content control, custom XML) is its, what closes after it too; what stands
+/// around several rows is held once (<see cref="Around"/>), and a row read without the others gets those tags (<see cref="OpenOf"/>, <see cref="CloseOf"/>). An edit changes its rows' entries and their groups' sums. VS Code finds a place by the sums in its tree and changes those on the way up
 /// (pieceTreeBase.ts <c>nodeAt</c>, <c>deleteNodeTail</c> calling <c>updateTreeMetadata</c>), with nothing read of the text beside it; here one level of sums stands in for the tree.
 /// What a scan of the body takes from the table (<see cref="DocxBodyBlockScanner.PassTable"/>) is held as well: its text's length, how many paragraphs each row has, and what the
 /// rows with list items do to their lists (<see cref="DocxTableRowItems"/>; a table without items holds none).
@@ -23,6 +24,9 @@ internal sealed class DocxTableRowIndex : IDocxKnownTable
     /// <param name="Items">What it does to its lists (<see cref="DocxHtml.DocxListRun"/>); null: it holds no item.</param>
     internal readonly record struct Row(int Bytes, int Text, RowFlags Flags, int Paragraphs = 0, byte[]? Items = null);
 
+    /// <summary>A content control or custom XML around rows <paramref name="First"/>..<paramref name="Last"/>, more than one: its opening tags, its closing ones, and the one around it (-1: none).</summary>
+    internal readonly record struct Around(int First, int Last, string Open, string Close, int Outer);
+
     private const int ParagraphsShift = 2, Many = byte.MaxValue >> ParagraphsShift;
 
     private int[] _bytes, _text;
@@ -31,6 +35,8 @@ internal sealed class DocxTableRowIndex : IDocxKnownTable
     private int[] _groupBytes, _groupText, _groupParagraphs;
     /// <summary>The rows of <see cref="Many"/> paragraphs or more, in order.</summary>
     private readonly List<(int Row, int Paragraphs)> _many = [];
+    /// <summary>In document order, one around another before it.</summary>
+    private readonly List<Around> _around = [];
     private DocxTableRowItems? _items;
 
     /// <summary>Moves when blocks before the table come or go.</summary>
@@ -46,13 +52,13 @@ internal sealed class DocxTableRowIndex : IDocxKnownTable
     public string Prefix { get; }
     /// <summary>The bytes before the first row: the table's tag, properties and grid.</summary>
     public int HeadBytes { get; }
-    /// <summary>Whether text stands in them: rows in a content control at the table's top are no rows of its own.</summary>
+    /// <summary>Whether text stands in them, in an element that holds no rows.</summary>
     private readonly bool _headHasText;
     public int RowCount => _bytes.Length;
     public long Bytes => HeadBytes + Sum(_groupBytes);
 
     /// <summary>For tests: what is held for each row.</summary>
-    internal double BytesPerRowForTest => RowCount == 0 ? 0 : (_bytes.Length * 4.0 + _text.Length * 4.0 + _flags.Length + _groupBytes.Length * 12.0 + _many.Count * 8.0 + (_items?.BytesForTest() ?? 0)) / RowCount;
+    internal double BytesPerRowForTest => RowCount == 0 ? 0 : (_bytes.Length * 4.0 + _text.Length * 4.0 + _flags.Length + _groupBytes.Length * 12.0 + _many.Count * 8.0 + _around.Sum(one => 40.0 + 2 * one.Open.Length) + (_items?.BytesForTest() ?? 0)) / RowCount;
 
     /// <summary>The index of a table just read. Throws what its text is refused for (<see cref="DocxTableText.Text"/>).</summary>
     /// <param name="scan">The table scanned on its own from offset 0, its rows marked (<see cref="DocxBodyBlockScanner.RowMarks"/>); null: only its texts' places are asked for (<see cref="IsScanned"/>).</param>
@@ -61,25 +67,33 @@ internal sealed class DocxTableRowIndex : IDocxKnownTable
         Block = block;
         Prefix = table.Prefix;
         Row[] rows = RowsOf(table);
-        string head = rows.Length == 0 ? table.Xml : table.Xml.Substring(0, table.Root.Rows[0].Start);
+        string head = rows.Length == 0 ? table.Xml : table.Xml.Substring(0, table.Root.Rows[0].Lead);
         HeadBytes = Encoding.UTF8.GetByteCount(head);
         _headHasText = HoldsText(head);
         (_bytes, _text, _flags, _groupBytes, _groupText, _groupParagraphs) = ([], [], [], [], [], []);
         IsScanned = scan is not null;
         IsKnownToScan = scan is not null && TakeScanned(rows, scan, HeadBytes);
         Replace(0, 0, rows, scan is { BlockTextLengths.Count: > 0 } ? scan.BlockTextLengths[0] : 0, IsKnownToScan);
+        var open = new Stack<int>();
+        foreach (DocxTableText.Wrapper one in table.Root.Wrappers)
+        {
+            while (open.Count > 0 && _around[open.Peek()].Last < one.FirstRow) open.Pop();
+            _around.Add(new Around(one.FirstRow, one.LastRow, table.Xml.Substring(one.Start, one.ContentStart - one.Start), (one.Name == "sdt" ? $"</{Prefix}sdtContent>" : "") + $"</{Prefix}{one.Name}>", open.Count == 0 ? -1 : open.Peek()));
+            open.Push(_around.Count - 1);
+        }
     }
 
     /// <summary>Puts what a scan of a table with these rows found in each into it. False: the scan did not find these rows, or found paragraphs before them.</summary>
     /// <param name="firstRow">Where the first starts in what was scanned.</param>
-    public static bool TakeScanned(Row[] rows, DocxBodyBlockScanner scan, long firstRow)
+    /// <param name="openBytes">How many bytes of tags stand before it there that are not its own (<see cref="OpenOf"/>).</param>
+    public static bool TakeScanned(Row[] rows, DocxBodyBlockScanner scan, long firstRow, int openBytes = 0)
     {
         List<DocxBodyBlockScanner.RowMark> marks = scan.RowMarks!;
         if (rows.Length == 0 || marks.Count != rows.Length || scan.BlockStartOffsets.Count != 1 || scan.BlockKinds[0] != WordDocumentBlockKind.Table || marks[0].Paragraph != 0) return false;
         long start = firstRow;
         for (int i = 0; i < rows.Length; start += rows[i].Bytes, i++)
         {
-            if (marks[i].Offset != start) return false;
+            if (marks[i].Offset != (i == 0 ? start : start + openBytes)) return false;
             (int endParagraph, int endItem) = i + 1 < rows.Length ? (marks[i + 1].Paragraph, marks[i + 1].ListItem) : (scan.ParagraphsInBlock, scan.ListLabels.End);
             rows[i] = rows[i] with { Paragraphs = endParagraph - marks[i].Paragraph, Items = endItem == marks[i].ListItem ? null : scan.ListLabels.RunOf(marks[i].ListItem, endItem) };
         }
@@ -87,7 +101,8 @@ internal sealed class DocxTableRowIndex : IDocxKnownTable
     }
 
     /// <summary>The entries of a read table's rows.</summary>
-    public static Row[] RowsOf(DocxTableText table)
+    /// <param name="openBytes">As <see cref="TakeScanned"/>'s: they are not counted.</param>
+    public static Row[] RowsOf(DocxTableText table, int openBytes = 0)
     {
         _ = table.Text;       // each paragraph's length
         List<DocxTableText.Row> read = table.Root.Rows;
@@ -95,10 +110,10 @@ internal sealed class DocxTableRowIndex : IDocxKnownTable
         int paragraph = 0;
         for (int i = 0; i < rows.Length; i++)
         {
-            int start = read[i].Start, end = i + 1 < rows.Length ? read[i + 1].Start : table.Xml.Length, text = 0;
+            int start = read[i].Lead, end = i + 1 < rows.Length ? read[i + 1].Lead : table.Xml.Length, text = 0;
             for (; paragraph < table.Paragraphs.Count && table.Paragraphs[paragraph].Start < end; paragraph++) text += table.Paragraphs[paragraph].TextLength + 1;
             string xml = table.Xml.Substring(start, end - start);
-            rows[i] = new Row(Encoding.UTF8.GetByteCount(xml), text, (HoldsText(xml) ? RowFlags.HasText : 0) | (xml.IndexOf("<w:lastRenderedPageBreak", StringComparison.Ordinal) >= 0 ? RowFlags.HasPageBreak : 0));
+            rows[i] = new Row(Encoding.UTF8.GetByteCount(xml) - (i == 0 ? openBytes : 0), text, (HoldsText(xml) ? RowFlags.HasText : 0) | (xml.IndexOf("<w:lastRenderedPageBreak", StringComparison.Ordinal) >= 0 ? RowFlags.HasPageBreak : 0));
         }
         return rows;
     }
@@ -170,6 +185,34 @@ internal sealed class DocxTableRowIndex : IDocxKnownTable
         return sum;
     }
 
+    /// <summary>The opening tags of what stands around row <paramref name="row"/> and began before it, the outermost first.</summary>
+    public string OpenOf(int row)
+    {
+        string open = "";
+        for (int at = AroundAt(row); at >= 0; at = _around[at].Outer) if (_around[at].Last >= row) open = _around[at].Open + open;
+        return open;
+    }
+
+    /// <summary>The closing tags of what stands around row <paramref name="row"/> and goes on after it, the innermost first.</summary>
+    public string CloseOf(int row)
+    {
+        string close = "";
+        for (int at = AroundAt(row + 1); at >= 0; at = _around[at].Outer) if (_around[at].Last > row) close += _around[at].Close;
+        return close;
+    }
+
+    /// <summary>The last of <see cref="_around"/> that begins before <paramref name="row"/> (-1: none): those that go on to it are it and what stands around it.</summary>
+    private int AroundAt(int row)
+    {
+        int low = 0, high = _around.Count;
+        while (low < high)
+        {
+            int middle = (low + high) >>> 1;
+            if (_around[middle].First < row) low = middle + 1; else high = middle;
+        }
+        return low - 1;
+    }
+
     private int ParagraphsOf(int row) => _flags[row] >> ParagraphsShift is var held && held < Many ? held : _many[ManyFrom(row)].Paragraphs;
 
     /// <summary>The first of <see cref="_many"/> at <paramref name="row"/> or after it.</summary>
@@ -237,6 +280,9 @@ internal sealed class DocxTableRowIndex : IDocxKnownTable
         _many.RemoveRange(many, ManyFrom(first + count) - many);
         for (int i = many; i < _many.Count && count != rows.Length; i++) _many[i] = (_many[i].Row + rows.Length - count, _many[i].Paragraphs);
         for (int i = rows.Length - 1; i >= 0; i--) if (rows[i].Paragraphs >= Many) _many.Insert(many, (first + i, rows[i].Paragraphs));
+        // (rows with something around them, or beside such, do not come or go: the commands refuse them)
+        for (int i = 0, more = rows.Length - count; i < _around.Count && more != 0; i++)
+            if (_around[i].Last >= first + count) _around[i] = _around[i] with { First = _around[i].First >= first + count ? _around[i].First + more : _around[i].First, Last = _around[i].Last + more };
         if (count == rows.Length)
         {
             for (int i = 0; i < rows.Length; i++)
@@ -286,7 +332,7 @@ internal sealed class DocxTableRowIndex : IDocxKnownTable
 
     /// <summary>For tests: whether two indexes hold the same.</summary>
     internal bool IsSameAs(DocxTableRowIndex other) =>
-        Block == other.Block && Prefix == other.Prefix && HeadBytes == other.HeadBytes && _headHasText == other._headHasText && _bytes.SequenceEqual(other._bytes) && _text.SequenceEqual(other._text)
+        Block == other.Block && Prefix == other.Prefix && HeadBytes == other.HeadBytes && _headHasText == other._headHasText && _bytes.SequenceEqual(other._bytes) && _around.SequenceEqual(other._around) && _text.SequenceEqual(other._text)
         && Enumerable.Range(0, RowCount).All(row => FlagsOf(row) == other.FlagsOf(row)) && _groupBytes.SequenceEqual(other._groupBytes) && _groupText.SequenceEqual(other._groupText)
         && IsKnownToScan == other.IsKnownToScan
         // what a scan found in the rows is used, and right, only in a table it can pass over

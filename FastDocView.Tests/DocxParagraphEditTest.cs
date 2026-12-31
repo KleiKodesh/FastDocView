@@ -11,6 +11,13 @@ namespace FastDocView.Tests;
 public static class DocxParagraphEditTest
 {
     public const string MarkerA = "FDV-SPLIT-A-v1";
+    private static readonly DocxRunFormat
+        TwoSets = new(Bold: true, Italic: false, Color: "C00000", FontSizeHalfPoints: 28, Clear: true) { SetsApart = true, FontName = "Verdana", BidiFontName = "Tahoma", BidiBold = false, BidiItalic = true, BidiFontSizeHalfPoints = 34 },
+        OneOfTwoSets = new(Clear: true) { SetsApart = true, BidiBold = true, BidiFontName = "David" };
+    private const string
+        TwoSetsXml = "<w:rPr><w:rFonts w:ascii=\"Verdana\" w:hAnsi=\"Verdana\" w:cs=\"Tahoma\"/><w:b/><w:iCs/><w:color w:val=\"C00000\"/><w:sz w:val=\"28\"/><w:szCs w:val=\"34\"/></w:rPr>",
+        OneOfTwoSetsXml = "<w:rPr><w:rFonts w:cs=\"David\"/><w:bCs/></w:rPr>";
+    private static string _pastedApart = "";
     public const string MarkerB = "FDV-SPLIT-B-v1";
     private const string W = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\"";
 
@@ -271,6 +278,42 @@ TestReport.Check(document.BlockXml(block + 2) == after, "the next paragraph move
                              "a rich paste makes its paragraphs with each run's formatting");
             recovered.Undo();
             TestReport.Check(recovered.BlockCount == pasteBlocks && recovered.ParagraphText(block) == richBefore, "one undo takes back the whole rich paste");
+
+            // the Latin letters' formatting and the right-to-left ones' apart; undone and done again; left for the journal's replay
+            recovered.ApplyParagraphEdit(block, new DocxParagraphReplaceRangeFormatted(0, block, 0, [new DocxPastedParagraph([new DocxPastedRun("ab", TwoSets), new DocxPastedRun("cd", OneOfTwoSets)]), new DocxPastedParagraph([])]));
+            string apart = recovered.BlockXml(block);
+            TestReport.Check(apart.Contains(TwoSetsXml) && apart.Contains(OneOfTwoSetsXml), "a rich paste keeps the two sets of letters apart" + (apart.Contains(TwoSetsXml) ? "" : ": " + apart));
+            recovered.Undo();
+            TestReport.Check(recovered.BlockCount == pasteBlocks && recovered.ParagraphText(block) == richBefore, "undone");
+            recovered.Redo();
+            TestReport.Check(recovered.BlockXml(block) == apart, "done again");
+            _pastedApart = apart;
+        }
+        using (DocxWindowedDocument recovered = DocxWindowedDocument.Open(path, policy))
+        {
+            recovered.ScanAhead(int.MaxValue);
+            TestReport.Check(recovered.AttachJournal(journals) == DocxEditJournalState.Recoverable && recovered.BlockXml(block) == _pastedApart, "the journal keeps the two sets apart");
+            recovered.Undo();
+            recovered.ApplyParagraphEdit(block, new DocxParagraphReplaceRangeFormatted(0, block, 0, [new DocxPastedParagraph([new DocxPastedRun("ab", TwoSets with { Clear = true })]), new DocxPastedParagraph([])]));
+            recovered.Undo();
+            foreach (DocxRunFormat wrong in new[] { new DocxRunFormat { BidiBold = true }, new DocxRunFormat { SetsApart = true }, new DocxRunFormat { SetsApart = true, BidiFontName = new string('a', 32) }, new DocxRunFormat { SetsApart = true, BidiFontSizeHalfPoints = 1 } })
+            {
+                string refused = "";
+                try { wrong.Validate(); } catch (ArgumentException exception) { refused = exception.Message; }
+                TestReport.Check(refused.Length > 0, "a wrong format of one set is refused");
+            }
+            string Formatted(string properties, DocxRunFormat format) => DocxParagraphFormatter.FormatRange($"<w:p><w:r><w:rPr>{properties}</w:rPr><w:t>ab</w:t></w:r></w:p>", 0, 2, format);
+            foreach ((string had, DocxRunFormat format, string wanted) in new[]
+            {
+                ("<w:rFonts w:asciiTheme=\"minorHAnsi\" w:hAnsiTheme=\"minorHAnsi\" w:cs=\"David\"/>", new DocxRunFormat { SetsApart = true, FontName = "Arial" }, "<w:rFonts w:cs=\"David\" w:ascii=\"Arial\" w:hAnsi=\"Arial\"/>"),
+                ("<w:rFonts w:ascii=\"Arial\" w:cstheme=\"minorBidi\"/>", new DocxRunFormat { SetsApart = true, BidiFontName = "David" }, "<w:rFonts w:ascii=\"Arial\" w:cs=\"David\"/>"),
+                ("<w:rFonts w:cs=\"David\"/><w:sz w:val=\"20\"/>", new DocxRunFormat { SetsApart = true, BidiFontName = "", BidiFontSizeHalfPoints = 30 }, "<w:sz w:val=\"20\"/><w:szCs w:val=\"30\"/>"),
+                ("<w:b/><w:bCs/><w:iCs/>", new DocxRunFormat(Bold: false) { SetsApart = true, BidiItalic = false }, "<w:b w:val=\"0\"/><w:bCs/><w:iCs w:val=\"0\"/>"),
+            })
+            {
+                string made = Formatted(had, format);
+                TestReport.Check(made.Contains($"<w:rPr>{wanted}</w:rPr>"), $"one set over what stands: {had}" + (made.Contains(wanted) ? "" : ": " + made));
+            }
 
                         // Typing as the notebook editor sends it: three edits, the last two continuing the undo step.
             string before = recovered.ParagraphText(block);

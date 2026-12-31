@@ -154,7 +154,7 @@ public sealed partial class DocxWindowedDocument
     /// </summary>
     public int[] CellPlaces(int block, DocxFindCells cells)
     {
-        if (CellsSelected(block, cells.Offset, block, cells.EndOffset, cells.IsCell, showsFields: false) is not var (table, textStart, selected)) return [cells.Offset, cells.EndOffset];
+        if (CellsSelected(block, cells.Offset, cells.EndOffset, cells.IsCell) is not var (table, textStart, selected)) return [cells.Offset, cells.EndOffset];
         var places = new List<int>();
         _ = table.Text;      // (the paragraphs' places)
         bool isHeld = false;

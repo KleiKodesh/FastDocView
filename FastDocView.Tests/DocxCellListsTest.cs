@@ -75,7 +75,7 @@ public static class DocxCellListsTest
             ("a table in a cell", L("p") + Table(Row(Cell(L("a") + Table(Row(Cell(L("in")), Cell(L("on")))) + L("z")), Cell(L("b")))) + L("q"), "1.p 2.a 3.in 4.on 5.z 6.b 7.q"),
             ("a control", L("p") + Control(L("a") + P("plain") + L("b")) + L("q"), "1.p 2.a plain 3.b 4.q"),
             ("a control in a cell, a table in a control", L("p") + Control(L("k") + Table(Row(Cell(Control(L("c"))), Cell(L("d")))) + P("end")) + L("q"), "1.p 2.k 3.c 4.d end 5.q"),
-            ("a control round a cell and a row", L("p") + Table($"<w:sdt><w:sdtContent>{Row(Cell(L("a")), Cell(L("b")))}</w:sdtContent></w:sdt>", Row(Cell(L("c")), Cell(L("d")))) + L("q"), "1.p 4.c 5.d 6.q"),
+            ("a control round a cell and a row", L("p") + Table($"<w:sdt><w:sdtContent>{Row(Cell(L("a")), Cell(L("b")))}</w:sdtContent></w:sdt>", Row(Cell(L("c")), Cell(L("d")))) + L("q"), "1.p 2.a 3.b 4.c 5.d 6.q"),
             ("two lists", L("p") + L("x", 0, 2) + Table(Row(Cell(L("a") + L("y", 0, 2)), Cell(L("z", 0, 2) + L("b")))) + L("w", 0, 2) + L("q"), "1.p a)x 2.a b)y c)z 3.b d)w 4.q"),
             ("numbered by its style", L("p") + Table(Row(Cell("<w:p><w:pPr><w:pStyle w:val=\"Counted\"/></w:pPr><w:r><w:t>a</w:t></w:r></w:p>"), Cell(P("b")))) + L("q"), "1.p 2.a b 3.q"),
             ("a change of its properties", L("p") + Table(Row(Cell($"<w:p><w:pPr><w:pPrChange {By}><w:pPr><w:pStyle w:val=\"Counted\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr></w:pPrChange></w:pPr><w:r><w:t>a</w:t></w:r></w:p>"), Cell(L("b")))) + L("q"), "1.p a 2.b 3.q"),

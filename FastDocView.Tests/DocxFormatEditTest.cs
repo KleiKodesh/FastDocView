@@ -211,7 +211,7 @@ public static class DocxFormatEditTest
                          "the copy names its styles: Title by Word's class, another by its rule in the copy's sheet");
         document.ApplyParagraphEdit(0, new DocxParagraphReplaceRangeFormatted(0, 0, document.ParagraphText(0).Length,
             [new DocxPastedParagraph([new DocxPastedRun(" a  b\t\tc "), new DocxPastedRun("d", new DocxRunFormat(Bold: true)), new DocxPastedRun(" e ")])]));
-        html = document.SelectionHtml(0, 0, 0, document.ParagraphText(0).Length);
+        html = document.SelectionHtml(0, 0, 1, 0);
         const string Tab = "<span style=\"mso-tab-count:1\">\t</span>";
         TestReport.Check(html.Contains("white-space:pre-wrap;") && html.Contains($">&nbsp;</span>a<span style=\"mso-spacerun:yes\">&nbsp; </span>b{Tab}{Tab}c <") && html.Contains(">d</span>")
                          && html.Contains(" e<span style=\"mso-spacerun:yes\">&nbsp;</span></"), $"a copy marks the blanks and tabs HTML would lose, as Word does: {html}");
