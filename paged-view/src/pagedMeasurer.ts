@@ -826,7 +826,9 @@ export class PagedMeasurer {
     // elsewhere)
     // (in a section of columns the page's row is told all the same: the rows above it are not drawn there, holdRowsAbove)
     // (nor is a row said to be cut under header rows made again that is not: repeatHeaderOverCut)
-    if (isLevel && (block.closest('.paged-columns') || (y0 - rowTop < 0.5 && split.headersBefore(at) > 0))) return { cut: { row: split.placeOf(at), into: y0 - rowTop, cells: [] }, y0, isAsHere: true }
+    // (and the cells over it, level with it here or not: without the rows above, those they begin in are not as high as here)
+    if (isLevel && block.closest('.paged-columns')) return { cut: { row: split.placeOf(at), into: y0 - rowTop, cells: cells.filter(([up]) => up > 0) }, y0, isAsHere: over.length === 0 }
+    if (isLevel && y0 - rowTop < 0.5 && split.headersBefore(at) > 0) return { cut: { row: split.placeOf(at), into: y0 - rowTop, cells: [] }, y0, isAsHere: true }
     return isLevel ? { y0 } : { cut: { row: split.placeOf(at), into: y0 - rowTop, cells }, y0, isAsHere: over.length === 0 && !isSetDown(row) }
   }
 

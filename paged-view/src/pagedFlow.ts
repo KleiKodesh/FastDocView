@@ -827,11 +827,13 @@ export function settleCutRow(block: HTMLElement, cut: CutCells, top: number, per
   // (the row was begun on the page before: one kept whole and higher than the page went on to the next once more)
   row?.classList.add('paged-row-cut')
   // where the row stands, or would without a page's end above it: before all is in its place a row kept whole may have gone on to the next page, under the rows above it all the same
-  const left = rows.find(one => one.getClientRects().length > 0)?.getClientRects()[0]!.left ?? 0
+  // (not told by a row without height: Chromium 131 has that at the table's outer edge, beside its border, and at the top of the page, wherever its neighbours are)
+  const piecesOf = (one: Element) => [...one.getClientRects()].filter(piece => piece.height > 0)
+  const standing = rows.find(one => piecesOf(one).length > 0), left = standing ? piecesOf(standing)[0]!.left : 0
   const placeOfRow = (): number | undefined => {
     let below = 0
     for (let i = cut.row; i >= 0; i--) {
-      const pieces = [...rows[i]!.getClientRects()], here = pieces.filter(piece => Math.abs(piece.left - left) < 1)
+      const pieces = piecesOf(rows[i]!), here = pieces.filter(piece => Math.abs(piece.left - left) < 1)
       if (here.length > 0) return i === cut.row ? here[0]!.top : here.at(-1)!.bottom + pieces.reduce((sum, piece) => here.includes(piece) ? sum : sum + piece.height, below)
       if (i < cut.row) for (const piece of pieces) below += piece.height
     }
