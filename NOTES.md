@@ -6052,6 +6052,10 @@ How a page goes on:
 - a page that went nowhere ("[paged] endless", a line or two on no page; also before this): an object higher than its page in the last line of its paragraph, one line above it at the page's head. The page ends before the object's line,
   orphan control took the line above along, and the next page began as this one. The line stays now, though a line stands alone after it (`breakLine`, `.paged-line-alone`; LibreOffice widorp.cxx `WidowsAndOrphans::FindWidows`,
   "Master cannot give lines to follow");
+- the paragraph begun anew stands on the page as the flow it was measured in had it: the page's first letter is pulled up by what stands above it there (`goOnTop`; a line break that ended the line on the page before; an empty line that begins
+  the page stays), and a run whose letters all stood on the page before is no box in the first line (its empty box made the line as high as its larger letters). Without these the page's last lines were on no page;
+- `lift` laid an object over the text where it stayed on the page at no height, as if another object took its width. Often none does: the text under it has no room and the lines above are too few to stay (orphan control), so the paragraph goes
+  to the next page. Now it goes, with its object. Before this too: of 156 pages with a wide picture near the foot 15 had 10 to 23 words under it, with the text beside 90 to 103;
 - a word too long for the gap goes below, whole (portxt.cxx `SwTextPortion::Format_`): where every word surely fits the page's width (`hasShortWords`); the object's own paragraph by WordWholeWords.cs.
 
 An edit: the paragraphs beside an object, and its own, are always laid out, never stand as a kept height (`shortenFlow`, `BlockHeight.isBeside`). LibreOffice formats again the text that overlaps the old or the new place (frmtool.cxx

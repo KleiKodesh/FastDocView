@@ -659,6 +659,41 @@ try {
         const count = int(25, 60), sections = [{ ...plainSection, ...(kind === 'columns' ? { columnCount: 2 } : {}) }]
         return { blocks: Array.from({ length: count }, some), sections, some, isOutside }
       }
+      /** The reviewer's documents (31 December 2026), its seeds: `reach`, a paragraph in five with one object of any size, keeps and long words among them; `strut`, larger letters just before a page's end; `raised`, wide pictures with a
+       *  distance above them near the page's foot. And `breaks`: a line break after every few words. */
+      window.reachText = (seed, kind) => {
+        const isReach = kind.startsWith('reach'), next = random(isReach ? seed * 104729 + kind.length * 31 + kind.charCodeAt(0) : seed * 7919 + kind.length), of = (...all) => all[Math.floor(next() * all.length)], int = (a, b) => a + Math.floor(next() * (b - a + 1))
+        let word = 0
+        const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)}q ${next() < 0.3 ? 'a '.repeat(int(1, 3)) : ''}`).join(''), plain = n => Array.from({ length: n }, () => `w${(word++).toString(36)}q `).join('')
+        const of12 = (inner, style) => ({ html: `<p style="orphans:2;widows:2;${style}">${inner}</p>` }), sections = [{ ...plainSection }]
+        if (kind === 'raised') {
+          const font = line => `margin:0 0 10pt;font:12pt/${line} Arial`, blocks = [of12(plain(300), font(1.15)), of12(plain(6) + `${PICTURE} style="float:right;width:555px;height:${400 + seed * 8 % 100}px;margin:${of(20, 49)}px 0 0 12px">` + plain(33), font(2)), of12(plain(44), font(1.5)), of12(plain(44), font(1.5))]
+          return { blocks, sections, some: () => of12(plain(int(5, 60)), font(1.5)) }
+        }
+        if (kind === 'strut') {
+          const font = 'margin:0 0 8pt;font:12pt/1.15 Arial', blocks = [of12(plain(40 + seed % 7 * 60), font), of12(`${PICTURE} style="float:right;width:250px;height:400px;margin:0 0 0 12px">` + plain(9), font),
+            of12(Array.from({ length: 30 }, (_, i) => i % 2 ? plain(5 + (seed + i) % 9) : `<span style="font-size:24pt">${plain(3 + (seed * 7 + i) % 6)}</span>`).join(''), font), of12(plain(700), font), of12(plain(300), font)]
+          return { blocks, sections, some: () => of12(plain(int(5, 60)), font) }
+        }
+        const p = (inner, more = '', attributes = '', tag = 'p') => ({ html: `<${tag} ${attributes} style="margin:${of(0, 0, int(0, 14))}pt 0 ${of(0, 8, 10)}pt;font:12pt/${of(1, 1.15, 1.15, 1.5, 2)} Arial;orphans:2;widows:2;text-align:${of('left', 'justify', 'justify', 'center')};${more}">${inner}</${tag}>` })
+        const broken = n => { let text = ''; for (let left = n; left > 0;) { const some = Math.min(left, int(1, 9)); left -= some; text += words(some) + of('', '<br>', '<br>', '<br><br>') } return text }
+        const some = () => {
+          const k = next(), n = 1 + Math.floor(next() * next() * 130)
+          const one = () => { const side = of('left', 'right'), w = int(40, 560), h = int(20, next() < 0.8 ? 500 : 940) + of(0, 0, int(0, 31) / 32), m = `${of(0, 0, int(0, 60))}px ${side === 'left' ? 12 : 0}px ${of(0, 0, int(0, 40))}px ${side === 'left' ? 0 : 12}px`; return `${PICTURE} style="float:${side};width:${w}px;height:${h}px;margin:${m}">` }
+          if (k < 0.16) return p(one() + words(of(0, int(1, 12), int(1, 60))))
+          if (k < 0.20) return p(words(int(3, 60)) + one() + words(of(0, int(1, 40))))
+          if (kind === 'breaks') return p(broken(int(10, 130)))
+          if (k < 0.27) return p(words(int(1, 7)), 'font-weight:bold', 'data-keep-next=""', 'h2')
+          if (k < 0.33) return p('')
+          if (k < 0.36) return p(`w${(word++).toString(36)}q${'x'.repeat(int(10, 40))} ` + words(int(1, 20)))
+          if (k < 0.39) return p(words(n), 'text-indent:30px')
+          if (k < 0.42) return p(words(int(5, 60)), '', 'data-keep-lines=""')
+          if (k < 0.44) return p(words(int(200, 500)))
+          if (k < 0.47) return p(words(int(1, 30)) + '<br>' + words(int(1, 30)))
+          return p(words(kind.includes('short') ? int(1, 25) : n))
+        }
+        return { blocks: Array.from({ length: int(25, 70) }, some), sections, some }
+      }
       window.startsOf = async view => { await settled(view); return view.layout.regions.flatMap(r => Array.from({ length: r.run.pages.length }, (_, i) => { const s = r.run.pages.startAt(i); return `${s.block}:${s.offset}:${s.y0.toFixed(1)}:${s.beginsAnew ? 'anew' : ''}` })) }
       /** The words on no page, on two, and on an object. (Chromium 131 tells the letters of a paragraph moved whole to the next page where they would have stood, and paints them moved: a word told twice, or on an object, is looked for where it is painted) */
       window.wordFaults = async doc => {
@@ -677,6 +712,7 @@ try {
           await element.filled
           const box = element.querySelector('.paged-page-body'), range = document.createRange(), walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
           const objects = [...box.querySelectorAll('.word-picture, .word-shape')]
+          for (const one of objects) one.style.pointerEvents = 'none'                   // (a word under one is found all the same)
           for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+q/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
             const area = box.getBoundingClientRect(), at = range.getBoundingClientRect(), y = (at.top + at.bottom) / 2
@@ -698,7 +734,7 @@ try {
         return { words: wanted.length, fault: lost.length + twice.length + covered.length === 0 ? null : { lost: lost.length, twice: twice.length, covered: covered.length, first: [...lost, ...twice, ...covered].slice(0, 3) } }
       }
       window.besideCase = async (seed, kind) => {
-        const { blocks, sections, some, isOutside } = besideText(seed, kind), next = random(seed + 99991), bad = []
+        const { blocks, sections, some, isOutside } = (/^(reach|strut|raised|breaks)/.test(kind) ? reachText : besideText)(seed, kind), next = random(seed + 99991), bad = []
         const doc = await openText(blocks, sections, { ...APP, verifyKept: true }), measurer = Object.getPrototypeOf(doc.view.layout.measurer), measure = measurer.measure
         let beside = 0
         measurer.measure = function (...args) { const pages = measure.apply(this, args); beside = Math.max(beside, this.box.querySelectorAll('.paged-beside').length); return pages }
@@ -711,11 +747,16 @@ try {
           const undos = []
           for (let step = 0; step < 10; step++) {
             if (next() < 0.35) await doc.viewport.showRow(Math.floor(next() * doc.view.rowCount), 0)
-            const at = Math.min(doc.blocks.length - 2, Math.floor(next() * doc.blocks.length)), old = doc.blocks[at], k = next(), object = doc.blocks.findIndex(b => /word-(picture|shape)/.test(b.html))
+            const at = Math.max(0, Math.min(doc.blocks.length - 2, Math.floor(next() * doc.blocks.length))), old = doc.blocks[at], k = next(), object = doc.blocks.findIndex(b => /word-(picture|shape)/.test(b.html))
             const typed = b => ({ html: b.html.replace(/(w[0-9a-z]+q )/, '$1zz ') }), bare = b => ({ html: b.html.replace(/<img class="word-picture"[^>]*>|<span class="word-shape".*?<\/span>/g, '') })
             if (undos.length > 0 && next() < 0.2) await undos.pop()()
-            else undos.push(await doc.edit(...k < 0.3 ? [at, at, [typed(old)]] : k < 0.45 ? [at, at, [old, some()]] : k < 0.6 ? [at, at + 1, [some()]] : k < 0.75 && object >= 0 && !isOutside ? [object, object, [bare(doc.blocks[object])]] : [at, at, [some()]]))
-            if (next() < 0.6) await settled(doc.view)
+            else undos.push(await doc.edit(...k < 0.3 ? [at, at, [typed(old)]] : k < 0.45 ? [at, at, [old, some()]] : k < 0.6 && doc.blocks.length > 2 ? [at, at + 1, [some()]] : k < 0.75 && object >= 0 && !isOutside ? [object, object, [bare(doc.blocks[object])]] : [at, at, [some()]]))
+            if (next() < 0.6) {
+              // (after every step: a fault that the next edit takes away is one too)
+              const now = await startsOf(doc.view), again = await openText(doc.blocks.slice(), sections, APP), wanted = await startsOf(again.view), at = now.findIndex((start, i) => start !== wanted[i])
+              again.dispose()
+              if (at >= 0 || now.length !== wanted.length) bad.push({ step, now: now.slice(at, at + 3), wanted: wanted.slice(at, at + 3) })
+            }
           }
           const now = await startsOf(doc.view), edited = await wordFaults(doc), again = await openText(doc.blocks.slice(), doc.sections.map(one => ({ ...one })), APP), wanted = await startsOf(again.view)
           again.dispose()
@@ -742,14 +783,15 @@ try {
       }
       return bad.length === 0 ? null : bad.slice(0, 3)
     }))
-    for (const kind of ['letters', 'photos', 'offsets', 'sizes', 'several', 'not plain', 'columns']) {
+    const INSIDE = ['letters', 'photos', 'offsets', 'sizes', 'reach', 'reach-short', 'breaks', 'strut', 'raised']
+    for (const kind of [...INSIDE, 'several', 'not plain', 'columns']) {
       const sum = { words: 0, pages: 0, beside: 0, anew: 0 }, bad = []
       for (let seed = firstSeed; seed < firstSeed + rounds; seed++) {
         const result = await page.evaluate(([seed, kind]) => besideCase(seed, kind), [seed, kind])
         for (const key of Object.keys(sum)) sum[key] += result[key]
         if (result.bad.length > 0) bad.push({ seed, bad: result.bad })
       }
-      if (['letters', 'photos', 'offsets', 'sizes'].includes(kind) && sum.beside === 0) bad.push('no paragraph went round an object')
+      if (INSIDE.includes(kind) && sum.beside === 0) bad.push('no paragraph went round an object')
       tell(`text beside objects, ${kind}: ${JSON.stringify(sum)}`, bad.length === 0 ? null : bad.slice(0, 4))
     }
   }

@@ -1139,8 +1139,12 @@ export function goOnFrom(block: HTMLElement, offset: number, isAnew = false): bo
   const isBefore = (float: Element) => float === cut.node || (float.compareDocumentPosition(cut.node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
   if (!isAnew && ![...block.querySelectorAll(FLOATS)].some(isBefore)) return false
   if (cut.node instanceof Text && cut.at < cut.node.data.length) cut.node.splitText(cut.at)
-  for (let around = cut.node.parentElement; around && around !== block; around = around.parentElement) around.classList.add('paged-goes-on')
+  const parent = cut.node.parentElement
+  for (let around = parent; around && around !== block; around = around.parentElement) around.classList.add('paged-goes-on')
   hideNodesBefore(block, cut.node, true)
+  // (a run with nothing left of it: its empty box would make the line it stands in as high as its letters were)
+  const isEmpty = (run: Element) => [...run.childNodes].every(one => one instanceof Element ? one.classList.contains('paged-cut-hidden') : (one.textContent ?? '') === '')
+  for (let run = parent; run && run !== block && run.matches('span, a, sup, sub') && isEmpty(run); run = run.parentElement) run.classList.add('paged-cut-hidden')
   return true
 }
 
