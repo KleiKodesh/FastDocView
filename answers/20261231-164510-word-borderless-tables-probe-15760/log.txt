@@ -1,0 +1,19 @@
+================ CASE testWORDML_tableInsideParagraph.doc
+Word 16.0 build 16.0.17932, process 3608
+  tables 2
+  'First Page': style 'Table Normal', lines top left bottom right: 0/6 0/6 0/6 0/6
+  '1': style 'Table Normal', lines top left bottom right: 0/6 0/6 0/6 0/6
+CASE testWORDML_tableInsideParagraph.doc made
+================ CASE break-end-cell-v1.rtf
+  tables 1
+  'L02 L03': style 'Table Normal', lines top left bottom right: 0/6 0/6 0/6 0/6
+CASE break-end-cell-v1.rtf made
+================ CASE break-end-cell-v1.doc
+  tables 1
+  'L02 L03': style 'Table Normal', lines top left bottom right: 0/6 0/6 0/6 0/6
+CASE break-end-cell-v1.doc made
+================ CASE Bug66263-table.docx
+  tables 1
+  'SDT Cell 1': style 'Table Normal', lines top left bottom right: 0/6 0/6 0/6 0/6
+CASE Bug66263-table.docx made
+CASES made 4 of 4
