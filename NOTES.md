@@ -6055,7 +6055,9 @@ How a page goes on:
 - the paragraph begun anew stands on the page as the flow it was measured in had it: the page's first letter is pulled up by what stands above it there (`goOnTop`; a line break that ended the line on the page before; an empty line that begins
   the page stays), and a run whose letters all stood on the page before is no box in the first line (its empty box made the line as high as its larger letters). Without these the page's last lines were on no page;
 - `lift` laid an object over the text where it stayed on the page at no height, as if another object took its width. Often none does: the text under it has no room and the lines above are too few to stay (orphan control), so the paragraph goes
-  to the next page. Now it goes, with its object. Before this too: of 156 pages with a wide picture near the foot 15 had 10 to 23 words under it, with the text beside 90 to 103;
+  to the next page. Now it goes, with its object. Before this too: of 156 pages with a wide picture near the foot 15 had 10 to 23 words under it, with the text beside 90 to 103.
+  LibreOffice 24.2.7, eight .docx of the smallest case (300 words of 12 pt; line spacing 2: 6 words, a picture 555 x 450 or 472 px at the right, 20 or 49 px down, 33 words; two paragraphs more): with orphan control the paragraph begins page 2
+  and the picture with it, 21 lines on page 1; without it one line stays on page 1, its picture under it (the line stands in the room above the picture, which CSS keeps free). The first is what is built;
 - a word too long for the gap goes below, whole (portxt.cxx `SwTextPortion::Format_`): where every word surely fits the page's width (`hasShortWords`); the object's own paragraph by WordWholeWords.cs.
 
 An edit: the paragraphs beside an object, and its own, are always laid out, never stand as a kept height (`shortenFlow`, `BlockHeight.isBeside`). LibreOffice formats again the text that overlaps the old or the new place (frmtool.cxx
@@ -6080,6 +6082,9 @@ Time (Chromium 147, one machine alone, three runs of each in turn, medians; with
 Open:
 - the paragraphs outside the limits. A design for all of them is on branch wip/text-beside-2 (tabs, indents, borders, columns, tables): there a key took twice as long, for an object's place was found by trials;
 - a last table row 930.5 px down on a page of 930.53 is on no page (keptPagesCheck 'among tables' seed 127): the rule of tables at a page's foot, met here because the text above stands higher now;
+- as before this, a picture alone at the foot of a page, all the text of its paragraph on the next: the same eight .docx. The readers put such an object at the beginning of its paragraph (WordParagraphFloats), it fits on page 1, and its text, that
+  has no room under it, goes on without it (`fitFloats` looks only for objects that stand after their line). LibreOffice: the object goes with the line of its anchor, both on page 2. So the rule above is met by our own HTML and by objects
+  that stay in their line, not by these files;
 - as before this: a paragraph that goes on into a continuous section of another width; words on an object ('text beside objects' photos 29: 8, sizes 13: 1); Chromium 131 alone, sizes 22: 235 words
   on no page. All three are the same without the text beside.
 
