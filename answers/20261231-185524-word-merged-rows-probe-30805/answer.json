@@ -1,0 +1,17 @@
+{
+  "id": "20261231-185524-word-merged-rows-probe-30805",
+  "script": "scripts/word-merged-rows-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 3.8,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/53014390349",
+  "at": "2026-12-31T18:55:30Z",
+  "args": [],
+  "commit": "d2c0803d7e235e728118b80db6400d026937060f",
+  "scriptSeconds": 3.5,
+  "files": [
+    "scripts/probe-out/merged-rows-v1.pdf",
+    "scripts/probe-out/merged-rows-word-v1.doc"
+  ],
+  "leftOut": []
+}
