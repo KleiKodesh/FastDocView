@@ -6132,18 +6132,19 @@ Check: keptPagesCheck 'text beside objects', "objects that find no room beside e
 
 - An object nearly as high as the page, anchored behind words of the page's first line, that leave it no width there: it stands under that line and does not fit, and `lift` raised it over the words (7 and 8 of them). It stays under them and
   is cut at the page's foot by what is missing, as one higher than the page is (`isUnderWords`). LibreOffice has the words of that line go round it; here an object changes nothing in the line before it.
-  LibreOffice neither cuts such an object nor takes it to another page: it raises it until it fits, over its own line if need be, and the words go round it (`SwAnchoredObjectPosition::ImplAdjustVertRelPos`). The limit is the paper in 24.2.7,
-  and in the newer source (a418e2d4) the text body for a document of compatibility mode 15 whose object is not wrap-through and not placed by the page.
-  Beside each other: a .docx of mode 15, a picture of 692 pt in a text area of 698 (72 to 770), 287 px wide, wrapped square, placed by its line, its anchor in the paragraph's second line; 24.2.7:
+  Such an object as a .docx (2027-01-01, 20 documents asked in real Word, run 53055943806, `word-object-places-probe.ps1`): a picture of 692 pt in a text area of 698 (72 to 770), 287 px wide, wrapped square, placed by its line; paragraphs of
+  a line before its own; its anchor in its paragraph's second line. LibreOffice 24.2.7 has the picture where Word has it in mode 14, also in mode 15:
 
-  | paragraphs of a line before it | LibreOffice 24.2.7: picture, pages | ours (master 9050b84b for the first row, 77 for all) |
-  |---|---|---|
-  | 0 | 92 to 784, 1 page (its foot 14 pt into the margin) | 72 to 764 on page 2, page 1 has one line; 2 pages |
-  | 4 | 149 to 841, 1 page (raised to the edge of the paper, above its line) | 72 to 764 on page 3, page 2 has one line; 3 pages |
-  | 33 | 92 to 784 on page 2, 2 pages | 72 to 764 on page 3, page 2 has one line; 3 pages |
+  | paragraphs before | Word, mode 14 | Word, mode 15 | ours, both modes |
+  |---|---|---|---|
+  | 0 | 92 to 784, 1 page | 72 to 764 on page 2, one line on page 1 | as mode 15 |
+  | 4 | 149 to 841, 1 page (raised to the paper's edge, above its line) | 72 to 764 on page 3, one line on page 2 | as mode 15 |
+  | 33 | 92 to 784 on page 2, 2 pages | 72 to 764 on page 3, one line on page 2 | as mode 15 |
 
-  With the anchor in the paragraph's first line both have it at 72 to 764, the words beside it. By the newer rule it would stand within the body, so at most 78 to 770, in all three rows: read, not run. Not built: raising the object instead of
-  moving it on or cutting it.
+  Mode 15 is as Word has it, line by line at each page's first and last, in 9 of the 10 cases asked (the others: anchor in the first line, placed by the paragraph, 300 px high at the page's foot). The tenth, 1000 px high: Word has one line on the
+  object's page and three on the next; ours eight beside it, and an empty page after it. So the cut at the foot came up in no .docx asked, only in the check's own HTML.
+  Mode 14 (12 and none too, by the section "Where Word and LibreOffice put an object that does not fit"): Word and LibreOffice raise it to the paper's edge, the lines above going round it; ours sends it on. Not built. LibreOffice's newer source
+  keeps it in the text body in mode 15 (`ImplAdjustVertRelPos`, bCompat15, a418e2d4; not run).
 - An object that fits its page, but not with the space under it: Chromium 131 took the rest of that space (11.5 px) to the next page and began a page with it; that page showed nothing where it was measured and was drawn wrong: 235 words on no
   page, 111 twice. The space ends with the page now (`keepSpaceOnPage`), and the pages are those of 147.
 - The check counted a word broken in two, one part above an object and one under it, as lying on it: it goes by the parts now.
