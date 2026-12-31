@@ -9278,9 +9278,16 @@ Text and objects in a column with no room for both (31 December). LibreOffice le
 overlap is allowed), and the text goes round each of them (txtfly.cxx `SwTextFly::ForEach` asks every object on the line; itrform2.cxx `CalcFlyWidth`: a line without room goes below). So here:
 - An object that finds no room at its line only because its section of columns is lower than the page: `lift` says how high it needs them (`heightWanted`) and `fitColumns` grows them (wsfrm.cxx
   `SwLayoutFrame::FormatWidthCols`, `lcl_IsFlyHeightClipped`). It was painted over the column without the text knowing.
-- A picture as wide as its column and as high as the page, with more lines of its own paragraph: these stand at its foot, on it (`OWN_LINES`), and nothing that follows does. Our choice: there is no place without it.
+- A picture as wide as its column and as high as the page, with more lines of its own paragraph: these stand at its foot, on it (`OWN_LINES`), and nothing that follows does.
+  OPEN, LibreOffice does better: 24.2.7 leaves the picture in its column and begins the next one with all of the paragraph's lines, those before the picture too; no word on it, none lost (measured: two columns, the
+  picture at the paragraph's begin or after five words, modes 14 and 15 alike; one 40 pt lower than the page has the first line at its foot). The same difference as the words on their own object that keptPagesCheck
+  counts (`OWN_WORDS`). In the page's last column those lines would begin the next page while the picture, after them in the text, stays on this one: a `PageStart` cannot say that (`sideOfStart` goes by the text's order).
 - A hanging first line goes below the object also where its first word is wider than the room (`firstWordWidth`), as the browser does with any other line; past the page's foot it begins the next one (`Indents.sent`).
 - Chromium 131 cuts a picture higher than its column in pieces, 147 does not: it stays in the column of its first piece, as high as that.
+
+OPEN BUG: where a page takes nothing and the layout ends that itself (`PagedLayout.measureOn`, "[paged] endless" on the console, `endlessAt`), words can be on no page: the next one begins a page's height down in the
+block laid out whole (`startBelow`), and what stands above that counts as shown, also where an object sent all of the text on. Seen in 2025 columns in Chromium 131 (138 words) until its cause was mended; none of the 550 hard
+documents gets there now. Going on from the next block would lose the rest of this one: the page has to say what it shows.
 
 Hard documents (`keptPagesCheck`, 11 kinds, Chromium 147 and 131): seeds 2000-2029 all right. Seeds 2030-2049, not looked at before that day: 218 of 220 right after the mends they led to. OPEN: 2038 margins-note-tabs,
 both browsers, one word at the end of a tight line with tabs on no page (cause not found; master loses 81 words there); 2045 columns3, Chromium 131 only, 58 words of one paragraph on two pages (master loses 97).
