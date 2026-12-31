@@ -1,0 +1,75 @@
+================ CASE rtl-tables-v1.docx
+Word 16.0 build 16.0.17932, process 9040
+  compatibility mode 14, pages 1, direction of the section 0
+  direction 0, alignment 0, indent 5.4: bidiplainA 426 to 469.5 | bidiplainB 336 to 379.5
+  direction 0, alignment 0, indent 5.4: bidileftA 426 to 461.25 | bidileftB 336 to 371.25
+  direction 0, alignment 1, indent 0: bidicenterA 297 to 347.25 | bidicenterB 207 to 257.25
+  direction 0, alignment 2, indent 0: bidirightA 162.75 to 204.75 | bidirightB 72.75 to 114.75
+  direction 0, alignment 0, indent 36: bidiindentA 395.25 to 444.75 | bidiindentB 305.25 to 354.75
+  direction 1, alignment 0, indent 5.4: ltrplainA 77.25 to 113.25 | ltrplainB 197.25 to 233.25
+  direction 1, alignment 0, indent 5.4: ltrleftA 77.25 to 105.75 | ltrleftB 197.25 to 225.75
+  direction 1, alignment 1, indent 0: ltrcenterA 206.25 to 249 | ltrcenterB 326.25 to 369
+  direction 1, alignment 2, indent 0: ltrrightA 340.5 to 375 | ltrrightB 460.5 to 495
+  direction 1, alignment 0, indent 36: ltrindentA 108 to 150 | ltrindentB 228 to 270
+CASE rtl-tables-v1.docx made
+================ CASE rtl-tables-15-v1.docx
+  compatibility mode 15, pages 1, direction of the section 0
+  direction 0, alignment 0, indent 0: bidiplainA 424.5 to 468 | bidiplainB 334.5 to 378
+  direction 0, alignment 0, indent 0: bidileftA 424.5 to 459.75 | bidileftB 334.5 to 369.75
+  direction 0, alignment 1, indent 0: bidicenterA 296.25 to 346.5 | bidicenterB 206.25 to 256.5
+  direction 0, alignment 2, indent 0: bidirightA 167.25 to 209.25 | bidirightB 77.25 to 119.25
+  direction 0, alignment 0, indent 36: bidiindentA 388.5 to 438 | bidiindentB 298.5 to 348
+  direction 1, alignment 0, indent 0: ltrplainA 78 to 114 | ltrplainB 198 to 234
+  direction 1, alignment 0, indent 0: ltrleftA 78 to 106.5 | ltrleftB 198 to 226.5
+  direction 1, alignment 1, indent 0: ltrcenterA 207 to 249.75 | ltrcenterB 327 to 369.75
+  direction 1, alignment 2, indent 0: ltrrightA 335.25 to 369.75 | ltrrightB 455.25 to 489.75
+  direction 1, alignment 0, indent 36: ltrindentA 114 to 156 | ltrindentB 234 to 276
+CASE rtl-tables-15-v1.docx made
+================ CASE footnote-tables-v1.docx
+  compatibility mode 14, pages 1, direction of the section 1
+  direction 1, alignment 0, indent 5.4: narrowA 77.25 to 114.75 | narrowB 177 to 214.5 | narrowC 327 to 364.5
+  direction 1, alignment 0, indent 5.4: wideA 77.25 to 104.25 | wideB 277.5 to 304.5 | wideC 497.25 to 525
+CASE footnote-tables-v1.docx made
+================ CASE wide-places-v1.docx
+  compatibility mode 14, pages 1, direction of the section 1
+  direction 1, alignment 0, indent 5.4: ltrleftstatedA 77.25 to 132.75 | ltrleftstatedB 377.25 to 432.75
+  direction 1, alignment 0, indent 5.4: ltrleftcolumnsA 77.25 to 142.5 | ltrleftcolumnsB 377.25 to 442.5
+  direction 1, alignment 1, indent 0: ltrcenterstatedA 41.25 to 111 | ltrcenterstatedB 341.25 to 411
+  direction 1, alignment 1, indent 0: ltrcentercolumnsA 41.25 to 121.5 | ltrcentercolumnsB 341.25 to 421.5
+  direction 1, alignment 2, indent 0: ltrrightstatedA 10.5 to 72 | ltrrightstatedB 310.5 to 372
+  direction 1, alignment 2, indent 0: ltrrightcolumnsA 10.5 to 82.5 | ltrrightcolumnsB 310.5 to 382.5
+  direction 0, alignment 0, indent 5.4: bidileftstatedA 246 to 309 | bidileftstatedB 6 to 69
+  direction 0, alignment 0, indent 5.4: bidileftcolumnsA 246 to 318.75 | bidileftcolumnsB 6 to 78.75
+  direction 0, alignment 1, indent 0: bidicenterstatedA 282 to 359.25 | bidicenterstatedB 42 to 119.25
+  direction 0, alignment 1, indent 0: bidicentercolumnsA 282 to 369 | bidicentercolumnsB 42 to 129
+  direction 0, alignment 2, indent 0: bidirightstatedA 312.75 to 381.75 | bidirightstatedB 72.75 to 141.75
+  direction 0, alignment 2, indent 0: bidirightcolumnsA 312.75 to 391.5 | bidirightcolumnsB 72.75 to 151.5
+CASE wide-places-v1.docx made
+================ CASE wide-places-v1.rtf
+  compatibility mode 11, pages 1, direction of the section 1
+  direction 1, alignment 0, indent 5.4: ltrleftA 77.25 to 105.75 | ltrleftB 377.25 to 405.75
+  direction 1, alignment 1, indent 0: ltrcenterA 41.25 to 84 | ltrcenterB 341.25 to 384
+  direction 1, alignment 2, indent 0: ltrrightA 10.5 to 45 | ltrrightB 310.5 to 345
+  direction 0, alignment 0, indent 5.4: rtlleftA 246 to 274.5 | rtlleftB 6 to 34.5
+  direction 0, alignment 1, indent 0: rtlcenterA 282 to 324.75 | rtlcenterB 42 to 84.75
+  direction 0, alignment 2, indent 0: rtlrightA 312.75 to 347.25 | rtlrightB 72.75 to 107.25
+CASE wide-places-v1.rtf made
+================ CASE off-paper-v1.docx
+  compatibility mode 15, pages 1, direction of the section 1
+  direction 1, alignment 0, indent 0: ltrplainA 78 to 114 | ltrplainB 277.5 to 313.5 | ltrplainC 477.75 to 514.5
+  direction 1, alignment 1, indent 0: ltrcenterA 12 to 54.75 | ltrcenterB 211.5 to 254.25 | ltrcenterC 411.75 to 455.25
+  direction 1, alignment 2, indent 0: ltrrightA -54.75 to -20.25 | ltrrightB 144.75 to 179.25 | ltrrightC 345 to 380.25
+  direction 0, alignment 0, indent 0: bidiplainA 345 to 388.5 | bidiplainB 144.75 to 188.25 | bidiplainC -55.5 to -11.25
+  direction 0, alignment 1, indent 0: bidicenterA 411.75 to 462 | bidicenterB 211.5 to 261.75 | bidicenterC 11.25 to 61.5
+  direction 0, alignment 2, indent 0: bidirightA 477.75 to 519.75 | bidirightB 277.5 to 319.5 | bidirightC 77.25 to 119.25
+CASE off-paper-v1.docx made
+================ CASE off-paper-rtl-v1.docx
+  compatibility mode 15, pages 1, direction of the section 0
+  direction 1, alignment 0, indent 0: ltrplainA 78 to 114 | ltrplainB 277.5 to 313.5 | ltrplainC 477.75 to 514.5
+  direction 1, alignment 1, indent 0: ltrcenterA 78 to 120.75 | ltrcenterB 277.5 to 320.25 | ltrcenterC 477.75 to 521.25
+  direction 1, alignment 2, indent 0: ltrrightA 78 to 112.5 | ltrrightB 277.5 to 312 | ltrrightC 477.75 to 513
+  direction 0, alignment 0, indent 0: bidiplainA 477.75 to 521.25 | bidiplainB 277.5 to 321 | bidiplainC 77.25 to 121.5
+  direction 0, alignment 1, indent 0: bidicenterA 477.75 to 528 | bidicenterB 277.5 to 327.75 | bidicenterC 77.25 to 127.5
+  direction 0, alignment 2, indent 0: bidirightA 477.75 to 519.75 | bidirightB 277.5 to 319.5 | bidirightC 77.25 to 119.25
+CASE off-paper-rtl-v1.docx made
+CASES made 7 of 7
