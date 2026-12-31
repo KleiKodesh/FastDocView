@@ -1,0 +1,26 @@
+================ CASE tied-rows-higher-than-page-v1
+Word 16.0 build 16.0.17932, process 5388
+  pages 5
+CASE tied-rows-higher-than-page-v1 made
+================ CASE tied-rows-long-text-v1
+  pages 3
+CASE tied-rows-long-text-v1 made
+================ CASE nested-caret-v1
+  pages 1
+CASE nested-caret-v1 made
+================ CASE caret
+  1 as opened: rows at 72.8 85.5 97.5 110.3 123.0; caret at 0 in k||xplain||||n||m||||||xnested||||k||xunder||||n||m||||||xspaced||||k||xlast||||end|
+  the paragraph: 15-15 [], nesting 1
+  row 2: caret at 97.5 down, in a table True, cell paragraphs 4
+  2 caret in row 2: rows at 72.8 85.5 97.5 110.3 123.0; caret at 15 in k||xplain||||n||m||||||xnested||||k||xunder||||n||m||||||xspaced||||k||xlast||||end|
+  3 x typed in row 2: rows at 72.8 85.5 109.5 122.3 134.3; caret at 16 in k||xplain||||n||m||||x||xnested||||k||xunder||||n||m||||||xspaced||||k||xlast||||end|
+  4 x gone in row 2: rows at 72.8 85.5 109.5 122.3 134.3; caret at 15 in k||xplain||||n||m||||||xnested||||k||xunder||||n||m||||||xspaced||||k||xlast||||end|
+  5 caret away from row 2: rows at 72.8 85.5 109.5 122.3 134.3; caret at 0 in k||xplain||||n||m||||||xnested||||k||xunder||||n||m||||||xspaced||||k||xlast||||end|
+  the paragraph: 40-40 [], nesting 1
+  row 4: caret at 132.0 down, in a table True, cell paragraphs 4
+  6 caret in row 4: rows at 72.8 85.5 109.5 122.3 134.3; caret at 40 in k||xplain||||n||m||||||xnested||||k||xunder||||n||m||||||xspaced||||k||xlast||||end|
+  7 x typed in row 4: rows at 72.8 85.5 109.5 122.3 165.8; caret at 41 in k||xplain||||n||m||||||xnested||||k||xunder||||n||m||||x||xspaced||||k||xlast||||end|
+  8 x gone in row 4: rows at 72.8 85.5 109.5 122.3 165.8; caret at 40 in k||xplain||||n||m||||||xnested||||k||xunder||||n||m||||||xspaced||||k||xlast||||end|
+  9 caret away from row 4: rows at 72.8 85.5 109.5 122.3 165.8; caret at 0 in k||xplain||||n||m||||||xnested||||k||xunder||||n||m||||||xspaced||||k||xlast||||end|
+CASE caret made
+CASES made 4 of 4
