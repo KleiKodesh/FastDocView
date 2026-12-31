@@ -1,7 +1,7 @@
 namespace FastDocView.Html;
 
-/// <summary>A page as an object's size in percent sees it (points): the paper and where the text stands on it; 0 = not known.</summary>
-public readonly record struct WordPageBox(double WidthPt, double HeightPt, double TextLeftPt, double TextWidthPt, double TextTopPt, double TextHeightPt)
+/// <summary>A page as an object's size in percent and a table's place see it (points): the paper and where the text stands on it, 0 = not known; and whether its section runs from the right.</summary>
+public readonly record struct WordPageBox(double WidthPt, double HeightPt, double TextLeftPt, double TextWidthPt, double TextTopPt, double TextHeightPt, bool IsRightToLeft = false)
 {
     /// <summary>The margin after the text on each axis.</summary>
     public double RightPt => WidthPt > 0 && TextWidthPt > 0 ? Math.Max(0, WidthPt - TextLeftPt - TextWidthPt) : 0;
@@ -12,7 +12,7 @@ public readonly record struct WordPageBox(double WidthPt, double HeightPt, doubl
         static double Known(int twips) => twips > 0 ? twips / 20.0 : 0;
         bool hasHeight = section is { PageHeightTwips: > 0, TopMarginTwips: >= 0, BottomMarginTwips: >= 0 };
         return new(Known(section.PageWidthTwips), Known(section.PageHeightTwips), Known(section.ColumnLeftTwips), Known(section.TextWidthTwips), Known(section.TopMarginTwips),
-                   hasHeight ? Known(section.PageHeightTwips - section.TopMarginTwips - section.BottomMarginTwips) : 0);
+                   hasHeight ? Known(section.PageHeightTwips - section.TopMarginTwips - section.BottomMarginTwips) : 0, section.IsRightToLeft);
     }
 }
 

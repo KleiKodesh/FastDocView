@@ -70,6 +70,7 @@ internal sealed class RtfParser
     private int _rowLeft;          // \trleft: the row's leftmost edge from the column's, twips
     private int _rowHeight;        // \trrh: twips, > 0 at least, < 0 exact, 0 auto (LibreOffice rtfdispatchvalue.cxx:437-451)
     private int _nestedRowHeight;
+    private RtfRowMargins _rowMargins, _nestedRowMargins;
     private byte _rowAlignment;    // \trql 0 / \trqc 1 / \trqr 2
     private RtfRowPagination _rowPagination;   // \trkeep / \trhdr of the outer row definition
 
@@ -143,6 +144,9 @@ internal sealed class RtfParser
     public int RowHeightTwips => _rowHeight;
     /// <summary>\trrh of the last nested row definition.</summary>
     public int NestedRowHeightTwips => _nestedRowHeight;
+    /// <summary>The margins the outer row gives its cells.</summary>
+    public WordCellMargins RowMargins => _rowMargins.Margins;
+    public WordCellMargins NestedRowMargins => _nestedRowMargins.Margins;
     /// <summary>0 left (\trql, the default), 1 centre (\trqc), 2 right (\trqr).</summary>
     public int RowAlignment => _rowAlignment;
     /// <summary>\trkeep (the row is not split across pages) and \trhdr (a header row, repeated on each page) of the outer row.</summary>
@@ -1281,6 +1285,8 @@ internal sealed class RtfParser
             case RtfWord.PageBreakBefore: state.Set(RtfStateFlags.PageBreakBefore, isOn); return;
             // \keep / \keepn / \widctlpar / \nowidctlpar (RTF 1.5 spec "Paragraph Formatting Properties"; LibreOffice rtfdispatchflag.cxx:513-519
             // KEEP -> keepLines, KEEPN -> keepNext, :636-641 WIDCTLPAR / NOWIDCTLPAR -> widowControl 1 / 0)
+            case RtfWord.AutoSpaceBefore: state.Keep = isOn ? state.Keep | RtfParagraphKeep.AutoSpaceBefore : state.Keep & ~RtfParagraphKeep.AutoSpaceBefore; return;
+            case RtfWord.AutoSpaceAfter: state.Keep = isOn ? state.Keep | RtfParagraphKeep.AutoSpaceAfter : state.Keep & ~RtfParagraphKeep.AutoSpaceAfter; return;
             case RtfWord.KeepTogether: state.Keep = isOn ? state.Keep | RtfParagraphKeep.KeepTogether : state.Keep & ~RtfParagraphKeep.KeepTogether; return;
             case RtfWord.KeepWithNext: state.Keep = isOn ? state.Keep | RtfParagraphKeep.KeepWithNext : state.Keep & ~RtfParagraphKeep.KeepWithNext; return;
             case RtfWord.WidowControl: case RtfWord.NoWidowControl:
@@ -1295,11 +1301,11 @@ internal sealed class RtfParser
                 if (_nestedTablePropertiesDepth >= 0)
                 {
                     _nestedCells.Clear(); _pendingNestedCell = default; Array.Clear(_nestedRowBorders, 0, 6); _isNestedRowRightToLeft = false;
-                    _nestedRowHeight = 0;
+                    _nestedRowHeight = 0; _nestedRowMargins = default;
                     return;
                 }
                 _cells.Clear(); _pendingCell = default; Array.Clear(_rowBorders, 0, 6); _isRowRightToLeft = false;
-                _rowLeft = 0; _rowAlignment = 0; _rowHeight = 0; _rowPagination = RtfRowPagination.None;
+                _rowLeft = 0; _rowAlignment = 0; _rowHeight = 0; _rowPagination = RtfRowPagination.None; _rowMargins = default;
                 return;
             case RtfWord.CellBoundary:
             {
@@ -1347,6 +1353,16 @@ internal sealed class RtfParser
                 if (_nestedTablePropertiesDepth >= 0) _nestedRowHeight = hasParameter ? (int)Math.Max(-32767, Math.Min(32767, parameter)) : 0;
                 else _rowHeight = hasParameter ? (int)Math.Max(-32767, Math.Min(32767, parameter)) : 0;
                 return;
+            case RtfWord.RowGapHalf: if (parameter > 0) PendingRowMargins.GapHalf = Margin(parameter); return;
+            case RtfWord.RowMarginTop: PendingRowMargins.Stated.State(WordCellMargins.Top, Margin(parameter)); return;
+            case RtfWord.RowMarginLeft: PendingRowMargins.Stated.State(WordCellMargins.Left, Margin(parameter)); return;
+            case RtfWord.RowMarginBottom: PendingRowMargins.Stated.State(WordCellMargins.Bottom, Margin(parameter)); return;
+            case RtfWord.RowMarginRight: PendingRowMargins.Stated.State(WordCellMargins.Right, Margin(parameter)); return;
+            // \clpadt is the left margin and \clpadl the top one: "Top and left is swapped, that's what Word does" (LibreOffice rtfdispatchvalue.cxx CLPADL)
+            case RtfWord.CellMarginTop: PendingCell.Margins.State(WordCellMargins.Left, Margin(parameter)); return;
+            case RtfWord.CellMarginLeft: PendingCell.Margins.State(WordCellMargins.Top, Margin(parameter)); return;
+            case RtfWord.CellMarginBottom: PendingCell.Margins.State(WordCellMargins.Bottom, Margin(parameter)); return;
+            case RtfWord.CellMarginRight: PendingCell.Margins.State(WordCellMargins.Right, Margin(parameter)); return;
             case RtfWord.RowLeft: if (_nestedTablePropertiesDepth < 0) _rowLeft = (int)Math.Max(int.MinValue, Math.Min(int.MaxValue, parameter)); return;
             case RtfWord.RowAlignLeft: if (_nestedTablePropertiesDepth < 0) _rowAlignment = 0; return;
             case RtfWord.RowAlignCenter: if (_nestedTablePropertiesDepth < 0) _rowAlignment = 1; return;
@@ -1493,6 +1509,11 @@ internal sealed class RtfParser
 
     /// <summary>The cell the next \cellx closes: of the nested row definition inside {\*\nesttableprops}, else of the row's.</summary>
     private ref RtfCellDefinition PendingCell => ref (_nestedTablePropertiesDepth >= 0 ? ref _pendingNestedCell : ref _pendingCell);
+
+    private ref RtfRowMargins PendingRowMargins => ref (_nestedTablePropertiesDepth >= 0 ? ref _nestedRowMargins : ref _rowMargins);
+
+    /// <summary>A stated margin: 0 to what Word's 16 bits hold.</summary>
+    private static int Margin(int parameter) => Math.Max(0, Math.Min(32767, parameter));
 
     private ref RtfBorder RowBorder(int side) => ref (_nestedTablePropertiesDepth >= 0 ? _nestedRowBorders : _rowBorders)[side];
 
@@ -1708,12 +1729,14 @@ internal sealed class RtfParser
     // outer and nested - of the table the shape sits in, nor be read into a nested definition the shape sits inside.
     private (RtfCellDefinition[] cells, RtfBorder[] borders, RtfCellDefinition pending, bool rightToLeft, int left, byte alignment,
              RtfCellDefinition[] nestedCells, RtfBorder[] nestedBorders, RtfCellDefinition nestedPending, bool nestedRightToLeft, int nestedDepth, int height, int nestedHeight,
+             RtfRowMargins margins, RtfRowMargins nestedMargins,
              RtfRowPagination pagination)? _outerRow;
 
     private void SaveRowDefinition()
     {
         _outerRow = (_cells.ToArray(), (RtfBorder[])_rowBorders.Clone(), _pendingCell, _isRowRightToLeft, _rowLeft, _rowAlignment,
                      _nestedCells.ToArray(), (RtfBorder[])_nestedRowBorders.Clone(), _pendingNestedCell, _isNestedRowRightToLeft, _nestedTablePropertiesDepth, _rowHeight, _nestedRowHeight,
+                     _rowMargins, _nestedRowMargins,
                      _rowPagination);
         _nestedTablePropertiesDepth = -1;              // the text box's own \trowd starts its own row, not the nested definition's
     }
@@ -1728,6 +1751,7 @@ internal sealed class RtfParser
         row.nestedBorders.CopyTo(_nestedRowBorders, 0);
         (_pendingNestedCell, _isNestedRowRightToLeft, _nestedTablePropertiesDepth) = (row.nestedPending, row.nestedRightToLeft, row.nestedDepth);
         (_rowHeight, _nestedRowHeight) = (row.height, row.nestedHeight);
+        (_rowMargins, _nestedRowMargins) = (row.margins, row.nestedMargins);
         _rowPagination = row.pagination;
         _outerRow = null;
     }

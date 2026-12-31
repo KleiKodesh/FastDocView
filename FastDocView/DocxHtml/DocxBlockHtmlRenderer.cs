@@ -22,7 +22,7 @@ public sealed class DocxBlockHtmlRenderer
     public double ColumnLeftPt { get; set; } = -1;
     /// <summary>The page of what is being rendered: sizes in percent are of it (<see cref="Html.WordRelativeSize"/>).</summary>
     public Html.WordPageBox PageBox { get; set; }
-    /// <summary>Set when a drawing's size or side was worked out from the section's page (a size in percent, an offset across): not final while the section is not known.</summary>
+    /// <summary>Set when a drawing's size or side, or a table's place, was worked out from the section's page (a size in percent, an offset across, a table wider than the text): not final while the section is not known.</summary>
     public bool UsedSection { get; set; }
     private static readonly XNamespace W = DocxStyleCascade.W;
 
@@ -177,9 +177,10 @@ public sealed class DocxBlockHtmlRenderer
     /// Sibling blocks (a cell, a text box, a note, a content control): consecutive paragraphs share border groups, and a
     /// paragraph whose mark is deleted joins the paragraph after it.
     /// </summary>
-    /// <param name="isAutoSpacingContainer">A table cell or a text box: Word drops the automatic spacing before its first and after its last paragraph.</param>
+    /// <param name="startsContainer">These blocks begin a table cell or a text box, or are those of a content control that does: Word drops the automatic spacing before its first paragraph.</param>
+    /// <param name="endsContainer">The same of its end, and the spacing after its last paragraph.</param>
     /// <param name="outside">A content control: the blocks around it, which its first and last paragraph stand beside.</param>
-    private IEnumerable<RenderStep> RenderBlocks(IEnumerable<XElement> blocks, StringBuilder html, bool isAutoSpacingContainer = false, Func<int, XElement?>? outside = null)
+    private IEnumerable<RenderStep> RenderBlocks(IEnumerable<XElement> blocks, StringBuilder html, bool startsContainer = false, bool endsContainer = false, Func<int, XElement?>? outside = null)
     {
         List<XElement> siblings = blocks.ToList();
         var merged = new List<XElement>();
@@ -194,8 +195,8 @@ public sealed class DocxBlockHtmlRenderer
             int firstOfGroup = i - merged.Count;                       // the group starts at the first joined paragraph
             XElement? before = firstOfGroup > 0 && siblings[firstOfGroup - 1].Name == W + "p" ? siblings[firstOfGroup - 1] : null;
             _blockNeighbours = new DocxBlockNeighbours(before, next, merged.Count > 0 ? merged.ToArray() : null,
-                                                       IsFirstInContainer: isAutoSpacingContainer && firstOfGroup == 0,
-                                                       IsLastInContainer: isAutoSpacingContainer && i == siblings.Count - 1,
+                                                       IsFirstInContainer: startsContainer && BlockBeside(siblings, firstOfGroup, -1, null) is null,
+                                                       IsLastInContainer: endsContainer && BlockBeside(siblings, i, 1, null) is null,
                                                        Beside: direction => BlockBeside(siblings, direction < 0 ? firstOfGroup : at, direction, outside));
             merged.Clear();
             yield return new(RenderBlock(block, html));
@@ -239,27 +240,9 @@ public sealed class DocxBlockHtmlRenderer
     private int _cellDepth;                              // > 0 inside a table cell
     private bool _isTrimmingTrailingSpaces;              // the current paragraph drops its trailing spaces (table cell, compatibility mode 11-14)
 
-    /// <summary>
-    /// Automatic spacing (w:spacing beforeAutospacing / afterAutospacing), resolved as LibreOffice does: 280 twips, or 100
-    /// with the compatibility option doNotUseHTMLParagraphAutoSpacing (DomainMapper.cxx); unless that option is set, none
-    /// before the first paragraph of the document, a cell or a text box and none after the last one of a cell or text box
-    /// (DomainMapper_Impl finishParagraph / setCellLastParaAfterAutospacing); and none between list paragraphs of the same
-    /// list (tdf#133363 there).
-    /// </summary>
     private void ResolveAutoSpacing(WordParagraphFormatting formatting, DocxBlockNeighbours neighbours)
-    {
-        if (!formatting.IsSpaceBeforeAuto && !formatting.IsSpaceAfterAuto) return;
-        DocxCompatibilitySettings compatibility = _styles.Compatibility;
-        int automatic = compatibility.DoesNotUseHtmlParagraphAutoSpacing ? 100 : 280;
-        bool adjusts = !compatibility.DoesNotUseHtmlParagraphAutoSpacing;
-        if (formatting.IsSpaceBeforeAuto)
-        {
-            bool isFirst = neighbours.IsFirstInContainer;
-            formatting.SpaceBeforeTwips = adjusts && isFirst || IsSameList(formatting, neighbours.Previous) ? 0 : automatic;
-        }
-        if (formatting.IsSpaceAfterAuto)
-            formatting.SpaceAfterTwips = adjusts && neighbours.IsLastInContainer || IsSameList(formatting, neighbours.Next) ? 0 : automatic;
-    }
+        => formatting.ResolveAutoSpacing(!_styles.Compatibility.DoesNotUseHtmlParagraphAutoSpacing, neighbours.IsFirstInContainer, neighbours.IsLastInContainer,
+                                         () => IsSameList(formatting, neighbours.Previous), () => IsSameList(formatting, neighbours.Next));
 
     private bool IsSameList(WordParagraphFormatting formatting, XElement? neighbour)
     {
@@ -364,7 +347,7 @@ public sealed class DocxBlockHtmlRenderer
         else if (block.Name == W + "sdt")
         {
             XElement? content = block.Element(W + "sdtContent");
-            if (content is not null) yield return new(RenderBlocks(content.Elements(), html, outside: _blockNeighbours.Beside));
+            if (content is not null) yield return new(RenderBlocks(content.Elements(), html, _blockNeighbours.IsFirstInContainer, _blockNeighbours.IsLastInContainer, _blockNeighbours.Beside));
         }
         // w:sectPr, bookmarks, proofing marks and other body children render nothing.
     }
@@ -1470,7 +1453,7 @@ public sealed class DocxBlockHtmlRenderer
             // and no content (LibreOffice oox/source/shape/WpsContext.cxx:892-926), so each box renders only the text it holds.
             if (boxLayout is not null) WordPictureHtml.OpenTextBox(html, DrawingLayout(boxLayout), TextBoxStyle(boxLayout));
             else html.Append("<span class=\"text-box\">");
-            yield return new(RenderBlocks(textBox.Elements(), html, isAutoSpacingContainer: true));
+            yield return new(RenderBlocks(textBox.Elements(), html, startsContainer: true, endsContainer: true));
             WordPictureHtml.CloseTextBox(html);
             boxLayout = null;   // a second box in one drawing (a group) has no layout of its own here
         }
@@ -1591,7 +1574,7 @@ public sealed class DocxBlockHtmlRenderer
             }
             if (shape.TextIndex < 0 || shape.TextIndex >= textBoxes.Count) continue;
             WordShapeHtml.OpenShapeText(html, shape, inFlow);
-            yield return new(RenderBlocks(textBoxes[shape.TextIndex].Elements(), html, isAutoSpacingContainer: true));
+            yield return new(RenderBlocks(textBoxes[shape.TextIndex].Elements(), html, startsContainer: true, endsContainer: true));
             WordShapeHtml.CloseShapeText(html);
         }
         WordShapeHtml.CloseFrame(html);
@@ -1601,7 +1584,7 @@ public sealed class DocxBlockHtmlRenderer
         {
             if (claimed.Contains(i)) continue;
             html.Append("<span class=\"text-box\">");
-            yield return new(RenderBlocks(textBoxes[i].Elements(), html, isAutoSpacingContainer: true));
+            yield return new(RenderBlocks(textBoxes[i].Elements(), html, startsContainer: true, endsContainer: true));
             WordPictureHtml.CloseTextBox(html);
         }
         _activeLinkOpenTag = outerLink;
@@ -2049,8 +2032,12 @@ public sealed class DocxBlockHtmlRenderer
 
         bool isRightToLeft = Last("bidiVisual") is { } bidi && DocxStyleCascade.IsOn(bidi.Attribute(W + "val"));
         var tableCss = new StringBuilder();
+        int columnsWidth = 0;
         if (DocxTableFormatting.WidthCss(Last("tblW")) is { } width) tableCss.Append("width:").Append(width).Append(';');
-        tableCss.Append(TablePlacementCss(Last("jc"), Last("tblInd"), Last("tblCellMar"), table));
+        else if ((columnsWidth = OwnColumnsWidth(table)) > 0) tableCss.Append("--columns-width:").Append(WordParagraphFormatting.TwipsToPt(columnsWidth)).Append("pt;");
+        // the width in points, of a table that stands in the text itself: where it goes on a page when it is wider than the text
+        int statedWidth = columnsWidth > 0 ? columnsWidth : IsInCellOrTextBox(table) || (string?)Last("tblW")?.Attribute(W + "type") is "pct" or "auto" or "nil" ? 0 : DocxStyleCascade.TwipsAttribute(Last("tblW"), "w") ?? 0;
+        tableCss.Append(TablePlacementCss(Last("jc"), Last("tblInd"), Last("tblCellMar"), table, statedWidth, isRightToLeft));
         if (DocxStyleCascade.TwipsAttribute(Last("tblCellSpacing"), "w") is { } spacing and > 0)
             tableCss.Append("border-collapse:separate;border-spacing:").Append(WordParagraphFormatting.TwipsToPt(spacing * 2)).Append("pt;");
         if ((string?)Last("tblLayout")?.Attribute(W + "type") == "fixed") tableCss.Append("table-layout:fixed;");
@@ -2127,7 +2114,7 @@ public sealed class DocxBlockHtmlRenderer
                 Fields.IWordFieldTable? outerTable = FieldContext?.Table;
                 if (FieldContext is not null) FieldContext.Table = new DocxFieldTable(rows, rowIndex, cells.IndexOf(cell));
                 _cellDepth++;
-                yield return new(RenderBlocks(cell.Elements(), html, isAutoSpacingContainer: true));
+                yield return new(RenderBlocks(cell.Elements(), html, startsContainer: true, endsContainer: true));
                 _cellDepth--;
                 if (FieldContext is not null) FieldContext.Table = outerTable;
                 if (isClipped) html.Append("</div>");
@@ -2227,25 +2214,45 @@ public sealed class DocxBlockHtmlRenderer
     /// nLeftBorderDistance, the first row's first cell's margin winning over the table's; no indent given = no shift). Its left margin whatever the table's direction:
     /// the left border distance is taken there (PROP_LEFT_BORDER_DISTANCE), and w:start and w:left are both that (CellMarginHandler.cxx lcl_sprm).
     /// </summary>
-    private string TablePlacementCss(XElement? justification, XElement? indentElement, XElement? tableCellMargins, XElement table)
+    private string TablePlacementCss(XElement? justification, XElement? indentElement, XElement? tableCellMargins, XElement table, int widthTwips, bool isRightToLeft)
     {
+        UsedSection |= widthTwips > 0;
+        bool staysAtLeft = PageBox.IsRightToLeft && _styles.Compatibility.CompatibilityMode >= 15;
         string? value = (string?)justification?.Attribute(W + "val");
-        if (value == "center") return "margin-inline:auto;";
-        if (value is "right" or "end") return "margin-inline-start:auto;";
+        if (value == "center") return "margin-inline:auto;" + (staysAtLeft ? WordTableSides.AtLeft(widthTwips, ColumnWidthPt, isRightToLeft) : WordTableSides.Centered(widthTwips, ColumnWidthPt));
+        if (value is "right" or "end") return "margin-inline-start:auto;" + (staysAtLeft ? WordTableSides.AtLeft(widthTwips, ColumnWidthPt, isRightToLeft) : WordTableSides.AtEnd(widthTwips, ColumnWidthPt));
         // start-aligned: from the table's own start edge, whatever the direction of the paragraphs around it (a bidiVisual
         // table in a left-to-right document starts at the right, a plain one in a right-to-left document at the left)
-        if (DocxStyleCascade.TwipsAttribute(indentElement, "w") is not { } indent) return "margin-inline-end:auto;";
-        if (_styles.Compatibility.CompatibilityMode < 15)
+        if (DocxStyleCascade.TwipsAttribute(indentElement, "w") is not { } indent) indent = 0;
+        else if (_styles.Compatibility.CompatibilityMode < 15)
         {
             XElement? firstCellMargins = (In(table, "tr").FirstOrDefault() is { } firstRow ? In(firstRow, "tc").FirstOrDefault() : null)?.Element(W + "tcPr")?.Element(W + "tcMar");
             static int? StartMargin(XElement? margins) => DocxStyleCascade.TwipsAttribute(margins?.Element(W + "start") ?? margins?.Element(W + "left"), "w");
-            indent -= Math.Max(0, StartMargin(firstCellMargins) ?? StartMargin(tableCellMargins) ?? 0);
+            indent -= Math.Max(0, StartMargin(firstCellMargins) ?? StartMargin(tableCellMargins) ?? DocxTableFormatting.DefaultSideMarginTwips);
         }
-        return (indent == 0 ? "" : "margin-inline-start:" + WordParagraphFormatting.TwipsToPt(indent) + "pt;") + "margin-inline-end:auto;";
+        return WordTableSides.StartCss(indent) + (staysAtLeft && isRightToLeft ? WordTableSides.AtLeft(widthTwips, ColumnWidthPt - indent / 20.0, true) : WordTableSides.AtStart(widthTwips, indent, ColumnWidthPt));
     }
+
+    private bool IsInCellOrTextBox(XElement table) => _textBoxDepth > 0 || table.Ancestors(W + "tc").Any();
 
     private static XElement? LastTableProperty(List<XElement> layers, string name)
         => layers.Select(layer => layer.Element(W + name)).LastOrDefault(element => element is not null);
+
+    /// <summary>
+    /// The columns' width in twips of a table that says no width of its own ("auto"); 0: a column has none, or it stands in a cell or a text box. A page draws it that wide, also past the text area
+    /// (LibreOffice DomainMapperTableManager.cxx <c>endOfRowAction</c>: TABLE_WIDTH is the grid's sum, FIX); by CSS alone it would be squeezed into it. The continuous view fits its column.
+    /// </summary>
+    private int OwnColumnsWidth(XElement table)
+    {
+        if (IsInCellOrTextBox(table)) return 0;
+        long sum = 0;
+        foreach (XElement column in table.Element(W + "tblGrid")?.Elements(W + "gridCol") ?? [])
+        {
+            if (DocxStyleCascade.TwipsAttribute(column, "w") is not (> 0 and var width)) return 0;
+            sum += width;
+        }
+        return (int)Math.Min(sum, int.MaxValue);
+    }
 
     private static List<int> GridOf(XElement table, List<XElement> rows)
     {

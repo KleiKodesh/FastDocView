@@ -1117,7 +1117,7 @@ public sealed partial class OdtBlockHtmlRenderer
         _listLabel = savedLabel; _listLevel = savedLevel;
         bool isProvisional = Fields?.UsedIncompleteIndex == true;
         if (Fields is not null) Fields.UsedIncompleteIndex = blockUsedIncompleteIndex || isProvisional;
-        _renderedNotes.Add(new WordDocumentNoteHtml(kind, number, label, body.ToString(), isProvisional));
+        _renderedNotes.Add(new WordDocumentNoteHtml(kind, number, label, WordPictureLines.Mark(body.ToString()), isProvisional));
     }
 
     /// <summary>A list inside a table cell or a note: not flattened by the index; items get a bullet / their order number.</summary>
