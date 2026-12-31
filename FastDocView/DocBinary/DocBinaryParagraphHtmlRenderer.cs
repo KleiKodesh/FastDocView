@@ -817,14 +817,14 @@ public sealed class DocBinaryParagraphHtmlRenderer
     /// to a left-aligned left-to-right table from the left, and to a right-aligned right-to-left (sprmTFBiDi) table from the
     /// right ("nLeft = text area width - table width - min left").
     /// </summary>
-    private static string RowPlacementCss(TableParagraphInfo row)
+    private string RowPlacementCss(TableParagraphInfo row)
     {
         var css = new StringBuilder();
         if (row.RowWidthTwips is > 0 and var width) css.Append("width:").Append(WordParagraphFormatting.TwipsToPt(width)).Append("pt;");
         string Indent() => row.LeftEdgeTwips is { } edge and not 0 ? WordParagraphFormatting.TwipsToPt(edge) + "pt" : "0";
         switch (row.Justification)
         {
-            case 1: case 3: css.Append("margin-left:auto;margin-right:auto;"); break;
+            case 1: case 3: css.Append("margin-left:auto;margin-right:auto;").Append(WordTableSides.Centered(row.RowWidthTwips ?? 0, ColumnWidthPt)); break;
             case 2: css.Append("margin-left:auto;margin-right:").Append(row.IsRightToLeft ? Indent() : "0").Append(';'); break;
             default: css.Append("margin-left:").Append(row.IsRightToLeft ? "0" : Indent()).Append(";margin-right:auto;"); break;
         }

@@ -19,3 +19,12 @@ paged-tables/rtl-tables-15-v1.docx	13.0	120 210	72.3
 paged-tables/rtl-tables-15-v1.docx	15.0	120 210	201
 paged-tables/rtl-tables-15-v1.docx	17.0	120 210	329.8
 paged-tables/rtl-tables-15-v1.docx	19.0	120 210	108.3
+# Wider than the text area (540 pt in 468): out on both sides in the middle, from its own start side else. Word's places.
+paged-tables/wide-places-v1.docx	1.0	300 540	72
+paged-tables/wide-places-v1.docx	5.0	300 540	36
+paged-tables/wide-places-v1.docx	7.0	300 540	36
+paged-tables/wide-places-v1.docx	13.0	300 540	0
+paged-tables/wide-places-v1.docx	15.0	300 540	0
+paged-tables/wide-places-v1.docx	17.0	300 540	36
+paged-tables/wide-places-v1.docx	19.0	300 540	36
+paged-tables/wide-places-v1.rtf	3.0	300 540	36

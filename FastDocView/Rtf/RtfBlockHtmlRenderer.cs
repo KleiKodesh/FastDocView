@@ -1273,7 +1273,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         string rowCss = "table-layout:fixed;" + (rowWidth > 0 ? "width:" + WordParagraphFormatting.TwipsToPt(rowWidth) + "pt;" : "")
                       + (_parser.RowAlignment switch
                       {
-                          1 => "margin-left:auto;margin-right:auto;",
+                          1 => "margin-left:auto;margin-right:auto;" + WordTableSides.Centered(rowWidth, ColumnWidthPt),
                           2 => "margin-left:auto;margin-right:0;",
                           // \trleft: "the leftmost edge of the table with respect to the left edge of its column" (RTF 1.5 spec,
                           // Row Formatting) - a physical left, also in a right-to-left row

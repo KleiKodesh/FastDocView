@@ -1,5 +1,6 @@
 # footnote-tables-v1.docx: tables in footnotes, one narrower and one wider than the text area; their widths are "auto", their columns say how wide they are.
 # rtl-tables-v1.docx: narrow tables in a right-to-left section, right-to-left (bidiVisual) and not, with each w:jc and with an indent; rtl-tables-15-v1.docx: the same as Word 2013 and later lay it out.
+# wide-places-v1.docx: tables wider than the text area (540 pt in 468), their width stated or only their columns', with each w:jc, left-to-right and right-to-left; wide-places-v1.rtf: rows as wide with \\trql, \\trqc, \\trqr.
 # python3 make-table-place-fixtures.py
 import os, zipfile
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
@@ -30,3 +31,13 @@ cases = [('plain', '', ''), ('left', '<w:jc w:val="left"/>', ''), ('center', '<w
 body = ''.join(paragraph(f'{kind}-{name}', bidi=True) + table([f'{kind}{name}A', f'{kind}{name}B'], [2400, 1800], before, after)
                for kind, before in (('bidi', '<w:bidiVisual/>'), ('ltr', '')) for name, after, _ in cases) + paragraph('end', bidi=True)
 for mode, name in (14, 'rtl-tables-v1.docx'), (15, 'rtl-tables-15-v1.docx'): save(name, body, '<w:bidi/>', mode=mode)
+stated = '<w:tblW w:w="10800" w:type="dxa"/>'
+def wide(kind, before, name, after, how):
+    text = table([f'{kind}{name}{how}A', f'{kind}{name}{how}B'], [6000, 4800], before, after)
+    return paragraph(f'{kind}-{name}-{how}') + (text.replace('<w:tblW w:w="0" w:type="auto"/>', stated) if how == 'stated' else text)
+save('wide-places-v1.docx', ''.join(wide(kind, before, name, after, how) for kind, before in (('ltr', ''), ('bidi', '<w:bidiVisual/>')) for name, after, _ in cases[1:4] for how in ('stated', 'columns')) + paragraph('end'))
+line = ''.join(rf'\clbrdr{side}\brdrs\brdrw10 ' for side in 'tlbr')
+rows = ''.join(rf'\pard\plain\fs20 {name}\par\trowd{word}\trgaph108\trleft0{direction}{line}\cellx6000{line}\cellx10800\pard\plain\fs20\intbl {name}A\cell {name}B\cell\row' + '\n'
+               for direction, kind in (('', 'ltr'), (r'\rtlrow', 'rtl')) for name, word in ((kind + 'left', r'\trql'), (kind + 'center', r'\trqc'), (kind + 'right', r'\trqr')))
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'wide-places-v1.rtf'), 'w', newline='\n') as out:
+    out.write(r'{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}\paperw12240\paperh15840\margl1440\margr1440\margt1440\margb1440' + '\n' + rows + r'\pard\plain end\par}')

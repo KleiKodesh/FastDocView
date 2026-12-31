@@ -9356,6 +9356,7 @@ no document worse. Of 429 .doc and .rtf 26 move, no letter lost; ProblemExtracti
 Check: paged-view/playwright/rowLinesCheck.mjs (row-lines-v1.rtf), in page-checks.yml.
 
 **Open, found beside it (on master too):**
+- A nested .rtf row that states no margins, in a row whose \trpadd* states 400: LibreOffice gives the inner cells the 400 too (they stay in its default state), ours have none (found by the review).
 - A table in a footnote of a .doc or .rtf is drawn as running text (seen with row-lines-v1.rtf and a footnote holding rows, as .rtf and as .doc).
 - In tdf121374_sectionHF2.doc the text of a cell merged down over two rows of exact height is cut at the first row's end ("hyvaksytty", "hylatty" are not seen): the merged rows as one block will mend it.
 
@@ -9383,10 +9384,16 @@ Tables in footnotes have the same rule (`.paged-note`): footnote-tables-v1.docx,
 **Right-to-left tables in a right-to-left section stand on the right, as ours do.** Word 16 (scripts/word-rtl-tables-probe.ps1, rtl-tables-v1.docx and -15-v1): `w:bidiVisual` with no `w:jc`, or "left", begins at the right; "right" puts it at the left; an
 indent counts from the right; a table that is not `w:bidiVisual` begins at the left, its first cell at the left. LibreOffice 24.2 puts the first kind on the left and turns the columns of the second: not followed, Word is asked and clear.
 
+**A table wider than the text area goes out on the side its place says** (`WordTableSides`, `--side-start`, pages only): in the middle on both sides, set to its end at its start, else at its end, a right-to-left one from the right margin
+(Word 16, the same probe: wide-places-v1.docx and .rtf). By "auto" margins the browser began it at the left margin, and its text ran off the paper: bug59058.docx lost 161 letters of the first 60 pages, now none.
+A table that fits has the margins it had. Not for .doc and .rtf rows set to the right.
+
+**Open: right-to-left rows of an .rtf, and .doc rows set to the right.** Word 16 (scripts/word-rtl-rows-probe.ps1, rtl-rows-v1.rtf and its own .doc of it): `\trql`, `\trqr` and `\trleft` count from the row's own start, in every section, so a
+`\rtlrow` with nothing said stands at the RIGHT margin. Ours: an .rtf's at the left margin (first cell at 168 pt, Word 425), one set "right" at the right (Word: left); a `\ltrrow` in a right-to-left section has its columns turned; in the
+.doc only "right" is wrong (430, Word 162). LibreOffice puts wide-places-v1.rtf's right-to-left rows on the paper's sides, as ours; the narrow ones not looked at.
+
 **Open, wide tables and their places** (found by the review, but for the last; numbers against LibreOffice):
 - A table in a cell with `w:tblW` auto: its second column 26 pt off (21 before).
-- A table wider than the text area, in the middle or to the right, begins at the left margin; LibreOffice lets it out on the left too.
-- A wide right-to-left table with an indent in a left-to-right section: 36 pt off (164 before).
 - Cells whose stated widths are unlike the grid: 49 pt off (58 before).
 - A picture with hidden text beside it: 62.9 pt high, LibreOffice 72.9.
 - `w:jc` "right" before Word 2013: Word puts the table 5.4 pt, the cell's margin, further out into the page margin (rtl-tables-v1.docx: text of ltrrightA at 340.9 pt, ours 335.4, LibreOffice 335.3; right-to-left, at the left, likewise).

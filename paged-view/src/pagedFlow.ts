@@ -160,6 +160,8 @@ export const PAGED_FLOW_CSS = `
 .paged-block tr.paged-row-shown-before { display: none; }
 /* a table without a width of its own (DocxBlockHtmlRenderer.OwnColumnsWidth) is as wide as its columns, past the text area too */
 :is(.paged-block, .paged-story, .paged-note) table[style*="--columns-width:"] { min-width: var(--columns-width); }
+/* where a table of a known width stands, one wider than the text area too (WordTableSides.cs) */
+:is(.paged-block, .paged-story, .paged-note) table[style*="--side-start:"] { margin-inline: var(--side-start) var(--side-end) !important; }
 /* a cell's stated width holds its side margins in Word's formats, a web page's cell says otherwise (MarkupWindowedDocument.Stylesheet: --cell-sizing) (LibreOffice tabfrm.cxx SwCellFrame::Format: the frame is the stated width, SetXMargins takes the margins from inside it) */
 :is(.paged-block, .paged-story, .paged-note) td { box-sizing: var(--cell-sizing, border-box); }
 /* a table whose columns are held (pagedTableRows.ts holdColumns): its own ones say nothing */

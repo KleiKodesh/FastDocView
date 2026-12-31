@@ -1,11 +1,11 @@
-# Where does Word put a narrow table in a right-to-left section: right-to-left tables (w:bidiVisual) and others, with each w:jc and with an indent; and a table in a footnote that is wider than the text area?
+# Where does Word put a narrow table in a right-to-left section: right-to-left tables (w:bidiVisual) and others, with each w:jc and with an indent; and tables wider than the text area, in a footnote, in the middle, at the right?
 # For each cell where its text begins and ends on the paper (the page is 612 pt wide, the text area 72 to 540).
-# Ask: scripts/ask-word.sh scripts/word-rtl-tables-probe.ps1 --file test-data/paged-tables/rtl-tables-v1.docx --file test-data/paged-tables/rtl-tables-15-v1.docx --file test-data/paged-tables/footnote-tables-v1.docx
+# Ask: scripts/ask-word.sh scripts/word-rtl-tables-probe.ps1 --file test-data/paged-tables/rtl-tables-v1.docx --file test-data/paged-tables/rtl-tables-15-v1.docx --file test-data/paged-tables/footnote-tables-v1.docx --file test-data/paged-tables/wide-places-v1.docx --file test-data/paged-tables/wide-places-v1.rtf
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 . "$PSScriptRoot/word-probe-cases.ps1"
 $out = Join-Path $PSScriptRoot 'probe-out'; New-Item -ItemType Directory -Force $out | Out-Null
-foreach ($name in 'rtl-tables-v1.docx', 'rtl-tables-15-v1.docx', 'footnote-tables-v1.docx') {
+foreach ($name in 'rtl-tables-v1.docx', 'rtl-tables-15-v1.docx', 'footnote-tables-v1.docx', 'wide-places-v1.docx', 'wide-places-v1.rtf') {
   Invoke-WordCase $name {
     $path = Get-ChildItem -Path (Split-Path $PSScriptRoot) -Recurse -Filter $name | Select-Object -First 1 -ExpandProperty FullName
     $doc = $script:word.Documents.Open($path, $false, $true)
@@ -19,7 +19,7 @@ foreach ($name in 'rtl-tables-v1.docx', 'rtl-tables-15-v1.docx', 'footnote-table
         }
         "  direction $($table.TableDirection), alignment $($table.Rows.Alignment), indent $($table.Rows.LeftIndent): $($cells -join ' | ')"
       } }
-      $doc.ExportAsFixedFormat((Join-Path $out ($name -replace 'docx$', 'pdf')), 17)
+      $doc.ExportAsFixedFormat((Join-Path $out ($name + '.pdf')), 17)
     } finally { $doc.Close(0) }
   }
 }

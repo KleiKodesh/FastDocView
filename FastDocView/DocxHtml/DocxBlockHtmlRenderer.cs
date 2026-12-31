@@ -2048,9 +2048,12 @@ public sealed class DocxBlockHtmlRenderer
 
         bool isRightToLeft = Last("bidiVisual") is { } bidi && DocxStyleCascade.IsOn(bidi.Attribute(W + "val"));
         var tableCss = new StringBuilder();
+        int columnsWidth = 0;
         if (DocxTableFormatting.WidthCss(Last("tblW")) is { } width) tableCss.Append("width:").Append(width).Append(';');
-        else if (OwnColumnsWidth(table) is > 0 and var columnsWidth) tableCss.Append("--columns-width:").Append(WordParagraphFormatting.TwipsToPt(columnsWidth)).Append("pt;");
-        tableCss.Append(TablePlacementCss(Last("jc"), Last("tblInd"), Last("tblCellMar"), table));
+        else if ((columnsWidth = OwnColumnsWidth(table)) > 0) tableCss.Append("--columns-width:").Append(WordParagraphFormatting.TwipsToPt(columnsWidth)).Append("pt;");
+        // the width in points, of a table that stands in the text itself: where it goes on a page when it is wider than the text
+        int statedWidth = columnsWidth > 0 ? columnsWidth : IsInCellOrTextBox(table) || (string?)Last("tblW")?.Attribute(W + "type") is "pct" or "auto" or "nil" ? 0 : DocxStyleCascade.TwipsAttribute(Last("tblW"), "w") ?? 0;
+        tableCss.Append(TablePlacementCss(Last("jc"), Last("tblInd"), Last("tblCellMar"), table, statedWidth));
         if (DocxStyleCascade.TwipsAttribute(Last("tblCellSpacing"), "w") is { } spacing and > 0)
             tableCss.Append("border-collapse:separate;border-spacing:").Append(WordParagraphFormatting.TwipsToPt(spacing * 2)).Append("pt;");
         if ((string?)Last("tblLayout")?.Attribute(W + "type") == "fixed") tableCss.Append("table-layout:fixed;");
@@ -2226,22 +2229,24 @@ public sealed class DocxBlockHtmlRenderer
     /// nLeftBorderDistance, the first row's first cell's margin winning over the table's; no indent given = no shift). Its left margin whatever the table's direction:
     /// the left border distance is taken there (PROP_LEFT_BORDER_DISTANCE), and w:start and w:left are both that (CellMarginHandler.cxx lcl_sprm).
     /// </summary>
-    private string TablePlacementCss(XElement? justification, XElement? indentElement, XElement? tableCellMargins, XElement table)
+    private string TablePlacementCss(XElement? justification, XElement? indentElement, XElement? tableCellMargins, XElement table, int widthTwips)
     {
         string? value = (string?)justification?.Attribute(W + "val");
-        if (value == "center") return "margin-inline:auto;";
-        if (value is "right" or "end") return "margin-inline-start:auto;";
+        if (value == "center") return "margin-inline:auto;" + WordTableSides.Centered(widthTwips, ColumnWidthPt);
+        if (value is "right" or "end") return "margin-inline-start:auto;" + WordTableSides.AtEnd(widthTwips, ColumnWidthPt);
         // start-aligned: from the table's own start edge, whatever the direction of the paragraphs around it (a bidiVisual
         // table in a left-to-right document starts at the right, a plain one in a right-to-left document at the left)
-        if (DocxStyleCascade.TwipsAttribute(indentElement, "w") is not { } indent) return "margin-inline-end:auto;";
+        if (DocxStyleCascade.TwipsAttribute(indentElement, "w") is not { } indent) return "margin-inline-end:auto;" + WordTableSides.AtStart(widthTwips, 0, ColumnWidthPt);
         if (_styles.Compatibility.CompatibilityMode < 15)
         {
             XElement? firstCellMargins = (In(table, "tr").FirstOrDefault() is { } firstRow ? In(firstRow, "tc").FirstOrDefault() : null)?.Element(W + "tcPr")?.Element(W + "tcMar");
             static int? StartMargin(XElement? margins) => DocxStyleCascade.TwipsAttribute(margins?.Element(W + "start") ?? margins?.Element(W + "left"), "w");
             indent -= Math.Max(0, StartMargin(firstCellMargins) ?? StartMargin(tableCellMargins) ?? DocxTableFormatting.DefaultSideMarginTwips);
         }
-        return (indent == 0 ? "" : "margin-inline-start:" + WordParagraphFormatting.TwipsToPt(indent) + "pt;") + "margin-inline-end:auto;";
+        return (indent == 0 ? "" : "margin-inline-start:" + WordParagraphFormatting.TwipsToPt(indent) + "pt;") + "margin-inline-end:auto;" + WordTableSides.AtStart(widthTwips, indent, ColumnWidthPt);
     }
+
+    private bool IsInCellOrTextBox(XElement table) => _textBoxDepth > 0 || table.Ancestors(W + "tc").Any();
 
     private static XElement? LastTableProperty(List<XElement> layers, string name)
         => layers.Select(layer => layer.Element(W + name)).LastOrDefault(element => element is not null);
@@ -2252,7 +2257,7 @@ public sealed class DocxBlockHtmlRenderer
     /// </summary>
     private int OwnColumnsWidth(XElement table)
     {
-        if (_textBoxDepth > 0 || table.Ancestors(W + "tc").Any()) return 0;
+        if (IsInCellOrTextBox(table)) return 0;
         long sum = 0;
         foreach (XElement column in table.Element(W + "tblGrid")?.Elements(W + "gridCol") ?? [])
         {
