@@ -9133,3 +9133,59 @@ A copy inside one paragraph was the browser's, made of what is drawn, where a ru
   `notebook-notes` (a footnote), `header-footer` (a header, a footer, a second window).
 - Measured on the Linux rig, key to the whole clipboard, middle of five: a word 9.8 ms, 30,000 letters of one paragraph 12.4, those and the paragraph before 13.2. From the key until it is shown done, in the command-speed document: copy a word 15 ms before, 16.1 now;
   cut a word by the keys 35.4 and 36.2, from the menu 50.9 and 37.7.
+
+## HANDOFF of wip/table-bugs: a copy as a read, a paste behind it, moving by dragging (2026-12-31, work paused)
+
+Unfinished; delete this section when the work lands and its lasting parts are in the sections above. The page's code is in the app's branch of the same name. State of the five points of the review:
+
+| | State | Left |
+|---|---|---|
+| 1. A copy pressed behind a Shift+arrow that waits took the older selection | written: useFastDocViewEditor.ts `readInTurn` (a copy waits for the edits before it, only edits wait for it: `pendingReads`), `takeInTurn` (the write begun at the key, the selection taken when its turn comes) | NOT closed, below |
+| 2. A paste right after a copy in one paragraph lost the look | written, below | run it in a note (the check in `notebook-notes`/the footnote check is written) |
+| 3. Letters pasted into a bold style | decided by the coordinator: as Word, nothing changed | move the answers below to "A paste keeps both sets of letters" |
+| 4. An empty control first in a control around rows | done: `DocxTableText` `Close`, `DocxBodyBlockScanner` `_nextRowDepth`; `--table-edit` with 60 random nestings, failing without it | the reviewer's one "Element is not closed" in 1,500 random tables (its seed 1244) was not run again with the mend |
+| 5. The header-footer check pressed Home before the caret was in the header | written | run live `header-footer` |
+
+**Open in 1.** Live `notebook-text`, check "key on key": Pages view, a line typed, Enter, a line typed, then Shift+Right, Ctrl+C, Shift+Right, Ctrl+C with nothing waited for. In round 2 of 3 the second Shift+Right went from offset 3 of the last
+paragraph to the END of the paragraph before (selected 5:4 to 6:4, not 6:2 to 6:4), so the copy had one line break too many. The log has no "move in turn" for that key: it was the browser's own move, on the drawing. Just before it the pages were laid out again
+("pages laid out" twice). A guess, not checked: the key came between the paragraph's new drawing and the selection put back (`keepCaret`, `keepSelectionMade`), where the browser moves from offset 0. Before, the key waited there because a copy counted as an edit.
+A probe without undos between the rounds: 25 rounds each, with a copy and without: the jump did not come; continuous view 50 of 50 right; Pages view 25 of 50 right and 25 with nothing selected, with and without a copy alike (not looked into: may be the probe's, its text
+went on to a second page). To find it: log the selection at every key, with the undos between rounds. A check has 180 s unless told otherwise (third argument), and the scenario's `settle` takes 0.7 s.
+
+**The paste behind a copy, as designed.** VS Code: a copy under way is held (copyPasteController.ts `CopyPasteController._currentCopyOperation`) and the paste waits for it (`mergeInDataFromCopy`). Ours: `startClipboardWriting` holds what the copy will have
+until the clipboard has it (`copyUnderWay`, fastDocViewClipboardWriting.ts; one with nothing to copy gives what the one before it copies). A paste, by the keys or the menu, that finds one takes its place among the keys at once and asks for the content in its turn
+(`pasteContent` takes a function), so it is put over what is selected then. No second road: with no copy under way, the clipboard as always. The event still writes the drawn letters as text/plain, for other programs and fields.
+Continuous and Pages view, 3 rounds each: Ctrl+C, End, Enter, Ctrl+V at once keep the look.
+
+**Word's answers for 3** (16.0.17932, scripts/word-pasted-into-bold-style-probe.ps1, run): into a paragraph whose style is bold, italic and underlined, Ctrl+V and Keep Source Formatting alike:
+- letters that say nothing of weight, or `font-weight:normal;font-style:normal;text-decoration:none` by name, or a web page's 400, or Word's own copy: they take the style (no w:b in the run). Hebrew letters too. An underlined word merges.
+- a bold word among others becomes NOT bold there (`<w:b w:val="0"/><w:bCs w:val="0"/>`).
+
+Our copy of a part of a paragraph does write the weight by name (`DocxClipboardHtml.Letters`), and our paste lets it take the style, as Word. Two differences to name: LibreOffice puts letters written not bold by name as not bold (svxcss1.cxx `ParseCSS1_font_weight`, read);
+the bold word stays bold here, as in LibreOffice, where Word turns it off.
+
+**Word's answers on content controls and tracking** (scripts/word-tracked-control-probe.ps1, run): a control put in with tracking on has `customXmlInsRangeStart` before `w:sdt` and its End right after `w:sdtContent` opens, and the same pair around its closing tags; one taken off with
+tracking on is not marked in the text (0 revisions). A cell emptied loses a control inside it or around it alone; typed over, a control that is around the whole cell or all its content STAYS around the new letters (ours takes the one around all its content away; LibreOffice not checked).
+A control around the whole table, or the text before it as well, always stays.
+
+**Bold, delete, replace over several cells** are refused by name ("Rows in a content control are not edited yet") where a row that is read has a control around it. LibreOffice was not asked for these.
+
+**Moving by dragging: not begun, only when the user asks for it.** LibreOffice does (swdtflvr.cxx `SwTransferable::PrivateDrop`, read), all of it one undo step (UI_DRAG_AND_MOVE, or UI_DRAG_AND_COPY with Ctrl):
+- Dropped on the selection itself: nothing.
+- Whole rows, whole columns or the whole table, in the same document: copied, then put in before the row or column of the drop (FN_TABLE_PASTE_ROW_BEFORE / _COL_BEFORE), then the old ones deleted, found again by a bookmark and their number. With tracking on, rows come as inserted and the old ones as deleted;
+  columns are not tracked.
+- Other cells: `SwFEShell::Copy` to the place of the drop, then their contents deleted, the cells stay (`Delete`, "delete table contents not cells").
+- Text: copied with its look to the drop, then taken out (`DelRight`). A whole word takes one of its blanks along (`IntelligentCut`: WORD_SPACE_BEFORE / AFTER), and where it lands beside a word a blank is put in.
+- A frame or picture whose position is protected is not moved.
+
+Ours today: the section on selecting cells ("What is selected dragged elsewhere").
+
+**Not run on these tips:** the type check since the last tests were added, full vitest, `--cell-selection` (result not seen), `--header-edit`, `--editing`, net48, live `cell-selection`, `header-footer`, `notebook-notes`, Windows, GitHub Actions, Word on a saved file.
+On the tips before (FastDocView 52772c79, app b49b19554): all of these harness modes passed but 2 known file-lock failures in `--editing`; net48 0 errors; vitest 2,709 passed; live cell-selection 27, header-footer 15, notebook-text 22 and one known kernel32 failure.
+
+**Then:** the merge with `wip/command-speed-5` (its owner merges this branch; the second to land takes the next journal number, this one has 21). `ParagraphsOfRangeLocked`: with `RowsOfSelectionLocked(... out cells)`, only paragraphs whose cell `cells.Hold(paragraph.Start)`; the copy: this side alone;
+`replaceOne`: isFromCells before isListed; their `blocksChanged` calls say `cells`. After command speed has landed: measure a click, Shift+arrow and a letter in tables of 15,000 and 30,000 cells beside master (every selection there reads the table's text several times).
+Seen, not begun: `w:customXml` around paragraphs in the body is not drawn as such.
+
+**How it was run on Linux.** Harness: `dotnet build -c Release FastDocView.Tests -f net10.0`, `dotnet FastDocView.Tests/bin/Release/net10.0/FastDocView.Tests.dll --table-edit`. Live: in the app's vue-frontend `node e2e-hosted/run-linux-rig.mjs notebook-text --only 'both sets of letters|key on key'`
+(the checks count lines the "both sets" check leaves, so run them together); its log is in KitveiHakodeshService.LinuxDevHost/bin/logs. Word: `scripts/ask-word.sh`.
