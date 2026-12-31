@@ -37,8 +37,10 @@ public static class WrapSidesAndContourFidelityTest
         @"\pard " + Shape(@"\shpbxpage\shpleft5400\shptop0\shpright6840\shpbottom1440\shpwr2\shpwrk0", Property("shapeType", "1")) + @"pageleft\par",
         // 9 from the page edge, right of centre (7000 - 1800 + 720 > 4320): right
         @"\pard " + Shape(@"\shpbxpage\shpleft7000\shptop0\shpright8440\shpbottom1440\shpwr2\shpwrk0", Property("shapeType", "1")) + @"pageright\par",
-        // 10 as 6, but the offset is from the anchor character (posrelh 3): unknown in the column - its own side, left
-        @"\pard " + Shape(@"\shpleft6000\shptop0\shpright7440\shpbottom1440\shpwr2\shpwrk0", Property("shapeType", "1") + Property("posrelh", "3")) + @"character\par",
+        // 10 as 6, but the offset is from the anchor character (posrelh 3 behind \shpbxignore, as Word writes it): unknown in the column - its own side, left
+        @"\pard " + Shape(@"\shpleft6000\shptop0\shpright7440\shpbottom1440\shpbxignore\shpwr2\shpwrk0", Property("shapeType", "1") + Property("posrelh", "3")) + @"character\par",
+        // 11 posrelh 3 without \shpbxignore: Word goes by the words, none = the margin (asked: scripts/make-object-cases.py rtf-character-*): right, as 6
+        @"\pard " + Shape(@"\shpleft6000\shptop0\shpright7440\shpbottom1440\shpwr2\shpwrk0", Property("shapeType", "1") + Property("posrelh", "3")) + @"margin\par",
     ];
 
     /// <summary>
@@ -75,6 +77,7 @@ public static class WrapSidesAndContourFidelityTest
             TestReport.Check(html[4].Contains("shape-outside:polygon(") && html[4].Contains(",100% 50%,"), "rtf \\shpwr4 ellipse, no polygon: its outline (widest at mid-height) (" + html[4] + ")");
         }
         TestReport.Check(html.Count >= 11 && html[10].Contains("float:left;"), "rtf posrelh 3 (from the character): not taken as a column offset (" + (html.Count >= 11 ? html[10] : "") + ")");
+        TestReport.Check(html.Count >= 12 && html[11].Contains("float:right;"), "rtf posrelh 3 without \\shpbxignore: from the margin, as Word (" + (html.Count >= 12 ? html[11] : "") + ")");
         // the contour is in percentages of the float's box, so it follows the float when max-width shrinks it; the gap stays in pt
         TestReport.Check(html.Count >= 4 && !html[3].Contains("pt 0pt,") && html[3].Contains("% 0%,"), "contour polygon in percentages of the box (" + (html.Count >= 4 ? html[3] : "") + ")");
         foreach ((string words, string expected, string name) in new[] { ("", "float:left;", "left gutter"), (@"\rtlgutter", "float:right;", "\\rtlgutter"), (@"\gutterprl", "float:right;", "\\gutterprl") })

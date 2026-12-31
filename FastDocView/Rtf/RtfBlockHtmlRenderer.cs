@@ -889,6 +889,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             _ => shape.WrapSide switch { 1 => WordPictureSide.Right, _ => WordPictureSide.Left },
         };
         double offset = shape.HorizontalPosition == 0 ? Math.Max(0, shape.Left / 20.0) : 0;
+        bool isOnPage = shape.HorizontalRelation is 0 or 1 && shape.VerticalRelation is 0 or 1 && shape.HorizontalPosition == 0 && shape.VerticalPosition == 0;
         // \shpwrk: 1 = text only on the left, 2 = only on the right, 0 / 3 both / largest (rtfdispatchvalue.cxx:1205-1224 -> ST_WrapText)
         WordPictureTextSides sides = shape.WrapSide switch { 1 => WordPictureTextSides.LeftOnly, 2 => WordPictureTextSides.RightOnly, _ => WordPictureTextSides.Both };
         // \shpwr 4 tight / 5 through (Word 97 RTF for Drawing Objects: "5 Wrap through"; Word's through = tight plus the
@@ -897,7 +898,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         IReadOnlyList<IReadOnlyList<(double X, double Y)>>? contour = shape.Wrap is 4 or 5 ? WordPictureContour.FromWordUnits(shape.WrapPolygon, widthPt, heightPt) : null;
         return new WordPictureLayout(widthPt, heightPt, wrap, side, shape.WrapTop / EmuPerPoint, shape.WrapRight / EmuPerPoint,
                                      shape.WrapBottom / EmuPerPoint, shape.WrapLeft / EmuPerPoint, offset, sides, contour,
-                                     ColumnWidthPt, shape.IsPageRelative ? WordPictureOffsetOrigin.Page : shape.IsCharacterRelative ? WordPictureOffsetOrigin.Other : WordPictureOffsetOrigin.Column, ColumnLeftPt)
+                                     ColumnWidthPt, shape.HorizontalRelation switch { 1 => WordPictureOffsetOrigin.Page, 3 => WordPictureOffsetOrigin.Other, _ => WordPictureOffsetOrigin.Column }, ColumnLeftPt)
         {
             // from the paragraph / line: \shptop moves it down from its anchor; posv 1 / 2 / 3 against the line aligns it there
             // (posrelv 3 = TEXT_LINE, rtfsdrimport.cxx posrelv; the same tables as .doc, ww8graf.cxx:2393-2420); page / margin: paged view
@@ -906,7 +907,15 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             VerticalOffsetPt = shape.VerticalRelation is 2 or 3 && shape.VerticalPosition == 0 ? shape.Top / 20.0 : 0,
             LineAlignment = shape.VerticalRelation == 3 ? shape.VerticalPosition switch { 1 => WordPictureLineAlignment.Top, 2 => WordPictureLineAlignment.Center, 3 => WordPictureLineAlignment.Bottom, _ => WordPictureLineAlignment.None }
                                                         : WordPictureLineAlignment.None,
+            // on the page, for the paged view: the names of the .doc's (DocBinaryFloatingPictures.WithContour)
+            PageLeftPt = isOnPage ? shape.Left / 20.0 : double.NaN, PageLeftFromMargin = shape.HorizontalRelation == 0,
+            PageTopPt = isOnPage ? shape.Top / 20.0 : double.NaN, PageTopFromMargin = shape.VerticalRelation == 0,
+            StoryLeft = shape.HorizontalRelation switch { 0 => "margin", 1 => "page", 2 => "column", _ => null } is { } acrossArea ? new WordStoryPlace(acrossArea, Alignment(shape.HorizontalPosition, "left", "right"), shape.Left / 20.0) : null,
+            StoryTop = shape.VerticalRelation switch { 0 => "margin", 1 => "page", 2 => "paragraph", _ => null } is { } downArea ? new WordStoryPlace(downArea, Alignment(shape.VerticalPosition, "top", "bottom"), shape.Top / 20.0) : null,
+            IsBehindText = shape.IsBehindText, CellPlace = shape.IsLaidOutInCell ? WordCellPlace.InCell : WordCellPlace.OnPage,
+            IsKeptOnPage = true,   // LibreOffice (only its .docx import sets DoNotCaptureDrawObjsOnPage, WriterFilter.cxx setTargetDocument); Word cuts it at the paper's edge (NOTES.md)
         };
+        static string? Alignment(int position, string start, string end) => position switch { 1 => start, 2 => "center", 3 => end, 4 => "inside", 5 => "outside", _ => null };
     }
 
     /// <summary>WordArt text centred in its font and size (msdffdef.hxx:121-125 gtextUNICODE / gtextSize / gtextFont), known once the shape closed.</summary>

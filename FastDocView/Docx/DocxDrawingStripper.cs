@@ -83,7 +83,7 @@ internal static class DocxDrawingStripper
             if (AttributeValue(tag, name) is { } value) layout.Append(' ').Append(attribute).Append("=\"").Append(value).Append('"');
         }
         ReadOnlySpan<byte> frameTag = OpenTagAt(drawing, frame);
-        foreach (string name in new[] { "distT", "distB", "distL", "distR", "behindDoc" }) Copy(name, frameTag, name);
+        foreach (string name in new[] { "distT", "distB", "distL", "distR", "behindDoc", "layoutInCell" }) Copy(name, frameTag, name);
         if (IndexOfOpenTag(drawing, frame, "wp:extent") is var extent and >= 0)
         {
             Copy("cx", OpenTagAt(drawing, extent), "cx");
