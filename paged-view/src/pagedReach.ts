@@ -17,13 +17,16 @@ const INSIDE = /\t|float:|<table|<hr|list-marker|page-break|column-break|tab-spa
 
 const lengthOf = (style: string, name: string) => { const found = new RegExp(`(?:^|[;"\\s])${name}\\s*:\\s*(-?[\\d.]+)(px|pt)`).exec(style); return found ? Number(found[1]) * (found[2] === 'pt' ? 4 / 3 : 1) : null }
 
-/** The paragraph's only object that text goes round: how far below its line it reaches, px (its box and the spaces over and under it; NaN: only the browser knows). Null: it has none, or more. */
-export function objectOf(html: string): number | null {
-  if (!html.includes('float:') || !ROOT.test(html) || /drop-cap|text-box-splits|data-paged-inline|data-column-span|page-break|column-break|<table/.test(html)) return null
+/**
+ * The paragraph's only object that text goes round: how far below its line it reaches, px (its box and the spaces over and under it). None or more than one, or its height is not told: more than any page.
+ * One higher than a page is cut over two, and text beside it would stand on neither.
+ */
+export function objectOf(html: string): number {
+  if (!html.includes('float:') || !ROOT.test(html) || /drop-cap|text-box-splits|data-paged-inline|data-column-span|page-break|column-break|<table/.test(html)) return Infinity
   const floats = html.match(FLOAT)
-  if (floats?.length !== 1) return null
+  if (floats?.length !== 1) return Infinity
   const style = floats[0], width = lengthOf(style, 'width'), ratio = /aspect-ratio:\s*([\d.]+)\s*\/\s*([\d.]+)/.exec(style)
-  const height = lengthOf(style, 'height') ?? (width !== null && ratio ? width * Number(ratio[2]) / Number(ratio[1]) : NaN)
+  const height = lengthOf(style, 'height') ?? (width !== null && ratio ? width * Number(ratio[2]) / Number(ratio[1]) : Infinity)
   const sides = (SIDES.exec(style)?.[1] ?? '').trim().split(/\s+/).map(side => { const value = parseFloat(side) || 0; return side.endsWith('pt') ? value * 4 / 3 : value })
   return height + Math.max(0, lengthOf(style, 'margin-top') ?? sides[0] ?? 0) + Math.max(0, lengthOf(style, 'margin-bottom') ?? sides[2] ?? sides[0] ?? 0)
 }
