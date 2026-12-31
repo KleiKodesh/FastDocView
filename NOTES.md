@@ -8818,6 +8818,7 @@ A page that goes on in a row had one top for all its cells. Where the lines of t
 6. 131, `tc 131 heights 20`, still and with edits: 1 / 0 (5 / 0): a cell's last line is drawn over by the next row's cell. `keptPagesCheck --only "header cells" --rounds 1 --seed 4`, 131: 1 / 0 (557 / 25).
 7. Older, the same before: `PASSES=1,2,3,4,5,8 tc 131 heights 11`, both: page 64 begins at block 78 or 79, a paragraph with a footnote, by how many pages a pass takes. `keptPagesCheck --only among.tables --rounds 1 --seed 30`, both: 6 words lost. `pageEdgesCheck`, both: forcepoint-xstor-1.odt, a row of page 27 not painted where it is told.
    fdo74605 (line 616): cause unknown.
+   `KINDS=headnest`, one column, 147, tables in cells under header rows: 2058 13 / 20 (6 / 27: 7 more lost), 2023 61 / 140 (61 / 141), 2034 33 / 54 (the same), 2081 15 / 9 (15 / 12). Cause not looked for.
 8. 131, one column, `KINDS=spankeephead FROM=5017 TO=5017 scripts/row-spans/rev.sh 131 <port> <tag>`: 16 / 0 (13 / 0): header rows leave 189 px of the page. `KINDS=spanheight` 5526: 0 / 3, 5544: 0 / 4 (both the same before). Not looked into.
 9. Speed, the code before too: a letter in a table of 2,000 rows takes 1.2 to 2.3 s, and it grows with the table, against our rule that a small change costs a small change. A letter after 24 words put into the middle row, and 24 words near the top, 0.3 s more than before. First piece after the landing: read
    what grows (the rows made ready again, or the whole table laid out), then a design.
