@@ -1,0 +1,33 @@
+================ CASE rtl-tables-v1.docx
+Word 16.0 build 16.0.17932, process 6964
+  compatibility mode 14, pages 1, direction of the section 0
+  direction 0, alignment 0, indent 5.4: bidiplainA 426 to 469.5 | bidiplainB 336 to 379.5
+  direction 0, alignment 0, indent 5.4: bidileftA 426 to 461.25 | bidileftB 336 to 371.25
+  direction 0, alignment 1, indent 0: bidicenterA 297 to 347.25 | bidicenterB 207 to 257.25
+  direction 0, alignment 2, indent 0: bidirightA 162.75 to 204.75 | bidirightB 72.75 to 114.75
+  direction 0, alignment 0, indent 36: bidiindentA 395.25 to 444.75 | bidiindentB 305.25 to 354.75
+  direction 1, alignment 0, indent 5.4: ltrplainA 77.25 to 113.25 | ltrplainB 197.25 to 233.25
+  direction 1, alignment 0, indent 5.4: ltrleftA 77.25 to 105.75 | ltrleftB 197.25 to 225.75
+  direction 1, alignment 1, indent 0: ltrcenterA 206.25 to 249 | ltrcenterB 326.25 to 369
+  direction 1, alignment 2, indent 0: ltrrightA 340.5 to 375 | ltrrightB 460.5 to 495
+  direction 1, alignment 0, indent 36: ltrindentA 108 to 150 | ltrindentB 228 to 270
+CASE rtl-tables-v1.docx made
+================ CASE rtl-tables-15-v1.docx
+  compatibility mode 15, pages 1, direction of the section 0
+  direction 0, alignment 0, indent 0: bidiplainA 424.5 to 468 | bidiplainB 334.5 to 378
+  direction 0, alignment 0, indent 0: bidileftA 424.5 to 459.75 | bidileftB 334.5 to 369.75
+  direction 0, alignment 1, indent 0: bidicenterA 296.25 to 346.5 | bidicenterB 206.25 to 256.5
+  direction 0, alignment 2, indent 0: bidirightA 167.25 to 209.25 | bidirightB 77.25 to 119.25
+  direction 0, alignment 0, indent 36: bidiindentA 388.5 to 438 | bidiindentB 298.5 to 348
+  direction 1, alignment 0, indent 0: ltrplainA 78 to 114 | ltrplainB 198 to 234
+  direction 1, alignment 0, indent 0: ltrleftA 78 to 106.5 | ltrleftB 198 to 226.5
+  direction 1, alignment 1, indent 0: ltrcenterA 207 to 249.75 | ltrcenterB 327 to 369.75
+  direction 1, alignment 2, indent 0: ltrrightA 335.25 to 369.75 | ltrrightB 455.25 to 489.75
+  direction 1, alignment 0, indent 36: ltrindentA 114 to 156 | ltrindentB 234 to 276
+CASE rtl-tables-15-v1.docx made
+================ CASE footnote-tables-v1.docx
+  compatibility mode 14, pages 1, direction of the section 1
+  direction 1, alignment 0, indent 5.4: narrowA 77.25 to 114.75 | narrowB 177 to 214.5 | narrowC 327 to 364.5
+  direction 1, alignment 0, indent 5.4: wideA 77.25 to 104.25 | wideB 277.5 to 304.5 | wideC 497.25 to 525
+CASE footnote-tables-v1.docx made
+CASES made 3 of 3

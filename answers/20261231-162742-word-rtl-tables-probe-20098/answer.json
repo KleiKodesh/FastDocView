@@ -1,0 +1,18 @@
+{
+  "id": "20261231-162742-word-rtl-tables-probe-20098",
+  "script": "scripts/word-rtl-tables-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 5.9,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52992255478",
+  "at": "2026-12-31T16:27:47Z",
+  "args": [],
+  "commit": "061031703a5a0eddfc25e185386d80f9ad09367c",
+  "scriptSeconds": 5.5,
+  "files": [
+    "scripts/probe-out/footnote-tables-v1.pdf",
+    "scripts/probe-out/rtl-tables-15-v1.pdf",
+    "scripts/probe-out/rtl-tables-v1.pdf"
+  ],
+  "leftOut": []
+}
