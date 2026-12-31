@@ -8768,20 +8768,41 @@ A page that goes on in a row had one top for all its cells. Where the lines of t
 - A keeping row higher than what header rows leave of the page: split under them, as LibreOffice 24.2.7 does (asked). One that may not split goes without them (`bOmitHeadline`). As the newer source reads, the keeping one would too, on `Split`'s second try; no such version was run.
 - In columns 131 tells a row it moved whole at its old place and draws it at the new one. Which rows it moved is told from the marks (`isTold`, `isTiedWhole`, `isSliver`): a keeping row goes along, unless it stands at its column's top.
 - Header rows that go over the page's foot leave no room for the row under them: the page is laid out again without them. That is read from the header rows themselves, as 131 tells the row beside them (`isOverFoot` in `measure`).
-- Checks, as run on this machine (147 = the golden's 147.0.7727.15, 131 = 131.0.6778.204). All of them BEFORE the last mend (the last row goes on with half its border also where the page is found within a longer pass: `line` in `measure`), to be run again; after it only tables in cells 22 in 147 (right 4 times of 4) and 24 in 131:
-  - 931 documents beside the code before (`layoutBeside.mjs`), in both: 923 the same, none with a page more or less, letters on no page as before (2,699 in 147, 3,305 in 131), on two 154 -> 137, none worse. Other page starts: ProblemExtracting.doc (a row of exact height goes whole), forcepoint50-rows-1.doc (each cell's rest begins at the top: five lines more fit
-    under it), and six by 0 to 8 px within the same line.
-  - Random documents, 368: `row spans, tables in columns` and `rows with heights`, 14 edits each, seeds 1-56, and without edits, tables in cells too, 1-24, in both: right but for those below. Tables in two columns 9026 twips wide, 160 documents with rows that keep, may not be split and header rows, in both: 0 wrong (before: of 104 in 131, 8).
-  - A saved layout keeps the cells (the check writes and reads one).
-- Not right, 131 alone (`keptPagesCheck --only "spans, <kind>" --rounds 1 --seed n`), words lost / twice, in brackets the code before: tables in cells 8: 0 / 128 (198 / 206), a table in a cell drawn on two pages; tables in cells 20: 44 / 0 (860 / 205); tables in cells 24: 0 / 178 (415 / 124); rows with heights 20: 1 / 0 (5 / 0), 131 draws a cell's last line over the next row's cell.
-  Rows with heights 11 in 131: red once for half a pixel between a page filled again and one drawn anew, not a letter, then green (before: 22 / 0). Tables in cells 22 in 147 went by the time of the passes, green or 64 / 0 (before: 7 / 32): the last mend is for it. `beside objects, among tables` 30: 6 words lost in both, as before. fdo74605 (616): cause unknown.
-- Not right, older, left (two columns, `rev.sh`, `COLS=1 KINDS=spanheightkeephead`): seed 4419, both browsers, a title over header rows alone at a page's foot is drawn there and on the next page, 40 words twice (6c9a6ca6: 89).
-  By the page's picture (`PAINTED=1`), seeds 4000-4059, words painted by less than half on any page: see "Checks, 2026-12-31". Single ones: a cell over several rows that crosses a column's end gets no height for the few pixels left
-  at its foot, its last line touches the next row's. 4021 in 131: the first paragraph of a row that keeps, in a cell over several rows, moves whole and the rows do not grow with it. 4034 in 131: it breaks a
-  paragraph where it tells the row and paints the row a column further on; the rest is on no page of ours.
-- `rows with heights` 11, both browsers, 6c9a6ca6 too: page 64 begins at block 78 or 79, a paragraph with a footnote, by how many pages a pass takes: `PASSES=1,2,3,4,5,8 scripts/row-spans/tc.sh 131 heights 11`.
-- Work, beside the code before (147). A row of 21 pages: 370 rectangles read for an edit, before 160; the time 107 and 90 ms. A cell over five rows at every page's end, 250 / 500 / 1,000 rows: an edit 167 / 432 / 1,014 ms, before 197 / 357 / 1,130: with the table, as before. A page whose cells do not stand level
-  ends the pass: 2,000 rows, an edit after which the pages do not come level again at once, 14 passes and 4.4 s, before 8 and 1.9 s (with words lost or twice there).
+- A page that begins where the cells of a table in a cell go on from different places begins at the highest and gets a layout of its own (`isUnlevelInside`): it holds less than the flow it was found in.
+- A drawn page has to end where it was measured to end (2026-12-31). Its scale goes by the height the browser gave the body, not by the page's own (0.99998 over a pull of 8,905 px: 0.14 px, and a row did not fit any more); the heights rows are held at
+  are put on the browser's steps of 1/64 px, or a page filled again lost one each time; in columns `fitPage` looks where the page's end came to, as `fitFloats` does.
+- What is drawn only: no code that writes a file is changed (read in the diff; saving was not run).
+
+**Checks, 2026-12-31** (147 = the golden's 147.0.7727.15, 131 = 131.0.6778.204; "before" = 6c9a6ca6, the tree of master e966fec0; how to run them: `scripts/row-spans/README.md`). Words or letters lost / twice.
+
+  | | before | now |
+  | --- | --- | --- |
+  | 931 documents (29c686da and 31e859d8) | | one worse in both, forcepoint-3.rtf, below; forcepoint92.doc 1 / 15 -> 1 / 0, LIBREOFFICE-N4LA0OHZ.rtf 0 / 2 -> 0 / 0; no page more or less on Linux. The two long books run out of the 90 s there |
+  | 368 random documents, 147 | tables in cells 22: 7 / 32, and others | none wrong |
+  | the same, 131 | | 5 wrong, below; none loses more |
+  | two columns, rows that keep, 104 documents | 131: 56 wrong | none wrong in both |
+  | two columns, 32, and 32 with edits; the 84 cases | | none wrong in both |
+  | two columns, cells over rows with set heights, 600 (31e859d8) | | 147: 1 wrong; 131: 18 by the told places, 9 of them, with 4034, also in the page's picture |
+  | the same by the page's picture, 60 | 147: 1,019 / 6,322; 131: 794 / 6,070 | 147: 6 / 0; 131: 86 / 0 |
+  | header rows with a table in a cell (`keptPagesCheck --only "header cells"`) | 147: 6 of 8 wrong, up to 973 lost | 147: none of 24; 131: 1 of 20 |
+
+**Open bugs, to be mended next.** `tc` = `scripts/row-spans/tc.sh`, with edits `STILL=0`, tables in cells `NEST=1`; `rev` = `COLS=1 KINDS=spanheightkeephead FROM=n TO=n scripts/row-spans/rev.sh <engine> <port> <tag>`, `PAINTED=1` by the picture. In brackets the code before.
+1. forcepoint-3.rtf (line 403 of layout-corpus.txt; `layoutGolden.mjs` with `--letters`), both: 497 / 113 letters (490 / 33). A table in a cell is cut; one inner cell has a tall line that goes on whole, the others go on some 46 px further down, and the page has one place for them
+   all: up to three of their lines are on both pages, and a text box of 8 letters goes past the last column. LibreOffice cuts the inner row cell by cell (`lcl_PreprocessRowsInCells`); here `PageStart.cut` knows only the cells of the block's own rows. A design to be shown before code.
+2. 131, `rev 131` 4034: 60 / 0 by the picture (23 / 58). It breaks a paragraph where it tells the row and paints the row a column further on; the rest is on no page of ours.
+3. 131, `rev 131` by the picture: 4021 21 / 0 (118 lost): the first paragraph of a row that keeps, in a cell over several rows, moves whole and the rows do not grow with it. 4194: 3 / 0 (0 / 414), three words painted to a third or less. 4010 (0 / 261), 4146 (0 / 1), 4209 (0 / 52), 4140 (13 / 273), 4243 (192 / 397), 4482 (22 / 140): 1 / 0 each.
+   147 4001, 4002, 4003, 4033, 4036, 4049 (131: 4001, 4002, 4003, 4049): 1 / 0. Seen in some of them: a cell over several rows that crosses a column's end gets no height for the few pixels left at its foot, and its last line touches the next row's. Not traced one by one.
+4. `rev` 4212, both: 0 / 2 by the picture (154 / 396, and pages the layout had to end by itself); 131 4471: 0 / 8 (0 / 127). Cause not known.
+5. 131, `NEST=1 tc 131 columns` 8: 0 / 128 (198 / 206), a table in a cell drawn on two pages; 20: 44 / 0 (860 / 205), words of blocks 31 and 48; 24: 0 / 178 (415 / 124). Causes of 20 and 24 not known.
+6. 131, `tc 131 heights 20`, still and with edits: 1 / 0 (5 / 0): a cell's last line is drawn over by the next row's cell. `keptPagesCheck --only "header cells" --rounds 1 --seed 4`, 131: 1 / 0 (557 / 25).
+7. Older, the same before: `PASSES=1,2,3,4,5,8 tc 131 heights 11`, both: page 64 begins at block 78 or 79, a paragraph with a footnote, by how many pages a pass takes. `keptPagesCheck --only among.tables --rounds 1 --seed 30`, both: 6 words lost. `pageEdgesCheck`, both: forcepoint-xstor-1.odt, a row of page 27 not painted where it is told.
+   fdo74605 (line 616): cause unknown.
+8. A block that begins with a table in a cell of a row: `rowStarts` gives the first text to the inner row, by reading; not tried.
+
+- Work of an edit, beside the code before (147, 2026-12-31, on a machine busy with other checks: the times are rough), two edits each, passes / rectangles read / ms. It grows with the table, before too: to be mended with the tables laid out page by page.
+  - a row of 21 pages: 4 / 389 / 155 and 3 / 385 / 129 (4 / 160 / 120 and 3 / 156 / 105).
+  - a cell over five rows at every page's end, 250 rows: 5 / 635 / 293 and 3 / 594 / 161 (4 / 454 / 160 and 3 / 433 / 141); 1,000 rows: 9 / 3,904 / 1,435 and 5 / 2,304 / 717 (9 / 3,002 / 1,188 and 5 / 1,693 / 848).
+  - 2,000 rows, some with a cell over three: 11 / 15,059 / 4,223 and 14 / 26,030 / 6,621 (11 / 10,426 / 4,301 and 8 / 7,062 / 2,934): a page whose cells do not stand level ends the pass, and after the second edit the pages do not come level again at once. The code before loses words there or has them twice.
 - Work in columns: a page that begins in a table whose rows keep, or under header rows, ends the pass before it, and each pass lays out the rest of the table: 2,000 rows that keep, up to 1,939 rows a page in 24 passes, the probe whole 25 times (header rows: 1,935 in 22; plain rows once whole). The code before took two passes but lost words. It grows with the table: to be mended with
   the tables laid out page by page.
 - Open: whether the pages after a row handed on can share a pass (above). Not looked into; what a page begins with after such a row is known today only from the page before.
