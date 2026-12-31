@@ -1,0 +1,18 @@
+{
+  "id": "20261231-192714-word-merged-heights-probe-2889",
+  "script": "scripts/word-merged-heights-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 3.9,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/53014390349",
+  "at": "2026-12-31T19:27:18Z",
+  "args": [],
+  "commit": "d2c0803d7e235e728118b80db6400d026937060f",
+  "scriptSeconds": 3.6,
+  "files": [
+    "scripts/probe-out/merged-heights-v1.pdf",
+    "scripts/probe-out/merged-heights-word-v1.doc",
+    "scripts/probe-out/merged-heights-word-v1.rtf"
+  ],
+  "leftOut": []
+}

@@ -1,0 +1,15 @@
+================ CASE merged-heights-v1.docx
+Word 16.0 build 16.0.17932, process 6416
+  r1c1 autoM1/autoM2/autoM3/autoM4/autoM5/autoM6/autoM7/autoM8/ y57.8 w100 | r1c2 auto1/ y57.8 w100 | r2c2 auto2/ y87.1 w100 | r3c2 auto3/ y108.9 w100
+  r1c1 lastM1/lastM2/lastM3/lastM4/lastM5/lastM6/lastM7/lastM8/ y251.2 w100 | r1c2 last1/ y251.2 w100 | r2c2 last2/ y287.9 w100 | r3c2 last3/ y309.7 w100
+  r1c1 midM1/midM2/midM3/midM4/midM5/midM6/midM7/midM8/ y444 w100 | r1c2 mid1/ y444 w100 | r2c2 mid2/ y488.7 w100 | r3c2 mid3/ y519.2 w100
+  r1c1 firstM1/firstM2/firstM3/firstM4/firstM5/firstM6/firstM7/firstM8/ y636.8 w100 | r1c2 first1/ y636.8 w100 | r2c2 first2/ y698.2 w100 | r3c2 first3/ y720 w100
+  r1c1 allM1/allM2/allM3/allM4/allM5/allM6/allM7/allM8/ y829.5 w100 | r1c2 all1/ y829.5 w100 | r2c2 all2/ y890.4 w100 | r3c2 all3/ y912.2 w100
+  r1c1 exactM1/exactM2/exactM3/exactM4/exactM5/exactM6/exactM7/exactM8/ y1022.2 w100 | r1c2 exact1/ y1022.2 w100 | r2c2 exact2/ y1089.4 w100 | r3c2 exact3/ y1111.2 w100
+  r1c1 exactlastM1/exactlastM2/exactlastM3/exactlastM4/exactlastM5/exactlastM6/exactlastM7/exactlastM8/ y1215 w100 | r1c2 exactlast1/ y1215 w100 | r2c2 exactlast2/ y1292.1 w100 | r3c2 exactlast3/ y1313.8 w100
+  r1c1 middleM1/middleM2/middleM3/middleM4/middleM5/middleM6/middleM7/middleM8/ y1300.5 w100 | r1c2 middle1/ y1300.5 w100 | r2c2 middle2/ y1385.4 w100 | r3c2 middle3/ y1407.2 w100
+  r1c1 innerM1/innerM2/innerM3/innerM4/innerM5/innerM6/innerM7/innerM8/ y1494 w100 | r1c2 inner1/ y1494 w100 | r1c3 innera/ y1494 w100 | r2c2 innerN1/innerN2/innerN3/innerN4/ y1584 w100 | r2c3 innerb/ y1584 w100 | r3c3 innerc/ y-1 w100
+  r1c1 shortM1/shortM2/shortM3/shortM4/shortM5/shortM6/shortM7/shortM8/ y186.8 w100 | r1c2 shortN1/shortN2/shortN3/shortN4/shortN5/ y186.8 w100 | r1c3 shorta/ y186.8 w100 | r2c3 shortb/ y258.6 w100 | r3c2 short3/ y343.9 w100 | r3c3 shortc/ y343.9 w100
+  r1c1 stepM1/stepM2/stepM3/stepM4/stepM5/ y379.5 w100 | r1c2 step1/ y379.5 w100 | r1c3 stepa/ y379.5 w100 | r2c2 stepN1/stepN2/stepN3/stepN4/stepN5/ y459.5 w100 | r2c3 stepb/ y459.5 w100 | r3c1 step3/ y486.8 w100 | r3c3 stepc/ y486.8 w100
+CASE merged-heights-v1.docx made
+CASES made 1 of 1
