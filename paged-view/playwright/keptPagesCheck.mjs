@@ -586,7 +586,7 @@ try {
         const lost = off < 0 && a.length === b.length ? null : { at: off, seen: a.slice(Math.max(0, off - 2), off + 4), wanted: b.slice(Math.max(0, off - 2), off + 4), counts: [a.length, b.length] }
         // (a layout saved and read again goes on in the same cells at the same places: PageStart.cut)
         const { encodePagedLayout, decodePagedLayout } = await import(flowUrl.replace('pagedFlow', 'pagedLayoutCodec')), cutsOf = layout => layout.regions.flatMap(({ run }) => run ? Array.from({ length: run.pages.length }, (_, i) => run.pages.startAt(i).cut) : [])
-        const cuts = cutsOf(view.layout), again = cutsOf(decodePagedLayout(encodePagedLayout(view.layout.snapshot()))), numbers = cut => cut ? [cut.row, cut.into, cut.cells.length, ...cut.cells.flat()] : []
+        const cuts = cutsOf(view.layout), again = cutsOf(decodePagedLayout(encodePagedLayout(view.layout.snapshot()))), numbers = cut => cut ? [cut.table ?? -1, cut.row, cut.into, cut.cells.length, ...cut.cells.flatMap(([up, cell, shown, inner]) => [up, cell, shown, ...numbers(inner)])] : []
         const unsaved = cuts.findIndex((cut, i) => numbers(cut).length !== numbers(again[i]).length || numbers(cut).some((value, k) => Math.abs(value - numbers(again[i])[k]) > 1 / 64))
         if (unsaved >= 0) missed.push(`saved: page ${unsaved + 1} ${JSON.stringify(cuts[unsaved])} is ${JSON.stringify(again[unsaved])}`)
         saved = cuts.filter(Boolean).length
@@ -1015,6 +1015,20 @@ try {
       { const { cell, wide } = thin, middle = (inner, at) => cell(inner).replace('style="', `style="vertical-align:${at};`)
         for (const high of [660, 700, 740]) for (const count of [40, 60, 90, 120]) for (const at of ['middle', 'bottom']) documents[`a cell set at its ${at}, header rows of ${high}, ${count} words beside`] = [table('300px', [row([cell(p('h100', 1)), cell(), wide()], high).replace('<tr', '<tr data-header-row=""'),
           row([cell(p('w100', 9)), wide(p('w200', count), 2), cell()]), row([middle(p('w300', 30), at), wide()])])] }
+      // (a table in a cell, cut by one page's end and by two, each of its cells going on from a place of its own: InnerCut. Told by the highest of them alone, the page began with what the others had shown)
+      { const { cell, wide } = thin, lines = (first, count, size) => `<p style="margin:0;font:${size}pt/1.15 Arial">${words(first, count).trim().replaceAll(' ', '<br>')}</p>`, inside = (...rows) => table('100%', rows).html
+        for (const pages of [1, 2]) for (const above of [0, 3, 20]) {
+          const [low, high, more] = [pages * 50 + 12, Math.round(pages * 28 + 8), 9], before = above > 0 ? lines('w900', above, 12) : '', named = `${above} lines above, cut ${pages === 1 ? 'once' : 'twice'}`, beside = cell(lines('w800', 30, 14))
+          const one = inside(row([cell(lines('w100', low, 12)), cell(lines('w300', high, 21))]), row([cell(lines('w400', more, 12)), cell(lines('w500', more, 17))]))
+          const over = inside(row([cell(lines('w100', low + 20, 12), 3), cell(lines('w300', 10, 21))]), row([cell(lines('w400', high, 21))]), row([cell(lines('w500', more, 17))]), row([cell(lines('w600', more, 12)), cell()]))
+          const deep = inside(row([cell(lines('wa00', low, 12)), cell(one)]), row([cell(lines('wb00', more, 12)), cell()]))
+          for (const [kind, content] of Object.entries({ 'a table in a cell': one, 'one with a cell over three rows': over, 'one in one': deep })) {
+            documents[`${kind}, ${named}`] = [table('100%', [row([cell(before + content + lines('w700', 5, 12)), beside]), row([cell(lines('w750', 5, 12)), cell()])])]
+            documents[`${kind}, in a cell over two rows, ${named}`] = [table('100%', [row([cell(before + content + lines('w700', 5, 12), 2), beside]), row([cell(lines('w750', 40, 12))]), row([cell(lines('w780', 4, 12)), cell()])])]
+            documents[`${kind}, under header rows, ${named}`] = [table('100%', [row([cell(p('h100', 1)), cell()]).replace('<tr', '<tr data-header-row=""'), row([cell(before + content + lines('w700', 5, 12)), beside]), row([cell(lines('w750', 5, 12)), cell()])])]
+          }
+          documents[`two tables in a cell, ${named}`] = [table('100%', [row([cell(before + one + lines('w700', 5, 12) + one.replace(/w([1345])/g, 'wc$1')), beside])])]
+        } }
       for (const [name, blocks] of Object.entries(documents)) {
         const doc = await openText(blocks, [plainSection], { source: { stylesheet: '.word-document p { min-height: 1lh; } .word-document td { vertical-align: top; }' } }), { view } = doc, seen = [], body = document.createElement('div')
         await settled(view)

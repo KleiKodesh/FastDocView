@@ -5,16 +5,20 @@ import type { PageStart } from './pagedFlow'
 /**
  * The row a page goes on in (or begins with, where a cell over it began on a page before), each of whose cells goes on from a place of its own: LibreOffice's follow row has cell frames of its own, each with what is
  * left of that cell from the row's top on (tabfrm.cxx SwTabFrame::Split, lcl_InsertNewFollowFlowLine), and is as high as the highest rest (lcl_CalcMinRowHeight). `row`: its place in the table;
- * `into`: how far below that row's top y0 is; `cells`: [how many rows above it the cell begins, which cell of its row, how much of the cell (px, from its top) the pages before showed].
+ * `into`: how far below that row's top y0 is; `cells`: [how many rows above it the cell begins, which cell of its row, how much of the cell (px, from its top) the pages before showed, and, where the page goes on in a
+ * table in it, the cut of that one].
  */
 export interface CutCells {
   row: number
   into: number
-  cells: readonly (readonly [up: number, cell: number, shown: number])[]
+  cells: readonly CutCell[]
 }
+export type CutCell = readonly [up: number, cell: number, shown: number, inner?: InnerCut]
+/** The cut of a table in a cell, `table`: which of the cell's. LibreOffice cuts it as the one around it, each of its cells with a rest of its own (tabfrm.cxx SwTabFrame::MakeAll, Split). */
+export interface InnerCut extends CutCells { table: number }
 
-export const isSameCut = (a: CutCells | undefined, b: CutCells | undefined) => a === b || (!!a && !!b && a.row === b.row && Math.abs(a.into - b.into) < 0.5 && a.cells.length === b.cells.length
-  && a.cells.every(([up, cell, shown], i) => { const other = b.cells[i]!; return other[0] === up && other[1] === cell && Math.abs(other[2] - shown) < 0.5 }))
+export const isSameCut = (a: CutCells | undefined, b: CutCells | undefined): boolean => a === b || (!!a && !!b && a.row === b.row && Math.abs(a.into - b.into) < 0.5 && a.cells.length === b.cells.length
+  && a.cells.every(([up, cell, shown, inner], i) => { const other = b.cells[i]!; return other[0] === up && other[1] === cell && Math.abs(other[2] - shown) < 0.5 && inner?.table === other[3]?.table && isSameCut(inner, other[3]) }))
 
 /** The block's own table: neither the copy of its header rows over it, nor a table in a cell of that copy. */
 export const ownTable = (block: HTMLElement) => block.querySelector<HTMLTableElement>('table:not(.paged-repeated-header, .paged-repeated-header *)')
@@ -22,8 +26,14 @@ export const ownTable = (block: HTMLElement) => block.querySelector<HTMLTableEle
 /** The rows of a block's table, not those of a table in a cell. */
 export function ownRows(block: HTMLElement): HTMLTableRowElement[] {
   const table = ownTable(block)
-  return table ? [...table.querySelectorAll('tr')].filter(row => row.closest('table') === table) : []
+  return table ? rowsOf(table) : []
 }
+
+/** The rows of `table`, not those of a table in it. */
+export const rowsOf = (table: Element) => [...table.querySelectorAll('tr')].filter(row => row.closest('table') === table)
+
+/** The tables in `cell`, not those in a cell of one. */
+export const tablesOf = (cell: Element) => [...cell.querySelectorAll('table')].filter(table => table.parentElement!.closest('td, th') === cell)
 
 /** The cells of rows before `row`, in its own row group, whose row span reaches `row` (a vertically merged cell crossing into it). */
 export function spanningCells(row: HTMLTableRowElement): HTMLTableCellElement[] {
@@ -86,30 +96,42 @@ export function lowerCells(root: ParentNode): void {
 /** Each cell of `cut` goes on from its own place; `rows`: the table's, those taken out too. */
 export function raiseCells(block: HTMLElement, cut: CutCells | undefined, rows?: readonly HTMLTableRowElement[]): void {
   lowerCells(block)
-  if (!cut) return
-  const own = rows ?? ownRows(block)
-  for (const [up, at, shown] of cut.cells) {
-    const cell = own[cut.row - up]?.cells[at]
+  if (cut) raise(cut, rows ?? ownRows(block))
+}
+function raise(cut: CutCells, rows: readonly HTMLTableRowElement[]): void {
+  for (const [up, at, shown, inner] of cut.cells) {
+    const cell = rows[cut.row - up]?.cells[at]
     if (!cell) continue
     cell.classList.add(RAISED)
     // (of a cell from a row above: until that row's place is known, settleCutRow)
     cell.style.setProperty(RAISED_BY, `${up === 0 ? shown - cut.into : shown}px`)
+    const table = inner && tablesOf(cell)[inner.table]
+    if (table) { const own = rowsOf(table); raise(inner, own); own[inner.row]?.classList.add('paged-row-cut') }
   }
 }
 
-/**
- * The row of `cut` stands at the page's top as it should, and each cell over it goes on there, though the rows above, no longer stretched by such a cell, are lower now. `top`: of the page's text, on the screen;
- * `rows`: the table's, those taken out too.
- */
-export function settleCutRow(block: HTMLElement, cut: CutCells, top: number, perPixel: number, rows: readonly HTMLTableRowElement[] = ownRows(block)): void {
-  const row = rows[cut.row], holdAgain = goOnInside(block, row, top)
+/** The cells over the page's row take no more height from the rows above it, and go on at its place; in a table in one of the row's cells first, whose own rows above the page's then stand otherwise in it. */
+function settleCellsOver(cut: CutCells, rows: readonly HTMLTableRowElement[], perPixel: number): void {
+  const shownNow = new Map<Element, number>()
+  for (const [up, at, , inner] of cut.cells) if (inner && hasCellsOver(inner)) {
+    const cell = rows[cut.row - up]?.cells[at], table = cell && tablesOf(cell)[inner.table]
+    if (!cell || !table) continue
+    const own = rowsOf(table), raised = parseFloat(cell.style.getPropertyValue(RAISED_BY))
+    settleCellsOver(inner, own, perPixel)
+    const from = cell.getClientRects()[0], here = own[inner.row]?.getClientRects()[0]
+    if (!from || !here || here.left < from.left - 1 || here.left > from.right) continue                         // (told in another column: as it was found)
+    const shown = (here.top - from.top) / perPixel + raised + inner.into
+    shownNow.set(cell, shown)
+    if (up === 0) cell.style.setProperty(RAISED_BY, `${shown - cut.into}px`)
+  }
   // What a cell over the row needs from there on is for that row and those below, as in LibreOffice: its last row is as high as what is left of the cell less the rows between (lcl_CalcMinRowHeight, -1 == nRowSpan).
   // The browser shares it out among all rows of the cell, those above the page too, and more to them the more it is pushed down: so each row has the height it has with nothing of these cells in it, and the last one
   // the rest besides.
-  const over = cut.cells.flatMap(([up, at, shown]) => {
+  const over = cut.cells.flatMap(([up, at, told]) => {
     const cell = up > 0 ? rows[cut.row - up]?.cells[at] : undefined, first = cut.row - up
     if (!cell) return []
     let last = first
+    const shown = shownNow.get(cell) ?? told
     while (last + 1 < rows.length && rows[last + 1]!.parentElement === rows[first]!.parentElement && (cell.rowSpan === 0 || last + 1 < first + cell.rowSpan)) last++
     return [{ cell, shown, first, last }]
   }).sort((a, b) => a.last - b.last)
@@ -125,19 +147,30 @@ export function settleCutRow(block: HTMLElement, cut: CutCells, top: number, per
     // (also the page's own and those under it: with the last one higher, a row that shares another cell's height with it would give its part back, and the browser made up for it in rows above the page)
     own.forEach((one, i) => { if (from + i < end - 1) hold(one, heights[i]!) })
     // (stretched by such a cell on the page before, it may have shown more than all of its own)
-    if (row && heights[cut.row - from]! < cut.into) hold(row, heights[cut.row - from] = cut.into)
+    if (rows[cut.row] && heights[cut.row - from]! < cut.into) hold(rows[cut.row]!, heights[cut.row - from] = cut.into)
     for (const { cell, shown, first, last } of over) {
       cell.style.setProperty(RAISED_BY, `${shown - sumOf(heights, first, cut.row) - cut.into}px`)
       const more = sumOf(own.map(heightOf), first, last + 1) - sumOf(heights, first, last + 1)
       if (more > 0.01) hold(own[last - from]!, heights[last - from]! += more)
     }
   }
+}
+/** Whether the page goes on in cells of rows above the one it goes on in, in the table of `cut` or in one in a cell of it. */
+const hasCellsOver = (cut: CutCells): boolean => cut.cells.some(([up, , , inner]) => up > 0 || (inner !== undefined && hasCellsOver(inner)))
+
+/**
+ * The row of `cut` stands at the page's top as it should, and each cell over it goes on there, though the rows above, no longer stretched by such a cell, are lower now. `top`: of the page's text, on the screen;
+ * `rows`: the table's, those taken out too.
+ */
+export function settleCutRow(block: HTMLElement, cut: CutCells, top: number, perPixel: number, rows: readonly HTMLTableRowElement[] = ownRows(block)): void {
+  const row = rows[cut.row], holdAgain = goOnInside(block, row, top)
+  settleCellsOver(cut, rows, perPixel)
   // (the row was begun on the page before: one kept whole and higher than the page went on to the next once more)
   row?.classList.add('paged-row-cut')
   // where the row stands, or would without a page's end above it: before it is in its place a row kept whole may have gone on to the next page, under the rows above it all the same
   // (not told by a row without height: Chromium 131 has that at the table's outer edge, beside its border, and at the top of the page, wherever its neighbours are)
   const piecesOf = (one: Element) => [...one.getClientRects()].filter(piece => piece.height > 0)
-  const standing = rows.find(one => piecesOf(one).length > 0), left = standing ? piecesOf(standing)[0]!.left : 0
+  const standing = rows.find(one => one.isConnected && piecesOf(one).length > 0), left = standing ? piecesOf(standing)[0]!.left : 0
   const placeOfRow = (): number | undefined => {
     let below = 0
     for (let i = cut.row; i >= 0; i--) {
