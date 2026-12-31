@@ -1460,6 +1460,6 @@ function textRanges(texts: readonly TextRun[], element: Element, byCell: boolean
   return ranges
 }
 
-/** Whether a cell of `row` has its text in the middle or at the foot. */
+/** Whether a cell of `row` has its text in the middle or at the foot, or may have: one raised for this page is drawn from its top whatever it says (pagedFlow.ts .paged-cell-raised). */
 function isSetDown(row: HTMLTableRowElement): boolean { return [...row.cells].some(isDown) }
-function isDown(cell: Element): boolean { return /middle|bottom/.test(getComputedStyle(cell).verticalAlign) }
+function isDown(cell: Element): boolean { return cell.classList.contains('paged-cell-raised') || /middle|bottom/.test(getComputedStyle(cell).verticalAlign) }

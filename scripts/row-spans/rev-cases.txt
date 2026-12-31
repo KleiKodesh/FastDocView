@@ -22,7 +22,8 @@
             if (has('pic') && k < 0.15) inner = `<p${c === 0 && keep ? ' data-keep-next=""' : ''} style="margin:0;font:${F}"><img data-w="p${word++}" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" style="width:40px;height:${of(20, 90, 300, isTall ? 900 : 200)}px;background:red"></p>`
             else if (k > 0.8) inner += para(of(1, 8, 25), '', has('keep') && next() < 0.5 ? ' data-keep-next=""' : '')
             else if (has('nest') && k > 0.68) inner += `<table style="border-collapse:collapse">${Array.from({ length: 1 + Math.floor(next() * 6) }, () => `<tr${next() < 0.3 ? ' data-cant-split' : ''}><td style="border:1px solid;font:${F}">${para(of(1, 9), '', next() < 0.4 ? ' data-keep-next=""' : '')}</td></tr>`).join('')}</table>`
-            return `<td${span} style="border:${border};padding:${of('0', '0 7px')};font:${F}">${inner}</td>`
+            const set = has('valign') ? of('', 'vertical-align:middle;', 'vertical-align:bottom;') : ''
+            return `<td${span} style="${set}border:${border};padding:${of('0', '0 7px')};font:${F}">${inner}</td>`
           }).join('')
           return `<tr${cant ? ' data-cant-split' : ''}${isHead ? ' data-header-row' : ''} style="${height}">${cells}</tr>`
         })
