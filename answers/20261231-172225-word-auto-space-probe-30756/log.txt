@@ -1,0 +1,8 @@
+================ CASE auto-space-v1
+Word 16.0 build 16.0.17932, process 6904
+  compatibility mode 15, pages 1
+CASE auto-space-v1 made
+================ CASE auto-space-off-v1
+  compatibility mode 15, pages 1
+CASE auto-space-off-v1 made
+CASES made 2 of 2
