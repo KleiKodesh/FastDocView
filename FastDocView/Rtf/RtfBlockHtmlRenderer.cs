@@ -1290,7 +1290,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         WordTableRowHeight.AppendRowOpen(html, _parser.RowHeightTwips);
         // \trkeep / \trhdr (the paged view's row attributes, PAGINATION-CONTRACT.md §3), right after "<tr"
         if ((_parser.RowPagination & RtfRowPagination.HeaderRow) != 0) html.Insert(rowOpen + 3, " data-header-row");
-        if ((_parser.RowPagination & RtfRowPagination.CantSplit) != 0) html.Insert(rowOpen + 3, " data-cant-split");
+        if ((_parser.RowPagination & RtfRowPagination.CantSplit) != 0 || !WordTableRowHeight.MaySplit(_parser.RowHeightTwips)) html.Insert(rowOpen + 3, " data-cant-split");
         ulong mergedBelow = _flow == _bodyFlow ? _cellsMergedBelow : 0;
         AppendRowCells(html, cells, _parser.RowBorders, cellsHtml, rowLeft, rowSpans: null, mergedBelow, _parser.RowHeightTwips);
         html.Append("</tr></table>");

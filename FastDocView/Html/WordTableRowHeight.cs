@@ -16,6 +16,9 @@ public static class WordTableRowHeight
         html.Append("<tr style=\"height:").Append(WordParagraphFormatting.TwipsToPt(Math.Abs(heightTwips))).Append("pt\">");
     }
 
+    /// <summary>Whether a row of this height may split across pages: one of an exact height never does (LibreOffice tabfrm.cxx SwRowFrame::IsRowSplitAllowed, HasFixSize), whatever the file says of the row.</summary>
+    public static bool MaySplit(int heightTwips) => heightTwips >= 0;
+
     /// <summary>A cell's content; under an exact height, clipped to it (a cell spanning several rows is as tall as all of them: not clipped).</summary>
     public static void AppendCellContent(StringBuilder html, string content, int heightTwips, int rowSpan)
     {

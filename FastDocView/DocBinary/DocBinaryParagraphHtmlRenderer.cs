@@ -272,7 +272,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
     /// <summary>A row's pagination attributes for its &lt;tr&gt; (docs/paged-view/PAGINATION-CONTRACT.md §3); null when none. A header row
     /// counts only in the table's leading run of header rows ([MS-DOC] 2.6.3 sprmTTableHeader) - the paginator repeats that run.</summary>
     private static string? RowPaginationAttributes(in TableParagraphInfo row)
-        => (row.IsCantSplit, row.IsHeaderRow) switch
+        => (row.IsCantSplit || !WordTableRowHeight.MaySplit(row.RowHeightTwips), row.IsHeaderRow) switch
         {
             (true, true) => "data-cant-split data-header-row",
             (true, false) => "data-cant-split",
