@@ -75,13 +75,47 @@
       const wanted = doc.blocks.flatMap((b, i) => [...(b.html ?? '').replace(/<[^>]*>/g, ' ').matchAll(/[wh][0-9a-z]+q/g)].map(m => `${i}:${m[0]}`))
       return { words: wanted.length, lost: wanted.filter(w => !map.has(w)), twice: [...map].filter(([w, p]) => p.length > 1 && !w.includes(':h')).map(([w, p]) => w + '@' + p), pages }
     }
-    window.staticFault = async (blocks, sections) => {
+    // PAINTED=1: which words stand on a page goes by its picture, not by where the browser tells them (Chromium 131 tells a row it moved whole at its old place). Each word has a colour of its own, by a highlight,
+    // which moves nothing; `colours` of one page: [word, colour, the pixels of its box]
+    window.openPainted = async (blocks, sections) => {
+      window.PAINT?.doc.dispose()
+      const doc = await openText(blocks, sections, OPT); await settled(doc.view)
+      const sheet = document.head.appendChild(document.createElement('style')); window.PAINT?.sheet.remove(); window.PAINT = { doc, sheet }
+      return Array.from({ length: doc.view.strip.length }, (_, i) => i).filter(i => doc.view.strip.isPage(i))
+    }
+    window.colours = async entry => {
+      const { doc: { view }, sheet } = PAINT, old = document.getElementById('painted'), body = document.createElement('div'); old?.remove(); CSS.highlights.clear()
+      body.id = 'painted'; body.style.cssText = 'position:fixed;left:0;top:0;width:1000px;height:1200px;z-index:99999;background:#fff'; document.body.append(body)
+      const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one)); await element.filled
+      element.style.cssText += ';visibility:visible;position:absolute;left:0;top:0'
+      const box = element.querySelector('.paged-page-body'), area = box.getBoundingClientRect(), walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), told = [], rules = []
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/[wh][0-9a-z]+q/g)) {
+        const range = new Range(); range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+        const rect = range.getClientRects()[0]
+        // (a page more on each side: a word may be painted a column from where it is told)
+        if (!rect || !rect.width || rect.right < area.left - area.width || rect.left > area.right + area.width) continue
+        const colour = 1000 + told.length * 1237
+        CSS.highlights.set(`c${told.length}`, new Highlight(range)); rules.push(`::highlight(c${told.length}){color:#${colour.toString(16).padStart(6, '0')};background:#${colour.toString(16).padStart(6, '0')}}`)
+        told.push([`${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`, colour, rect.width * rect.height])
+      }
+      sheet.textContent = rules.join('\n')
+      return told
+    }
+    window.countColours = async shot => {
+      const image = new Image(); image.src = 'data:image/png;base64,' + shot; await image.decode()
+      const canvas = new OffscreenCanvas(image.width, image.height), g = canvas.getContext('2d'); g.drawImage(image, 0, 0)
+      const { data } = g.getImageData(0, 0, image.width, image.height), counts = {}
+      for (let i = 0; i < data.length; i += 4) { const colour = data[i] << 16 | data[i + 1] << 8 | data[i + 2]; if (colour !== 0xffffff) counts[colour] = (counts[colour] ?? 0) + 1 }
+      return counts
+    }
+    window.closePainted = () => { document.getElementById('painted')?.remove(); CSS.highlights.clear(); PAINT.sheet.remove(); PAINT.doc.dispose(); window.PAINT = undefined }
+    window.staticFault = async (blocks, sections, isPainted) => {
       let doc
       try {
         doc = await openText(blocks, sections, OPT)
         await settled(doc.view)
         console.warn('DBG starts '+doc.view.layout.regions.flatMap(r=>Array.from({length:r.run.pages.length},(_,i)=>{const p=r.run.pages.startAt(i);return `${i+1}=${p.block}:${Math.round(p.offset)}/${p.y0.toFixed(1)}${p.repeatsHeader?'H':''}${p.cut?'c'+JSON.stringify(p.cut):''}${p.handsOnRow!==undefined?'>'+p.handsOnRow:''}`})).join(' '))
-        const l = await lettersOf(doc), one = await starts(doc.view), endless = doc.view.layout.endlessAt ?? []; doc.dispose()
+        const l = isPainted ? { lost: [], twice: [] } : await lettersOf(doc), one = await starts(doc.view), endless = doc.view.layout.endlessAt ?? []; doc.dispose()
         if (endless.length) return { endless, starts: one.slice(0, 12) }
         if (l.lost.length || l.twice.length) { const show = k => console.warn('DBG '+k+' '+(WH.get(k.split('@')[0])??[]).filter((_, i, a) => true).slice(-4).join(' ; ')); l.lost.slice(0, 200).filter((_, i) => i % Math.max(1, Math.floor(l.lost.length / 6)) === 0).forEach(show); l.twice.filter((_, i) => i % Math.max(1, Math.floor(l.twice.length / 6)) === 0).forEach(show) }
         console.warn('DBG over '+(l.lost.length || l.twice.length ? 'WRONG ' : 'right ')+JSON.stringify([...l.lost, ...l.twice].slice(0,2))+' '+(window.OVER??[]).join(' ; ')); window.OVER = []
@@ -143,6 +177,19 @@
   if (env.DP) await page.evaluate(n => { window.DP = n }, Number(env.DP))
   if (env.HEIGHTS) await page.evaluate(h => { window.HEIGHTS = h }, env.HEIGHTS.split(',').map(Number))
   say(browser.version(), 'dpr', await page.evaluate(() => devicePixelRatio))
+  /** The words lost and twice by the pages' pictures; and with them all else staticFault looks at. */
+  const paintedFault = async (seed, kind) => {
+    const entries = await page.evaluate(([seed, kind]) => { const d = make(seed, kind); return openPainted(d.blocks, d.sections) }, [seed, kind]), on = new Map()
+    for (const [at, entry] of entries.entries()) {
+      const told = await page.evaluate(entry => colours(entry), entry), counts = await page.evaluate(shot => countColours(shot), (await page.screenshot({ clip: { x: 0, y: 0, width: 1000, height: 1200 } })).toString('base64'))
+      for (const [word, colour, size] of told) if ((counts[colour] ?? 0) > size / 2) on.set(word, new Set([...on.get(word) ?? [], at + 1]))
+    }
+    const { wanted, fault } = await page.evaluate(async ([seed, kind]) => { closePainted(); const d = make(seed, kind)
+      return { wanted: d.blocks.flatMap((b, i) => [...(b.html ?? '').replace(/<[^>]*>/g, ' ').matchAll(/[wh][0-9a-z]+q/g)].map(m => `${i}:${m[0]}`)), fault: await staticFault(d.blocks, d.sections, true) } }, [seed, kind])
+    const lost = wanted.filter(word => !on.has(word)), twice = [...on].filter(([word, pages]) => pages.size > 1 && !word.includes(':h')).map(([word, pages]) => `${word}@${[...pages]}`)
+    return lost.length || twice.length ? { lost: lost.length, twice: twice.length, first: [...lost, ...twice].slice(0, 3), ...fault } : fault
+  }
+  if (env.PAINTED) await page.setViewportSize({ width: 1000, height: 1200 })
   if (!env.KINDS) {
     let n = 0, bad = 0
     for (const name of await page.evaluate(() => Object.keys(CASES))) { n++; const r = await page.evaluate(n => staticFault(CASES[n].blocks, CASES[n].sections), name); if (r) { bad++; say(name, r) } }
@@ -151,7 +198,7 @@
   else for (let seed = Number(env.FROM), n = 0, bad = 0; ; seed++) {
     if (seed > Number(env.TO)) { say('documents', n, 'wrong', bad); break }
     for (const kind of env.KINDS.split(',')) { n++
-      const r = await page.evaluate(([seed, kind, isEdit]) => { if (isEdit) return replay(record(seed, kind)); const d = make(seed, kind); return staticFault(d.blocks, d.sections) }, [seed, kind, env.MODE === 'edits'])
+      const r = env.PAINTED && env.MODE !== 'edits' ? await paintedFault(seed, kind) : await page.evaluate(([seed, kind, isEdit]) => { if (isEdit) return replay(record(seed, kind)); const d = make(seed, kind); return staticFault(d.blocks, d.sections) }, [seed, kind, env.MODE === 'edits'])
       if (r) { bad++; say(seed, kind, r) } }
   }
 } finally { await browser.close(); await vite.close() }

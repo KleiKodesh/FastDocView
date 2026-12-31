@@ -1,4 +1,4 @@
-# [KINDS=keep,head,.. FROM=n TO=n] [MODE=edits] [COLS=1: two columns, 9026 twips] [TREE=tree] [LIMIT=s] [N=lines] [DP=page: that page's boxes, its html, and where each wrong word stands on each page, as DBG lines] rev.sh <engine> <port> <tag> [nospace]; no KINDS: the 84 cases
+# [KINDS=keep,head,.. FROM=n TO=n] [MODE=edits] [COLS=1: two columns, 9026 twips] [TREE=tree] [LIMIT=s] [N=lines] [PAINTED=1: words by the page's picture, not by where they are told] [DP=page: that page's boxes, its html, and where each wrong word stands on each page, as DBG lines] rev.sh <engine> <port> <tag> [nospace]; no KINDS: the 84 cases
 H=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); S=${ROWSPANS_WORK:?a scratch folder}; F=${FDV:-$(cd "$H/../.." && pwd)}; export H S F ROWSPANS_WORK FDV=$F
 v=$1; q=$2; tag=$3; form=$4; tree=${TREE:-$F}
 d=$S/rev/$tag-$v-$q; rm -rf "${d:?}"; mkdir -p $d; cp -r $tree/paged-view/{demo,playwright,src,package.json,tsconfig.json} $d; ln -s $F/paged-view/node_modules $d/node_modules

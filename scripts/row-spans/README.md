@@ -20,9 +20,11 @@ On 2026-12-31 they were run again from here, on another machine (Linux in the cl
 | one of them | `STILL=0 tc.sh 131 heights 20` (STILL=0: with its 14 edits), `NEST=1 tc.sh 131 columns 8` (tables in cells; only here, by `tc.py`, not in the committed check) | also `tco/*.txt`: TRACEW where a wrong word stands page by page, TRACES every page's start |
 | the same on master | the same with `SRC=<master tree>/paged-view/src` | |
 | two columns, 160 documents | `COLS=1 LIMIT=560 KINDS=keep,heightkeephead,keepcanthead,keepall FROM=3010 TO=3035 N=12 rev.sh 147 7238 a`, then `KINDS=keep,heightkeephead,head,plain FROM=3000 TO=3007`, then `KINDS=keep,heightkeephead,keepall FROM=1 TO=8 MODE=edits`; also with 131 | `documents n wrong n` (104, 32 and 24 documents) |
-| two columns, cells over rows with set heights | the same with `KINDS=spanheightkeephead`, seeds 4000-4599 | in 131 words "twice" may only be told on the earlier page: next line |
+| two columns, cells over rows with set heights | the same with `KINDS=spanheightkeephead PAINTED=1`, seeds 4000-4599 | without `PAINTED` 131 has words "twice" that are only told on the earlier page |
 | is a word painted there | `DP=<the earlier page> ... rev.sh`, then `node painted.cjs 131 <its log in rev/>`: colours the words and counts the pixels | 0 pixels: the check's fault, not the page's |
 | page starts by the length of a pass | `PASSES=1,2,3,5,8,30 tc.sh 147 heights 11` | `the same` / `OTHER from page n`; heights 11 differs, master too: a paragraph with a footnote at a page's end |
+| words by the page's picture | `PAINTED=1` with any `KINDS` of `rev.sh` | finds also what the browser tells on a page and paints on none; some 5 s a document |
+| header rows in LibreOffice | `header-rows-lo.py` in an empty folder | how many of 80 words are shown |
 | the 84 cases | `LIMIT=900 rev.sh 147 7121 t`, also with 131 (`rev-cases.txt`, the reviewer's) | `cases 84 wrong 0` |
 | every page check, then the 84 | `round.sh`; keptPages whole does not end in 45 minutes in 131: run it with `--only` in parts | PASS / FAIL a line, logs in `logs/` |
 | page starts beside Word | `playwright/wordPagesCheck.mjs` is on `origin/wip/header-heights` (a1463deb), not here; `worse.py <before> <after>` compares two of its outputs | 159: 489 same, 182 pinned, 163 different (165 before the exact-height rows) |
