@@ -588,9 +588,9 @@ export class PagedLayout {
   /**
    * The end (exclusive) of the blocks the measured pages from `start` over `pages` pages held: one past the block where the
    * page after them starts (it holds that page's first lines too). `start` and the end are numbered as after the edit, the pages as before it. Null when
-   * no run holds `start`, the run ends sooner, or it ends inside the edited blocks.
+   * no run holds `start`, the run ends sooner, or it ends inside the edited blocks (`isLeast`: as far as it surely went then, not to the end of what may be a long paste).
    */
-  private oldPagesEnd(start: PageStart, pages: number, { oldLast, newLast }: OldPages): number | null {
+  private oldPagesEnd(start: PageStart, pages: number, { oldLast, newLast }: OldPages, isLeast = false): number | null {
     start = beforeEdit(start, oldLast, newLast)
     for (const region of this.regions) {
       if (region.kind !== 'run' || region.run.pages.length === 0) continue
@@ -604,7 +604,7 @@ export class PagedLayout {
       const target = at + pages
       if (target >= list.length) return null
       const block = list.blockAt(target)
-      return newLast === oldLast ? block + 1 : block > oldLast ? block + newLast - oldLast + 1 : null
+      return newLast === oldLast ? block + 1 : block > oldLast ? block + newLast - oldLast + 1 : isLeast ? Math.min(block, newLast) + 1 : null
     }
     return null
   }
@@ -952,6 +952,8 @@ export class PagedLayout {
     // of light blocks by several times (measured: a pass aimed at 3 pages laid out 12, 70-90 ms in one frame). A first try
     // that comes out short grows past this bound as without it.
     const oldEnd = old ? this.oldPagesEnd(start, aim + 1, old) : null
+    // and no fewer than the first of them held, with the two after it that its end goes by: with objects the estimate stopped before it, and those blocks were laid out for nothing
+    const firstEnd = old && this.hasObjects ? this.oldPagesEnd(start, 1, old, true) : null, least = firstEnd === null ? 0 : firstEnd + 2
     for (;;) {
       const sections = this.sections
       const reach = this.settledBlockCount
@@ -962,7 +964,7 @@ export class PagedLayout {
         const section = sections[sectionIndexAt(sections, block)]!
         return section.firstBlockIndex === block && startsNewPage(section) && pageGeometry(section).key !== baseKey
       }
-      while (end < reach && end - start.block < MAX_BLOCKS_PER_PASS && this.weightBefore(end) - before < wanted && (oldEnd === null || !isFirstTry || end < oldEnd)) {
+      while (end < reach && end - start.block < MAX_BLOCKS_PER_PASS && (this.weightBefore(end) - before < wanted || end < least) && (oldEnd === null || !isFirstTry || end < oldEnd)) {
         if (isGeometryBoundary(end)) { endsAtBoundary = true; break }
         end++
       }
@@ -982,7 +984,7 @@ export class PagedLayout {
       this.weighRead(blocks)
       // the weight counts letters: where objects take the pages' room, as many blocks as they leave it for
       const last = this.endWithObjects(blocks, start.block, wanted, before, this.measuringGeometry(start, number))
-      if (last < end) { blocks.splice(blocks.findIndex(block => block.index === last)); end = last; endsAtBoundary = reachesEnd = false }
+      if (Math.max(last, least) < end) { end = Math.max(last, least); blocks.splice(blocks.findIndex(block => block.index === end)); endsAtBoundary = reachesEnd = false }
       if (isInterrupted?.()) {
         this.interruptedPasses++
         // the live test's log (set by the test rig only): whether a background pass's blocks came back after a key and were dropped
