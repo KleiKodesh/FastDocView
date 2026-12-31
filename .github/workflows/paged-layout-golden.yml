@@ -83,6 +83,13 @@ jobs:
           [ -n "$TREE" ] && (cd "$TREE/paged-view" && npm ci --no-audit --no-fund) || true
       - uses: ./.github/actions/windows-hebrew-fonts
         with: { step: wait }
+      - name: PROBE widths of free Hebrew fonts beside Windows' (not for landing)
+        if: matrix.side == 'head' && matrix.shard == 0
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python -m pip install --quiet fonttools
+          python scripts/free-hebrew-fonts-probe.py
       - name: Lay out the corpus
         shell: bash
         run: |
