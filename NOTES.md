@@ -9685,3 +9685,21 @@ twice the blocks, or half a second), and `Sections` are the partial index's; the
 drawn with the finished sections ended there. `RtfWindowedDocument.SettledBlockCount` says how far the sections reach, as in .doc and .docx, and no page is laid out past it.
 Not only under load: a .rtf of 8 MB, 30,000 paragraphs in 60 sections, had 1,964, 1,969, 1,966 and 1,971 pages in four openings, now 1,974 in each; first page and whole layout as fast (0.46 s and 5.9 s). 126 runs of forcepoint-4.rtf, 9 at
 once: 62 pages each. Check: `--paged-rtf`, 400 sections read 37 blocks at a time.
+
+## Tables laid out page by page (2027-01-01)
+
+**A drawn page lays out only its own rows of a long table** (`pagedOwnRows.ts`). LibreOffice's page has a table frame with those rows alone (tabfrm.cxx `SwTabFrame::Split`: the rows that do not fit move to the follow table). Ours drew the
+whole table on every page and showed one page's height of it: each drawn page cost what the table does. The other rows stay in the block (its text, its row numbers, the selection, Find and the spelling marks go by them) and are
+`display: none`, as the rows between a page's header rows and its first one were already.
+
+- A table higher than 4 pages (`LONG_TABLE_PAGES`). Laid out are the rows from the page's start to 2 pages further (`OWN_ROWS_PAGES`), one row more above, and what cells over several rows tie to them (`spanJoints`).
+- Where they stand, their columns and their heights are the whole table's, kept from the pass that measured it (`TableShape`: two numbers a row, with the block in the cache). A row that comes out of another height than there (over 0.05 px):
+  the table is laid out whole, on all its pages (`isRefused`).
+- The columns to the pixel: held by their widths; a table whose first row makes them (`table-layout: fixed`) keeps that row instead, without height, for the widths told again came out up to 0.7 px off where cells take many columns
+  (bug65649.docx: 63 columns). Where borders are shared, half of the thickest one at a side stands outside the cells of every row: without its row the table's width and margins make up for it (`keepSides`).
+
+Checked: `keptPagesCheck.mjs` "own rows of a long table"; `ownRowsFiles.mjs`, every such page of the 931 files beside the same page with the whole table, letters and cells within 0.05 px (264 pages in Chromium 147, 27 in 131: that one lays out
+less in 40 s); random documents with `OWN=1` (scripts/row-spans); page starts and letters of the 931 as before in both. No page start moves: no new layout version.
+
+A letter in the middle of the table, ms until it shows (Chromium 147 / 131 headless on Linux, one machine, before -> after): 8, 30 and 70 rows as before; 250 rows 95-110 -> 60-80; 2,000 rows 1,020-1,680 -> 540-1,130 / 1,590-3,020 ->
+960-2,210; 4,000 rows 4,600-5,900 -> 2,870-3,470, highest memory 7.6 -> 5.5 GB. **8,000 rows end the browser (over 13 GB), before and after.** What is left is the pass: each one lays out all that is left of the table.
