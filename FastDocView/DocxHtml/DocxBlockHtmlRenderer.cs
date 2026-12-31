@@ -1323,8 +1323,8 @@ public sealed class DocxBlockHtmlRenderer
                     // ST_BrType (17.18.4): page, column, textWrapping (the default); a column break is a marker the paged view breaks at
                     html.Append((string?)child.Attribute(W + "type") switch
                     {
-                        "page" => "<span class=\"page-break\" data-break-waits></span>",
-                        "column" => "<span class=\"column-break\" data-break-waits></span>",
+                        "page" => WordParagraphFloats.PageBreak,
+                        "column" => WordParagraphFloats.ColumnBreak,
                         _ => "<br>",
                     });
                     break;
@@ -1684,7 +1684,8 @@ public sealed class DocxBlockHtmlRenderer
                       PageTopFromMargin = (string?)picture.Attribute("relativeFromV") == "margin" }
                with { StoryLeft = StoryPlace((string?)picture.Attribute("relativeFrom"), "column", align, Emu("posOffset")),
                       StoryTop = StoryPlace((string?)picture.Attribute("relativeFromV"), "paragraph", (string?)picture.Attribute("alignV"), Emu("posOffsetV")),
-                      IsBehindText = (string?)picture.Attribute("behindDoc") is "1" or "true" or "on" };
+                      IsBehindText = (string?)picture.Attribute("behindDoc") is "1" or "true" or "on",
+                      CellPlace = (string?)picture.Attribute("layoutInCell") is "0" or "false" or "off" ? WordCellPlace.OnPage : WordCellPlace.InCell };
     }
 
     /// <summary>One axis of a header / footer object's place; names outside the schema's letters never reach the CSS.</summary>

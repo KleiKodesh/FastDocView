@@ -17,11 +17,7 @@ const DEFAULT_HEADER_DISTANCE_TWIPS = 720
  */
 export function placeStoryObjects(story: HTMLElement, geometry: PageGeometry, storyTop: number, isEvenPage: boolean): void {
   const selector = '[style*="--text-through:"]'
-  const right = geometry.bodyLeft + geometry.bodyWidth, bottom = geometry.bodyTop + geometry.bodyHeight, across = areasAcross(geometry, isEvenPage)
-  const down: Record<string, [number, number]> = {
-    page: [0, geometry.pageHeight], margin: [geometry.bodyTop, bottom],
-    topMargin: [0, geometry.bodyTop], bottomMargin: [bottom, geometry.pageHeight],
-  }
+  const right = geometry.bodyLeft + geometry.bodyWidth, across = areasAcross(geometry, isEvenPage), down = areasDown(geometry)
   for (const object of story.querySelectorAll<HTMLElement>(selector)) {
     if (object.parentElement!.closest(selector)) continue                            // inside another object: placed with it
     const style = object.style
@@ -48,10 +44,17 @@ export function placeStoryObjects(story: HTMLElement, geometry: PageGeometry, st
   }
 }
 
-const read = (object: HTMLElement, property: string) => object.style.getPropertyValue(property).trim().split(' ')
+/** An object's --story-left or --story-top: the area, then its alignment there or its points from the area's start. */
+export const read = (object: HTMLElement, property: string) => object.style.getPropertyValue(property).trim().split(' ')
+
+/** The page's areas an object is placed down from, by Word's names: from and to, of the paper. */
+export function areasDown(geometry: PageGeometry): Record<string, [number, number]> {
+  const bottom = geometry.bodyTop + geometry.bodyHeight
+  return { page: [0, geometry.pageHeight], margin: [geometry.bodyTop, bottom], topMargin: [0, geometry.bodyTop], bottomMargin: [bottom, geometry.pageHeight] }
+}
 
 /** The page's areas an object is placed across from, by Word's names: from and to, of the paper. */
-function areasAcross(geometry: PageGeometry, isEvenPage: boolean): Record<string, [number, number]> {
+export function areasAcross(geometry: PageGeometry, isEvenPage: boolean): Record<string, [number, number]> {
   const right = geometry.bodyLeft + geometry.bodyWidth, left: [number, number] = [0, geometry.bodyLeft], rest: [number, number] = [right, geometry.pageWidth]
   return {
     page: [0, geometry.pageWidth], margin: [geometry.bodyLeft, right], column: [geometry.bodyLeft, right],

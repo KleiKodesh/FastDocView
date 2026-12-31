@@ -68,6 +68,9 @@ public sealed partial class OdtBlockHtmlRenderer
     /// <summary>settings.xml TabsRelativeToIndent (<see cref="OdtPackage.ReadTabsRelativeToIndent"/>): stops count from the start indent.</summary>
     public bool AreTabStopsRelativeToIndent { get; set; } = true;
 
+    /// <summary>settings.xml DoNotCaptureDrawObjsOnPage (<see cref="OdtPackage.ReadSettingFlags"/>): an object the text runs through may stand past the page's edge.</summary>
+    public bool LeavesObjectsOffPage { get; set; }
+
     /// <summary>Computes the fields LibreOffice recomputes when it prints (<see cref="OdtFieldComputer"/>); null: every field shows its saved text.</summary>
     internal OdtFieldComputer? Fields { get; set; }
 
@@ -965,7 +968,10 @@ public sealed partial class OdtBlockHtmlRenderer
                                      StoryLeft: acrossArea is null ? null : new WordStoryPlace(acrossArea, acrossAlign, x),
                                      StoryTop: downArea is null || down == "below" ? null : new WordStoryPlace(downArea, downAlign, y),
                                      // 20.342 style:run-through; none: in front (xmloff XMLOpaquePropHdl_Impl, sw SvxOpaqueItem)
-                                     IsBehindText: Property(OdtStyleCascade.Style, "run-through") == "background");
+                                     IsBehindText: Property(OdtStyleCascade.Style, "run-through") == "background",
+                                     // anchoredobjectposition.cxx GetInfoAboutObj: by the document's setting, and always where the object follows the text's flow
+                                     IsKeptOnPage: !LeavesObjectsOffPage || Property(OdtStyleCascade.Style, "flow-with-text") == "true",
+                                     CellPlace: Property(OdtStyleCascade.Style, "flow-with-text") == "true" ? WordCellPlace.InCell : WordCellPlace.OnPageOrParagraph);
     }
 
     // -- text boxes and shapes -------------------------------------------------------------

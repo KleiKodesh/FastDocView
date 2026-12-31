@@ -31,28 +31,38 @@ public static class ObjectPlacesTest
             ("below by the word: Word leaves it in front", @"\shpbxpage\shpbypage\shpfblwtxt1", "", "front;" + Page),
             ("below by the property", @"\shpbxpage\shpbypage\shpfblwtxt0", "fBehindDocument 1", "behind;" + Page),
             ("the property against the word", @"\shpbxpage\shpbypage\shpfblwtxt1", "fBehindDocument 0", "front;" + Page),
+            ("not laid out in its cell", @"\shpbxcolumn\shpbypara", "fLayoutInCell 0", "front;" + Column),
         ];
         foreach (var (name, words, properties, expected) in rtf)
         {
             string told = Regex.Replace("shapeType 1 fillColor 255 " + properties, @"(\w+) (\d+)", @"{\sp{\sn $1}{\sv $2}}");
             string document = @"{\rtf1\ansi{\fonttbl{\f0 Arial;}}\paperw8000\paperh8000\margl1000\margt1000 before\par {\shp{\*\shpinst\shpleft600\shptop400\shpright2200\shpbottom1600" + words + @"\shpwr3" + told + @"}}anchor\par}";
-            Check(".rtf " + name, "rtf", document, "--text-through:" + expected, words.Length == 0 || expected.Contains("page 30;--story-top:page") || expected.Contains("margin 30") ? "--page-left:30;" : null);
+            Check(".rtf " + name, "rtf", document, "--text-through:" + expected.Replace(";--story-left", ";--kept-on-page:1;" + (properties.Contains("fLayoutInCell 0") ? "--in-cell:page;" : "") + "--story-left"), words.Length == 0 || expected.Contains("page 30;--story-top:page") || expected.Contains("margin 30") ? "--page-left:30;" : null);
         }
-        (string Name, string Style, string Expected, string? OnPage)[] odt =
+        (string Name, string Style, string Expected, string? OnPage, string Settings, bool IsKept)[] odt =
         [
-            ("from the paragraph", "style:run-through=\"foreground\" style:horizontal-pos=\"from-left\" style:horizontal-rel=\"paragraph\" style:vertical-pos=\"from-top\" style:vertical-rel=\"paragraph\"", "front;" + Column, null),
-            ("behind, from the page", "style:run-through=\"background\" style:horizontal-pos=\"from-left\" style:horizontal-rel=\"page\" style:vertical-pos=\"from-top\" style:vertical-rel=\"page\"", "behind;" + Page, "--page-left:30;--page-left-origin:page;--page-top:20;--page-top-origin:page;"),
-            ("from the page's text", "style:horizontal-pos=\"from-left\" style:horizontal-rel=\"page-content\" style:vertical-pos=\"from-top\" style:vertical-rel=\"page-content\"", "front;" + Margin, "--page-left:30;--page-left-origin:margin;"),
-            ("centred on the page", "style:horizontal-pos=\"center\" style:horizontal-rel=\"page\" style:vertical-pos=\"middle\" style:vertical-rel=\"page\"", "front;--story-left:page center;--story-top:page center;", null),
-            ("the margins' areas", "style:horizontal-pos=\"right\" style:horizontal-rel=\"page-end-margin\" style:vertical-pos=\"bottom\" style:vertical-rel=\"page-content-bottom\"", "front;--story-left:rightMargin right;--story-top:bottomMargin bottom;", null),
+            ("from the paragraph", "style:run-through=\"foreground\" style:horizontal-pos=\"from-left\" style:horizontal-rel=\"paragraph\" style:vertical-pos=\"from-top\" style:vertical-rel=\"paragraph\"", "front;" + Column, null, "", true),
+            ("behind, from the page", "style:run-through=\"background\" style:horizontal-pos=\"from-left\" style:horizontal-rel=\"page\" style:vertical-pos=\"from-top\" style:vertical-rel=\"page\"", "behind;" + Page, "--page-left:30;--page-left-origin:page;--page-top:20;--page-top-origin:page;", "", true),
+            ("from the page's text", "style:horizontal-pos=\"from-left\" style:horizontal-rel=\"page-content\" style:vertical-pos=\"from-top\" style:vertical-rel=\"page-content\"", "front;" + Margin, "--page-left:30;--page-left-origin:margin;", "", true),
+            ("centred on the page", "style:horizontal-pos=\"center\" style:horizontal-rel=\"page\" style:vertical-pos=\"middle\" style:vertical-rel=\"page\"", "front;--story-left:page center;--story-top:page center;", null, "", true),
+            ("the margins' areas", "style:horizontal-pos=\"right\" style:horizontal-rel=\"page-end-margin\" style:vertical-pos=\"bottom\" style:vertical-rel=\"page-content-bottom\"", "front;--story-left:rightMargin right;--story-top:bottomMargin bottom;", null, "", true),
+            ("setting: may stand off the page", "style:horizontal-pos=\"from-left\" style:horizontal-rel=\"paragraph\" style:vertical-pos=\"from-top\" style:vertical-rel=\"paragraph\"", "front;" + Column, null, "DoNotCaptureDrawObjsOnPage true ConsiderTextWrapOnObjPos false", false),
+            ("setting: kept on the page", "style:horizontal-pos=\"from-left\" style:horizontal-rel=\"paragraph\" style:vertical-pos=\"from-top\" style:vertical-rel=\"paragraph\"", "front;" + Column, null, "DoNotCaptureDrawObjsOnPage false ConsiderTextWrapOnObjPos false", true),
+            ("setting not given", "style:horizontal-pos=\"from-left\" style:horizontal-rel=\"paragraph\" style:vertical-pos=\"from-top\" style:vertical-rel=\"paragraph\"", "front;" + Column, null, "ConsiderTextWrapOnObjPos false", true),
+            ("settings older than StarOffice 8", "style:horizontal-pos=\"from-left\" style:horizontal-rel=\"paragraph\" style:vertical-pos=\"from-top\" style:vertical-rel=\"paragraph\"", "front;" + Column, null, "AddParaTableSpacing true", false),
+            ("follows the text's flow", "style:flow-with-text=\"true\" style:horizontal-pos=\"from-left\" style:horizontal-rel=\"paragraph\" style:vertical-pos=\"from-top\" style:vertical-rel=\"paragraph\"", "front;" + Column, null, "DoNotCaptureDrawObjsOnPage true ConsiderTextWrapOnObjPos false", true),
         ];
-        foreach (var (name, style, expected, onPage) in odt)
+        foreach (var (name, style, expected, onPage, settings, isKept) in odt)
             Check(".odt " + name, "fodt", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><office:document xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" "
                 + "xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" "
-                + "office:version=\"1.3\" office:mimetype=\"application/vnd.oasis.opendocument.text\"><office:automatic-styles><style:style style:name=\"G\" style:family=\"graphic\"><style:graphic-properties style:wrap=\"run-through\" " + style
+                + "xmlns:config=\"urn:oasis:names:tc:opendocument:xmlns:config:1.0\" office:version=\"1.3\" office:mimetype=\"application/vnd.oasis.opendocument.text\">" + Settings(settings) + "<office:automatic-styles><style:style style:name=\"G\" style:family=\"graphic\"><style:graphic-properties style:wrap=\"run-through\" " + style
                 + "/></style:style></office:automatic-styles><office:body><office:text><text:p>before</text:p><text:p><draw:frame draw:style-name=\"G\" text:anchor-type=\"char\" svg:x=\"30pt\" svg:y=\"20pt\" svg:width=\"80pt\" svg:height=\"60pt\">"
-                + "<draw:text-box><text:p>b</text:p></draw:text-box></draw:frame>anchor</text:p></office:text></office:body></office:document>", "--text-through:" + expected, onPage);
+                + "<draw:text-box><text:p>b</text:p></draw:text-box></draw:frame>anchor</text:p></office:text></office:body></office:document>", "--text-through:" + expected.Replace(";--story-left", (isKept ? ";--kept-on-page:1" : "") + (style.Contains("flow-with-text") ? "" : ";--in-cell:paragraph") + ";--story-left"), onPage);
     }
+
+    /// <summary>office:settings with these items (a name, then its value); none: no settings.</summary>
+    private static string Settings(string items) => items.Length == 0 ? "" : "<office:settings><config:config-item-set config:name=\"ooo:configuration-settings\">"
+        + Regex.Replace(items, @"(\w+) (true|false) ?", "<config:config-item config:name=\"$1\" config:type=\"boolean\">$2</config:config-item>") + "</config:config-item-set></office:settings>";
 
     private static void Check(string name, string extension, string document, string expected, string? onPage)
     {

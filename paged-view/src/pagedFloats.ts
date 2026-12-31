@@ -17,8 +17,8 @@ export const SHOWN = /[^\s\p{Cf}]/u
 /** What goes with the letter before it: blanks, points and accents, marks without a width. */
 export const TRAILING = /[\s\p{M}\p{Cf}]/u
 export const FLOATS = '.paged-block [style*="float:"]'
-/** Out of the line's flow: a float, an object placed on the page; and what the pages before showed (pagedFlow.ts goOnFrom). */
-export const OUT_OF_FLOW = '[style*="float:"], [style*="--page-top"], .paged-line-moves, .paged-cut-hidden'
+/** Out of the line's flow: a float, an object the text runs through; and what the pages before showed (pagedFlow.ts goOnFrom). */
+export const OUT_OF_FLOW = '[style*="float:"], [style*="--text-through:"], .paged-line-moves, .paged-cut-hidden'
 export const MEDIA = 'img, svg, canvas, object, table, hr'
 /** What `lift` and `moveAcross` changed of an object's own style: back with removePageDrawing. */
 const OWN_STYLE = 'data-paged-own-style'

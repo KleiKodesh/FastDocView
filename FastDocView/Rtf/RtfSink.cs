@@ -125,6 +125,8 @@ internal sealed class RtfShapePlacement
     private int _horizontalRelationProperty = 2, _verticalRelationProperty = 2;
     /// <summary>fBehindDocument: behind the text. Word goes by it alone; \shpfblwtxt, which LibreOffice reads too (rtfdispatchvalue.cxx SHPFBLWTXT), changes nothing there.</summary>
     public bool IsBehindText;
+    /// <summary>fLayoutInCell, true where not given: in a cell the place counts from the cell.</summary>
+    public bool IsLaidOutInCell = true;
     /// <summary>pctHoriz / pctVert (tenths of a percent, 0 = the size is \shpleft .. \shpbottom) and sizerelh / sizerelv (not given = the page).</summary>
     /// <summary>txflTextFlow: the text runs down or up (MSOTXFL: 0 across, 4 across with turned East Asian letters).</summary>
     public bool HasVerticalText;
@@ -288,6 +290,7 @@ internal sealed class RtfShapePlacement
             case "posh": HorizontalPosition = (int)Math.Max(0, Math.Min(5, number)); break;
             case "posrelh": _horizontalRelationProperty = (int)Math.Max(0, Math.Min(3, number)); break;
             case "fBehindDocument": IsBehindText = number != 0; break;
+            case "fLayoutInCell": IsLaidOutInCell = number != 0; break;
             case "txflTextFlow": HasVerticalText = number is 1 or 2 or 3 or 5; break;
             case "pctHoriz": WidthPercent = number; break;
             case "pctVert": HeightPercent = number; break;

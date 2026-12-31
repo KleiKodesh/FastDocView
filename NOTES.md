@@ -5948,7 +5948,7 @@ stood on two pages. It is the whole paragraph's height less that line (`splitSta
 The probe that finds how far down its table a page begins copied the rows the pass had hidden, so the page after stood too high by them and showed them again (forcepoint-xstor-1.odt: 792 letters twice). It lays the table out
 with all its rows (`PagedMeasurer.probeBlock`).
 
-## Where Word and LibreOffice put an object that does not fit, or stands beside a second part (2026-12-28, read and measured; of the Pages view only what the next section says is built)
+## Where Word and LibreOffice put an object that does not fit, or stands beside a second part (2026-12-28, read and measured; of the Pages view only what the next two sections say is built)
 
 94 documents (`scripts/make-object-cases.py`; 34 of them asked later the same day), printed by real Word (`scripts/word-object-places-probe.ps1`) and by LibreOffice; every place in `paged-view/playwright/object-places.json`. LibreOffice's source: a418e2d4.
 
@@ -5998,9 +5998,33 @@ Letters within 15 pt of LibreOffice's place: 46,856 -> 48,325, fewer in none.
 
 Checks: `--object-places` (what the readers say; the .rtf rows are Word's answers) and `playwright/objectPlacesCheck.mjs` (each drawn once, at its place; all seven documents fail on d2c0803d).
 
-Open: an object the text runs through that is placed from its paragraph or column, not from the page, still takes a block's room in the body, in all four formats. To see it: tdf91632_layoutInCellD.doc, two pictures in cells
-(LibreOffice gives them no room: both cells' text stands on the same line, 139 pt down; ours at 151 and 157). And one past the page's edge is cut there or on no page, where LibreOffice moves it onto the page in .doc, .rtf and most .odt (anchoredobjectposition.cxx `GetInfoAboutObj`); no document
-of the corpus has one placed on the page that does.
+Open then, done in the next section: an object placed from its paragraph or column; one past the page's edge.
+
+## An object the text runs through takes no room, wherever it is placed from (2026-12-31; Pages view, all formats; PAGED_LAYOUT_VERSION 64)
+
+Word's "behind text" and "in front of text". Only one placed from the page on both axes stood out of the text (`--page-top`); one placed from its paragraph, column, line or character was a block of its own height there. LibreOffice's
+lines and breaks pass every such object over (WrapTextMode_THROUGH: txtfly.cxx `SwTextFly::ForEach`). Now all are out of the flow (`.paged-block [style*="--text-through:"]`), and `placeOnPage` draws each on the page of its
+anchor; one inside another goes with that. The flow view is as before.
+- Behind the text: painted before the body, else after it. Before, one placed on the page lay over the text also where the file says behind.
+- Across: from the page's areas, or the column of its text (the block's sides, a cell's inside). Down: from the page's areas, or the top of the paragraph's part on this page. The paragraph's space before lies under that top, but for what the
+  space after the paragraph before took of it (anchoredobjectposition.cxx `GetTopForObjPos`, flowfrm.cxx `GetUpperSpaceAmountConsideredForPrevFrame`). From the line or the character: where the anchor stands.
+- In a table's cell from the cell (environmentofanchoredobject.cxx, by follow-text-flow), unless the file says otherwise: `--in-cell:page` (Word's "layout in table cell" off: wp:anchor layoutInCell, .doc fLayoutInCell, .rtf
+  fLayoutInCell), `--in-cell:paragraph` (.odt without style:flow-with-text). Aligned down in its cell it stands at the top (ww8graf.cxx `ProcessEscherAlign`, for what Word does). Not read: VML's o:allowincell.
+- `--kept-on-page:1`: one past the paper's edge is moved onto it, the right and the foot first (anchoredobjectposition.cxx `ImplAdjustHoriRelPos`, `ImplAdjustVertRelPos`). .doc and .rtf always, .odt by its settings.xml (`GetInfoAboutObj`),
+  .docx never. Word cuts it at the edge in the .doc and .rtf too: LibreOffice's way is taken there.
+- A .doc's shape in the result of a SHAPE field is a letter of its line, whatever its anchor says (ww8par.hxx `IsInlineEscherHack`); it was one the text runs through (testPictures.doc, Bug46817.doc).
+- An object lifted to its paragraph's beginning (WordParagraphFloats) is put behind a page break that opens the paragraph: such a paragraph moves whole. Before, the object stood on the page the break leaves. Floats too.
+
+The 91 documents of the corpus with such an object (88 with a PDF of LibreOffice 24.2.7; the first 40 pages of each), before this and now: letters on LibreOffice's page 214,931 -> 221,376; within 15 pt of its place 49,312 -> 54,865;
+pages 951 -> 862. Lower in one of the two numbers in seven: letters or objects that stood on two pages before (o_kurs.doc, tdf168017.docx), the text nearer LibreOffice's but no longer near by chance (tdf133065.odt: 154 to
+179 pt off, now 82; saved-by-table.doc: an empty page less), a cell whose text LibreOffice centres down and we do not (tdf91632_layoutInCellD.doc), four letters in Bug61268.doc, whose shapes stand in the line now, and
+three in ob_is.doc (not looked into).
+Pictures at LibreOffice's place to 2 pt: 27 of 49. The others stand off with the text or the table around them where that was compared (58804.doc, tdf124601.doc, FloatingPictures.doc, Fuzzed.doc: the picture at its
+own paragraph in both); not explained: tdf97038.docx (27 pt down) and tdf162542_notLayoutInCell_charLeft_wrapThrough.doc.
+
+LIBREOFFICE-DBDAZAEC.docx: a text box 411 pt below its paragraph (55 letters) is past the paper's foot and on no page, as Word and LibreOffice leave one of a .docx (the section before the last); LibreOffice makes no PDF of this file.
+
+Check: `playwright/objectPlacesCheck.mjs`, `--object-places`. Not asked: real Word, for the top over the space before.
 
 ## An .odt text box as wide as its text (2026-12-28)
 
@@ -7479,7 +7503,7 @@ How far an edit reaches, case by case (what is exact stays so only with the same
 - a border group: `SwBorderAttrs::JoinedWithPrev`, `CalcJoinedWithNext` compare one frame each way. A paragraph whose border changes by it has another HTML and is read again;
 - a list: a number that changes is another HTML (`PagedEditReach.renumbered`), read again wherever it is; its width can move a line, so its height goes;
 - an initial (drop cap): inside its own block, its lines are the block's;
-- an object that hangs past its paragraph: a block here holds its floats (`display: flow-root`), so nothing reaches the next one; one placed on the page takes no room.
+- an object that hangs past its paragraph: a block here holds its floats (`display: flow-root`), so nothing reaches the next one; one the text runs through takes no room.
 
 Never a kept height: a block cut by a page or last on it (Chromium cuts the space after there), one with a page or column break or a footnote, one that runs on in its paragraph, a block of a section with several
 columns, a section's first block, a picture still loading. With no height known every block is laid out: the first layout of a document is the same way as before, not another one.

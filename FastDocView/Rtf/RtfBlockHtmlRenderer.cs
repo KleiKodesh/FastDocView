@@ -912,7 +912,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             PageTopPt = isOnPage ? shape.Top / 20.0 : double.NaN, PageTopFromMargin = shape.VerticalRelation == 0,
             StoryLeft = shape.HorizontalRelation switch { 0 => "margin", 1 => "page", 2 => "column", _ => null } is { } acrossArea ? new WordStoryPlace(acrossArea, Alignment(shape.HorizontalPosition, "left", "right"), shape.Left / 20.0) : null,
             StoryTop = shape.VerticalRelation switch { 0 => "margin", 1 => "page", 2 => "paragraph", _ => null } is { } downArea ? new WordStoryPlace(downArea, Alignment(shape.VerticalPosition, "top", "bottom"), shape.Top / 20.0) : null,
-            IsBehindText = shape.IsBehindText,
+            IsBehindText = shape.IsBehindText, CellPlace = shape.IsLaidOutInCell ? WordCellPlace.InCell : WordCellPlace.OnPage,
+            IsKeptOnPage = true,   // LibreOffice (only its .docx import sets DoNotCaptureDrawObjsOnPage, WriterFilter.cxx setTargetDocument); Word cuts it at the paper's edge (NOTES.md)
         };
         static string? Alignment(int position, string start, string end) => position switch { 1 => start, 2 => "center", 3 => end, 4 => "inside", 5 => "outside", _ => null };
     }
