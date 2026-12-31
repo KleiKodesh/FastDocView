@@ -1,0 +1,13 @@
+================ CASE tdf121374_sectionHF2.doc
+Word 16.0 build 16.0.17932, process 6872
+CASE tdf121374_sectionHF2.doc try 1 FAILED: The remote procedure call failed. (0x800706BE) line 10
+Word 16.0 build 16.0.17932, process 6288
+CASE tdf121374_sectionHF2.doc try 2 FAILED: The remote procedure call failed. (0x800706BE) line 10
+Word 16.0 build 16.0.17932, process 1880
+CASE tdf121374_sectionHF2.doc try 3 FAILED: The remote procedure call failed. (0x800706BE) line 10
+CASES made 0 of 1
+Exception: D:\a\_temp\word-open\work\20261231-164811-word-page-tops-probe-16189\scripts\word-probe-cases.ps1:118
+Line |
+ 118 |  … ed.Count) { throw "Not made: $($script:casesAsked.Count - $script:cas …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Not made: 1 (tdf121374_sectionHF2.doc)
