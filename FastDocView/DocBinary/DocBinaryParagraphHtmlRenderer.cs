@@ -34,7 +34,8 @@ public sealed class DocBinaryParagraphHtmlRenderer
                                                      int Justification = 0, int? LeftEdgeTwips = null, int? RowWidthTwips = null,
                                                      int Depth = 1, bool IsInnerCellEnd = false, bool IsInnerRowEnd = false,
                                                      int[]? CellEdgesTwips = null, DocBinaryTableCell[]? Cells = null, int RowHeightTwips = 0,
-                                                     bool IsCantSplit = false, bool IsHeaderRow = false);
+                                                     bool IsCantSplit = false, bool IsHeaderRow = false,
+                                                     WordCellMargins Margins = default, WordCellMargins[]? CellMargins = null);
 
     public DocBinaryParagraphHtmlRenderer(DocBinaryPieceTable pieces, DocBinaryFormattedDiskPages pages, DocBinaryStyleSheet styles,
                                           DocBinaryNoteReferences? notes = null)
@@ -155,7 +156,10 @@ public sealed class DocBinaryParagraphHtmlRenderer
         var borderColors = new (byte[] grpprl, int at, int length)?[4];
         int rowHeight = 0;
         bool isCantSplit = false, isHeaderRow = false;
-        int justification = 0, gapHalf = 0;
+        int gapHalf = 0, paperJustification = 0;
+        int? ownJustification = null;
+        WordCellMargins? defaultMargins = null;
+        WordCellMargins[]? cellMargins = null;
         int? dxaLeft = null, firstCenter = null, lastCenter = null, preferredWidth = null;
         void ReadSprms(byte[] grpprl, int start, int length)
         {
@@ -180,9 +184,21 @@ public sealed class DocBinaryParagraphHtmlRenderer
                             cells = ReadCells(grpprl, operandAt, operandLength, widths.Length);
                         }
                         break;
-                    case 0x548A: case 0x5400: justification = grpprl[operandAt] & 0x3; break;   // sprmTJc / sprmTJc90
+                    case 0x548A: ownJustification = grpprl[operandAt] & 0x3; break;             // sprmTJc: by the row's own start and end
+                    case 0x5400: paperJustification = grpprl[operandAt] & 0x3; break;           // sprmTJc90: by the paper's left and right (Word writes both, each where it is not 0)
                     case 0x9601: dxaLeft = BitConverter.ToInt16(grpprl, operandAt); break;       // sprmTDxaLeft
                     case 0x9602: gapHalf = BitConverter.ToInt16(grpprl, operandAt); break;       // sprmTDxaGapHalf
+                    // sprmTCellPaddingDefault: itcFirst, itcLim, grfbrc, ftsWidth, wWidth; LibreOffice reads the sides and the width alone (ww8par2.cxx WW8TabBandDesc::ProcessSpacing)
+                    case 0xD634 when operandLength == 6:
+                        WordCellMargins margins = defaultMargins ?? default;
+                        StateMargins(ref margins, grpprl, operandAt);
+                        defaultMargins = margins;
+                        break;
+                    // sprmTCellPadding: the same, for the cells it names, in twips (ftsWidth 3) or not at all (ProcessSpecificSpacing)
+                    case 0xD632 when operandLength == 6 && grpprl[operandAt + 3] == 3:
+                        cellMargins ??= new WordCellMargins[64];
+                        for (int i = grpprl[operandAt]; i < grpprl[operandAt + 1] && i < cellMargins.Length; i++) StateMargins(ref cellMargins[i], grpprl, operandAt);
+                        break;
                     case 0xF614:                                                                 // sprmTTableWidth: ftsWidth, wWidth
                         if (operandLength >= 3 && grpprl[operandAt] == 3) preferredWidth = grpprl[operandAt + 2] * 0x100 + grpprl[operandAt + 1];
                         break;
@@ -229,8 +245,17 @@ public sealed class DocBinaryParagraphHtmlRenderer
         // "Use sprmTDxaLeft to adjust the left indent ... Use dxaGapHalf during calculation").
         int? leftEdge = firstCenter is { } first ? (dxaLeft is { } left ? left - gapHalf : first) : null;
         int? rowWidth = preferredWidth ?? (firstCenter is { } a && lastCenter is { } b && b > a ? b - a : null);
+        int justification = ownJustification ?? (isRightToLeft ? paperJustification switch { 0 => 2, 2 => 0, _ => paperJustification } : paperJustification);
         return new TableParagraphInfo(isInTable || isRowEnd || isInnerRowEnd, isRowEnd, widths, isRightToLeft, shading, borders ?? borders80, justification, leftEdge, rowWidth,
-                                      Math.Max(1, depth + depthChange), isInnerCellEnd, isInnerRowEnd, edges, cells, rowHeight, isCantSplit, isHeaderRow);
+                                      Math.Max(1, depth + depthChange), isInnerCellEnd, isInnerRowEnd, edges, cells, rowHeight, isCantSplit, isHeaderRow,
+                                      // half the gap between the cells is the side margin only where the row states no default margin at all (ww8par2.cxx WW8TabDesc::SetTabBorders)
+                                      defaultMargins ?? WordCellMargins.Sides(gapHalf), cellMargins);
+    }
+
+    private static void StateMargins(ref WordCellMargins margins, byte[] grpprl, int operandAt)
+    {
+        for (int side = WordCellMargins.Top; side <= WordCellMargins.Right; side++)
+            if ((grpprl[operandAt + 2] & (1 << side)) != 0) margins.State(side, BitConverter.ToUInt16(grpprl, operandAt + 4));
     }
 
     private DocBinaryFormattedDiskPages.PropertyRun? ParagraphRunOf(int cpStart, int cpEnd)
@@ -397,16 +422,18 @@ public sealed class DocBinaryParagraphHtmlRenderer
         var html = new StringBuilder(512);
         DocBinaryFieldReader? outer = _fields;
         if (_textBoxDepth == 0) _fields = NewFieldReader(cpStart, restore: true);
-        AppendParagraph(html, cpStart, cpEnd, above, below, noteLabel, listLabel, dropCapParagraph);
+        AppendParagraph(html, cpStart, cpEnd, above, below, noteLabel, listLabel, dropCapParagraph, isFirst: cpStart == 0);
         if (_textBoxDepth == 0) _fields = outer;
         return html.ToString();
     }
 
     private void AppendParagraph(StringBuilder html, int cpStart, int cpEnd, (int start, int end)? above, (int start, int end)? below, string? noteLabel, string? listLabel = null,
-                                 (int cpStart, int cpEnd)? dropCapParagraph = null)
+                                 (int cpStart, int cpEnd)? dropCapParagraph = null, bool isFirst = false, bool isLast = false)
     {
         (WordParagraphFormatting formatting, int styleIndex) = ResolveParagraph(cpStart, cpEnd);
         formatting.IsHyphenated = IsAutoHyphenation && !formatting.IsAutoHyphenationSuppressed;
+        bool IsSameList((int start, int end)? beside) => formatting.NumberingId > 0 && beside is { } one && ResolveParagraph(one.start, one.end).formatting.NumberingId == formatting.NumberingId;
+        formatting.ResolveAutoSpacing(UsesLargerParagraphSpacing, isFirst, isLast, () => IsSameList(above), () => IsSameList(below));
         if (formatting.IsContextualSpacing)
             formatting.ResolveContextualSpacing(above is { } upper && StyleIndexOf(upper) == styleIndex, below is { } lower && StyleIndexOf(lower) == styleIndex, UsesLargerParagraphSpacing,
                                                 () => ResolveParagraph(above!.Value.start, above.Value.end).formatting.IsContextualSpacing);
@@ -650,7 +677,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
             (int start, int end)? below = null;
             if (!endsCell && i + 1 < contentCount && (paragraphs[i + 1].start, paragraphs[i + 1].end) is var next
                 && ReadTableInfo(next.start, next.end) is var nextInfo && (nextInfo.IsInTable || paragraphs[i + 1].mark == CellOrRowMark ? nextInfo.Depth : 1) == depth) below = next;
-            AppendParagraph(table.Cell, start, end, table.Above, below, null);
+            AppendParagraph(table.Cell, start, end, table.Above, below, null, isFirst: table.Cell.Length == 0, isLast: endsCell);
             table.Above = (start, end);
             if (endsCell) { table.Cells.Add(table.Cell.ToString()); table.Cell.Clear(); table.Above = null; }
         }
@@ -660,12 +687,13 @@ public sealed class DocBinaryParagraphHtmlRenderer
 
         var html = new StringBuilder(1024);
         // the column order is the table's (sprmTFBiDi - LibreOffice ww8par2.cxx:1871-1872 m_bIsBiDi), not the row-end paragraph's direction
-        WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;" + RowPlacementCss(rowInfo), "table-row", rowInfo.IsRightToLeft);
+        var cells = new StringBuilder(1024);
+        WordRowLines lines = AppendRowCells(cells, rowInfo, row.Cells, null, cellsMergedBelow, isFirstRow, isLastRow);
+        WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;" + RowPlacementCss(rowInfo) + lines.Css, "table-row", rowInfo.IsRightToLeft);
         int rowOpenAt = html.Length;
         WordTableRowHeight.AppendRowOpen(html, rowInfo.RowHeightTwips);
         if (RowPaginationAttributes(rowInfo) is { } rowAttributes) html.Insert(rowOpenAt + "<tr".Length, " " + rowAttributes);
-        AppendRowCells(html, rowInfo, row.Cells, null, cellsMergedBelow, isFirstRow, isLastRow);
-        html.Append("</tr></table>");
+        html.Append(cells).Append("</tr></table>");
         return html.ToString();
     }
 
@@ -690,7 +718,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
     /// </summary>
     private void AppendNestedTable(StringBuilder html, List<NestedRow> rows)
     {
-        WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;", "nested-table", rows[0].Info.IsRightToLeft ? true : null);
+        WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;", "nested-table", rows[0].Info.IsRightToLeft);
         bool IsContinued(int rowIndex, int edge) => rowIndex < rows.Count && rows[rowIndex].Info.Cells is { } cells
                                                      && Enumerable.Range(0, cells.Length).Any(i => cells[i].ContinuesAbove && RightEdge(rows[rowIndex].Info, i) is { } e && IsSameEdge(e, edge));
         bool HasAbove(int rowIndex, int edge) => rowIndex > 0 && rows[rowIndex - 1].Info.Cells is { } cells
@@ -728,14 +756,15 @@ public sealed class DocBinaryParagraphHtmlRenderer
     /// Outer rows draw a cell merged into the one above (fVertMerge) empty, without its top line (class merged-up); nested
     /// tables skip it under the rowspan (<paramref name="covered"/>).
     /// </summary>
-    private void AppendRowCells(StringBuilder html, in TableParagraphInfo row, List<string> cellsHtml, bool[]? covered, ulong cellsMergedBelow,
+    private WordRowLines AppendRowCells(StringBuilder html, in TableParagraphInfo row, List<string> cellsHtml, bool[]? covered, ulong cellsMergedBelow,
                                 bool isFirstRow, bool isLastRow, int[]? rowSpans = null)
     {
         DocBinaryTableCell[]? cells = row.Cells;
         int count = Math.Max(cells?.Length ?? 0, cellsHtml.Count);
-        // a row that names no border keeps the stylesheet's cell lines (as before)
+        // a row that names no border has no lines (Word 16: scripts/word-borderless-tables-probe.ps1; LibreOffice the same)
         bool hasBorders = row.DefaultBorders is not null || cellsMergedBelow != 0
                           || (cells?.Any(cell => cell.IsVerticallyMerged || cell.Borders.Any(border => border is not null)) ?? false);
+        var lines = new WordRowLines();
         for (int i = 0; i < count; i++)
         {
             DocBinaryTableCell? cell = cells is not null && i < cells.Length ? cells[i] : null;
@@ -755,6 +784,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
                 css.Append("width:").Append(WordParagraphFormatting.TwipsToPt(widths[i])).Append("pt;");
             if (row.CellShadingHex is { } shading && i < shading.Length && shading[i] is { } fill)
                 css.Append("background:").Append(WordHtmlColor.Css(fill)).Append(';');
+            (row.CellMargins is { } own && i < own.Length ? own[i].Over(row.Margins) : row.Margins).AppendCss(css);
             if (cell is { VerticalAlignment: 1 or 2 } aligned) css.Append("vertical-align:").Append(aligned.VerticalAlignment == 1 ? "middle" : "bottom").Append(';');
             if (DocxTableFormatting.TextDirectionCss(cell?.TextDirectionName) is { } direction) css.Append(direction);
             if (hasBorders)
@@ -764,8 +794,10 @@ public sealed class DocBinaryParagraphHtmlRenderer
                 bool isFirstCell = i == 0, isLastCell = last >= count - 1;
                 bool isMergedBelow = i < 64 && (cellsMergedBelow & (1UL << i)) != 0;
                 string Side(string? own, string? fallback) => own ?? fallback ?? "none";
-                css.Append("border-top:").Append(isMergedUp ? "none" : Side(cell?.Borders[DocBinaryTableCell.Top], isFirstRow ? table[0] : table[4])).Append(';');
-                css.Append("border-bottom:").Append(isMergedBelow ? "none" : Side(cell?.Borders[DocBinaryTableCell.Bottom], isLastRow ? table[2] : table[4])).Append(';');
+                string over = isMergedUp ? "none" : Side(cell?.Borders[DocBinaryTableCell.Top], isFirstRow ? table[0] : table[4]);
+                string under = isMergedBelow ? "none" : Side(cell?.Borders[DocBinaryTableCell.Bottom], isLastRow ? table[2] : table[4]);
+                lines.Add(over, under);
+                css.Append("border-top:").Append(over).Append(";border-bottom:").Append(under).Append(';');
                 css.Append("border-left:").Append(Side(cell?.Borders[DocBinaryTableCell.Left], isFirstCell ? table[1] : table[5])).Append(';');
                 css.Append("border-right:").Append(Side(lastCell?.Borders[DocBinaryTableCell.Right], isLastCell ? table[3] : table[5])).Append(';');
             }
@@ -780,27 +812,23 @@ public sealed class DocBinaryParagraphHtmlRenderer
                 WordTableRowHeight.AppendCellContent(html, cellsHtml[i], row.RowHeightTwips, rowSpans is not null && i < rowSpans.Length ? rowSpans[i] : 1);
             html.Append("</td>");
         }
+        return lines;
     }
 
     /// <summary>
-    /// Where a row sits, as LibreOffice places a .doc table (ww8par2.cxx WW8TabDesc): sprmTJc & 3 = 0 left, 1 centre, 2 right,
-    /// 3 centre (aOriArr - physical sides); the row's width is sprmTTableWidth in twips (ftsWidth 3) else its cell boundaries'
-    /// span; the first boundary (after sprmTDxaLeft) is the indent from the margin, applied - as LibreOffice's LEFT_AND_WIDTH -
-    /// to a left-aligned left-to-right table from the left, and to a right-aligned right-to-left (sprmTFBiDi) table from the
-    /// right ("nLeft = text area width - table width - min left").
+    /// Where a row sits: its width is sprmTTableWidth in twips (ftsWidth 3), else its cell boundaries' span; its first boundary (after sprmTDxaLeft) is the indent from the margin at its own start, the right one
+    /// for a right-to-left row (sprmTFBiDi). Word 16 so (scripts/word-rtl-rows-probe.ps1); LibreOffice ww8par2.cxx WW8TabDesc takes sprmTJc90 alone, the paper's side.
     /// </summary>
-    private static string RowPlacementCss(TableParagraphInfo row)
+    private string RowPlacementCss(TableParagraphInfo row)
     {
-        var css = new StringBuilder();
-        if (row.RowWidthTwips is > 0 and var width) css.Append("width:").Append(WordParagraphFormatting.TwipsToPt(width)).Append("pt;");
-        string Indent() => row.LeftEdgeTwips is { } edge and not 0 ? WordParagraphFormatting.TwipsToPt(edge) + "pt" : "0";
-        switch (row.Justification)
+        int width = Math.Max(0, row.RowWidthTwips ?? 0), indent = row.LeftEdgeTwips ?? 0;
+        string css = width > 0 ? "width:" + WordParagraphFormatting.TwipsToPt(width) + "pt;" : "";
+        return css + row.Justification switch
         {
-            case 1: case 3: css.Append("margin-left:auto;margin-right:auto;"); break;
-            case 2: css.Append("margin-left:auto;margin-right:").Append(row.IsRightToLeft ? Indent() : "0").Append(';'); break;
-            default: css.Append("margin-left:").Append(row.IsRightToLeft ? "0" : Indent()).Append(";margin-right:auto;"); break;
-        }
-        return css.ToString();
+            1 or 3 => "margin-inline:auto;" + WordTableSides.Centered(width, ColumnWidthPt),
+            2 => "margin-inline-start:auto;" + WordTableSides.AtEnd(width, ColumnWidthPt),
+            _ => WordTableSides.StartCss(indent) + WordTableSides.AtStart(width, indent, ColumnWidthPt),
+        };
     }
 
     /// <summary>A footnote/endnote body: its paragraphs; the leading auto-number mark shows <paramref name="label"/>.</summary>
@@ -823,7 +851,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
             if (text[i] != '\r' && i != text.Length - 1) continue;
             int end = textStartCp + i + 1, next = i + 1 < text.Length ? text.IndexOf('\r', i + 1) : -1;
             (int start, int end)? below = i + 1 < text.Length ? (end, next < 0 ? textEndCp : textStartCp + next + 1) : null;
-            AppendParagraph(html, paragraphStart, end, above, below, label);
+            AppendParagraph(html, paragraphStart, end, above, below, label, isFirst: html.Length == 0);
             (above, paragraphStart) = ((paragraphStart, end), end);
         }
         return html.ToString();
@@ -1282,7 +1310,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
                     (int start, int end)? below = i + 1 < text.Length ? (end, next < 0 ? range.end : range.start + next + 1) : null;
                     if (below is { } following && (text.IndexOf(CellOrRowMark, i + 1, following.end - following.start) >= 0 || ReadTableInfo(following.start, following.end).IsInTable)) below = null;
                     if (frames?.TryGetValue(paragraphStart, out string? open) == true) html.Append(open);
-                    AppendParagraph(html, paragraphStart, end, above, below, null);
+                    AppendParagraph(html, paragraphStart, end, above, below, null, isFirst: paragraphStart == range.start);
                     if (frameEnds.Contains(paragraphStart)) html.Append(WordParagraphFrame.Close);
                     above = (paragraphStart, end);
                 }
