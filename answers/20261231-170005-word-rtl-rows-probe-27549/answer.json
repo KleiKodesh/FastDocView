@@ -1,0 +1,20 @@
+{
+  "id": "20261231-170005-word-rtl-rows-probe-27549",
+  "script": "scripts/word-rtl-rows-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 8.9,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/52992255478",
+  "at": "2026-12-31T17:00:12Z",
+  "args": [],
+  "commit": "061031703a5a0eddfc25e185386d80f9ad09367c",
+  "scriptSeconds": 8.6,
+  "files": [
+    "scripts/probe-out/rtl-rows-word-v1.docx",
+    "scripts/probe-out/rtl-rows-word-v1.docx.pdf",
+    "scripts/probe-out/rtl-rows-v1.rtf.pdf",
+    "scripts/probe-out/rtl-rows-word-v1.doc.pdf",
+    "scripts/probe-out/rtl-rows-word-v1.doc"
+  ],
+  "leftOut": []
+}

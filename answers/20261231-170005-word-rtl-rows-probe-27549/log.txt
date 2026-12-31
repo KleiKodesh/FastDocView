@@ -1,0 +1,109 @@
+================ CASE saved as .doc and .docx
+Word 16.0 build 16.0.17932, process 5704
+CASE saved as .doc and .docx made
+================ CASE rtl-rows-v1.rtf
+  compatibility mode 11, pages 2
+  aLltrnone0: direction 1, alignment 0, indent 5.4, first cell's text at 77.25, second's 197.25
+  aLltrnone720: direction 1, alignment 0, indent 41.4, first cell's text at 113.25, second's 233.25
+  aLltrleft0: direction 1, alignment 0, indent 5.4, first cell's text at 77.25, second's 197.25
+  aLltrleft720: direction 1, alignment 0, indent 41.4, first cell's text at 113.25, second's 233.25
+  aLltrcenter0: direction 1, alignment 1, indent 0, first cell's text at 206.25, second's 326.25
+  aLltrcenter720: direction 1, alignment 1, indent 0, first cell's text at 206.25, second's 326.25
+  aLltrright0: direction 1, alignment 2, indent 0, first cell's text at 340.5, second's 460.5
+  aLltrright720: direction 1, alignment 2, indent 0, first cell's text at 340.5, second's 460.5
+  aLrtlnone0: direction 0, alignment 0, indent 5.4, first cell's text at 426, second's 336
+  aLrtlnone720: direction 0, alignment 0, indent 41.4, first cell's text at 390, second's 300
+  aLrtlleft0: direction 0, alignment 0, indent 5.4, first cell's text at 426, second's 336
+  aLrtlleft720: direction 0, alignment 0, indent 41.4, first cell's text at 390, second's 300
+  aLrtlcenter0: direction 0, alignment 1, indent 0, first cell's text at 297, second's 207
+  aLrtlcenter720: direction 0, alignment 1, indent 0, first cell's text at 297, second's 207
+  aLrtlright0: direction 0, alignment 2, indent 0, first cell's text at 162.75, second's 72.75
+  aLrtlright720: direction 0, alignment 2, indent 0, first cell's text at 162.75, second's 72.75
+  aRltrnone0: direction 1, alignment 0, indent 5.4, first cell's text at 77.25, second's 197.25
+  aRltrnone720: direction 1, alignment 0, indent 41.4, first cell's text at 113.25, second's 233.25
+  aRltrleft0: direction 1, alignment 0, indent 5.4, first cell's text at 77.25, second's 197.25
+  aRltrleft720: direction 1, alignment 0, indent 41.4, first cell's text at 113.25, second's 233.25
+  aRltrcenter0: direction 1, alignment 1, indent 0, first cell's text at 206.25, second's 326.25
+  aRltrcenter720: direction 1, alignment 1, indent 0, first cell's text at 206.25, second's 326.25
+  aRltrright0: direction 1, alignment 2, indent 0, first cell's text at 340.5, second's 460.5
+  aRltrright720: direction 1, alignment 2, indent 0, first cell's text at 340.5, second's 460.5
+  aRrtlnone0: direction 0, alignment 0, indent 5.4, first cell's text at 426, second's 336
+  aRrtlnone720: direction 0, alignment 0, indent 41.4, first cell's text at 390, second's 300
+  aRrtlleft0: direction 0, alignment 0, indent 5.4, first cell's text at 426, second's 336
+  aRrtlleft720: direction 0, alignment 0, indent 41.4, first cell's text at 390, second's 300
+  aRrtlcenter0: direction 0, alignment 1, indent 0, first cell's text at 297, second's 207
+  aRrtlcenter720: direction 0, alignment 1, indent 0, first cell's text at 297, second's 207
+  aRrtlright0: direction 0, alignment 2, indent 0, first cell's text at 162.75, second's 72.75
+  aRrtlright720: direction 0, alignment 2, indent 0, first cell's text at 162.75, second's 72.75
+CASE rtl-rows-v1.rtf made
+================ CASE rtl-rows-word-v1.doc
+  compatibility mode 11, pages 2
+  aLltrnone0: direction 1, alignment 0, indent 5.4, first cell's text at 77.25, second's 197.25
+  aLltrnone720: direction 1, alignment 0, indent 41.4, first cell's text at 113.25, second's 233.25
+  aLltrleft0: direction 1, alignment 0, indent 5.4, first cell's text at 77.25, second's 197.25
+  aLltrleft720: direction 1, alignment 0, indent 41.4, first cell's text at 113.25, second's 233.25
+  aLltrcenter0: direction 1, alignment 1, indent 0, first cell's text at 206.25, second's 326.25
+  aLltrcenter720: direction 1, alignment 1, indent 0, first cell's text at 206.25, second's 326.25
+  aLltrright0: direction 1, alignment 2, indent 0, first cell's text at 340.5, second's 460.5
+  aLltrright720: direction 1, alignment 2, indent 0, first cell's text at 340.5, second's 460.5
+  aLrtlnone0: direction 0, alignment 0, indent 5.4, first cell's text at 426, second's 336
+  aLrtlnone720: direction 0, alignment 0, indent 41.4, first cell's text at 390, second's 300
+  aLrtlleft0: direction 0, alignment 0, indent 5.4, first cell's text at 426, second's 336
+  aLrtlleft720: direction 0, alignment 0, indent 41.4, first cell's text at 390, second's 300
+  aLrtlcenter0: direction 0, alignment 1, indent 0, first cell's text at 297, second's 207
+  aLrtlcenter720: direction 0, alignment 1, indent 0, first cell's text at 297, second's 207
+  aLrtlright0: direction 0, alignment 2, indent 0, first cell's text at 162.75, second's 72.75
+  aLrtlright720: direction 0, alignment 2, indent 0, first cell's text at 162.75, second's 72.75
+  aRltrnone0: direction 1, alignment 0, indent 5.4, first cell's text at 77.25, second's 197.25
+  aRltrnone720: direction 1, alignment 0, indent 41.4, first cell's text at 113.25, second's 233.25
+  aRltrleft0: direction 1, alignment 0, indent 5.4, first cell's text at 77.25, second's 197.25
+  aRltrleft720: direction 1, alignment 0, indent 41.4, first cell's text at 113.25, second's 233.25
+  aRltrcenter0: direction 1, alignment 1, indent 0, first cell's text at 206.25, second's 326.25
+  aRltrcenter720: direction 1, alignment 1, indent 0, first cell's text at 206.25, second's 326.25
+  aRltrright0: direction 1, alignment 2, indent 0, first cell's text at 340.5, second's 460.5
+  aRltrright720: direction 1, alignment 2, indent 0, first cell's text at 340.5, second's 460.5
+  aRrtlnone0: direction 0, alignment 0, indent 5.4, first cell's text at 426, second's 336
+  aRrtlnone720: direction 0, alignment 0, indent 41.4, first cell's text at 390, second's 300
+  aRrtlleft0: direction 0, alignment 0, indent 5.4, first cell's text at 426, second's 336
+  aRrtlleft720: direction 0, alignment 0, indent 41.4, first cell's text at 390, second's 300
+  aRrtlcenter0: direction 0, alignment 1, indent 0, first cell's text at 297, second's 207
+  aRrtlcenter720: direction 0, alignment 1, indent 0, first cell's text at 297, second's 207
+  aRrtlright0: direction 0, alignment 2, indent 0, first cell's text at 162.75, second's 72.75
+  aRrtlright720: direction 0, alignment 2, indent 0, first cell's text at 162.75, second's 72.75
+CASE rtl-rows-word-v1.doc made
+================ CASE rtl-rows-word-v1.docx
+  compatibility mode 11, pages 2
+  aLltrnone0: direction 1, alignment 0, indent 5.4, first cell's text at 77.25, second's 197.25
+  aLltrnone720: direction 1, alignment 0, indent 41.4, first cell's text at 113.25, second's 233.25
+  aLltrleft0: direction 1, alignment 0, indent 5.4, first cell's text at 77.25, second's 197.25
+  aLltrleft720: direction 1, alignment 0, indent 41.4, first cell's text at 113.25, second's 233.25
+  aLltrcenter0: direction 1, alignment 1, indent 0, first cell's text at 206.25, second's 326.25
+  aLltrcenter720: direction 1, alignment 1, indent 0, first cell's text at 206.25, second's 326.25
+  aLltrright0: direction 1, alignment 2, indent 0, first cell's text at 340.5, second's 460.5
+  aLltrright720: direction 1, alignment 2, indent 0, first cell's text at 340.5, second's 460.5
+  aLrtlnone0: direction 0, alignment 0, indent 5.4, first cell's text at 426, second's 336
+  aLrtlnone720: direction 0, alignment 0, indent 41.4, first cell's text at 390, second's 300
+  aLrtlleft0: direction 0, alignment 0, indent 5.4, first cell's text at 426, second's 336
+  aLrtlleft720: direction 0, alignment 0, indent 41.4, first cell's text at 390, second's 300
+  aLrtlcenter0: direction 0, alignment 1, indent 0, first cell's text at 297, second's 207
+  aLrtlcenter720: direction 0, alignment 1, indent 0, first cell's text at 297, second's 207
+  aLrtlright0: direction 0, alignment 2, indent 0, first cell's text at 162.75, second's 72.75
+  aLrtlright720: direction 0, alignment 2, indent 0, first cell's text at 162.75, second's 72.75
+  aRltrnone0: direction 1, alignment 0, indent -0.4, first cell's text at 71.25, second's 191.25
+  aRltrnone720: direction 1, alignment 0, indent 35.6, first cell's text at 107.25, second's 227.25
+  aRltrleft0: direction 1, alignment 0, indent -0.4, first cell's text at 71.25, second's 191.25
+  aRltrleft720: direction 1, alignment 0, indent 35.6, first cell's text at 107.25, second's 227.25
+  aRltrcenter0: direction 1, alignment 1, indent 0, first cell's text at 206.25, second's 326.25
+  aRltrcenter720: direction 1, alignment 1, indent 0, first cell's text at 206.25, second's 326.25
+  aRltrright0: direction 1, alignment 2, indent 0, first cell's text at 340.5, second's 460.5
+  aRltrright720: direction 1, alignment 2, indent 0, first cell's text at 340.5, second's 460.5
+  aRrtlnone0: direction 0, alignment 0, indent -0.4, first cell's text at 432, second's 342
+  aRrtlnone720: direction 0, alignment 0, indent 35.6, first cell's text at 396, second's 306
+  aRrtlleft0: direction 0, alignment 0, indent -0.4, first cell's text at 432, second's 342
+  aRrtlleft720: direction 0, alignment 0, indent 35.6, first cell's text at 396, second's 306
+  aRrtlcenter0: direction 0, alignment 1, indent 0, first cell's text at 297, second's 207
+  aRrtlcenter720: direction 0, alignment 1, indent 0, first cell's text at 297, second's 207
+  aRrtlright0: direction 0, alignment 2, indent 0, first cell's text at 162.75, second's 72.75
+  aRrtlright720: direction 0, alignment 2, indent 0, first cell's text at 162.75, second's 72.75
+CASE rtl-rows-word-v1.docx made
+CASES made 4 of 4
