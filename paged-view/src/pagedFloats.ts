@@ -68,10 +68,20 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
     // (one that reaches past its paragraph the browser may leave hanging over the page's foot: it does not fit, as if it stood in the next column. With the space under it: the browser moves one for that too, or not, by what it laid out before.)
     const hangs = found !== null && !area.wrapper && block.classList.contains('paged-beside') && footOf(float, columns.perPixel) > bottom + columns.perPixel
     const place = hangs ? found + 1 : found
-    if (place === null || place === 0) continue
+    if (place === null) continue
     const anchor = anchorRect(float, block)
     if (!anchor) continue
     const at = area.of(anchor)
+    // its own line found no room under it and stands on the page after: the line goes there with it, unless nothing stands above them (LibreOffice objectformattertxtfrm.cxx SwObjectFormatterTextFrame::CheckMovedFwdCondition,
+    // DoFormatObj: the anchor's frame is moved forward to the page it came to, and the object with it, where it has one before it, GetIndPrev)
+    if (!area.wrapper && at > place) {
+      const line = lineOf(float, block, anchor, area)
+      if (!isShownAbove(container, block, line.before, float, area, place, top)) continue
+      if (place > 0) return place
+      breakLine(container, { block, offset: line.offset }, height, columns)
+      return 0
+    }
+    if (place === 0) continue
     // (a line below the page's end, of an object that runs over it; one above its top: of a box that goes on here)
     if (at >= place || anchor.top >= bottom || anchor.bottom <= top) continue
     const page = Math.floor(at / area.count)
@@ -82,8 +92,12 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
     if (!area.wrapper) {
       if (isAbove) { breakLine(container, { block, offset: line.offset }, height, columns); return 0 }
       // (its text finds no room under it, and the lines above are too few to stay without that: the paragraph goes on, and it with it)
-      if (!lift(float, area, at, columns.perPixel, isShown ? floats : null)) { breakLine(container, { block, offset: line.offset }, height, columns); return 0 }
-      continue
+      const isLifted = lift(float, area, at, columns.perPixel, isShown ? floats : null), after = isLifted && isShown ? anchorRect(float, block) : null
+      // (or only now, raised to the page's foot, it leaves its own line none: as above)
+      if (after && area.of(after) > at) takeDown(float)
+      else if (isLifted) continue
+      breakLine(container, { block, offset: line.offset }, height, columns)
+      return 0
     }
     if (!isAbove && (area.height >= height - 1 || outerHeight(float, columns.perPixel) <= area.height)) { lift(float, area, at, columns.perPixel); endPagesInColumns(container); continue }
     // from the page's last column, and past columns too low for it, to the next page
@@ -445,6 +459,9 @@ function fitsUnderLine(float: HTMLElement, area: Area, at: number, perPixel: num
   return fits
 }
 
+/** The object with the style it had before `lift`. */
+function takeDown(float: HTMLElement): void { float.setAttribute('style', float.getAttribute(OWN_STYLE)!); float.removeAttribute(OWN_STYLE) }
+
 /**
  * The object moved up until it ends at the page's foot, not above its column's top; one higher than the column is cut at its foot. `mayGo`: the page's objects, where the line may go to the next page
  * instead. False: it has to, for the object stays on the page at no height, and none of those takes its width.
@@ -473,7 +490,7 @@ function lift(float: HTMLElement, area: Area, at: number, perPixel: number, mayG
   place({})
   if (placeOfFloat(float, area) === at) return true
   const isBeside = (other: HTMLElement) => other !== float && [...other.getClientRects()].some(rect => rect.height > 0 && area.of(rect) === at && rect.bottom > from && rect.top < from + (above + tall) * perPixel)
-  if (mayGo && !mayGo.some(isBeside)) { float.setAttribute('style', own); float.removeAttribute(OWN_STYLE); return false }
+  if (mayGo && !mayGo.some(isBeside)) { takeDown(float); return false }
   // no width left beside the page's other objects: at its own side of the column over what stands there, not on a page of its own (LibreOffice: tocntntanchoredobjectposition.cxx
   // CalcOverlap returns where overlap is allowed, the default). Without a width for the others it stands at its line, and its place is found from there
   place(isRight ? { marginLeft: `${-wide - right}px` } : { marginRight: `${-wide - left}px` })

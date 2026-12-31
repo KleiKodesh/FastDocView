@@ -3,6 +3,7 @@ import { FLOATS, markObjectsTooLow, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAI
 import { goesBeside, hasShortWords, LEAST_PARAGRAPH, objectOf, reachOf } from './pagedReach'
 import { pageGeometry, sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 import { holdRowsAbove, isSameCut, lowerCells, ownTable, raiseCells, spanningCells, type CutCells } from './pagedCutRow'
+import { textNodes } from './pagedText'
 import { rowLines, shareLine, sharedLine } from './pagedRowLines'
 
 /**
@@ -878,11 +879,13 @@ function isEmptyInline(node: Node): boolean {
 }
 
 /** A paragraph (.odt's div.word-paragraph-block too) with no character at all (not even a space: pre-wrap keeps it as a line),
- * picture, table or break: no line box, only min-height. */
+ * picture, table or break: no line box, only min-height. An object that stands beside its line, or that the text runs through, is not in it. */
 function isEmptyParagraph(root: HTMLElement): boolean {
-  return (/^(P|H[1-6])$/.test(root.tagName) || root.classList.contains('word-paragraph-block')) && !root.hasAttribute('data-paged-inline')
-    && (root.textContent ?? '') === ''
-    && !root.querySelector('img, svg, canvas, object, iframe, video, table, hr, br, .page-break, .column-break')
+  if (!(/^(P|H[1-6])$/.test(root.tagName) || root.classList.contains('word-paragraph-block')) || root.hasAttribute('data-paged-inline')) return false
+  const isInLine = (one: Element) => { const outside = one.closest(OUT_OF_FLOW); return outside === null || !root.contains(outside) }
+  if ([...root.querySelectorAll('img, svg, canvas, object, iframe, video, table, hr, br, .page-break, .column-break')].some(isInLine)) return false
+  if ((root.textContent ?? '') === '') return true
+  return textNodes(root).every(({ node }) => node.data === '' || !isInLine(node.parentElement!))
 }
 
 /** A block with no text and no picture whose only content is one page / column break (not inside a table cell, where it is

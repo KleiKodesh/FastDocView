@@ -6082,11 +6082,25 @@ Time (Chromium 147, one machine alone, three runs of each in turn, medians; with
 Open:
 - the paragraphs outside the limits. A design for all of them is on branch wip/text-beside-2 (tabs, indents, borders, columns, tables): there a key took twice as long, for an object's place was found by trials;
 - a last table row 930.5 px down on a page of 930.53 is on no page (keptPagesCheck 'among tables' seed 127): the rule of tables at a page's foot, met here because the text above stands higher now;
-- as before this, a picture alone at the foot of a page, all the text of its paragraph on the next: the same eight .docx. The readers put such an object at the beginning of its paragraph (WordParagraphFloats), it fits on page 1, and its text, that
-  has no room under it, goes on without it (`fitFloats` looks only for objects that stand after their line). LibreOffice: the object goes with the line of its anchor, both on page 2. So the rule above is met by our own HTML and by objects
-  that stay in their line, not by these files;
 - as before this: a paragraph that goes on into a continuous section of another width; words on an object ('text beside objects' photos 29: 8, sizes 13: 1); Chromium 131 alone, sizes 22: 235 words
   on no page. All three are the same without the text beside.
+
+## An object goes to the next page with its own line (2026-12-31; Pages view, PAGED_LAYOUT_VERSION 74)
+
+A picture stood alone at the foot of a page, and all the text of its paragraph on the next: the readers put it at the beginning of its paragraph (WordParagraphFloats), there it fits, and the text finds no room beside or under it.
+LibreOffice (objectformattertxtfrm.cxx): `SwObjectFormatterTextFrame::CheckMovedFwdCondition` sees the anchor's line on a later page than the object was formatted for; `DoFormatObj` has the paragraph move forward to that page
+(`SwLayouter::InsertMovedFwdFrame`), and the object goes with it; only where something stands before it on the page (`GetIndPrev`), so not on and on. `fitFloats` does the same: the page ends before the object's line. Asked where the
+object stands as the browser put it, and again once `lift` has raised it to the page's foot. In one column; in several as before.
+
+Eight .docx (300 words of 12 pt; line spacing 2: 6 words, a picture 555 x 450 or 472 px at the right, 20 or 49 px down, 33 words), LibreOffice 24.2.7 with orphan control: 21 lines on page 1, page 2 begins with the picture's paragraph, the picture
+at 87-424, 108-446, 87-440, 108-462 pt; here 87-425, 109-446, 87-441, 109-463 (Chromium 147 and 131). **Named difference:** without orphan control LibreOffice leaves one line on page 1, in the room above the picture; CSS keeps that room free
+of text (as in "A floating object that does not fit under its text"), so here the page breaks as with it.
+
+A paragraph that holds nothing but such an object is one empty line, and was cut in two at a page's foot, for only a paragraph without anything was known as empty (`isEmptyParagraph`): the next page began inside the line, and all on it stood
+lower than measured; up to 66 words were on no page (keptPagesCheck `reach` seed 20).
+
+Check: keptPagesCheck 'text beside objects': no object on a page without a word of its paragraph while words stand above it, in every document; `raised` (every other picture first in its paragraph, written as the .docx reader does): 26 of 50
+wrong before, now none.
 
 ## A fault of older Chromium: Arabic runs without a space between them (2026-12-31; nothing built)
 

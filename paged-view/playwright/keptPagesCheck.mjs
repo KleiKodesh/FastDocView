@@ -660,15 +660,17 @@ try {
         return { blocks: Array.from({ length: count }, some), sections, some, isOutside }
       }
       /** The reviewer's documents (31 December 2026), its seeds: `reach`, a paragraph in five with one object of any size, keeps and long words among them; `strut`, larger letters just before a page's end; `raised`, wide pictures with a
-       *  distance above them near the page's foot. And `breaks`: a line break after every few words. */
+       *  distance above them near the page's foot, every other one at the beginning of its paragraph, where the readers put them. And `breaks`: a line break after every few words. */
       window.reachText = (seed, kind) => {
         const isReach = kind.startsWith('reach'), next = random(isReach ? seed * 104729 + kind.length * 31 + kind.charCodeAt(0) : seed * 7919 + kind.length), of = (...all) => all[Math.floor(next() * all.length)], int = (a, b) => a + Math.floor(next() * (b - a + 1))
         let word = 0
         const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)}q ${next() < 0.3 ? 'a '.repeat(int(1, 3)) : ''}`).join(''), plain = n => Array.from({ length: n }, () => `w${(word++).toString(36)}q `).join('')
         const of12 = (inner, style) => ({ html: `<p style="orphans:2;widows:2;${style}">${inner}</p>` }), sections = [{ ...plainSection }]
         if (kind === 'raised') {
-          const font = line => `margin:0 0 10pt;font:12pt/${line} Arial`, blocks = [of12(plain(300), font(1.15)), of12(plain(6) + `${PICTURE} style="float:right;width:555px;height:${400 + seed * 8 % 100}px;margin:${of(20, 49)}px 0 0 12px">` + plain(33), font(2)), of12(plain(44), font(1.5)), of12(plain(44), font(1.5))]
-          return { blocks, sections, some: () => of12(plain(int(5, 60)), font(1.5)) }
+          // (as the .docx reader writes them: the paragraph without a line height, its runs with theirs, its words whole)
+          const of1 = (inner, line) => of12(inner.replace(/^(<img[^>]*>)?(.*)$/, `$1<span style="line-height:${line};font-size:12pt;font-family:Arial">$2</span>`), 'margin:0 0 10pt;line-height:0;overflow-wrap:normal'), isFirst = seed % 2 === 0
+          const picture = `${PICTURE} style="float:right;width:555px;height:${400 + seed * 8 % 100}px;margin:${of(20, 49)}px 0 0 12px">`
+          return { blocks: [of1(plain(300), 1.3224), of1((isFirst ? picture : plain(6) + picture) + plain(33), 2.2998), of1(plain(44), 1.7249), of1(plain(44), 1.7249)], sections, some: () => of1(plain(int(5, 60)), 1.7249) }
         }
         if (kind === 'strut') {
           const font = 'margin:0 0 8pt;font:12pt/1.15 Arial', blocks = [of12(plain(40 + seed % 7 * 60), font), of12(`${PICTURE} style="float:right;width:250px;height:400px;margin:0 0 0 12px">` + plain(9), font),
@@ -697,7 +699,7 @@ try {
       window.startsOf = async view => { await settled(view); return view.layout.regions.flatMap(r => Array.from({ length: r.run.pages.length }, (_, i) => { const s = r.run.pages.startAt(i); return `${s.block}:${s.offset}:${s.y0.toFixed(1)}:${s.beginsAnew ? 'anew' : ''}` })) }
       /** The words on no page, on two, and on an object. (Chromium 131 tells the letters of a paragraph moved whole to the next page where they would have stood, and paints them moved: a word told twice, or on an object, is looked for where it is painted) */
       window.wordFaults = async doc => {
-        const { view } = doc, body = document.createElement('div'), seen = new Map(), covered = []
+        const { view } = doc, body = document.createElement('div'), seen = new Map(), covered = [], alone = []
         body.style.cssText = 'position:fixed;left:0;top:0;z-index:99999'
         document.body.append(body)
         const isPainted = range => {
@@ -713,15 +715,22 @@ try {
           const box = element.querySelector('.paged-page-body'), range = document.createRange(), walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
           const objects = [...box.querySelectorAll('.word-picture, .word-shape')]
           for (const one of objects) one.style.pointerEvents = 'none'                   // (a word under one is found all the same)
+          const lettered = new Set()                                                     // (the blocks with a word on the page)
           for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+q/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
             const area = box.getBoundingClientRect(), at = range.getBoundingClientRect(), y = (at.top + at.bottom) / 2
             if (at.width === 0 || at.left >= area.right || at.right <= area.left || y <= area.top || y >= area.bottom) continue
             const word = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
+            lettered.add(node.parentElement.closest('.paged-block'))
             if (!isAll && (seen.get(word)?.length ?? 0) < 2) continue
             const isOn = objects.some(one => [...one.getClientRects()].some(r => r.left < at.right - 1 && r.right > at.left + 1 && r.top < y - 1 && r.bottom > y + 1))
             if (isAll || isPainted(range)) tell(word)
             if (isAll && isOn && isPainted(range)) covered.push(word)
+          }
+          // an object goes with its own line: none stands on a page that shows words above it and none of its paragraph's (LibreOffice SwObjectFormatterTextFrame::CheckMovedFwdCondition)
+          if (isAll) for (const one of objects) {
+            const block = one.closest('.paged-block'), place = one.getBoundingClientRect(), area = box.getBoundingClientRect()
+            if (place.width > 0 && place.left < area.right && place.right > area.left && place.top < area.bottom && place.bottom > area.top && !lettered.has(block) && /w[0-9a-z]+q/.test(block.textContent) && [...lettered].some(other => (other.compareDocumentPosition(block) & 4) !== 0)) alone.push(`${block.dataset.block}@${entry}`)
           }
           element.remove()
         }
@@ -731,7 +740,7 @@ try {
         for (const entry of new Set([...seen.values()].filter(on => on.length > 1).flat())) await wordsOn(entry, false, word => painted.set(word, (painted.get(word) ?? 0) + 1))
         body.remove()
         const wanted = doc.blocks.flatMap((b, i) => [...b.html.replace(/<[^>]*>/g, ' ').matchAll(/w[0-9a-z]+q/g)].map(m => `${i}:${m[0]}`)), lost = wanted.filter(word => !seen.has(word)), twice = [...seen].filter(([word, on]) => on.length > 1 && painted.get(word) !== 1).map(([word]) => word)
-        return { words: wanted.length, fault: lost.length + twice.length + covered.length === 0 ? null : { lost: lost.length, twice: twice.length, covered: covered.length, first: [...lost, ...twice, ...covered].slice(0, 3) } }
+        return { words: wanted.length, fault: lost.length + twice.length + covered.length + alone.length === 0 ? null : { ...(alone.length ? { alone } : {}), lost: lost.length, twice: twice.length, covered: covered.length, first: [...lost, ...twice, ...covered].slice(0, 3) } }
       }
       window.besideCase = async (seed, kind) => {
         const { blocks, sections, some, isOutside } = (/^(reach|strut|raised|breaks)/.test(kind) ? reachText : besideText)(seed, kind), next = random(seed + 99991), bad = []
