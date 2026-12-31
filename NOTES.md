@@ -6132,6 +6132,18 @@ Check: keptPagesCheck 'text beside objects', "objects that find no room beside e
 
 - An object nearly as high as the page, anchored behind words of the page's first line, that leave it no width there: it stands under that line and does not fit, and `lift` raised it over the words (7 and 8 of them). It stays under them and
   is cut at the page's foot by what is missing, as one higher than the page is (`isUnderWords`). LibreOffice has the words of that line go round it; here an object changes nothing in the line before it.
+  LibreOffice neither cuts such an object nor takes it to another page: it raises it until it fits, over its own line if need be, and the words go round it (`SwAnchoredObjectPosition::ImplAdjustVertRelPos`). The limit is the paper in 24.2.7,
+  and in the newer source (a418e2d4) the text body for a document of compatibility mode 15 whose object is not wrap-through and not placed by the page.
+  Beside each other: a .docx of mode 15, a picture of 692 pt in a text area of 698 (72 to 770), 287 px wide, wrapped square, placed by its line, its anchor in the paragraph's second line; 24.2.7:
+
+  | paragraphs of a line before it | LibreOffice 24.2.7: picture, pages | ours (master 9050b84b for the first row, 77 for all) |
+  |---|---|---|
+  | 0 | 92 to 784, 1 page (its foot 14 pt into the margin) | 72 to 764 on page 2, page 1 has one line; 2 pages |
+  | 4 | 149 to 841, 1 page (raised to the edge of the paper, above its line) | 72 to 764 on page 3, page 2 has one line; 3 pages |
+  | 33 | 92 to 784 on page 2, 2 pages | 72 to 764 on page 3, page 2 has one line; 3 pages |
+
+  With the anchor in the paragraph's first line both have it at 72 to 764, the words beside it. By the newer rule it would stand within the body, so at most 78 to 770, in all three rows: read, not run. Not built: raising the object instead of
+  moving it on or cutting it.
 - An object that fits its page, but not with the space under it: Chromium 131 took the rest of that space (11.5 px) to the next page and began a page with it; that page showed nothing where it was measured and was drawn wrong: 235 words on no
   page, 111 twice. The space ends with the page now (`keepSpaceOnPage`), and the pages are those of 147.
 - The check counted a word broken in two, one part above an object and one under it, as lying on it: it goes by the parts now.
