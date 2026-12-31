@@ -55,14 +55,16 @@ function parseTabData(value: string | undefined): Data {
 
 /**
  * The stop a tab at `x` (pt from the tab origin) goes to: LibreOffice's NewTabPortion. `right` is the text area's end (pt from
- * the origin). Returns the stop's position and alignment (a default or hanging-indent stop is left-aligned, without a leader).
+ * the origin). `pushed`: how far an object beside it moves a hanging first line in: the start indent moves with it, the other stops do not (txttab.cxx NewTabPortion, HasForcedLeftMargin:
+ * nLeftMarginTabPos and the fly portion's width). Returns the stop's position and alignment (a default or hanging-indent stop is left-aligned, without a leader).
  */
-function nextStop(data: Data, at: number, right: number): Stop {
+function nextStop(data: Data, at: number, right: number, pushed: number): Stop {
   // in whole twips, as LibreOffice counts (SwTwips): after a tab the text stands on its stop, not a hundredth of a point before it, where the next tab would go to that stop again and have no width
   const x = Math.round(at * 20) / 20
   const stop = data.stops.find((s) => s.alignment !== 'b' && s.position > x + 0.01)
   // inside the hanging indent the start indent is a stop when no custom stop comes first (txttab.cxx #i115705)
-  if (x < data.start - 0.01 && (!stop || stop.position > data.start)) return { position: data.start, alignment: 'l', leader: '' }
+  const start = data.start + pushed
+  if (x < start - 0.01 && (!stop || stop.position > start)) return { position: start, alignment: 'l', leader: '' }
   if (stop) return stop.position > right && stop.alignment !== 'l' ? { ...stop, position: right, alignment: 'r' } : stop
   const origin = data.fromIndent ? data.start : 0
   const minimum = data.fromIndent ? 2.5 : 0                // 50 twips outside TAB_COMPAT (OpenDocument), none for Word
@@ -190,7 +192,20 @@ function lineBegin(paragraph: HTMLElement, tab: HTMLElement, line: Box, flow: Fl
     while (to - from > 1) { const middle = (from + to) >> 1; if (isOnLine(node, middle)) to = middle; else from = middle }
     return `${before + node.length - to}`
   }
-  return `${before} from the start`
+  return before + FROM_START
+}
+const FROM_START = ' from the start'
+
+/** Where the paragraph's first line begins, the line `tab` stands on. */
+function startOnLine(paragraph: HTMLElement, tab: HTMLElement, line: Box, flow: Flow): number {
+  const range = document.createRange(), walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT)
+  let start = line.start
+  for (let node = walker.nextNode(); node && !tab.contains(node); node = walker.nextNode()) {
+    if (node.parentElement?.closest(OWNER_SELECTOR) !== paragraph && !node.parentElement?.closest('.list-marker')) continue
+    range.selectNodeContents(node)
+    for (const rect of range.getClientRects()) if (rect.height > 0) start = Math.min(start, boxOf(rect, flow).start)
+  }
+  return start
 }
 
 // Not the run text after a tab: what sits inside the paragraph's text but is not part of it (note marks, fields shown as
@@ -364,7 +379,9 @@ function planTabs({ paragraph, from }: Job, pixelsPerPoint: number) {
   const insetStart = (parseFloat(style.paddingInlineStart) + parseFloat(style.borderInlineStartWidth)) * zoom
   const insetEnd = (parseFloat(style.paddingInlineEnd) + parseFloat(style.borderInlineEndWidth)) * zoom
   // widths, line by line (a tab moves everything after it on its line); positions read live, so earlier tabs count as set
-  let shift = 0, lineAt = NaN, partAt: Part | null = null
+  let shift = 0, lineAt = NaN, partAt: Part | null = null, pushed = 0
+  // (a hanging first line may stand beside an object: of its own paragraph, or of one before in the page's flow)
+  const mayBePushed = data.firstLine < 0 && (element.closest('.paged-beside') !== null || element.querySelector('[style*="float:"]') !== null)
   const lineStart = data.start + Math.max(0, data.firstLine) + 0.5
   const planned: { span: HTMLElement; line: number; begin: string | null; width: number; leader: string; underline: Underline | null; wraps: boolean }[] = []
   for (let i = from; i < tabs.length; i++) {
@@ -377,13 +394,14 @@ function planTabs({ paragraph, from }: Job, pixelsPerPoint: number) {
     const begin = isFirst && i > from ? lineBegin(element, tab.span, line, flow, tabs[i - 1]!.span) : null
     const toPoints = (x: number) => (x - part.start - insetStart) / pixelsPerPoint + data.start
     const right = toPoints(part.end - insetEnd)
+    if (isFirst) pushed = mayBePushed && lineBegin(element, tab.span, line, flow, undefined).endsWith(FROM_START) ? Math.max(0, toPoints(startOnLine(element, tab.span, line, flow)) - data.start - data.firstLine) : 0
     const x = toPoints(line.start) + shift
     let stop: Stop
     if (tab.ptab) {
       const [alignment = 'l', leader = '-', relativeTo = 'm'] = tab.ptab
       const start = relativeTo === 'i' ? data.start : 0
       stop = { position: alignment === 'r' ? right : alignment === 'c' ? (start + right) / 2 : start, alignment, leader: leader === '-' ? '' : leader }
-    } else stop = nextStop(data, x, right)
+    } else stop = nextStop(data, x, right, pushed)
     if (!tab.ptab && stop.alignment === 'l' && stop.position >= right - 0.01 && x > lineStart) {   // bFull: Width() <= X + PrtWidth()
       planned.push({ span: tab.span, line: line.lineStart, begin, width: 0, leader: '', underline: null, wraps: true })
       break                                    // the rest is laid out after the break, on the next line

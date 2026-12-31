@@ -365,9 +365,9 @@ function placeObjects(container: HTMLElement, height: number, columns: FlowColum
 
 /**
  * Where the objects text goes round stand, of the blocks whose objects reach past them (pagedFlow.ts, .paged-beside): the block, the box of columns it is in (null: the page), and of each piece
- * its column, whether the object begins with it, and its place with the space around it. Nothing without such a block.
+ * its column, whether the object begins with it, the column the object begins in (`first`), and its place with the space around it. Nothing without such a block.
  */
-export interface ObjectPlace { block: HTMLElement; parent: Element; column: number; begins: boolean; top: number; bottom: number }
+export interface ObjectPlace { block: HTMLElement; parent: Element; column: number; begins: boolean; first: number; top: number; bottom: number }
 export function objectPlaces(container: HTMLElement, { of, perPixel }: FlowColumns): ObjectPlace[] {
   if (!container.querySelector('.paged-beside')) return []
   const places: ObjectPlace[] = []
@@ -375,7 +375,8 @@ export function objectPlaces(container: HTMLElement, { of, perPixel }: FlowColum
     const block = float.closest<HTMLElement>('.paged-block')!
     if (!isObjectBesideText(float) || !block.closest('.paged-beside')) continue
     const style = getComputedStyle(float), above = (parseFloat(style.marginTop) || 0) * perPixel, below = (parseFloat(style.marginBottom) || 0) * perPixel, pieces = [...float.getClientRects()]
-    pieces.forEach((piece, i) => { if (piece.height > 0) places.push({ block, parent: containerOf(block), column: of(piece), begins: i === 0, top: piece.top - (i === 0 ? above : 0), bottom: piece.bottom + (i === pieces.length - 1 ? below : 0) }) })
+    const own = pieces.find(piece => piece.height > 0), first = own ? of(own) : 0
+    pieces.forEach((piece, i) => { if (piece.height > 0) places.push({ block, parent: containerOf(block), column: of(piece), begins: i === 0, first, top: piece.top - (i === 0 ? above : 0), bottom: piece.bottom + (i === pieces.length - 1 ? below : 0) }) })
   }
   return places
 }
@@ -512,7 +513,8 @@ function indentedBeside(container: HTMLElement, floats: readonly HTMLElement[]):
     const isBeside = paragraph.parentElement!.classList.contains('paged-beside')
     if (!isBeside && !paragraph.querySelector('[style*="float:"]')) continue
     const own = getComputedStyle(paragraph), isRight = own.direction === 'rtl', marker = paragraph.querySelector('.list-marker'), at = marker && getComputedStyle(marker)
-    const indent = isRight ? number(own.marginRight) + number(own.paddingRight) + number(own.borderRightWidth) : number(own.marginLeft) + number(own.paddingLeft) + number(own.borderLeftWidth)
+    // (a border and the space to it are no indent: in LibreOffice they stand outside the lines' room)
+    const border = number(isRight ? own.borderRightWidth : own.borderLeftWidth), indent = number(isRight ? own.marginRight : own.marginLeft) + (border > 0 ? 0 : number(isRight ? own.paddingRight : own.paddingLeft))
     const first = number(own.textIndent) + (at ? Math.min(0, number(isRight ? at.marginRight : at.marginLeft)) : 0), edge = Math.min(0, indent, indent + first)
     if (indent - edge < 0.5) continue
     const objects = floats.filter((float, i) => sides[i] === (isRight ? 'right' : 'left')
