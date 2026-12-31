@@ -255,6 +255,8 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
     while (block.classList.contains('paged-keep-next') && block.nextElementSibling instanceof HTMLElement && block.nextElementSibling.matches('.paged-block')) block = block.nextElementSibling
     return block
   }
+  /** In columns none waits: their height goes by all that is in them. */
+  const hasColumns = container.querySelector(':scope > .paged-columns') !== null
   const isWaiting = (block: HTMLElement) => last !== null && isAfter(block, last)
   const placeTabsHere = () => {
     const moved = tabbed.filter(block => {
@@ -279,7 +281,7 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
       else { isFresh = false; indentFromObjects(container, floats, indented, indents, height, columns); placeTabsHere(); return }
       isFresh = false
       // (what begins on later pages waits: this one may end before an object, and all of them be laid out again)
-      if (isFirst) {
+      if (isFirst && !hasColumns) {
         const later = [...container.querySelectorAll<HTMLElement>('.paged-block.paged-beside')].find(block => { const begins = [...block.getClientRects()].find(piece => piece.height > 0); return begins !== undefined && columns.of(begins) > 0 })
         const before = later && [...container.querySelectorAll<HTMLElement>('.paged-block')].filter(one => isAfter(later, one)).at(-1)
         isFirst = false
@@ -306,17 +308,14 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   isPast = floats.some(float => float.closest('.paged-beside'))
   settle()
   isPast &&= floats.some(reachesPast)
-  /** For a trial of the object's place: what stands above its line goes by nothing it does, so indents and tabs stay as they are, and only which paragraphs begin on this page is asked again. */
+  /** For a trial of the object's place: down to its own block, with the tabs and indents there. A tab in its lines goes by where they stand now, and the lines by the tab (left as it was, a line's last word was on no page). */
   const trySettle = () => {
-    if (!isPast) { settle(); return }
-    if (placing) last = withKept(placing.closest<HTMLElement>('.paged-block')!)
-    for (const begins of container.querySelectorAll('.paged-begins-on')) begins.remove()
-    hasWaiting = true
-    forgetLayout(container)
-    beginWithText(container, floats, height, columns, isWaiting)
+    if (isPast && placing && !hasColumns) { last = withKept(placing.closest<HTMLElement>('.paged-block')!); hasWaiting = true }
+    settle()
   }
   /** Settles up to `to` (null: all), where something in it waits or an object was moved. */
   const settleTo = (to: HTMLElement | null) => {
+    if (hasColumns) to = null
     if (!isMoved && !(hasWaiting && last !== null && (to === null || isAfter(to, last)))) return
     last = to
     hasWaiting = isMoved = false
@@ -513,7 +512,8 @@ function beginWithText(container: HTMLElement, floats: readonly HTMLElement[], h
       const first = begins(block), text = block.querySelector<HTMLElement>(':scope > p, :scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6')
       // (only an object in it takes a line's room)
       if (!text || !objects.some(one => one.top < first.bottom && one.bottom > first.top && one.left < first.right && one.right > first.left)) continue
-      const letter = isMarked ? null : firstLetterFrom(block, 0)
+      // (one with an object of its own begins where that stands, its first letter may be further on)
+      const letter = isMarked || text.querySelector('[style*="float:"]') ? null : firstLetterFrom(block, 0)
       if (letter) { marks.push({ at: i, begins: () => letter, mark: null }); continue }
       const mark = block.ownerDocument.createElement('span')
       mark.style.cssText = 'position:absolute;width:0;height:0'
