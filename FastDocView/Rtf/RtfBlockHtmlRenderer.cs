@@ -488,11 +488,13 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         var html = new StringBuilder(_flow.Inline.Length + 64);
         int tagStart = html.Length;
         AppendParagraphTag(html, tag, formatting, _flow.IsTextBox, isTopLevel ? PaginationAttributes(state) : null);
+        // the run properties at its \par (or \cell) are the paragraph mark's: an empty paragraph's line is theirs
+        WordRunFormatting mark = RunFormatting(state, state.Has(RtfStateFlags.RightToLeftParagraph));
         if (WordLastLineHtml.EndsWithBreak(_flow.Inline, 0, out _))
-            _flow.LineBoxes.NoteLastLine(_flow.Inline, RunFormatting(state, state.Has(RtfStateFlags.RightToLeftParagraph)), _documentRun);
+            _flow.LineBoxes.NoteLastLine(_flow.Inline, mark, _documentRun);
         // auto line spacing: a multiple of the largest single line of the text's faces (the paragraph's own when it has none)
         // (each run its own line when they differ: WordParagraphLineBoxes)
-        double lineEm = _flow.LineBoxes.ApplyRuns(_flow.Inline, formatting, _documentRun);   // runs are written against the document run
+        double lineEm = _flow.LineBoxes.ApplyRuns(_flow.Inline, formatting, _documentRun, mark);   // runs are written against the document run
         double? tagLineEm = _flow.LineBoxes.IsExactWithRunsZero ? null : lineEm;
         if (tagLineEm is { } single) formatting.SetAutoLineHeight(html, tagStart, single);
         int tagLength = html.Length - tagStart;
@@ -1222,7 +1224,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         if (_flow != _bodyFlow && !_flow.IsTextBox) return;               // tables inside notes: text only; a text box draws its own
         FlushRun();
         int level = isNested ? Math.Max(2, (int)state.NestingLevel) : 1;
-        if (_flow.HasInline)
+        // the paragraph a cell ends with has its line when it is empty too, but right after a table in the cell (Word 16: scripts/word-cell-ends-probe.ps1; LibreOffice the same)
+        bool isAfterTable = _flow.Tables.Skip(level).Any(table => table.PendingRows.Count > 0);
+        if (_flow.HasInline || !isAfterTable)
         {
             var inCell = state;
             inCell.Set(RtfStateFlags.InTable, true);

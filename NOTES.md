@@ -9542,13 +9542,22 @@ auto-space-v1.docx: every distance within 0.3 pt of LibreOffice's, but behind a 
 **Open:**
 - Where a document adds two spaces up (`w:doNotUseHTMLParagraphAutoSpacing`, no `\htmautsp`, the .doc's Dop), ours takes the larger of the two in a cell (auto-space-off-v1.docx: 16.5 pt from one to the next, LibreOffice 21.5, Word the
   same in its lines). Found in 6 .doc, 1 .rtf and 1 .odt of 929 (32 places), in no .docx.
-- An .rtf cell's last paragraph, when it is empty, has no line (auto-space-v1-word.rtf, the last row: 10 pt less than Word's).
-- A numbered line of an .rtf is 2.7 pt too high where its text is smaller than 12 pt (the same file: 16.0, Word 13.3): its label's line.
 
 **.doc and .rtf** read the setting now: `sprmPFDyaBeforeAuto`, `sprmPFDyaAfterAuto` (LibreOffice ww8par6.cxx `Read_ParaAutoBefore`), `\sbauto`, `\saauto`; one rule for the three formats (`WordParagraphFormatting.ResolveAutoSpacing`). They drew the
 number Word writes beside it, 5 pt for 14, in cells too. Word's own .doc of the fixture (auto-space-v1-word.doc): every distance within 0.5 pt of Word's but one (0.9). Of 429 .doc and .rtf 2 move (Bug51890.doc, tdf77964.doc), no page counts, no letters.
 In a cell of an .rtf LibreOffice 24.2 keeps the 14 pt over the first paragraph (auto-space-v1-word.rtf: "one" stands 14 pt under the plain text beside it), unlike in a .docx and a .doc; Word has none there in all three, and so have ours.
 (Word's lines in the .docx fixture are 13.3 pt, LibreOffice's 11.5, and it has 8 pt after a plain paragraph: Word gives a document without a Normal style its own; its .doc says so in full.)
+
+### Empty paragraphs and numbers of an .rtf, and what a cell ends with (2027-01-01; PAGED_LAYOUT_VERSION 75)
+
+Asked of Word: scripts/word-cell-ends-probe.ps1, test-data/paged-tables/cell-ends-v1.docx and .rtf (13 rows by the paragraph their cell ends with). LibreOffice 24.2 has the same heights within 0.1 pt.
+- The paragraph an .rtf cell ends with had no line when it was empty (`\cell` without a letter before it): a row of empty cells had no height at all. It has one now (`RtfBlockHtmlRenderer.CellEnd`), but right after a table in the cell, where Word
+  gives it none.
+- An empty paragraph of an .rtf, in the text too, had the line of the document's font (12 pt); it has that of its mark, the run properties at its `\par` or `\cell`, as in .docx and .doc.
+- A list number's box was as high as the document's font, not the number's: numbered lines under 12 pt stood 2.7 pt too high.
+Of 127 .rtf the page starts of 11 move, no letter more lost or twice. tblrepeat.rtf 2 pages, as LibreOffice (1 before). testRTFJapanese.rtf 1 page, 2 in LibreOffice and before: its Japanese font is not installed, and the one LibreOffice takes in its place
+has lines 13.5 pt high for our 11.5. Check: paged-view/playwright/cellEndsCheck.mjs (Word's heights in cell-ends-word.txt), in page-checks.yml.
+Open: in .docx, .doc and .odt an empty paragraph that ends a cell right after a table in it has a line; Word and LibreOffice give it none.
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 

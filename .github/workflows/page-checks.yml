@@ -135,6 +135,9 @@ jobs:
       - name: Lines between rows
         if: ${{ !cancelled() && matrix.part == 0 }}
         run: cd paged-view && node playwright/rowLinesCheck.mjs
+      - name: Rows of a table by the paragraph their cells end with, against Word
+        if: ${{ !cancelled() && matrix.part == 0 }}
+        run: cd paged-view && node playwright/cellEndsCheck.mjs
       # objects the text runs through, in all four formats: each on one page, once, at LibreOffice's place, and those placed across from the page
       - name: Objects placed on the page
         if: ${{ !cancelled() && matrix.part == 0 }}
