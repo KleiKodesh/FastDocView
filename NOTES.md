@@ -6311,6 +6311,11 @@ with direct formatting 281 / 171, 266 / 176, 296 / 126.
   In `DocxTableRowIndex` each is a row: what opens before it and closes after it alone is its bytes; the tags of a control around several rows are held once and put around the rows read, so a letter in
   a control around 2,000 rows reads one row, 567 characters, as around 20. With the control read whole it took 24 ms at 2,000 rows and 501 ms at 20,000 (one local run).
   Not done, as before: commands on rows and columns among such rows, and a paste of cells there, are refused ("Rows in a content control are not edited yet"; LibreOffice has no control left there and does them).
+- Word on content controls and tracking (scripts/word-tracked-control-probe.ps1, run): a control put in with tracking on has `customXmlInsRangeStart` before `w:sdt` and its End right after `w:sdtContent` opens, and the same pair around its closing tags; one taken off with
+  tracking on is not marked in the text (0 revisions). A cell emptied loses a control inside it or around it alone; typed over, a control that is around the whole cell or all its content STAYS around the new letters (ours takes the one around all its content away; LibreOffice not checked).
+  A control around the whole table, or the text before it as well, always stays.
+- Bold, delete, replace over several cells are refused by name ("Rows in a content control are not edited yet") where a row that is read has a control around it. LibreOffice was not asked for these.
+- `w:customXml` around paragraphs in the body is not drawn as such.
 - A cell merged down over a row deleted as a tracked change is as many rows high as are drawn (2026-12-29; `CountVerticalMergeSpan`). Counted, the deleted row pushed the cells of the row after the merge aside.
   LibreOffice does: no frame for a deleted row while changes are hidden (tabfrm.cxx `SwTabFrame::SwTabFrame`, read).
 - Cell margins are the page's sides (2026-12-29; `DocxTableFormatting.CellMargin`, the drawing and the copy alike): `w:left` stays left in a right-to-left table (before: drawn at the right) and in a cell of
@@ -9126,6 +9131,14 @@ three; a drag from one table into another and the right button on a cell selecte
 A drag over a page's edge too. Not there yet: a finger's handles.
 What is selected dragged elsewhere: LibreOffice moves cells as cells (swdtflvr.cxx `SwTransferable::PrivateDrop`): whole rows or columns go in before the cell of the drop and leave their place; other cells go in from that cell on (in text:
 as a new table; ndtbl.cxx `SwDoc::InsCopyOfTable`) and are emptied where they were; one undo. Not made here: a drag of cells does not begin (useFastDocViewEditor.ts `onDragStart`; the browser gave the text between the two places as one text, and part of it was lost).
+The whole of it there (swdtflvr.cxx `SwTransferable::PrivateDrop`, read), one undo step (UI_DRAG_AND_MOVE, or UI_DRAG_AND_COPY with Ctrl); to be built only when the user asks for it:
+- Dropped on the selection itself: nothing.
+- Whole rows, whole columns or the whole table, in the same document: copied, then put in before the row or column of the drop (FN_TABLE_PASTE_ROW_BEFORE / _COL_BEFORE), then the old ones deleted, found again by a bookmark and their number. With tracking on, rows come as inserted and the old ones as deleted;
+  columns are not tracked.
+- Other cells: `SwFEShell::Copy` to the place of the drop, then their contents deleted, the cells stay (`Delete`, "delete table contents not cells").
+- Text: copied with its look to the drop, then taken out (`DelRight`). A whole word takes one of its blanks along (`IntelligentCut`: WORD_SPACE_BEFORE / AFTER), and where it lands beside a word a blank is put in.
+- A frame or picture whose position is protected is not moved.
+
 Letters of one paragraph go to the place of the drop (`dropText`): put in first, then taken out where they were, so a refused drop (a locked paragraph) loses nothing; what could not be cut is not put in elsewhere.
 Two undo steps, the first brings the letters back where they were (VS Code: one, dragAndDropCommand.ts `getEditOperations`), and plain text: a bold word is not bold there (LibreOffice copies it with its look and then deletes it, one undo:
 `SwTransferable::PrivateDrop`, fecopy.cxx `SwFEShell::Copy`, `DelRight`). For the move command, when there is one.
@@ -9216,6 +9229,15 @@ Word keeps font, size, bold and italic of a run twice, for the Latin letters and
 - Checks: harness `--editing` (the XML, undo, redo, the journal's replay, one set over what stands), vitest (Word's answers as its cases), live `notebook-text` "a paste keeps both sets of letters" (Word's HTML, our own copy by the keys, the three options, undo and
   redo), its saved file opened in Word: both sets as pasted, no repair.
 
+### Pasted where the style is bold
+
+Word (16.0.17932, scripts/word-pasted-into-bold-style-probe.ps1, run; ours as Word, decided 2026-12-29): into a paragraph whose style is bold, italic and underlined, Ctrl+V and Keep Source Formatting alike:
+- letters that say nothing of weight, or `font-weight:normal;font-style:normal;text-decoration:none` by name, or a web page's 400, or Word's own copy: they take the style (no w:b in the run). Hebrew letters too. An underlined word merges.
+- a bold word among others becomes NOT bold there (`<w:b w:val="0"/><w:bCs w:val="0"/>`).
+
+Our copy of a part of a paragraph does write the weight by name (`DocxClipboardHtml.Letters`), and our paste lets it take the style, as Word. Two differences to name: LibreOffice puts letters written not bold by name as not bold (svxcss1.cxx `ParseCSS1_font_weight`, read);
+the bold word stays bold here, as in LibreOffice, where Word turns it off.
+
 ## A part of one paragraph copied, and every copy begun at the key (2026-12-29)
 
 A copy inside one paragraph was the browser's, made of what is drawn, where a run shows one set of its letters' looks. It is now the service's as every other (`SelectionHtml`, `DocxClipboardHtml.AddLetters`; the page: useFastDocViewEditor.ts
@@ -9241,6 +9263,21 @@ A copy inside one paragraph was the browser's, made of what is drawn, where a ru
 - Measured on the Linux rig, key to the whole clipboard, middle of five: a word 9.8 ms, 30,000 letters of one paragraph 12.4, those and the paragraph before 13.2. From the key until it is shown done, in the command-speed document: copy a word 15 ms before, 16.1 now;
   cut a word by the keys 35.4 and 36.2, from the menu 50.9 and 37.7.
 
+### Copy, cut and paste key on key (2026-12-31)
+
+| | VS Code (read) | Ours |
+|---|---|---|
+| A copy behind keys that wait | the model's cursors, which every key before it has moved (clipboardUtils.ts `generateDataToCopy`) | the writing begun at the key, the selection taken in its turn (`takeInTurn`); a copy waits for the edits before it, and only edits wait for it (`readInTurn`, `pendingReads`): a Shift+arrow behind a copy goes at once |
+| A paste behind a copy under way | the copy is held (copyPasteController.ts `CopyPasteController._currentCopyOperation`), the paste waits for it (`mergeInDataFromCopy`) | the same (`copyUnderWay`, fastDocViewClipboardWriting.ts; one with nothing to copy gives what the one before it copies). The paste, by the keys or the menu, takes its place among the keys at once and asks for the content in its turn (`pasteContent` takes a function), so it goes over what is selected then. With no copy under way: the clipboard, as always |
+| A cut | written, then deleted (clipboard.ts `registerExecCommandImpl`) | drawn at the key, over paragraphs and inside one (`cutInPage`, `cutLineInPage`); its one edit reads, writes the clipboard and then deletes, in its turn. Not copied: not cut, the letters back, told. Skipped before its turn: the writing is dropped (`EditTurn.over`), or the next paste would wait for it for ever |
+| A line drawn again | from the model's text at that moment (viewLine.ts `ViewLine.renderLine`: `viewportData.getViewLineRenderingData`) | Pages view: the copy typed into goes back into its page while its paragraph says what it shows (`typedCopy`, `adoptTypedCopy`) |
+
+The last row was a fault: a page was drawn from what was read before some letters. They were kept in the drawing only until they were in the file, or until the selection was moved, and the page came a frame or two before the
+paragraph was read again. It stood empty for that time, the selection fell to its start, and a Shift+arrow went on from there to the end of the paragraph before. On the Linux rig (an Enter, four letters, Shift+arrow, copy, Shift+arrow, copy):
+3 of 62 rounds wrong before, 0 of 74 after, and in none are the letters gone from the drawing.
+Word cut from the menu, continuous view, 50,000 paragraphs, same rig: 20.2 ms with the browser's own cut, 35.1 when it waited for the service, 20.5 drawn at the press; Pages view 38.9 and 38.0 (not measured again after the last step).
+Checks: live `notebook-text` "key on key" (both views); vitest links, nested, waitingKeys (cuts among random keys), inFlight and useFastDocViewPagedEditing.
+
 ## Headings by the paragraph's own outline level (2026-12-30; .docx index version 39, .doc 20)
 
 A paragraph whose style is no heading but which says an outline level itself (`w:outlineLvl` 0-8, `sprmPOutLvl`) is listed in
@@ -9252,59 +9289,3 @@ more to know while a block is scanned, nothing per document. Check: `--outline-l
 Not done: a heading inside a content control of the body (`w:sdt`) is not listed in .docx, though Word lists it: the control is
 one block, and the record tree holds one heading a block. .rtf: the paragraph's own level still wins over a heading style's, and own levels
 are not marked, so a `TOC \o` without a result lists them (Word not asked with .rtf files).
-
-## HANDOFF of wip/table-bugs: a copy as a read, a paste behind it, moving by dragging (2026-12-31, work paused)
-
-Unfinished; delete this section when the work lands and its lasting parts are in the sections above. The page's code is in the app's branch of the same name. State of the five points of the review:
-
-| | State | Left |
-|---|---|---|
-| 1. A copy pressed behind a Shift+arrow that waits took the older selection | written: useFastDocViewEditor.ts `readInTurn` (a copy waits for the edits before it, only edits wait for it: `pendingReads`), `takeInTurn` (the write begun at the key, the selection taken when its turn comes) | NOT closed, below |
-| 2. A paste right after a copy in one paragraph lost the look | written, below | run it in a note (the check in `notebook-notes`/the footnote check is written) |
-| 3. Letters pasted into a bold style | decided by the coordinator: as Word, nothing changed | move the answers below to "A paste keeps both sets of letters" |
-| 4. An empty control first in a control around rows | done: `DocxTableText` `Close`, `DocxBodyBlockScanner` `_nextRowDepth`; `--table-edit` with 60 random nestings, failing without it | the reviewer's one "Element is not closed" in 1,500 random tables (its seed 1244) was not run again with the mend |
-| 5. The header-footer check pressed Home before the caret was in the header | written | run live `header-footer` |
-
-**Open in 1.** Live `notebook-text`, check "key on key": Pages view, a line typed, Enter, a line typed, then Shift+Right, Ctrl+C, Shift+Right, Ctrl+C with nothing waited for. In round 2 of 3 the second Shift+Right went from offset 3 of the last
-paragraph to the END of the paragraph before (selected 5:4 to 6:4, not 6:2 to 6:4), so the copy had one line break too many. The log has no "move in turn" for that key: it was the browser's own move, on the drawing. Just before it the pages were laid out again
-("pages laid out" twice). A guess, not checked: the key came between the paragraph's new drawing and the selection put back (`keepCaret`, `keepSelectionMade`), where the browser moves from offset 0. Before, the key waited there because a copy counted as an edit.
-A probe without undos between the rounds: 25 rounds each, with a copy and without: the jump did not come; continuous view 50 of 50 right; Pages view 25 of 50 right and 25 with nothing selected, with and without a copy alike (not looked into: may be the probe's, its text
-went on to a second page). To find it: log the selection at every key, with the undos between rounds. A check has 180 s unless told otherwise (third argument), and the scenario's `settle` takes 0.7 s.
-
-**The paste behind a copy, as designed.** VS Code: a copy under way is held (copyPasteController.ts `CopyPasteController._currentCopyOperation`) and the paste waits for it (`mergeInDataFromCopy`). Ours: `startClipboardWriting` holds what the copy will have
-until the clipboard has it (`copyUnderWay`, fastDocViewClipboardWriting.ts; one with nothing to copy gives what the one before it copies). A paste, by the keys or the menu, that finds one takes its place among the keys at once and asks for the content in its turn
-(`pasteContent` takes a function), so it is put over what is selected then. No second road: with no copy under way, the clipboard as always. The event still writes the drawn letters as text/plain, for other programs and fields.
-Continuous and Pages view, 3 rounds each: Ctrl+C, End, Enter, Ctrl+V at once keep the look.
-
-**Word's answers for 3** (16.0.17932, scripts/word-pasted-into-bold-style-probe.ps1, run): into a paragraph whose style is bold, italic and underlined, Ctrl+V and Keep Source Formatting alike:
-- letters that say nothing of weight, or `font-weight:normal;font-style:normal;text-decoration:none` by name, or a web page's 400, or Word's own copy: they take the style (no w:b in the run). Hebrew letters too. An underlined word merges.
-- a bold word among others becomes NOT bold there (`<w:b w:val="0"/><w:bCs w:val="0"/>`).
-
-Our copy of a part of a paragraph does write the weight by name (`DocxClipboardHtml.Letters`), and our paste lets it take the style, as Word. Two differences to name: LibreOffice puts letters written not bold by name as not bold (svxcss1.cxx `ParseCSS1_font_weight`, read);
-the bold word stays bold here, as in LibreOffice, where Word turns it off.
-
-**Word's answers on content controls and tracking** (scripts/word-tracked-control-probe.ps1, run): a control put in with tracking on has `customXmlInsRangeStart` before `w:sdt` and its End right after `w:sdtContent` opens, and the same pair around its closing tags; one taken off with
-tracking on is not marked in the text (0 revisions). A cell emptied loses a control inside it or around it alone; typed over, a control that is around the whole cell or all its content STAYS around the new letters (ours takes the one around all its content away; LibreOffice not checked).
-A control around the whole table, or the text before it as well, always stays.
-
-**Bold, delete, replace over several cells** are refused by name ("Rows in a content control are not edited yet") where a row that is read has a control around it. LibreOffice was not asked for these.
-
-**Moving by dragging: not begun, only when the user asks for it.** LibreOffice does (swdtflvr.cxx `SwTransferable::PrivateDrop`, read), all of it one undo step (UI_DRAG_AND_MOVE, or UI_DRAG_AND_COPY with Ctrl):
-- Dropped on the selection itself: nothing.
-- Whole rows, whole columns or the whole table, in the same document: copied, then put in before the row or column of the drop (FN_TABLE_PASTE_ROW_BEFORE / _COL_BEFORE), then the old ones deleted, found again by a bookmark and their number. With tracking on, rows come as inserted and the old ones as deleted;
-  columns are not tracked.
-- Other cells: `SwFEShell::Copy` to the place of the drop, then their contents deleted, the cells stay (`Delete`, "delete table contents not cells").
-- Text: copied with its look to the drop, then taken out (`DelRight`). A whole word takes one of its blanks along (`IntelligentCut`: WORD_SPACE_BEFORE / AFTER), and where it lands beside a word a blank is put in.
-- A frame or picture whose position is protected is not moved.
-
-Ours today: the section on selecting cells ("What is selected dragged elsewhere").
-
-**Not run on these tips:** the type check since the last tests were added, full vitest, `--cell-selection` (result not seen), `--header-edit`, `--editing`, net48, live `cell-selection`, `header-footer`, `notebook-notes`, Windows, GitHub Actions, Word on a saved file.
-On the tips before (FastDocView 52772c79, app b49b19554): all of these harness modes passed but 2 known file-lock failures in `--editing`; net48 0 errors; vitest 2,709 passed; live cell-selection 27, header-footer 15, notebook-text 22 and one known kernel32 failure.
-
-**Then:** the merge with `wip/command-speed-5` (its owner merges this branch; the second to land takes the next journal number, this one has 21). `ParagraphsOfRangeLocked`: with `RowsOfSelectionLocked(... out cells)`, only paragraphs whose cell `cells.Hold(paragraph.Start)`; the copy: this side alone;
-`replaceOne`: isFromCells before isListed; their `blocksChanged` calls say `cells`. After command speed has landed: measure a click, Shift+arrow and a letter in tables of 15,000 and 30,000 cells beside master (every selection there reads the table's text several times).
-Seen, not begun: `w:customXml` around paragraphs in the body is not drawn as such.
-
-**How it was run on Linux.** Harness: `dotnet build -c Release FastDocView.Tests -f net10.0`, `dotnet FastDocView.Tests/bin/Release/net10.0/FastDocView.Tests.dll --table-edit`. Live: in the app's vue-frontend `node e2e-hosted/run-linux-rig.mjs notebook-text --only 'both sets of letters|key on key'`
-(the checks count lines the "both sets" check leaves, so run them together); its log is in KitveiHakodeshService.LinuxDevHost/bin/logs. Word: `scripts/ask-word.sh`.
