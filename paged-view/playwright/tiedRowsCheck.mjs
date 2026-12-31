@@ -13,8 +13,8 @@ import { createServer } from 'vite'
 const repository = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..'), folder = path.join(repository, 'test-data')
 const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188', channel = process.env.PAGED_VIEW_BROWSER
 // rows on each page. LibreOffice's are the same but for "keep-long" (53, 37) and "groups" (53, 53, 6), whose lines are 11.5 pt high there and here a little more, "higher-than-page", where it begins a row
-// higher than a page under the one before it (NOTES.md: so too where no cell is over them), and "long-text", whose merged cell makes all its rows higher here and the last one there
-const cases = [['keep-after', [15, 15]], ['keep-long', [52, 38]], ['exact', [31, 32, 27]], ['groups', [52, 52, 8]], ['tall-rows', [3, 9]], ['first-low', [0, 6]], ['higher-than-page', [0, 1, 1, 1, 1, 1, 1]], ['long-text', [1, 3]]]
+// higher than a page under the one before it (NOTES.md: so too where no cell is over them), and "long-text" (4), whose last row, as high as the rest of the text beside it, begins on the first page there and on the next here
+const cases = [['keep-after', [15, 15]], ['keep-long', [52, 38]], ['exact', [31, 32, 27]], ['groups', [52, 52, 8]], ['tall-rows', [3, 9]], ['first-low', [0, 6]], ['higher-than-page', [0, 1, 1, 1, 1, 1, 1]], ['long-text', [3, 1]]]
 const isUp = () => new Promise(resolve => {
   const request = http.get(`${devUrl}/api/memory`, response => { response.resume(); resolve(response.statusCode === 200) })
   request.on('error', () => resolve(false)); request.setTimeout(500, () => { request.destroy(); resolve(false) })

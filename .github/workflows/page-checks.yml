@@ -131,6 +131,10 @@ jobs:
       - name: Margins of table cells
         if: ${{ !cancelled() && matrix.part == 0 }}
         run: cd paged-view && node playwright/cellMarginsCheck.mjs
+      # and the last row of a merged cell takes what the cell needs over its rows (test-data/merged-rows)
+      - name: Rows of a merged cell
+        if: ${{ !cancelled() && matrix.part == 0 }}
+        run: cd paged-view && node playwright/mergedHeightsCheck.mjs
       # and a page ends between rows tied by a cell over them that may not be split (test-data/merged-rows)
       - name: Whole rows under a merged cell
         if: ${{ !cancelled() && matrix.part == 0 }}
