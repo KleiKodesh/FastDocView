@@ -1,0 +1,8 @@
+{
+ "script": "scripts/word-merged-rows-probe.ps1",
+ "args": [],
+ "limit": 5.0,
+ "branch": "",
+ "commit": "",
+ "harness": ""
+}
