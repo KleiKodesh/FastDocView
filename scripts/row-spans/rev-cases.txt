@@ -182,6 +182,7 @@
     const entries = await page.evaluate(([seed, kind]) => { const d = make(seed, kind); return openPainted(d.blocks, d.sections) }, [seed, kind]), on = new Map()
     for (const [at, entry] of entries.entries()) {
       const told = await page.evaluate(entry => colours(entry), entry), counts = await page.evaluate(shot => countColours(shot), (await page.screenshot({ clip: { x: 0, y: 0, width: 1000, height: 1200 } })).toString('base64'))
+      if (env.PW) for (const [word, colour, size] of told) if (word === env.PW) say('PW', word, 'page', at + 1, 'painted', counts[colour] ?? 0, 'of', Math.round(size))
       for (const [word, colour, size] of told) if ((counts[colour] ?? 0) > size / 2) on.set(word, new Set([...on.get(word) ?? [], at + 1]))
     }
     const { wanted, fault } = await page.evaluate(async ([seed, kind]) => { closePainted(); const d = make(seed, kind)

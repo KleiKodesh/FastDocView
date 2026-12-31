@@ -151,6 +151,8 @@ export const PAGED_FLOW_CSS = `
 /* (in a table's cells nothing but the row keeps with what follows, and which row begins the next page is reckoned: movedRow; not in a section of columns, where the browser breaks) */
 /* (nor the paragraphs of a table all of whose rows keep, in columns: it stays in one piece, and one that does not fit is split as if none did: tabfrm.cxx MakeAll, bAllowSplitOfRow) */
 .paged-block:not(.paged-columns *) :is(td, th) [data-keep-next], .paged-block :is(td, th) table [data-keep-next], .paged-columns .paged-keep-next > table [data-keep-next] { break-after: auto; break-inside: auto; }
+/* in columns the browser keeps rows by it: only the first paragraph of a row's first cell says so (rowKeeps; tabfrm.cxx SwRowFrame::ShouldRowKeepWithNext), in a cell it is no paragraph's own (flowfrm.cxx SwFlowFrame::IsKeep) */
+.paged-columns :is(td, th) > [data-keep-next]:not(:first-child), .paged-columns :is(td, th):not(:first-child, .grid-gap:first-child + *) > [data-keep-next] { break-after: auto; break-inside: auto; }
 /* the row a page hands on to the next one (hideRowsHandedOn): it and what comes after it go to the next column, off the page. (Not by a rule for the rows after it: the browser then looks for it from each row of the table) */
 .paged-block tr.paged-row-handed-on { break-before: column; }
 /* a cell the page goes on with from a place of its own (raiseCells): what the pages before showed of it stands above the page's top */
