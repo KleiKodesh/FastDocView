@@ -1,0 +1,4 @@
+while pgrep -f "keptPagesCheck.mjs --only .beside objects. --rounds 96|breakWordsCheck.mjs" >/dev/null || ! grep -q "131 breakWords" /tmp/claude-0/-home-user-KleiKodeshProject/78ba4d3a-706f-5e08-8552-777dbea3eaf0/tasks/bm80hkv6n.output; do sleep 10; done
+. /home/user/work/env.sh; export FONTCONFIG_FILE=/home/user/work/g/fonts.conf; G=/home/user/work/gold131; rm -rf $G; cd $TREE/paged-view
+for t in mast merge; do mkdir -p $G/$t; for i in 0 1 2; do PAGED_CHROMIUM=$C131 FASTDOCVIEW_DEV_URL=http://127.0.0.1:592$i PAGED_VIEW_DEMO_PORT=602$i node playwright/_g131.mjs playwright/layout-corpus.txt --shard $i/3 --tree /home/user/work/$t --record $G/$t/starts$i.txt --letters $G/$t/letters$i.txt > $G/$t/log$i 2>&1 & done; wait; done
+python3 /tmp/claude-0/s/602450131887/scratchpad/cmp.py $G/mast $G/merge

@@ -1,0 +1,2 @@
+. /home/user/work/env.sh; cd /home/user/work/moved-up/paged-view; O=/home/user/work/r96b; rm -rf $O; mkdir -p $O; export FASTDOCVIEW_DEV_URL=http://127.0.0.1:5751 PAGED_VIEW_DEMO_PORT=5851
+for s in 101 501; do for b in 147 131; do c=C$b; for w in "beside objects" "beside objects, among tables"; do n="$b-$s-${#w}"; PAGED_VIEW_BROWSER=${!c} timeout 2400 node playwright/keptPagesCheck.mjs --only "^$w\$" --rounds 48 --seed $s > $O/$n.txt 2>&1; echo "$n '$w' exit $? $(grep -o '"seeds":\[[0-9,]*\]' $O/$n.txt)"; done; done; done

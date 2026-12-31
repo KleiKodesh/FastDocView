@@ -1,0 +1,3 @@
+# high.sh <tree> <browser> <seed> <rounds> [scale]: the random documents with high objects (moved-up's check), on any tree
+. /home/user/work/env.sh; B=C$2; cd $1/paged-view; cp /home/user/work/moved-up/paged-view/playwright/keptPagesCheck.mjs playwright/_high$2.mjs; [ -f playwright/endless.mjs ] || cp /home/user/work/moved-up/paged-view/playwright/endless.mjs playwright/
+FASTDOCVIEW_DEV_URL=http://127.0.0.1:59$2 PAGED_VIEW_DEMO_PORT=6$2 PAGED_VIEW_BROWSER=${!B} timeout ${T:-560} node playwright/_high$2.mjs --rounds $4 --seed $3 --only "beside high objects" ${5:+--scale $5} 2>&1 | grep "high objects\|FAILURE\|Error\|crash\|endless" | cut -c1-${W:-1500}; echo "exit"; rm playwright/_high$2.mjs

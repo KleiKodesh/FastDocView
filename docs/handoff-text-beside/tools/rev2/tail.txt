@@ -1,0 +1,146 @@
+  await page.evaluate(() => {
+    const IMG = `<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10' fill='red'/%3E%3C/svg%3E"`
+    let objectNo = 0
+    const real = html => ++objectNo % 3 ? html.replace('<span class="word-picture"', IMG).replace('</span>', '') : html.replace('class="word-picture"', 'class="word-shape"')
+    window.make = (seed, kind) => { objectNo = 0
+      const next = random(seed * 7919 + kind.length), of = (...all) => all[Math.floor(next() * all.length)], has = k => kind.includes(k)
+      let word = 0
+      const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)}q `).join('')
+      const object = (o = {}) => real(`<span class="word-picture" style="float:${o.side ?? of('left', 'right')};width:${of(90, 200, 330, 560)}px;height:${of(...(window.HEIGHTS ?? [30, 90, 200, 420, 700, 800, 1000]))}px;margin:${of('0', '0 12px 9px', '40px 8px 6px 0')};background:red"></span>`)
+      const some = () => {
+        const style = `margin:${of(0, 0, 3, 12)}pt 0 ${of(0, 0, 8, 10.1)}pt;font:12pt/${of(1.15, 1.15, 1.5)} Arial;orphans:2;widows:2;text-align:${of('left', 'justify')}`
+        const count = 1 + Math.floor(next() * next() * 110), k = next(), tag = next() < 0.08 ? 'h2' : 'p', p = (attributes, inner, more = '') => ({ html: `<${tag} ${attributes} style="${style};${more}"${has('rtl') && next() < 0.5 ? ' dir="rtl"' : ''}>${inner}</${tag}>` })
+        if (k < 0.16) return p('', words(of(0, 0, 5, count)) + object() + words(of(3, count)))
+        if (k < 0.21) return p('', object() + object() + words(count))
+        if (k < 0.23) return p('', object({ side: 'left' }) + words(4) + object({ side: 'right' }) + words(count))
+        if (k < 0.25) return p('', object())
+        if (k < 0.29) return p('data-keep-next=""', words(of(1, 12)))
+        if (k < 0.32) return p('data-keep-lines=""', words(count))
+        if (k < 0.38) return p('', '')
+        if (k < 0.40) return p('data-page-break-before=""', of('', object()) + words(count))
+        if (k < 0.43) return p('', words(3) + '<br>' + words(9) + '<br><br>' + words(count))
+        if (k < 0.45) return p('', words(of(0, 3)) + '<span class="page-break"></span>' + of('', object()) + words(9))
+        if (k < 0.49) return p('', `<span class="list-marker" style="display:inline-block;width:24px;margin-left:-24px">1.</span>` + words(count), 'padding-left:24px')
+        if (k < 0.55 && has('note')) return { ...p('', words(count) + '<sup class="note-reference" data-note-kind="footnote">1</sup>' + words(of(0, 9))), note: 1 + Math.floor(next() * 6) }
+        if (k < 0.62 && has('table')) return { table: 1, html: `<table style="border-collapse:collapse;width:${of('100%', '120px', '300px')}">${Array.from({ length: 1 + Math.floor(next() * 14) }, () => `<tr><td style="border:1px solid;font:12pt/1.15 Arial">${words(1)}</td><td style="border:1px solid;font:12pt/1.15 Arial">${words(1)}</td></tr>`).join('')}</table>` }
+        if (k < 0.65) return p('', words(count), 'border:1px solid;padding:3px')
+        if (k < 0.68) return p('', words(count), 'text-indent:30px;margin-left:50px;margin-right:20px')
+        if (k < 0.70) return p('', words(count), 'text-indent:-30px;margin-left:50px')
+        if (k < 0.72) return p('', words(2) + 'x'.repeat(of(30, 70)) + ' ' + words(count))
+        return p('', words(count))
+      }
+      const count = 30 + Math.floor(next() * 50), third = Math.floor(count / 3), rtl = has('rtl') ? { isRightToLeft: true } : {}
+      const sections = [{ ...plainSection, ...rtl }], wide = of([5000, 1440], [11000, 453], [7000, 1440])
+      if (has('margins')) sections.push({ ...plainSection, ...rtl, firstBlockIndex: third, start: 'Continuous', textWidthTwips: wide[0], columnLeftTwips: wide[1] }, { ...plainSection, ...rtl, firstBlockIndex: 2 * third, start: 'Continuous' })
+      if (has('columns')) sections.push({ ...plainSection, ...rtl, columnCount: 2, textWidthTwips: 9026, firstBlockIndex: third, start: of('NextPage', 'Continuous') }, { ...plainSection, ...rtl, firstBlockIndex: 2 * third, start: of('NextPage', 'Continuous') })
+      return { blocks: Array.from({ length: count }, some), sections, some }
+    }
+    const OPT = { source: { stylesheet: '.word-document p { min-height: 1lh; } .word-document td { vertical-align: top; }' } }
+    window.starts = async view => { await settled(view); return view.layout.regions.flatMap(r => Array.from({ length: r.run.pages.length }, (_, i) => { const s = r.run.pages.startAt(i); return `${s.block}:${s.offset}:${s.y0.toFixed(1)}:${s.beginsAnew ? 'A' : ''}` })) }
+    /** Every word: on how many pages. */
+    window.lettersOf = async doc => {
+      const { view } = doc, map = new Map(), body = document.createElement('div')
+      await settled(view)
+      body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
+      doc.viewport.box.append(body)
+      let pages = 0
+      for (let entry = 0; entry < view.strip.length; entry++) {
+        if (!view.strip.isPage(entry)) continue
+        pages++
+        const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
+        await element.filled
+        const box = element.querySelector('.paged-page-body'), area = box.getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+q/g)) {
+          range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+          if (![...range.getClientRects()].some(r => r.width > 0 && r.left < area.right && r.right > area.left && (r.top + r.bottom) / 2 > area.top && (r.top + r.bottom) / 2 < area.bottom)) continue
+          const w = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
+          map.set(w, [...map.get(w) ?? [], pages])
+        }
+        element.remove()
+      }
+      body.remove()
+      const wanted = doc.blocks.flatMap((b, i) => [...(b.html ?? '').replace(/<[^>]*>/g, ' ').matchAll(/w[0-9a-z]+q/g)].map(m => `${i}:${m[0]}`))
+      return { words: wanted.length, lost: wanted.filter(w => !map.has(w)), twice: [...map].filter(([, p]) => p.length > 1).map(([w, p]) => w + '@' + p), pages }
+    }
+    window.staticFault = async (blocks, sections) => {
+      let doc
+      try {
+        doc = await openText(blocks, sections, OPT)
+        const l = await lettersOf(doc), one = await starts(doc.view); doc.dispose()
+        if (l.lost.length || l.twice.length) return { lost: l.lost.length, twice: l.twice.length, first: [...l.lost, ...l.twice].slice(0, 3), starts: one.slice(0, 12) }
+        for (const pagesPerPass of [1, 3, 12]) {
+          const other = await openText(blocks, sections, { ...OPT, pagesPerPass }), s = await starts(other.view); other.dispose()
+          if (s.join() !== one.join()) return { pagesPerPass, one: one.slice(0, 12), other: s.slice(0, 12) }
+        }
+        return null
+      } catch (e) { try { doc?.dispose() } catch {} return { threw: String(e.message).slice(0, 300) } }
+    }
+    window.replay = async d => {
+      const doc = await openText(d.blocks, d.sections, { ...OPT, verifyKept: true }), { view } = doc, undos = []
+      try {
+        await settled(view)
+        for (const s of d.steps) {
+          if (s.show !== undefined) { await doc.viewport.showRow(Math.floor(s.show * view.rowCount), 0); await new Promise(r => setTimeout(r, 20)) }
+          if (s.undo) { await undos.pop()(); undos.length = 0 } else undos.push(await doc.edit(s.first, s.last, s.added))
+          if (s.wait) await settled(view)
+        }
+        const now = await starts(view), a = await lettersOf(doc), blocks = doc.blocks.slice(), sections = doc.sections.map(x => ({ ...x }))
+        doc.dispose()
+        const f = await openText(blocks, sections, OPT), want = await starts(f.view), b = await lettersOf(f); f.dispose()
+        const at = Array.from({ length: Math.max(now.length, want.length) }, (_, i) => i).find(i => now[i] !== want[i])
+        return at === undefined ? null : { pages: [now.length, want.length], now: now.slice(Math.max(0, at - 1), at + 3), fresh: want.slice(Math.max(0, at - 1), at + 3), lost: [a.lost.length, b.lost.length], twice: [a.twice.length, b.twice.length] }
+      } catch (e) { try { doc.dispose() } catch {} return { threw: String(e.message).slice(0, 200) } }
+    }
+    window.record = (seed, kind) => {
+      const { blocks, sections, some } = make(seed, kind), next = random(seed + 99991), steps = [], now = blocks.slice(), secs = sections.map(s => ({ ...s })), undos = []
+      const apply = (first, last, added) => { const old = now.splice(first, last - first + 1, ...added), nl = first + added.length - 1
+        for (const s of secs) if (s.firstBlockIndex > first) s.firstBlockIndex = s.firstBlockIndex > last ? s.firstBlockIndex + nl - last : Math.min(s.firstBlockIndex, nl); return [first, nl, old] }
+      for (let step = 0; step < 10; step++) {
+        const o = {}
+        if (next() < 0.35) o.show = next()
+        const at = Math.min(now.length - 2, Math.floor(next() * now.length)), k = next(), isEnd = secs.some(s => s.firstBlockIndex === at + 1), old = now[at]
+        const type = b => ({ ...b, html: b.html.replace(/(w[0-9a-z]+q )/, '$1zz ') }), noObject = b => ({ ...b, html: b.html.replace(/<img class="word-picture"[^>]*>|<span class="word-shape".*?<\/span>/g, '') })
+        const w = now.findIndex(b => /word-(picture|shape)/.test(b.html))
+        const [first, last, added] = k < 0.2 ? [at, at, [type(old)]] : k < 0.35 ? [at, at, [old, some()]] : k < 0.5 && !isEnd ? [at, at + 1, [some()]] : k < 0.65 && w >= 0 ? [w, w, [noObject(now[w])]] : k < 0.8 ? [0, 0, [now[0], some()]] : [at, at, [some()]]
+        if (undos.length && next() < 0.2) { o.undo = true; apply(...undos.pop()); undos.length = 0 } else { Object.assign(o, { first, last, added }); undos.push(apply(first, last, added)) }
+        o.wait = next() < 0.6
+        steps.push(o)
+      }
+      return { blocks, sections, steps }
+    }
+    // The cases. W(a, n): n words from number a. O(side, width, height, margin, isShape). P(inner, space before, after, line, widows, more css)
+    const W = (a, n) => Array.from({ length: n }, (_, i) => `w${(a + i).toString(36)}q `).join('')
+    const M = '40px 8px 6px 0', N = '0 12px 9px', BR = '<span class="page-break"></span>'
+    const O = (side, w, h, m = 0, isShape = false) => { const css = ` style="float:${side};width:${w}px;height:${h}px;margin:${m};background:red">`; return isShape ? `<span class="word-shape"${css}</span>` : IMG + css }
+    const P = (inner = '', before = 0, after = 0, line = 1.15, ow = 1, css = '') => ({ html: `<p style="margin:${before}pt 0 ${after}pt;font:12pt/${line} Arial;orphans:${ow};widows:${ow};${css}">${inner}</p>` })
+    const S = (...all) => [plainSection, ...all.map(([firstBlockIndex, start, two]) => ({ ...plainSection, firstBlockIndex, start, ...(two === 2 ? { columnCount: 2, textWidthTwips: 9026 } : two ? { textWidthTwips: two } : {}) }))]
+    const C = 'Continuous', X = 'NextPage', J = 'text-align:justify'
+    const one = [P(W(0, 4) + O('left', 90, 300, N, true) + W(4, 3), 0, 0, 1.15, 2), P(W(7, 3) + BR + O('right', 560, 1000, N, true) + W(10, 9), 3, 0, 1.15, 2), P(W(19, 14), 0, 0, 1.15, 2)]
+    const four = [P('<span class="list-marker" style="display:inline-block;width:24px;margin-left:-24px">1.</span>' + W(0, 35), 3, 10.1, 1.5, 2, J + ';padding-left:24px'), P(W(730, 15), 12, 0, 1.15, 2, J + ';text-indent:30px;margin-left:50px;margin-right:20px'), P(W(691, 39), 3, 8, 1.15, 2),
+      P(W(280, 5) + O('right', 330, 930, M, true) + W(285, 1), 0, 8, 1.15, 2, J), P(O('right', 200, 931, N) + O('left', 560, 30) + W(286, 30), 0, 0, 1.15, 2), P(W(316, 52), 0, 8, 1.5, 2, J), P(W(374, 5) + O('left', 560, 1000, N, true) + W(379, 45), 0, 8, 1.5, 2),
+      { html: P(W(424, 40), 3, 10.1, 1.15, 2, J).html.replace('<p', '<p data-keep-lines=""') }, P(O('right', 560, 1000, N, true) + O('left', 200, 931) + W(662, 26), 3, 0, 1.15, 2, J)]
+    window.CASES = {
+      '1': { blocks: one, sections: S(), steps: [{ first: 2, last: 2, added: [one[2], P(W(40, 1), 0, 0, 1.15, 2)], wait: true }] },
+      '2a': { blocks: [P(O('left', 560, 916) + W(0, 1) + O('right', 200, 200) + W(1, 30), 12, 0, 1.15, 2)], sections: S() },
+      '2b': { blocks: [P(W(36, 1)), P(O('right', 200, 1000, M)), P(), P(W(481, 25), 12), P(O('left', 200, 700, M) + W(521, 1) + O('right', 330, 940) + W(522, 6)), P()], sections: S([1, C, 7000], [5, C]) },
+      '3a': { blocks: [P(O('left', 560, 940, M, true)), P(W(836, 2)), P('', 0, 0, 1.5)], sections: S([1, C, 2], [2, C]) },
+      '3b': { blocks: [P(), P(W(211, 8) + O('right', 200, 930, N) + W(219, 3), 0, 0, 1.5), P(), P(), P(O('left', 560, 30, M, true)), { html: P().html.replace('<p', '<p data-page-break-before=""') }, P()], sections: S([1, C, 2], [6, C]) },
+      '3c': { blocks: [P(), P(W(265, 1), 0, 0, 1.5), P(O('left', 90, 930, M), 0, 0, 1.5), P(W(324, 1) + O('left', 200, 940, 0, true) + W(325, 3)), P(), P(), P(), P('', 0, 0, 1.5)], sections: S([1, X, 2], [7, C]) },
+      '4b': { blocks: four, sections: S([3, C, 2], [8, C]), steps: [{ first: 3, last: 3, added: [{ html: four[3].html.replace(/(w[0-9a-z]+q )/, '$1zz ') }], wait: true }] },
+      '5': { blocks: [P(), P(), P('', 0, 0, 1.5), P(O('right', 330, 940, 0, true) + O('right', 330, 1900, N), 0, 0, 1.5), P(O('right', 560, 930, N) + O('left', 90, 925, 0, true) + W(408, 14)), P(W(439, 88), 12), P()], sections: S([3, X, 2], [6, C]) },
+      '6': { blocks: [P(O('left', 560, 925, M) + O('left', 330, 90) + W(21, 2)), P(), P()], sections: S([1, C, 2], [2, X]) },
+      '6 more': { blocks: [P(O('left', 560, 1900, M) + O('right', 90, 940, M) + W(21, 16)), P('', 0, 0, 1.5), P()], sections: S([1, X, 2], [2, X]) },
+    }
+  })
+  const env = process.env, say = (...all) => console.log(...all.map(x => typeof x === 'string' ? x : JSON.stringify(x)?.slice(0, 500)))
+  if (env.HEIGHTS) await page.evaluate(h => { window.HEIGHTS = h }, env.HEIGHTS.split(',').map(Number))
+  say(browser.version(), 'dpr', await page.evaluate(() => devicePixelRatio))
+  if (!env.KINDS) for (const name of await page.evaluate(() => Object.keys(CASES))) say(name, await page.evaluate(n => { const c = CASES[n]; return c.steps ? replay(c) : staticFault(c.blocks, c.sections) }, name) ?? 'right')
+  else for (let seed = Number(env.FROM), n = 0, bad = 0; ; seed++) {
+    if (seed > Number(env.TO)) { say('documents', n, 'wrong', bad); break }
+    for (const kind of env.KINDS.split(',')) { n++
+      const r = await page.evaluate(([seed, kind, isEdit]) => { if (isEdit) return replay(record(seed, kind)); const d = make(seed, kind); return staticFault(d.blocks, d.sections) }, [seed, kind, env.MODE === 'edits'])
+      if (r) { bad++; say(seed, kind, r) } }
+  }
+} finally { await browser.close(); await vite.close() }
+process.exit(0)

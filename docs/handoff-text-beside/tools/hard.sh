@@ -1,0 +1,2 @@
+. /home/user/work/env.sh; c=C$2; cp /home/user/fastdocview/paged-view/playwright/keptPagesCheck.mjs $1/paged-view/playwright/_hard$2.mjs; cd $1/paged-view; [ -f playwright/endless.mjs ] || cp /home/user/work/moved-up/paged-view/playwright/endless.mjs playwright/
+FASTDOCVIEW_DEV_URL=http://127.0.0.1:59$2 PAGED_VIEW_DEMO_PORT=6$2 PAGED_VIEW_BROWSER=${!c} timeout ${T:-580} node playwright/_hard$2.mjs --only 'hard documents' ${@:3} | grep -v "random edits" | cut -c1-${W:-1200}; rm playwright/_hard$2.mjs

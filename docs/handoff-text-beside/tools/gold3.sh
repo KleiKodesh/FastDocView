@@ -1,0 +1,2 @@
+. /home/user/work/env.sh; export FONTCONFIG_FILE=/home/user/work/g/fonts.conf; G=/home/user/work/gold2; rm -rf $G/mast $G/mdone; mkdir -p $G/mast; cd $TREE/paged-view
+for i in 0 1 2; do PAGED_CHROMIUM=$C147 FASTDOCVIEW_DEV_URL=http://127.0.0.1:592$i PAGED_VIEW_DEMO_PORT=602$i node playwright/layoutGolden.mjs playwright/layout-corpus.txt --shard $i/3 --tree /home/user/work/mast --record $G/mast/starts$i.txt --letters $G/mast/letters$i.txt > $G/mast/log$i 2>&1 & done; wait; echo DONE > $G/mdone
