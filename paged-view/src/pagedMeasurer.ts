@@ -1,3 +1,4 @@
+import { shareLinesWithin } from './pagedRowLines'
 import type { PagedSection } from './pagedDocumentSource'
 import type { BlockHeight } from './pagedKeptHeights'
 import type { PageGeometry } from './pagedGeometry'
@@ -716,6 +717,7 @@ export class PagedMeasurer {
     const note = this.probe.ownerDocument.createElement('div')
     note.className = className
     note.innerHTML = html
+    shareLinesWithin(note)
     this.probe.replaceChildren(note)
     this.decorate(note)
     const height = this.rectOf(note).height
@@ -817,13 +819,18 @@ export class PagedMeasurer {
     /** The table in `cell` the page goes on in, where its cells do not all go on from one place: its cut, and the y0 that is told by. */
     const cutInside = (cell: HTMLTableCellElement): { cut: InnerCut; y0: number } | null => {
       const isHere = (one: Element) => [...this.rectsOf(one)].some(rect => rect.height > 0 && inColumn(rect))
-      const tables = tablesOf(cell), which = tables.findIndex(isHere), rows = which < 0 ? [] : rowsOf(tables[which]!), first = rows.findIndex(isHere)
+      const tables = tablesOf(cell), which = tables.findIndex(isHere), rows = which < 0 ? [] : rowsOf(tables[which]!), first = this.firstRowHere(rows, inColumn)
       // (one that stands on the page whole is not cut: its first row, all of whose cells go on into the next, has no height and tells no place)
-      if (first < 0 || [...this.rectsOf(tables[which]!)].every(rect => rect.height === 0 || inColumn(rect))) return null
+      // (nor cut by the page before, but by this one's own columns: a row that may not be split, higher than a column, at the page's top. It is named, or it was sent on from there)
+      const isSplitHere = first >= 0 && rows[first]!.hasAttribute('data-cant-split') && [...this.rectsOf(rows[first]!)].filter(rect => rect.height > 0).length > 1
+      const isWholeHere = first >= 0 && [...this.rectsOf(tables[which]!)].every(rect => rect.height === 0 || inColumn(rect))
+      if (first < 0 || (isWholeHere && !isSplitHere)) return null
       const whole = probed(cell), drawn = whole && tablesOf(whole)[which], drawnRows = drawn ? rowsOf(drawn) : []
       const found = this.cellsGoingOn({ rows, joints: spanJoints(rows), placeOf: one => one, probedRow: one => drawnRows[one] }, first, topOf, inColumn, tops, boxTop)
+      // (the page begins with what stands before the table in its cell then)
+      const before = isWholeHere && found ? Math.min(tops.get(cell) ?? found.y0, found.y0) - found.y0 : 0
       // (also where they do, of a row that may not be split: held whole, one higher than the room was sent on again from the page's top. SwTabFrame::Split cuts a row higher than the page, SetForceRowSplitAllowed)
-      return found && (!found.isLevel || rows[first]!.hasAttribute('data-cant-split')) ? { cut: { table: which, ...found.cut }, y0: found.y0 } : null
+      return found && (!found.isLevel || rows[first]!.hasAttribute('data-cant-split')) ? { cut: { table: which, ...found.cut, into: found.cut.into + before }, y0: found.y0 + before } : null
     }
     // (a cell without a letter on the page: its picture there, or, where it ended before, all of it stands above)
     const goesOn = (cell: HTMLTableCellElement): number | null => {
@@ -863,6 +870,19 @@ export class PagedMeasurer {
       if (up > 0 || isDown(cell) || isOwn) { const shown = Math.max(0, end - cellTop - alignedBy(cell)); cells.push(inner ? [up, cell.cellIndex, shown, inner] : [up, cell.cellIndex, shown]) }
     }
     return { cut: { row: table.placeOf(at), into: y0 - rowTop, cells }, y0, isLevel, isAlone: over.length === 0 }
+  }
+
+  /** The first of a table's `rows` that has a piece in the page of `inColumn` or after it; -1: none. The rows follow one another down the pages, so by halves; one without height tells no place. */
+  private firstRowHere(rows: readonly HTMLTableRowElement[], inColumn: (rect: DOMRect | null) => boolean): number {
+    let found = -1
+    for (let low = 0, high = rows.length; low < high;) {
+      const middle = (low + high) >> 1
+      let at = middle, pieces: DOMRect[] = []
+      while (at < high && (pieces = [...this.rectsOf(rows[at]!)].filter(rect => rect.height > 0)).length === 0) at++
+      if (pieces.length > 0 && !pieces.some(inColumn)) low = at + 1
+      else { if (pieces.length > 0) found = at; high = middle }
+    }
+    return found
   }
 
   /** Where block `index`, cut by a page, continues in `column`: the first character (or leaf element) laid out there. */

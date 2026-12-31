@@ -127,6 +127,9 @@ public static class DocxTableFormatting
         return cell;
     }
 
+    /// <summary>The left and right margin of a cell whose table and styles state none, in twips (LibreOffice DomainMapperTableHandler.cxx DEF_BORDER_DIST, 0.19 cm); above and below it is none.</summary>
+    public const int DefaultSideMarginTwips = 108;
+
     /// <summary>
     /// The sides that w:tblCellMar or w:tcMar names, as padding; a cell's own go after the table's, side by side (LibreOffice TablePropertiesHandler.cxx, tcMar: only the sides that are there are the
     /// cell's). They are the page's sides, in a right-to-left table and in a cell of vertical text too (LibreOffice: run; <see cref="CellMargin"/>).

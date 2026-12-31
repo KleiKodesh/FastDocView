@@ -40,7 +40,7 @@ public sealed class WordParagraphFormatting
     private static bool IsCapped(int twips) => twips > 31681;
     /// <summary>The same from .rtf \sb and \sa (space-limits.rtf, space-bounds.rtf): past 31681 either way Word has no space, not the one set before it.</summary>
     public static int WordRtfSpace(int twips) => twips is > 31681 or < -31681 ? 0 : WordSpace(twips);
-    public bool IsSpaceBeforeAuto;          // w:spacing beforeAutospacing: Word's HTML-style automatic spacing (resolved by the renderer)
+    public bool IsSpaceBeforeAuto;          // w:spacing beforeAutospacing, sprmPFDyaBeforeAuto, \sbauto: Word's HTML-style automatic spacing (ResolveAutoSpacing)
     public bool IsSpaceAfterAuto;           // w:spacing afterAutospacing
     public int LineSpacingTwipsOrAuto;      // >0 with IsLineSpacingAuto → multiple of 240
     public bool IsLineSpacingAuto = true;
@@ -154,6 +154,18 @@ public sealed class WordParagraphFormatting
     {
         DropsSpaceBefore = isSameStyleAbove && (usesLargerSpacing || isAboveContextual());
         DropsSpaceAfter = isSameStyleBelow;
+    }
+
+    /// <summary>
+    /// Automatic spacing: 280 twips, or 100 where the document adds two spaces up (doNotUseHTMLParagraphAutoSpacing); unless it does, none before the first paragraph of the document, a cell or a text box and none
+    /// after the last one of a cell or text box, but for a numbered one; and none between list paragraphs of the same list. LibreOffice: DomainMapper_Impl.cxx finishParagraph, ClearPreviousParagraph (.docx; in an .rtf's cell 24.2 keeps the space before, Word does not),
+    /// ww8par.cxx AppendTextNode, ww8par2.cxx WW8TabDesc::SetPamInCell (.doc); Word 16: scripts/word-auto-space-probe.ps1.
+    /// </summary>
+    public void ResolveAutoSpacing(bool usesLargerSpacing, bool isFirst, bool isLast, Func<bool> isSameListAbove, Func<bool> isSameListBelow)
+    {
+        int automatic = usesLargerSpacing ? 280 : 100;
+        if (IsSpaceBeforeAuto) SpaceBeforeTwips = usesLargerSpacing && isFirst || isSameListAbove() ? 0 : automatic;
+        if (IsSpaceAfterAuto) SpaceAfterTwips = usesLargerSpacing && isLast && NumberingId <= 0 || isSameListBelow() ? 0 : automatic;
     }
     public string? BorderTopCss;            // CSS border values ("1pt solid #000"), null = none
     public string? BorderBottomCss;

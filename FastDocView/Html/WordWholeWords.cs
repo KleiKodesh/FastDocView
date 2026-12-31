@@ -152,7 +152,7 @@ internal static class WordWholeWords
 
     private static bool IsBox(string tag) => tag.Contains("float:") || tag.Contains("text-box") || tag.Contains("word-shape") || tag.Contains("drop-cap") || tag.Contains("word-picture") || tag.Contains("list-marker");
 
-    private static int EndOfSpan(string html, int start)
+    internal static int EndOfSpan(string html, int start)
     {
         int depth = 0;
         for (int at = start; at >= 0; at = html.IndexOf('<', at + 1))
@@ -235,7 +235,7 @@ internal static class WordWholeWords
                && double.TryParse(text.Substring(from, text.Length - 2 - from), NumberStyles.Float, CultureInfo.InvariantCulture, out points);
     }
 
-    private static string NameAt(string html, int at)
+    internal static string NameAt(string html, int at)
     {
         int end = at + 1;
         if (end < html.Length && html[end] == '/') end++;
