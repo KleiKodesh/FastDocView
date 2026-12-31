@@ -156,6 +156,20 @@ public sealed class WordParagraphFormatting
         DropsSpaceAfter = isSameStyleBelow;
     }
 
+    /// <summary>The space after of the paragraph above, where it stands over this one's own space before (<see cref="AddSpaceOf"/>).</summary>
+    public int SpaceAddedAboveTwips;
+
+    /// <summary>
+    /// Two paragraphs one under the other in a cell, a text box or a note: a browser puts them the larger of their two spaces apart. In a document that adds the two up
+    /// (<see cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/> false; LibreOffice flowfrm.cxx SwFlowFrame::CalcUpperSpace without PARA_SPACE_MAX) the space over the lower one holds both.
+    /// </summary>
+    public void AddSpaceOf(WordParagraphFormatting? above, bool usesLargerSpacing)
+    {
+        SpaceAddedAboveTwips = 0;
+        if (usesLargerSpacing || above is null || above.DropsSpaceAfter || above.IsBorderJoinedBelow || DropsSpaceBefore || IsBorderJoinedAbove) return;
+        if (above.SpaceAfterTwips > 0 && SpaceBeforeTwips > 0 && !IsCapped(above.SpaceAfterTwips + SpaceBeforeTwips)) SpaceAddedAboveTwips = above.SpaceAfterTwips;
+    }
+
     /// <summary>
     /// Automatic spacing: 280 twips, or 100 where the document adds two spaces up (doNotUseHTMLParagraphAutoSpacing); unless it does, none before the first paragraph of the document, a cell or a text box and none
     /// after the last one of a cell or text box, but for a numbered one; and none between list paragraphs of the same list. LibreOffice: DomainMapper_Impl.cxx finishParagraph, ClearPreviousParagraph (.docx; in an .rtf's cell 24.2 keeps the space before, Word does not),
@@ -253,7 +267,7 @@ public sealed class WordParagraphFormatting
         if (FirstLineIndentTwips != 0) css.Append("text-indent:").Append(TwipsToPt(FirstLineIndentTwips)).Append("pt;");
         // Inside a border group the spacing between the paragraphs is inside the box (padding), so the side borders run on. One past Word's limits
         // ends the page there (space-contextual.docx) and is a margin: a browser does not end a page inside a box's padding.
-        if (spaceBefore != 0 && (!IsBorderJoinedAbove || IsCapped(spaceBefore))) css.Append("margin-top:").Append(SpaceCss(spaceBefore)).Append(';');
+        if (spaceBefore != 0 && (!IsBorderJoinedAbove || IsCapped(spaceBefore))) css.Append("margin-top:").Append(SpaceCss(spaceBefore + SpaceAddedAboveTwips)).Append(';');
         if (spaceAfter != 0 && (!IsBorderJoinedBelow || IsCapped(spaceAfter))) css.Append("margin-bottom:").Append(SpaceCss(spaceAfter)).Append(';');
         if (ShadingHex is not null) css.Append("background-color:").Append(WordHtmlColor.Css(ShadingHex)).Append(';');
         if (FirstTabStopTwips > 0) css.Append("tab-size:").Append(TwipsToPt(FirstTabStopTwips)).Append("pt;");

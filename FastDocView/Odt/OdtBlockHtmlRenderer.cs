@@ -68,6 +68,11 @@ public sealed partial class OdtBlockHtmlRenderer
     /// <summary>settings.xml TabsRelativeToIndent (<see cref="OdtPackage.ReadTabsRelativeToIndent"/>): stops count from the start indent.</summary>
     public bool AreTabStopsRelativeToIndent { get; set; } = true;
 
+    /// <inheritdoc cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/>
+    public bool UsesLargerParagraphSpacing { get; set; }
+    private WordParagraphFormatting? _paragraphAbove;           // in a cell: the paragraph drawn right above in it
+    private bool _isInCell;
+
     /// <summary>settings.xml DoNotCaptureDrawObjsOnPage (<see cref="OdtPackage.ReadSettingFlags"/>): an object the text runs through may stand past the page's edge.</summary>
     public bool LeavesObjectsOffPage { get; set; }
 
@@ -195,6 +200,7 @@ public sealed partial class OdtBlockHtmlRenderer
     private void RenderDrawingBlock(XElement drawing, StringBuilder html)
     {
         string tag = HoldsBoxTable(drawing) ? "div" : "p";
+        _paragraphAbove = null;
         WordHtmlText.AppendOpenTag(html, tag, "", tag == "div" ? "word-paragraph-block" : null, null);
         RenderInline(new XNode[] { drawing }, html, null, _styles.DefaultParagraph.Formatting.RunFormatting, _styles.DefaultParagraph.Formatting.RunFormatting, hasLabel: false);
         html.Append("</").Append(tag).Append('>');
@@ -235,6 +241,11 @@ public sealed partial class OdtBlockHtmlRenderer
         {
             formatting = formatting.Clone();
             formatting.IsHyphenated = true;                     // ODT has no document switch: fo:hyphenate on the paragraph style
+        }
+        if (_isInCell && _textBoxDepth == 0 && _noteBodyDepth == 0)
+        {
+            formatting.AddSpaceOf(_paragraphAbove, UsesLargerParagraphSpacing);
+            _paragraphAbove = formatting;
         }
         string css = formatting.ToCss() + (_textBoxDepth > 0 ? "display:block;" : "");
         if (isTopLevel && _listLevel >= 0 && layout is null)
@@ -1186,7 +1197,9 @@ public sealed partial class OdtBlockHtmlRenderer
                 string? savedLabel = _listLabel; int savedLevel = _listLevel;
                 _listLabel = null; _listLevel = -1;
                 var content = new StringBuilder();
+                (bool wasInCell, _isInCell, _paragraphAbove) = (_isInCell, true, null);
                 foreach (XElement child in cell.Elements()) RenderBlock(child, content, isTopLevel: false);
+                (_isInCell, _paragraphAbove) = (wasInCell, null);
                 WordTableRowHeight.AppendCellContent(html, content.ToString(), rowHeight, (int?)cell.Attribute(TableNs + "number-rows-spanned") ?? 1);
                 _listLabel = savedLabel; _listLevel = savedLevel;
                 html.Append("</td>");

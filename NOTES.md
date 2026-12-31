@@ -9540,10 +9540,14 @@ The rule was there and never held for the first one: "first" was the cell's firs
 auto-space-v1.docx: every distance within 0.3 pt of LibreOffice's, but behind a nested table, where ours keeps the space, as Word (LibreOffice drops it). Check: harness `--auto-space`, the .docx and Word's own .doc and .rtf of it.
 
 **Open:**
-- Where a document adds two spaces up (`w:doNotUseHTMLParagraphAutoSpacing`, no `\htmautsp`, the .doc's Dop), ours takes the larger of the two in a cell (auto-space-off-v1.docx: 16.5 pt from one to the next, LibreOffice 21.5, Word the
-  same in its lines). Found in 6 .doc, 1 .rtf and 1 .odt of 929 (32 places), in no .docx.
 - An .rtf cell's last paragraph, when it is empty, has no line (auto-space-v1-word.rtf, the last row: 10 pt less than Word's).
 - A numbered line of an .rtf is 2.7 pt too high where its text is smaller than 12 pt (the same file: 16.0, Word 13.3): its label's line.
+
+**Two spaces added up in a cell** (`w:doNotUseHTMLParagraphAutoSpacing`, no `\htmautsp`, the .doc's Dop, an .odt without `AddParaTableSpacing`): the paragraphs of a cell stand in one block, where a browser takes the larger of two margins.
+The lower one now holds both (`WordParagraphFormatting.AddSpaceOf`), in the text boxes and notes of .docx, .doc and .rtf too. auto-space-off-v1.docx: 21.5 pt from one to the next, as LibreOffice and Word (16.5 before); the case `cellnone` of
+contextual-spacing-add-v1.docx 24 pt, Word 24.25 (14 before). With contextual spacing on the lower one alone it is 24 as LibreOffice's rule for such documents has it, Word 10 (14 before), as in the text. Of 929 documents 5 .doc (53379, Bug53380_3,
+o_kurs, ob_is, forcepoint92), tdf121374_sectionHF2.doc and tdf116501.odt change, in these margins alone; no letter more lost or twice; the sixth has 2 pages now, as in LibreOffice (1 before). Checks: `--auto-space`, `--contextual-spacing`.
+Open: a .docx header or footer is drawn block by block, and two paragraphs there are still the larger space apart (not checked in Word). A space changed in such a cell shows the paragraph's own alone until the service has drawn the block.
 
 **.doc and .rtf** read the setting now: `sprmPFDyaBeforeAuto`, `sprmPFDyaAfterAuto` (LibreOffice ww8par6.cxx `Read_ParaAutoBefore`), `\sbauto`, `\saauto`; one rule for the three formats (`WordParagraphFormatting.ResolveAutoSpacing`). They drew the
 number Word writes beside it, 5 pt for 14, in cells too. Word's own .doc of the fixture (auto-space-v1-word.doc): every distance within 0.5 pt of Word's but one (0.9). Of 429 .doc and .rtf 2 move (Bug51890.doc, tdf77964.doc), no page counts, no letters.

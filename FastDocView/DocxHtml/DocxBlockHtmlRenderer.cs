@@ -103,7 +103,9 @@ public sealed class DocxBlockHtmlRenderer
         _instructionNoteReferences.Clear();
         _instructionNoteStarts.Clear();
         for (int i = 0; i < _fields.Depth; i++) _instructionNoteStarts.Push(_fields.Fields[i].IsSeparated ? int.MaxValue : 0);
+        _paragraphAbove = null;
         Run(RenderBlock(block, html));
+        _paragraphAbove = null;
         _blockNeighbours = default;
         _activeLinkOpenTag = null;
         _listLabels.Clear();
@@ -135,6 +137,7 @@ public sealed class DocxBlockHtmlRenderer
         _currentHyperlinkTargets = kind == WordDocumentNoteKind.Footnote ? _footnoteHyperlinkTargets : _endnoteHyperlinkTargets;
         _currentPicturePart = kind;
         _fields = NewFieldStack(counts: false);
+        _paragraphAbove = null;
         Run(RenderBlocks(note.Elements(), html));
         _activeLinkOpenTag = null;
         _currentNoteLabel = null;
@@ -237,6 +240,7 @@ public sealed class DocxBlockHtmlRenderer
     }
 
     private DocxBlockNeighbours _blockNeighbours;      // the paragraphs around the paragraph being rendered
+    private WordParagraphFormatting? _paragraphAbove;    // the paragraph drawn right above in the same cell, text box, note or block
     private int _cellDepth;                              // > 0 inside a table cell
     private bool _isTrimmingTrailingSpaces;              // the current paragraph drops its trailing spaces (table cell, compatibility mode 11-14)
 
@@ -384,6 +388,8 @@ public sealed class DocxBlockHtmlRenderer
         }
         if (formatting.IsContextualSpacing)
             ResolveContextualSpacing(formatting, neighbours);
+        formatting.AddSpaceOf(_paragraphAbove, !_styles.Compatibility.DoesNotUseHtmlParagraphAutoSpacing);
+        _paragraphAbove = null;                                      // (a text box in it begins anew)
         formatting.IsHyphenated = _styles.Compatibility.IsAutoHyphenation && !formatting.IsAutoHyphenationSuppressed;
         XElement? dropCapParagraph = formatting.DropCapLines == 0 && DropCapOf(neighbours.Previous) is not null ? neighbours.Previous : null;
         int headingLevel = formatting.OutlineLevel is >= 0 and <= 8 ? formatting.OutlineLevel + 1 : _styles.HeadingLevelOf(styleId);
@@ -496,6 +502,7 @@ public sealed class DocxBlockHtmlRenderer
         _runLines = outerRunLines;
         _rightToLeftLook = outerRightToLeftLook;
         html.Append("</").Append(tag).Append('>');
+        _paragraphAbove = formatting;
 
         // A w:sectPr inside pPr ends a section: in a flow view that is a rule, not a new page.
         if (pPr?.Element(W + "sectPr") is not null && _textBoxDepth == 0) html.Append("<hr class=\"section-break\">");
@@ -2114,7 +2121,9 @@ public sealed class DocxBlockHtmlRenderer
                 Fields.IWordFieldTable? outerTable = FieldContext?.Table;
                 if (FieldContext is not null) FieldContext.Table = new DocxFieldTable(rows, rowIndex, cells.IndexOf(cell));
                 _cellDepth++;
+                _paragraphAbove = null;
                 yield return new(RenderBlocks(cell.Elements(), html, startsContainer: true, endsContainer: true));
+                _paragraphAbove = null;
                 _cellDepth--;
                 if (FieldContext is not null) FieldContext.Table = outerTable;
                 if (isClipped) html.Append("</div>");
