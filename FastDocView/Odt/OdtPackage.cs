@@ -180,19 +180,22 @@ public static class OdtPackage
     /// settings.xml's TabsRelativeToIndent (see <see cref="ReadTabsRelativeToIndent"/>) and AddParaTableSpacing: Writer's
     /// PARA_SPACE_MAX (SwXDocumentSettings.cxx:1362-1364) - true adds a paragraph's space after to the next one's space before,
     /// false takes the larger (flowfrm.cxx:1652-1670); LibreOffice writes false / true for Word's two settings
-    /// (test-data/paged-spacing *.docx saved as .odt). Null when absent (its default depends on the user's options).
+    /// (test-data/paged-spacing *.docx saved as .odt). Null when absent (its default depends on the user's options). DoNotCaptureDrawObjsOnPage: an object the text runs
+    /// through may stand past the page's edge; absent = false, but true in a file with settings and no ConsiderTextWrapOnObjPos (older than StarOffice 8; sw xmlimp.cxx SetConfigurationSettings).
     /// </summary>
-    internal static (bool TabsRelativeToIndent, bool? AddsParagraphSpacing) ReadSettingFlags(Stream file, bool isFlat)
+    internal static (bool TabsRelativeToIndent, bool? AddsParagraphSpacing, bool LeavesObjectsOffPage) ReadSettingFlags(Stream file, bool isFlat)
     {
         bool tabs = true;
-        bool? adds = null;
+        bool? adds = null, leaves = null;
+        bool hasSettings = false, considersWrap = false;
+        (bool, bool?, bool) Told() => (tabs, adds, leaves ?? (hasSettings && !considersWrap));
         long position = file.Position;
         try
         {
             Stream? view = null;
             if (isFlat) { file.Position = 0; view = new NonClosingStream(file); }
             else if (ZipEntryLocator.Locate(file, SettingsEntryName) is { } entry) view = OpenEntry(file, entry);
-            if (view is null) return (tabs, adds);
+            if (view is null) return Told();
             using (view)
             {
                 using XmlReader reader = WordDocumentXml.CreateReader(view, tolerateUndeclaredPrefixes: true);
@@ -204,10 +207,13 @@ public static class OdtPackage
                     isOnNext = false;
                     if (reader.NodeType != XmlNodeType.Element) continue;
                     if (reader.NamespaceURI == OfficeNamespace && reader.LocalName is "body" or "master-styles") break;
-                    if (reader.LocalName != "config-item") continue;
                     string? name = reader.GetAttribute("name", ConfigNamespace);
+                    if (reader.LocalName == "config-item-set" && name is not null && name.EndsWith("configuration-settings", StringComparison.Ordinal)) hasSettings = true;
+                    if (reader.LocalName != "config-item") continue;
                     if (name == "TabsRelativeToIndent") { tabs = reader.ReadElementContentAsString().Trim() != "false"; isOnNext = true; }
                     else if (name == "AddParaTableSpacing") { adds = reader.ReadElementContentAsString().Trim() == "true"; isOnNext = true; }
+                    else if (name == "DoNotCaptureDrawObjsOnPage") { leaves = reader.ReadElementContentAsString().Trim() == "true"; isOnNext = true; }
+                    else if (name == "ConsiderTextWrapOnObjPos") considersWrap = true;
                 }
             }
         }
@@ -215,7 +221,7 @@ public static class OdtPackage
         catch (IOException) { }
         catch (InvalidDataException) { }
         finally { file.Position = position; }
-        return (tabs, adds);
+        return Told();
     }
 
     private const string ConfigNamespace = "urn:oasis:names:tc:opendocument:xmlns:config:1.0";

@@ -428,7 +428,7 @@ try {
   const flowUrl = `/@fs${new URL('../src/pagedFlow.ts', import.meta.url).pathname}`
   for (const what of ['beside objects', 'beside objects, among tables', 'rows of every kind', 'rows with heights', 'row spans, tables in columns', 'row spans, rows with heights', 'header cells with tables']) if (only.test(what)) {
     const hasTables = what !== 'beside objects', hasHeadTables = what === 'header cells with tables', hasEveryRow = /^row/.test(what) || hasHeadTables, hasSpans = what.startsWith('row spans') || hasHeadTables, hasHeights = what.endsWith('rows with heights')
-    const bad = [], sum = { edits: 0, pages: 0, made: 0, kept: 0, checked: 0, different: 0, beside: 0, anew: 0, letters: 0, halves: 0, clicked: 0, saved: 0 }
+    const bad = [], sum = { edits: 0, pages: 0, made: 0, kept: 0, checked: 0, different: 0, beside: 0, anew: 0, letters: 0, halves: 0, clicked: 0, saved: 0, grids: 0 }
     for (let round = 0; round < 2 * rounds; round++) {
       const result = await page.evaluate(async ([seed, hasTables, hasEveryRow, hasSpans, hasHeights, hasHeadTables, flowUrl]) => {
         const next = random(seed), of = (...all) => all[Math.floor(next() * all.length)], hasColumns = hasEveryRow ? hasSpans && seed % (hasHeadTables ? 2 : 4) === 0 : !hasTables && seed % 5 === 0
@@ -526,15 +526,34 @@ try {
           await compareDrawn(step)
         }
         // every page, one after the other: its letters
-        let halves = 0, clicked = 0, saved = 0
+        let halves = 0, clicked = 0, saved = 0, grids = 0
         const missed = [], seen = [], body = document.createElement('div'), anew = view.layout.regions.flatMap(region => Array.from({ length: region.run.pages.length }, (_, i) => region.run.pages.beginsAnewAt?.(i))).filter(Boolean).length
         body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
         doc.viewport.box.append(body)
         // Chromium 131 tells a row that moved whole to the next column, and its letters, at the place it would have had, and paints it moved (pagedFlow.ts misplacesRows): there the words of a page's tables are those
         // found under a grid of points finer than the letters, at two of its letters or more: a point in an empty part of a cell finds the letter nearest to it, though that stands on the next page
+        // (the grid is some 20,000 points a page, half a minute a document. So each word is first looked for where it is told, at two of its letters: where all are found there, no row of the page moved)
+        const isAsTold = part => {
+          const { width, height, left: x0, top: y0 } = part.getBoundingClientRect(), from = body.getBoundingClientRect(), was = body.style.cssText, told = [], range = document.createRange(), walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT)
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.parentElement.closest('tr')) for (const match of node.data.matchAll(/w[0-9a-z]+/g)) {
+            range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+            const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2 - y0, rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left <= rect.left + 1 && one.right > rect.left)
+            if (rect.width > 0 && rect.left < x0 + width && rect.right > x0 && y > Math.max(0, (rest?.top ?? -Infinity) - y0) && y < height) told.push({ node, from: match.index, to: match.index + match[0].length, x: rect.left - x0, width: rect.width, y })
+          }
+          told.sort((a, b) => a.y - b.y)
+          let band = -1, isRight = true
+          for (const { node, from: first, to, x, width: wide, y } of told) {
+            if (Math.floor(y / 450) !== band) { band = Math.floor(y / 450); body.style.cssText = `position:fixed;left:${10 - (x0 - from.left)}px;top:${10 - (y0 - from.top) - band * 450}px;z-index:9999;pointer-events:auto` }
+            const at = [0.25, 0.75].map(share => { const place = [10 + x + wide * share, 10 + y - band * 450]; return node.parentElement.closest('td, th').contains(document.elementFromPoint(...place)) ? document.caretRangeFromPoint(...place) : null })
+            if (at.some(hit => hit?.startContainer !== node || hit.startOffset < first || hit.startOffset > to) || at[0].startOffset === at[1].startOffset) { isRight = false; break }
+          }
+          body.style.cssText = was
+          return isRight
+        }
         const isTold = (await import(flowUrl)).misplacesRows(document)
         const paintedOn = part => {
-          if (!isTold || !part.querySelector('table')) return null
+          if (!isTold || !part.querySelector('table') || isAsTold(part)) return null
+          grids++
           const words = new Map(), was = body.style.cssText, { width, height } = part.getBoundingClientRect(), left = part.getBoundingClientRect().left - body.getBoundingClientRect().left, top = part.getBoundingClientRect().top - body.getBoundingClientRect().top
           for (let from = 0; from < height; from += 450) {
             body.style.cssText = `position:fixed;left:${10 - left}px;top:${10 - top - from}px;z-index:9999;pointer-events:auto`
@@ -591,7 +610,7 @@ try {
         if (unsaved >= 0) missed.push(`saved: page ${unsaved + 1} ${JSON.stringify(cuts[unsaved])} is ${JSON.stringify(again[unsaved])}`)
         saved = cuts.filter(Boolean).length
         const state = view.state().keptChecks, { made, kept } = view.blocksDrawn, difference = await compare(doc, options)
-        return { edits: log.length, pages, made, kept, beside, anew, letters: wanted.length, halves, clicked, saved, missed, ...state, lost, difference, wrong, log }
+        return { edits: log.length, pages, made, kept, beside, anew, letters: wanted.length, halves, clicked, saved, grids, missed, ...state, lost, difference, wrong, log }
       }, [firstSeed + round, hasTables, hasEveryRow, hasSpans, hasHeights, hasHeadTables, flowUrl])
       for (const key of Object.keys(sum)) sum[key] += result[key]
       // (a known one, not of tables: the text beside and below a picture 800 px high that a page's end cut off is above the next page's top)

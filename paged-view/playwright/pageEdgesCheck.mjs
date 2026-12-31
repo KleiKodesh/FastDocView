@@ -101,7 +101,7 @@ const look = ([from, to]) => [...document.querySelectorAll('.paged-page')].filte
     if (top.closest('.word-shape, .text-box, img, svg') !== text.parentElement.closest('.word-shape, .text-box')) continue    // (an object stands over it)
     if (!row.contains(document.caretRangeFromPoint(x, y)?.startContainer ?? null)) elsewhere.push(text.data.trim().slice(0, 12))
   }
-  return { key: `${page.dataset.block}:${page.dataset.offset}`, elsewhere, above, seen, outside, cut, references, marks: [...page.querySelectorAll('.paged-note .note-mark')].map(one => one.textContent) }
+  return { key: `${page.dataset.block}:${page.dataset.offset}`, objects: page.querySelectorAll('.paged-on-page').length, elsewhere, above, seen, outside, cut, references, marks: [...page.querySelectorAll('.paged-note .note-mark')].map(one => one.textContent) }
 })
 
 const server = spawn(path.join(tree, 'FastDocView.DevServer/bin/Release/net10.0/FastDocView.DevServer' + (process.platform === 'win32' ? '.exe' : '')), [], { cwd: path.join(tree, 'FastDocView.DevServer'), stdio: 'ignore', env: { ...process.env, ASPNETCORE_URLS: devUrl } })
@@ -118,6 +118,7 @@ try {
       await page.evaluate(name => window.__pagedViewTest.open(name), path.join(tree, 'test-data', file))
       await page.waitForFunction(() => window.__pagedViewTest.state()?.isComplete, null, { timeout: 180000 })
       const starts = await page.evaluate(() => window.__pagedViewTest.pageStarts()), pagesOf = new Map(), all = new Set(), faults = new Set()
+      let objects = 0                              // those the text runs through stand on the page, out of their blocks (objectPlacesCheck.mjs)
       for (const [n, start] of starts.entries()) {
         if (start.block > blocks[1] || (starts[n + 1]?.block ?? 1e9) < blocks[0]) continue
         await page.evaluate(number => window.__pagedViewTest.goToPage(number), n + 1)
@@ -126,6 +127,7 @@ try {
         for (const drawn of await page.evaluate(look, blocks)) {
           for (const letter of drawn.seen) pagesOf.set(letter, (pagesOf.get(letter) ?? new Set()).add(drawn.key))
           for (const letter of drawn.outside) all.add(letter)
+          objects += drawn.objects
           if (drawn.cut > 0) faults.add(`page ${drawn.key}: ${drawn.cut.toFixed(1)} px of its first line cut`)
           if (drawn.elsewhere.length) faults.add(`page ${drawn.key}: ${drawn.elsewhere.length} rows not painted where they are told: ${drawn.elsewhere.slice(0, 3)}`)
           if (drawn.above > 3) faults.add(`page ${drawn.key}: ${drawn.above.toFixed(1)} px over the first line of a paragraph with a page break before`)
@@ -136,7 +138,7 @@ try {
         }
       }
       const lost = [...all].filter(letter => !pagesOf.has(letter)), twice = [...pagesOf].filter(([, on]) => on.size > 1).map(([letter]) => letter)
-      if (pagesOf.size === 0) faults.add('nothing seen')
+      if (pagesOf.size === 0 && objects === 0) faults.add('nothing seen')
       if (lost.length) faults.add(`${lost.length} letters on no page: ${lost.slice(0, 4)}`)
       if (twice.length) faults.add(`${twice.length} letters on two pages: ${twice.slice(0, 4)}`)
       console.log(`${faults.size ? 'FAIL' : 'PASS'} ${what} (${file}): ${pagesOf.size} letters${faults.size ? '; ' + [...faults].slice(0, 6).join('; ') : ''}`)

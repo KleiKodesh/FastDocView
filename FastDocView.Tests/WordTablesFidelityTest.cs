@@ -144,7 +144,7 @@ public static class WordTablesFidelityTest
                 int open = at < 0 ? -1 : row.LastIndexOf("<td", at, StringComparison.Ordinal);
                 return open < 0 ? "" : row.Substring(open, row.IndexOf('>', open) - open + 1);
             }
-            TestReport.Check(Row("exact-top").Contains("<tr style=\"height:30pt\">") && Row("exact-top").Contains("max-height:30pt;overflow:hidden"), $"{name}: an exact 30 pt row is 30 pt and clips its cells");
+            TestReport.Check(Row("exact-top").Contains("<tr data-cant-split style=\"height:30pt\">") && Row("exact-top").Contains("max-height:30pt;overflow:hidden"), $"{name}: an exact 30 pt row is 30 pt, clips its cells and is not split over two pages");
             TestReport.Check(Row("least-top").Contains("<tr style=\"height:50pt\">") && !Row("least-top").Contains("overflow:hidden"), $"{name}: an at-least 50 pt row is at least 50 pt, not clipped");
             TestReport.Check(Cell(Row("no-top-line"), "no-top-line").Contains("border-top:none") && Cell(Row("least-top"), "least-top").Contains("border-top:0.5pt solid #000"),
                              $"{name}: a cell's explicit no border hides the table's line there (Word 16 reports LineStyle 0)");
