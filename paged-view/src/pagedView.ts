@@ -2211,7 +2211,8 @@ export class PagedView {
         for (const part of anew) this.decorate(part)
         this.decorateFilled(element, refilled.filter(field => !anew.some(part => part.contains(field))))
       }
-      if (page.start.cut) settleCutRow(body.querySelector<HTMLElement>('.paged-block')!, page.start.cut, body.getBoundingClientRect().top, body.getBoundingClientRect().height / (page.bodyHeight + page.lastLineGap))
+      // (the scale by the height the browser gave the body, rounded as its rectangle is: by the page's own height it is off by some 1/60,000, and a row far down its table stood 0.14 px lower than measured)
+      if (page.start.cut) { const area = body.getBoundingClientRect(); settleCutRow(body.querySelector<HTMLElement>('.paged-block')!, page.start.cut, area.top, area.height / parseFloat(getComputedStyle(body).height)) }
       endPagesInColumns(body)
       hideRowsHandedOn(body, next)
       // in a section of columns also a page that ends between two blocks: what follows is here for the columns' height (pageContent drawnEnd), and headings that keep with a text further
