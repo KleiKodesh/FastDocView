@@ -255,6 +255,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             string? face = family >= 0 && label.IndexOf('\'', family + 13) is var close and > 0 ? label.Substring(family + 13, close - family - 13) : _documentRun.EffectiveFontName;
             lineHeight = "line-height:" + (formatting.AutoLineMultiple * WordParagraphFormatting.SingleLineHeightEmOf(face)).ToString(WordParagraphFormatting.LineHeightEmFormat, System.Globalization.CultureInfo.InvariantCulture) + ";";
         }
+        // the marker's own box is of the document's font: its line is that of the label's size (Word 16: a 10 pt line under the document's 12 pt was 2.7 pt too high)
+        string[] sizes = [.. System.Text.RegularExpressions.Regex.Matches(label, "[\";]font-size:([0-9.]+pt);").Cast<System.Text.RegularExpressions.Match>().Select(match => match.Groups[1].Value).Distinct()];
+        if (!isExact && sizes.Length == 1) lineHeight += "font-size:" + sizes[0] + ";";
         int at = labelStart + Open.Length;
         if (html.ToString(at, Math.Min(8, html.Length - at)) == " style=\"") html.Insert(at + 8, lineHeight);
         else html.Insert(at, " style=\"" + lineHeight + "\"");
