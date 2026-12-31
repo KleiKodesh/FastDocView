@@ -1,0 +1,30 @@
+================ CASE a picture of 100 pt in its line, compatibility mode 15
+Word 16.0 build 16.0.17932, process 5112
+  compatibility mode 15, pages 2
+  picture alone, 11 pt mark: 99.85 pt; read back: pictures 1, mark 11
+  picture alone, 24 pt mark: 99.85 pt; read back: pictures 1, mark 24
+  picture alone, 48 pt mark: 100.6 pt; read back: pictures 1, mark 48
+  picture alone, 24 pt mark, Calibri: 99.85 pt; read back: pictures 1, mark 24
+  picture and 24 pt text, 11 pt mark: 105.1 pt; read back: pictures 1, mark 11
+  picture and 11 pt text, 24 pt mark: over a page pt; read back: pictures 1, mark 24
+  no picture, 24 pt text and mark: 27.85 pt; read back: pictures 0, mark 24
+CASE a picture of 100 pt in its line, compatibility mode 15 made
+================ CASE a picture of 100 pt in its line, compatibility mode 14
+  compatibility mode 14, pages 2
+  picture alone, 11 pt mark: 99.85 pt; read back: pictures 1, mark 11
+  picture alone, 24 pt mark: 99.85 pt; read back: pictures 1, mark 24
+  picture alone, 48 pt mark: 100.6 pt; read back: pictures 1, mark 48
+  picture alone, 24 pt mark, Calibri: 99.85 pt; read back: pictures 1, mark 24
+  picture and 24 pt text, 11 pt mark: 105.1 pt; read back: pictures 1, mark 11
+  picture and 11 pt text, 24 pt mark: over a page pt; read back: pictures 1, mark 24
+  no picture, 24 pt text and mark: 27.85 pt; read back: pictures 0, mark 24
+CASE a picture of 100 pt in its line, compatibility mode 14 made
+================ CASE FDO78292.docx
+  compatibility mode 14, pages 1; the picture 93.7 pt high
+  paragraph 1 begins at 72
+  paragraph 2 begins at 165.75
+  paragraph 3 begins at 195
+  paragraph 4 begins at 219
+  the last paragraph is on page 1
+CASE FDO78292.docx made
+CASES made 3 of 3
