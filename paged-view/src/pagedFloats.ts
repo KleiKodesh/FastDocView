@@ -65,8 +65,9 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   const again = new Set<HTMLElement>()
   for (let i = 0; i < floats.length; i++) {
     const float = floats[i]!, block = float.closest<HTMLElement>('.paged-block')!, area = areaOf(container, block, height, columns), found = placeOfFloat(float, area)
-    // (one that reaches past its paragraph the browser may leave hanging over the page's foot: it does not fit, as if it stood in the next column)
-    const hangs = found !== null && !area.wrapper && block.classList.contains('paged-beside') && float.getBoundingClientRect().bottom > bottom + columns.perPixel && outerHeight(float, columns.perPixel) <= height
+    // (one that reaches past its paragraph the browser may leave hanging over the page's foot: it does not fit, as if it stood in the next column. One higher than a page only where its paragraph does not begin the page)
+    const hangs = found !== null && !area.wrapper && block.classList.contains('paged-beside') && float.getBoundingClientRect().bottom > bottom + columns.perPixel
+      && (outerHeight(float, columns.perPixel) <= height || block.getClientRects()[0]!.top > top + columns.perPixel)
     const place = hangs ? found + 1 : found
     if (place === null || place === 0) continue
     const anchor = anchorRect(float, block)

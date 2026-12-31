@@ -83,6 +83,9 @@ const MAX_BLOCKS_PER_PASS = 400
 const BLOCK_WEIGHT_OVERHEAD = 40
 /** The footnote separator's height (CSS px) when the document has no separator story of its own (ftnfrm.cxx:258-272). */
 export const FOOTNOTE_SEPARATOR_HEIGHT = 18
+/** The most blocks in a row that stay with the next one looked at behind an edit (restartAt): a heading or a few. */
+const MOST_KEPT_APART = 8
+
 /** Tries of a pass whose first page's end was not where the kept heights foretold it; the next one lays out every block. */
 const MAX_KEPT_TRIES = 3
 
@@ -539,7 +542,10 @@ export class PagedLayout {
       // (the edited block begins its page, and the page before it begins inside a block: that may be a table's last row, there only because this block did not fit under it. Another block may:
       // measured from the page the row left; pagedFlow.ts movedRow)
       const isMoved = page > 1 && pages.compareStartAt(page, probe) === 0 && pages.offsetAt(page - 1) > 0
-      const pageIndex = Math.max(0, page - (isMoved ? 2 : 1))
+      // (or only paragraphs that stay with it stand on the page before its own, which had no room for it: another block may let them go back to the page before that)
+      const isKeptApart = page > 1 && pages.compareStartAt(page, probe) === 0 && pages.offsetAt(page - 1) === 0 && first - pages.blockAt(page - 1) <= MOST_KEPT_APART
+        && Array.from({ length: first - pages.blockAt(page - 1) }, (_, i) => this.cache.heightOf(first - 1 - i)).every(height => height?.keepsNext === true)
+      const pageIndex = Math.max(0, page - (isMoved || isKeptApart ? 2 : 1))
       return { run, pageIndex, start: pages.startAt(pageIndex) }
     }
     return null
