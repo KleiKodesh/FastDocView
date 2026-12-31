@@ -575,8 +575,8 @@ function rowStarts(block: HTMLElement): Map<HTMLTableRowElement, number> {
   const starts = new Map<HTMLTableRowElement, number>()
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
     if (node.parentElement && (node.parentElement.tagName === 'STYLE' || node.parentElement.tagName === 'SCRIPT')) continue   // as the measurer counts
-    const row = node.parentElement?.closest('tr')
-    if (row && !starts.has(row as HTMLTableRowElement)) starts.set(row as HTMLTableRowElement, offset)
+    // (a table in a row's first cell: its text begins the row around it too)
+    for (let row = node.parentElement?.closest('tr'); row && !starts.has(row); row = row.parentElement!.closest('tr')) starts.set(row, offset)
     offset += node.data.length
   }
   return starts
