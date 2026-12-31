@@ -1,10 +1,12 @@
 # Row spans: how it was checked, and what is in no other note (2026-12-31)
 
 State, results and next step: the body of commit 9c8f1a75; design and sources: NOTES.md "Each cell goes on from its own place". The work passes to another machine.
-These scripts ran from a scratch folder with fixed paths; the paths became settings when they were put here, and since then only their syntax was checked, they were NOT run.
+On 2026-12-31 they were run again from here, on another machine (Linux in the cloud).
 
 ## Set up
 - `export ROWSPANS_WORK=<scratch folder>`. `FDV` = the tree under test (default: this one). It needs `paged-view/node_modules`, both submodules, and `dotnet build FastDocView.DevServer -c Release`.
+- `ln -s $(npm root -g)/playwright paged-view/node_modules/` in each tree: Playwright is not in package.json, and `tc.sh`, `rev.sh` link this folder.
+- `DOTNET_ROOT` = the folder that holds `shared/` (apt's SDK: /usr/lib/dotnet). With another one the DevServer does not start and a check dies with "open failed: 500".
 - Browsers in `$ROWSPANS_WORK/c147` and `c131`, each with `chrome-headless-shell-linux64/` (Chrome for Testing 147.0.7727.15, the golden's, and 131.0.6778.204). `NODE_PATH=$(npm root -g)` for `shot.cjs`.
 - Test a frozen worktree, not the one being edited: vite reloads the page when a source changes and the check dies ("Node.js v22" as its last line).
 - Build the DevServer of each tree from its own sources. A linked `bin` of another tree hid the exact-height rows from the first runs.
