@@ -206,9 +206,9 @@ export const PAGED_FLOW_CSS = `
 /* after a hyphen no line ends before the element by itself: a place for it */
 .paged-line-moves-mark::before { content: '\\200B'; white-space: normal; }
 .paged-block.paged-ends-inside, .paged-block.paged-ends-inside > * { orphans: 1; widows: 1; break-inside: auto; break-after: auto; }
-/* an object placed on the page that the text runs through (--page-top, WordPictureHtml.AppendPlacement): out of the flow; the
-   page view moves it onto the page where its anchor is (pagedView placeOnPage) */
-.paged-block [style*="--page-top:"] { position: absolute !important; margin: 0 !important; }
+/* an object the text runs through (--text-through, WordPictureHtml.AppendPlacement): out of the flow, as LibreOffice's lines and breaks pass it over (txtfly.cxx SwTextFly::ForEach:
+   WrapTextMode_THROUGH); the page view moves it onto the page where its anchor is (pagedView placeOnPage). One inside another goes with that */
+.paged-block [style*="--text-through:"]:not([style*="--text-through:"] *) { position: absolute !important; margin: 0 !important; }
 /* the same in a header / footer (--text-through, AppendStoryPlace): a page background or watermark takes no room in the story,
    so it never pushes the body down; pagedHeaders placeStoryObjects puts it on the page, at its full size */
 .paged-story [style*="--text-through:"] { position: absolute !important; max-width: none !important; }
@@ -1262,6 +1262,7 @@ function joinWaitingBreaks(root: Element, isBreakDue: boolean, isFirstOfSection:
   }
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (isWaiting.has(node)) row.push(node as Element)
+    else if (isOfTextThrough(node)) continue
     else if (node.nodeType === Node.TEXT_NODE ? (node as Text).data !== '' : (node as Element).matches('img, svg, canvas, object, table, br, [data-field]')) {
       join(false)
       hasContent = true
@@ -1337,6 +1338,7 @@ function markBreaksWithoutText(root: Element, beginsPage: boolean): void {
   let isMarked = false
   let hasContent = !/[^\s\u200B]/u.test(root.textContent ?? '') && !root.querySelector('img, svg, canvas, object, table')
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (isOfTextThrough(node)) continue
     if (node.nodeType === Node.TEXT_NODE) {
       if (LETTER.test((node as Text).data)) hasText = true
       else if ((node as Text).data !== '') hasContent = true                 // a tab or a space alone: a line of the page too
@@ -1369,6 +1371,9 @@ function markBreaksWithoutText(root: Element, beginsPage: boolean): void {
     else at.before(line)
   }
 }
+
+/** Of an object the text runs through: it stands in no line, so a break beside it opens or ends its paragraph all the same. */
+const isOfTextThrough = (node: Node) => (node instanceof Element ? node : node.parentElement!).closest('[style*="--text-through:"]') !== null
 
 /**
  * The line of a paragraph mark after a break: a zero-width character in the paragraph's last run's style (its font and own

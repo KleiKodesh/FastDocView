@@ -1090,6 +1090,8 @@ public sealed class DocBinaryParagraphHtmlRenderer
             visible.Clear();
             eastAsianSpanEnd = -1;
         }
+        // the drawing of a SHAPE field is a letter of its line, whatever its anchor says (LibreOffice ww8par.hxx IsInlineEscherHack, ww8graf.cxx ProcessEscherAlign: FLY_AS_CHAR)
+        WordPictureLayout InShapeField(WordPictureLayout layout) => fieldState.IsInShapeResult ? layout with { Wrap = WordPictureWrap.Inline } : layout;
         int nextBookmark = Bookmarks.FirstAtOrAfter(runCp);
         for (int i = 0; i < text.Length; i++)
         {
@@ -1151,11 +1153,11 @@ public sealed class DocBinaryParagraphHtmlRenderer
                     continue;
                 case '\u0008' when isSpecial && _textBoxDepth == 0 && FloatingPictures?.At(runCp + i - FloatingAnchorBase, PageBox) is { } floating:
                     Flush();
-                    WordPictureHtml.Append(html, floating.layout with { ColumnWidthPt = ColumnWidthPt, ColumnLeftPt = ColumnLeftPt }, floating.pictureId);
+                    WordPictureHtml.Append(html, InShapeField(floating.layout) with { ColumnWidthPt = ColumnWidthPt, ColumnLeftPt = ColumnLeftPt }, floating.pictureId);
                     continue;
                 case '\u0008' when isSpecial && _textBoxDepth == 0 && FloatingPictures?.Drawing(runCp + i - FloatingAnchorBase, PageBox) is { } drawing:
                     Flush();
-                    AppendDrawing(html, drawing with { Layout = drawing.Layout with { ColumnWidthPt = ColumnWidthPt, ColumnLeftPt = ColumnLeftPt } });
+                    AppendDrawing(html, drawing with { Layout = InShapeField(drawing.Layout) with { ColumnWidthPt = ColumnWidthPt, ColumnLeftPt = ColumnLeftPt } });
                     continue;
                 case '\u0001': case '\u0008': if (isSpecial) visible.Append("<span class=\"unsupported\">[image]</span>"); continue;
                 case AutoNumberedNoteMark:
