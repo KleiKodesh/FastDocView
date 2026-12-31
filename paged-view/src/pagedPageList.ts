@@ -1,4 +1,5 @@
 import type { PageGeometry } from './pagedGeometry'
+import type { ColumnsHeight } from './pagedFloats'
 import type { NoteCarry, PageStart } from './pagedFlow'
 
 /**
@@ -15,6 +16,7 @@ export interface PagedPageNote {
 /** Pages a piece holds at most; two neighbouring slices that fit in one are put together. */
 const PIECE = 16
 const NO_NOTES: readonly PagedPageNote[] = Object.freeze([])
+const NO_COLUMNS: readonly ColumnsHeight[] = Object.freeze([])
 
 /** What few pages have. */
 interface PageExtras {
@@ -33,6 +35,8 @@ interface PageExtras {
   lastLineGap?: number
   /** The page ends before the line the next one starts at, wherever that stands (endsAtNextAt). */
   endsAtNext?: true
+  /** The sections of columns with objects that end on it, and how high they are there (columnsAt). */
+  columns?: readonly ColumnsHeight[]
 }
 
 /** Up to PIECE pages, as columns (no object per page; extras for the few that have any). Pages are only ever added after the last. */
@@ -109,6 +113,8 @@ export class PagedPageList {
   lastLineGapAt(i: number): number { return this.extrasAt(i)?.lastLineGap ?? 0 }
   /** Page i ends before the next page's first line though it has room for it: a floating object of that line does not fit (pagedFloats.ts). */
   endsAtNextAt(i: number): boolean { return this.extrasAt(i)?.endsAtNext === true }
+  /** The sections of columns with an object beside their text that end on page i, by their last block, and their height as the measurer found it (pagedFloats.ts fitColumns); another such one on the page goes on past it. */
+  columnsAt(i: number): readonly ColumnsHeight[] { return shifted(this.extrasAt(i)?.columns, this.placed[this.at]!.shift) ?? NO_COLUMNS }
   bodyHeightAt(i: number): number { return this.extrasAt(i)?.bodyHeight ?? this.geometryAt(i).bodyHeight }
   /** The footnotes at page i's foot, in reference order. */
   notesAt(i: number): readonly PagedPageNote[] { return shifted(this.extrasAt(i)?.notes, this.placed[this.at]!.shift) ?? NO_NOTES }
@@ -133,9 +139,9 @@ export class PagedPageList {
     return block !== start.block ? block - start.block : this.offsetAt(i) - start.offset
   }
 
-  push(start: PageStart, geometry: PageGeometry, bodyHeight: number, notes: readonly PagedPageNote[], lastLineGap = 0, endsAtNext = false): void {
+  push(start: PageStart, geometry: PageGeometry, bodyHeight: number, notes: readonly PagedPageNote[], lastLineGap = 0, endsAtNext = false, columns: readonly ColumnsHeight[] = NO_COLUMNS): void {
     if (!this.open || this.open.length === PIECE) this.openPiece()
-    this.open!.add(start.block, start.offset, start.y0, geometry, extrasOf(start, bodyHeight === geometry.bodyHeight ? undefined : bodyHeight, notes, lastLineGap, endsAtNext))
+    this.open!.add(start.block, start.offset, start.y0, geometry, extrasOf(start, bodyHeight === geometry.bodyHeight ? undefined : bodyHeight, notes, lastLineGap, endsAtNext, columns))
     this.replaceLast({ slice: new PageSlice(this.open!, 0, this.open!.length), shift: 0 })
     this.count++
   }
@@ -210,7 +216,7 @@ export class PagedPageList {
       const start = this.startAt(i)
       start.block += delta
       if (start.carry) start.carry = start.carry.map(carry => ({ ...carry, block: move(carry) }))
-      after.push(start, this.geometryAt(i), this.bodyHeightAt(i), this.notesAt(i).map(note => ({ ...note, block: move(note) })), this.lastLineGapAt(i), this.endsAtNextAt(i))
+      after.push(start, this.geometryAt(i), this.bodyHeightAt(i), this.notesAt(i).map(note => ({ ...note, block: move(note) })), this.lastLineGapAt(i), this.endsAtNextAt(i), this.columnsAt(i).map(one => ({ ...one, block: move(one) })))
     }
     if (i < this.count) after.append(this.slicesFrom(i, delta))
     this.open = null                                                             // its pages are in the new list too
@@ -288,7 +294,7 @@ function copyPages({ slice, shift }: PlacedPages, piece: PagePiece): void {
   const { blocks, offsets, y0s, geometries, extras } = slice.piece
   for (let k = slice.from; k < slice.end; k++) {
     const own = extras[k]
-    piece.add(blocks[k]! + shift, offsets[k]!, y0s[k]!, geometries[k]!, own && shift !== 0 && (own.carry || own.notes) ? { ...own, carry: shifted(own.carry, shift), notes: shifted(own.notes, shift) } : own)
+    piece.add(blocks[k]! + shift, offsets[k]!, y0s[k]!, geometries[k]!, own && shift !== 0 && (own.carry || own.notes || own.columns) ? { ...own, carry: shifted(own.carry, shift), notes: shifted(own.notes, shift), columns: shifted(own.columns, shift) } : own)
   }
 }
 
@@ -296,8 +302,8 @@ function shifted<T extends { block: number }, L extends readonly T[]>(notes: L |
   return notes && shift !== 0 ? notes.map(note => ({ ...note, block: note.block + shift })) as unknown as L : notes
 }
 
-function extrasOf(start: PageStart, bodyHeight: number | undefined, notes: readonly PagedPageNote[], lastLineGap: number, endsAtNext: boolean): PageExtras | undefined {
-  if (lastLineGap <= 0 && !endsAtNext && !start.repeatsHeader && !start.beginsAnew && start.handsOnRow === undefined && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
+function extrasOf(start: PageStart, bodyHeight: number | undefined, notes: readonly PagedPageNote[], lastLineGap: number, endsAtNext: boolean, columns: readonly ColumnsHeight[]): PageExtras | undefined {
+  if (lastLineGap <= 0 && !endsAtNext && !start.repeatsHeader && !start.beginsAnew && start.handsOnRow === undefined && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0 && columns.length === 0) return undefined
   const extras: PageExtras = {}
   if (start.repeatsHeader) extras.repeatsHeader = true
   if (start.beginsAnew) extras.beginsAnew = true
@@ -308,6 +314,7 @@ function extrasOf(start: PageStart, bodyHeight: number | undefined, notes: reado
   if (lastLineGap > 0) extras.lastLineGap = lastLineGap
   if (endsAtNext) extras.endsAtNext = true
   if (notes.length > 0) extras.notes = notes
+  if (columns.length > 0) extras.columns = columns
   return extras
 }
 

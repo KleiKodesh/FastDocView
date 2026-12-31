@@ -4,7 +4,7 @@ import type { PageGeometry } from './pagedGeometry'
 import { pageGeometry, sectionIndexAt } from './pagedGeometry'
 import { alignColumns, PagedTableRows, type TableColumns } from './pagedTableRows'
 import { runPast, textNodes, type TextRun } from './pagedText'
-import { containerOf, fitColumns, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, objectPlaces, type ObjectPlace, OUT_OF_FLOW, removeFloatDrawing, unitsPerPixel } from './pagedFloats'
+import { type ColumnsHeight, containerOf, fitColumns, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, objectPlaces, type ObjectPlace, OUT_OF_FLOW, removeFloatDrawing, unitsPerPixel } from './pagedFloats'
 import { objectBeforeText, isObjectBesideText, isTextOffset, BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, lastFreeRow, movedRow, ownRows, placeOffset, repeatHeader, rowKeeps, spanJoints, spanningCells, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart } from './pagedFlow'
 
 /**
@@ -52,6 +52,8 @@ export interface MeasuredPass {
    * where no text does, in a paragraph beside objects: what those left free on it differs when the page is laid out alone, as it is drawn.
    */
   ownCut?: number
+  /** The sections of columns with objects that end on the pass's first page, and how high each is there. On a later page none does (ownCut). */
+  columns: ColumnsHeight[]
   /** Footnote references per column (page), in DOM order; columns without any are absent. */
   footnotes: Map<number, MeasuredNoteReference[]>
   /** All of the pass's blocks fitted: every start is a complete page. Otherwise the last start begins the next pass. */
@@ -260,7 +262,7 @@ export class PagedMeasurer {
     const pitch = geometry.bodyWidth + COLUMN_GAP
     const columnOf = (rect: DOMRect) => Math.max(0, this.columnAt(rect, boxLeft, pitch))
     const columns = { of: (rect: DOMRect) => columnOf(this.unzoomed(rect)), perPixel: this.cssZoom, units: this.unitsPerPixel() }
-    const { cut, endsOn } = fitColumns(box, bodyHeight, columns, part => this.decorate(part))
+    const { cut, ends, endsOn } = fitColumns(box, bodyHeight, columns, part => this.decorate(part))
 
     this.objects = objectPlaces(box, columns).map(place => ({ ...place, top: place.top / this.cssZoom, bottom: place.bottom / this.cssZoom }))
 
@@ -410,7 +412,7 @@ export class PagedMeasurer {
     const second = starts[1], isStuck = start.repeatsHeader === true && second !== undefined && compareStarts(second, start) <= 0
     const withoutHeaderRows = isStuck ? { ...start, y0: start.y0 > 0 ? start.y0 : this.rowTopAt(start, flow[0]!, sections, geometry) } : undefined
     if (withoutHeaderRows) delete withoutHeaderRows.repeatsHeader
-    const pass: MeasuredPass = { starts, withoutHeaderRows, floatCut, ownCut, footnotes, isComplete, undecidedAt, besideKept, trailingBlanks, milliseconds: performance.now() - began,
+    const pass: MeasuredPass = { starts, withoutHeaderRows, floatCut, ownCut, columns: ends, footnotes, isComplete, undecidedAt, besideKept, trailingBlanks, milliseconds: performance.now() - began,
       laidOutHeight: Math.max(0, column - 1) * bodyHeight + lastColumnUsed + start.y0, laidOutColumnsHeight: column * bodyHeight + start.y0 }
     this.shown = pass
     this.split = null

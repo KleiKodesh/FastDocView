@@ -1,4 +1,5 @@
 import type { PageGeometry } from './pagedGeometry'
+import type { ColumnsHeight } from './pagedFloats'
 import type { PagedLayoutSnapshot, PagedRegion } from './pagedLayout'
 import { PagedPageList, type PagedPageNote } from './pagedPageList'
 import { isTextOffset, type NoteCarry, type PageStart } from './pagedFlow'
@@ -9,9 +10,9 @@ import { isTextOffset, type NoteCarry, type PageStart } from './pagedFlow'
  * its notes, and a small table of the distinct page geometries. About 6 bytes a page: a 10,000-page document is ~60 KB,
  * beside the lines index it belongs to. Lengths and positions are LEB128 varints; px values are kept to 1/64 px.
  */
-const FORMAT_VERSION = 6   // 6: a page that begins its paragraph again (beginsAnew). 5: the row a page begins with though the browser has a piece of it on the page before (PageStart.handsOnRow). 4: a page that ends before a floating object's line (endsAtNextAt). 3: how far a page's last line reaches below its text height (lastLineGapAt). 2: a start where no text begins is a fraction (pagedFlow placeOffset)
+const FORMAT_VERSION = 6   // 6: a page that begins its paragraph again (beginsAnew), the sections of columns with objects that end on a page (columnsAt). 5: the row a page begins with though the browser has a piece of it on the page before (PageStart.handsOnRow). 4: a page that ends before a floating object's line (endsAtNextAt). 3: how far a page's last line reaches below its text height (lastLineGapAt). 2: a start where no text begins is a fraction (pagedFlow placeOffset)
 const PIXEL_STEPS = 64
-const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16, IS_PLACE = 32, HAS_LAST_LINE_GAP = 64, ENDS_AT_NEXT = 128, HANDS_ON_ROW = 256, BEGINS_ANEW = 512
+const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16, IS_PLACE = 32, HAS_LAST_LINE_GAP = 64, ENDS_AT_NEXT = 128, HANDS_ON_ROW = 256, BEGINS_ANEW = 512, HAS_COLUMNS = 1024
 /** The steps a place's fraction is written in (pagedFlow placeOffset: a multiple of 2^-27). */
 const PLACE_FRACTION_STEPS = 2 ** 27
 const NOTE_HAS_FROM = 1, NOTE_HAS_TO = 2
@@ -109,9 +110,9 @@ export function encodePagedLayout(snapshot: PagedLayoutSnapshot): Uint8Array {
       const geometry = pages.geometryAt(i)
       const start = pages.startAt(i)
       const bodyHeight = pages.bodyHeightAt(i)
-      const notes = pages.notesAt(i)
+      const notes = pages.notesAt(i), columns = pages.columnsAt(i)
       const flags = startFlags(start)
-        | (Math.round(bodyHeight * PIXEL_STEPS) !== Math.round(geometry.bodyHeight * PIXEL_STEPS) ? HAS_OWN_BODY_HEIGHT : 0) | (notes.length ? HAS_NOTES : 0) | (pages.lastLineGapAt(i) > 0 ? HAS_LAST_LINE_GAP : 0) | (pages.endsAtNextAt(i) ? ENDS_AT_NEXT : 0)
+        | (Math.round(bodyHeight * PIXEL_STEPS) !== Math.round(geometry.bodyHeight * PIXEL_STEPS) ? HAS_OWN_BODY_HEIGHT : 0) | (notes.length ? HAS_NOTES : 0) | (pages.lastLineGapAt(i) > 0 ? HAS_LAST_LINE_GAP : 0) | (pages.endsAtNextAt(i) ? ENDS_AT_NEXT : 0) | (columns.length ? HAS_COLUMNS : 0)
       out.varint(geometryIndex.get(geometry.key)!)
       out.varint(flags)
       writeStart(out, start, previousBlock, flags)
@@ -128,6 +129,11 @@ export function encodePagedLayout(snapshot: PagedLayoutSnapshot): Uint8Array {
           if (note.from !== undefined) out.pixels(note.from)
           if (note.to !== undefined) out.pixels(note.to)
         }
+      }
+      if (flags & HAS_COLUMNS) {
+        out.varint(columns.length)
+        // (a height to the browser's layout unit, which is no 1/64 px at every zoom of the screen)
+        for (const { block, height } of columns) { out.varint(block - start.block); out.float(height) }
       }
     }
     out.byte(next ? 1 : 0)
@@ -170,7 +176,9 @@ export function decodePagedLayout(bytes: Uint8Array): PagedLayoutSnapshot {
           notes.push(note)
         }
       }
-      pages.push(start, geometry, bodyHeight, notes, lastLineGap, (flags & ENDS_AT_NEXT) !== 0)
+      const columns: ColumnsHeight[] = []
+      if (flags & HAS_COLUMNS) for (let k = input.varint(); k > 0; k--) columns.push({ block: start.block + input.varint(), height: input.float() })
+      pages.push(start, geometry, bodyHeight, notes, lastLineGap, (flags & ENDS_AT_NEXT) !== 0, columns)
     }
     let next: PageStart | null = null
     if (input.byte() === 1) { const flags = input.varint(); next = readStart(input, 0, flags) }

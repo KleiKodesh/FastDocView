@@ -7,6 +7,7 @@ import { blockStart, compareStarts, isSamePage, sameStart, textBeforeStart, type
 import { PagedHeaderFooters } from './pagedHeaders'
 import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
 import { MeasuredKind, TABLE_EDGE, type MeasuredNoteReference, type MeasuredPass, type NoteLine, type PagedMeasurer } from './pagedMeasurer'
+import type { ColumnsHeight } from './pagedFloats'
 import { shortenFlow, type BlockHeight } from './pagedKeptHeights'
 import { PagedPageList, type PagedPageNote } from './pagedPageList'
 
@@ -24,6 +25,8 @@ interface PagedMeasuredPage {
   lastLineGap?: number
   /** It ends before the next page's first line, whose floating object does not fit here (MeasuredPass.floatCut). */
   endsAtNext?: boolean
+  /** The sections of columns with objects that end on it (MeasuredPass.columns). */
+  columns?: readonly ColumnsHeight[]
   /** The footnotes at the page's foot, in reference order. */
   notes: PagedPageNote[]
 }
@@ -711,7 +714,7 @@ export class PagedLayout {
     for (const page of pages) {
       if (run.next && compareStarts(page.start, run.next) < 0) continue          // already measured (never: a pass starts at next)
       if (this.joinFollowing(index, page.start, page.number)) return true
-      run.pages.push(page.start, page.geometry, page.bodyHeight, page.notes, page.lastLineGap, page.endsAtNext)
+      run.pages.push(page.start, page.geometry, page.bodyHeight, page.notes, page.lastLineGap, page.endsAtNext, page.columns)
     }
     run.next = next
     if (next === null) { this.regions.splice(index + 1); return false }               // the document's end: nothing follows
@@ -1020,7 +1023,7 @@ export class PagedLayout {
       if (firstNotePage !== undefined && firstNotePage < cut) cut = firstNotePage
       // the note page the next pass starts at, and its next page's start here: the next pass's bounded layout ends there
       if (firstNotePage !== undefined && firstNotePage === cut && firstNotePage + 1 < pass.starts.length) this.notePageAhead = { start: pass.starts[firstNotePage]!, next: pass.starts[firstNotePage + 1]! }
-      const pages = pass.starts.slice(0, cut).map((s, i) => ({ start: s, number: numbers[i]!, geometry, bodyHeight: geometry.bodyHeight, notes: [], endsAtNext: i === pass.floatCut }))
+      const pages = pass.starts.slice(0, cut).map((s, i) => ({ start: s, number: numbers[i]!, geometry, bodyHeight: geometry.bodyHeight, notes: [], endsAtNext: i === pass.floatCut, columns: i === 0 ? pass.columns : undefined }))
       // a forced break right before a new-page section leaves empty pages: the section's first page counts them
       const nextAtBoundary = nextAfterAll && pass.trailingBlanks > 0 ? { ...nextAfterAll, blanksBefore: pass.trailingBlanks } : nextAfterAll
       const next = cut < pageCount ? pass.starts[cut]! : pass.isComplete ? nextAtBoundary : pass.starts[pageCount]!
@@ -1340,6 +1343,6 @@ export class PagedLayout {
     const { notes, carry } = place(chosen.references, chosen.height)
     let next = chosen.pass.starts.length > 1 ? chosen.pass.starts[1]! : null
     if (carry.length > 0 && next) next = { ...next, carry }                           // (null: nextAfterNotes)
-    return { page: { start, geometry, bodyHeight: chosen.height, lastLineGap: chosen.lastLineGap, notes, endsAtNext: chosen.pass.floatCut === 0 }, next, carry }
+    return { page: { start, geometry, bodyHeight: chosen.height, lastLineGap: chosen.lastLineGap, notes, endsAtNext: chosen.pass.floatCut === 0, columns: chosen.pass.columns }, next, carry }
   }
 }

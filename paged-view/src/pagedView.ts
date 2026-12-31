@@ -10,7 +10,7 @@ import { formatPageNumber } from './pagedNumbers'
 import { placeAcross, placeStoryObjects, type PageKind } from './pagedHeaders'
 import { PARAGRAPH_SELECTOR } from './tabs'
 import { blockStart, buildFlow, endPagesInColumns, compareStarts, hideRowsHandedOn, isTextOffset, misplacesRows, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
-import { fitPage, leaveLayout, takeLayoutBack, hasFloatDrawing, sideOfStart, holdsFloats, sendHangingLinesOn, type LineBreak, forgetLayout, unitsPerPixel, wholeUnits } from './pagedFloats'
+import { type ColumnsHeight, fitPage, leaveLayout, takeLayoutBack, hasFloatDrawing, sideOfStart, holdsFloats, sendHangingLinesOn, type LineBreak, forgetLayout, unitsPerPixel, wholeUnits } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, PagedStripBuilder, STRIP_NONE } from './pagedStrip'
@@ -1913,7 +1913,7 @@ export class PagedView {
     const section = this.layout.sections[this.entrySection(entry)], number = this.strip.numberAt(entry)
     const side = (section?.hasMirrorMargins ? `:${number % 2}` : '')
       + (section?.hasEvenAndOddHeaders ? this.layout.headers.isEvenPage(section, number, pages.geometryAt(pageIndex)) ? ':even' : ':odd' : '')
-    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex) + pages.lastLineGapAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${pages.endsAtNextAt(pageIndex) ? ':ends' : ''}${pages.beginsAnewAt(pageIndex) ? ':anew' : ''}`
+    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex) + pages.lastLineGapAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${pages.endsAtNextAt(pageIndex) ? ':ends' : ''}${pages.beginsAnewAt(pageIndex) ? ':anew' : ''}${pages.columnsAt(pageIndex).map(({ block, height }) => `:columns ${block - pages.blockAt(pageIndex)} ${height}`).join('')}`
   }
 
   /** The block a drawn page ends before (pageContent drawnEnd), -1 where it ends inside one by its height, the place where it ends there before a floating object's line. */
@@ -2219,7 +2219,7 @@ export class PagedView {
       // than that stayed on this page
       const following = next !== null && next.block < drawnEnd() ? body.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${next.block}"], :scope > .paged-columns > .paged-block[data-block="${next.block}"]`) : null
       const cut = page.endsAtNext || (next?.offset === 0 && following?.previousElementSibling && following.parentElement !== body) ? following : null
-      this.fitFloats(body, page.bodyHeight + page.lastLineGap, cut && { block: cut, offset: next!.offset }, next)
+      this.fitFloats(body, page.bodyHeight + page.lastLineGap, cut && { block: cut, offset: next!.offset }, next, page.columns)
       if (page.start.y0 > 0 && !page.start.repeatsHeader) {
         const startBlock = body.querySelector<HTMLElement>('.paged-block'), perPixel = body.getBoundingClientRect().height / (page.bodyHeight + page.lastLineGap)
         if (startBlock && perPixel > 0) openAboveRow(body, startBlock, element.getBoundingClientRect().top, perPixel)
@@ -2263,9 +2263,9 @@ export class PagedView {
 
   /**
    * The page's floating objects as the measurer left them, and the line it ends before where one of them does not fit (pagedFloats.ts). `next`: where the next page
-   * begins; inside a table, where the browser cuts tied rows anywhere (misplacesRows), the lines that do not fit go there.
+   * begins; inside a table, where the browser cuts tied rows anywhere (misplacesRows), the lines that do not fit go there. `ends`: the sections of columns that end here (columnsAt).
    */
-  private fitFloats(body: HTMLElement, height: number, end: LineBreak | null, next: PageStart | null): void {
+  private fitFloats(body: HTMLElement, height: number, end: LineBreak | null, next: PageStart | null, ends: readonly ColumnsHeight[]): void {
     const goesOn = next !== null && next.offset > 0 ? next.block : null
     const table = goesOn !== null && misplacesRows(this.document) ? body.querySelector(`.paged-block[data-block="${goesOn}"] tr`)?.closest<HTMLElement>('.paged-block') : null
     const hasFloats = end !== null || holdsFloats(body)
@@ -2277,14 +2277,14 @@ export class PagedView {
     const pitch = right - left + (parseFloat(body.style.columnGap) || 0) * perPixel
     // (the next column is two pages off: what hangs out to either side is still this one's)
     const columns = { of: (rect: DOMRect) => Math.max(0, Math.floor((rect.left + Math.min(rect.width / 2, pitch / 4) - left + pitch / 4) / pitch)), perPixel, units }
-    if (hasFloats) fitPage(body, height, columns, end, next, part => this.decorate(part))
+    if (hasFloats) fitPage(body, height, columns, end, next, ends, part => this.decorate(part))
     if (table) sendHangingLinesOn(body, table, height, columns)
   }
 
   /** The page at strip entry `entry`: where it is laid out, and the blocks its drawing takes, [from, end) and those of its notes. `isHere`: they are all in the cache now. */
   private pageContent(entry: number) {
     const run = this.strip.run(entry)!, pageIndex = this.strip.pageIndexAt(entry)
-    const page = { start: run.pages.startAt(pageIndex), geometry: run.pages.geometryAt(pageIndex), bodyHeight: run.pages.bodyHeightAt(pageIndex), lastLineGap: run.pages.lastLineGapAt(pageIndex), endsAtNext: run.pages.endsAtNextAt(pageIndex), notes: run.pages.notesAt(pageIndex) }
+    const page = { start: run.pages.startAt(pageIndex), geometry: run.pages.geometryAt(pageIndex), bodyHeight: run.pages.bodyHeightAt(pageIndex), lastLineGap: run.pages.lastLineGapAt(pageIndex), endsAtNext: run.pages.endsAtNextAt(pageIndex), columns: run.pages.columnsAt(pageIndex), notes: run.pages.notesAt(pageIndex) }
     // the blocks from the page's start to the next page's start, plus two (keep-with-next and widows look ahead)
     const next = pageIndex + 1 < run.pages.length ? run.pages.startAt(pageIndex + 1) : run.next
     const count = this.layout.blockCount
