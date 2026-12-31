@@ -9407,3 +9407,11 @@ more to know while a block is scanned, nothing per document. Check: `--outline-l
 Not done: a heading inside a content control of the body (`w:sdt`) is not listed in .docx, though Word lists it: the control is
 one block, and the record tree holds one heading a block. .rtf: the paragraph's own level still wins over a heading style's, and own levels
 are not marked, so a `TOC \o` without a result lists them (Word not asked with .rtf files).
+
+## Pages of an .rtf whose index is still being made (2026-12-31)
+
+The pages of a long or slowly read .rtf lost whole pages of text: forcepoint-4.rtf under load in Chromium 147, 15 to 20 % of the runs, up to 4,771 letters. Its partial index is re-made less often than the pass moves on (`IsRefreshDue`:
+twice the blocks, or half a second), and `Sections` are the partial index's; the pages were told of all blocks known, so a pass took a section's first block for one of the section before, without its page break, and the page
+drawn with the finished sections ended there. `RtfWindowedDocument.SettledBlockCount` says how far the sections reach, as in .doc and .docx, and no page is laid out past it.
+Not only under load: a .rtf of 8 MB, 30,000 paragraphs in 60 sections, had 1,964, 1,969, 1,966 and 1,971 pages in four openings, now 1,974 in each; first page and whole layout as fast (0.46 s and 5.9 s). 126 runs of forcepoint-4.rtf, 9 at
+once: 62 pages each. Check: `--paged-rtf`, 400 sections read 37 blocks at a time.
