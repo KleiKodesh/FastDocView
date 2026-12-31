@@ -14,7 +14,7 @@ namespace FastDocView.DocBinary;
 public sealed class DocBinaryBlockIndex
 {
     private const string Magic = "KHDOCIDX";
-    internal const int FormatVersion = 20;       // 20: the headings by the paragraph's own outline level; 19: an empty list paragraph that ends a section has no label; 18: a page break (0x0C not at a section's end) no longer ends its paragraph; 17: each section's page border (sprmSBrc* / sprmSPgbProp); 16: each section's vertical alignment (sprmSVjc) in the layout flags; 15: each section's header / footer story ids and page number format; 14: each section's page layout (paged view: paper height, columns, break type, header / footer distances, page number restart); 13: a note in a saved field result Word replaces is not numbered or listed; 12: ANLV fPrevSpace in labels, Word 2 right-to-left runs decoded in their ftcBi / lidBi code page; 11: Word 6/95 ANLD / OLST numbering labels and per-run code pages; 10: rows merged down (vertically merged cells); 9: list labels in every Word number format + raw symbol-font bullets; 8: gutter placement (right-to-left / at top) in section widths; 5: compact per-block tables; 6: no per-block tables — span anchors + list counter state, Elias-Fano lists; 7: section first blocks
+    internal const int FormatVersion = 21;       // 21: rows tied by a cell merged down are one block; 20: the headings by the paragraph's own outline level; 19: an empty list paragraph that ends a section has no label; 18: a page break (0x0C not at a section's end) no longer ends its paragraph; 17: each section's page border (sprmSBrc* / sprmSPgbProp); 16: each section's vertical alignment (sprmSVjc) in the layout flags; 15: each section's header / footer story ids and page number format; 14: each section's page layout (paged view: paper height, columns, break type, header / footer distances, page number restart); 13: a note in a saved field result Word replaces is not numbered or listed; 12: ANLV fPrevSpace in labels, Word 2 right-to-left runs decoded in their ftcBi / lidBi code page; 11: Word 6/95 ANLD / OLST numbering labels and per-run code pages; 10: rows merged down (vertically merged cells); 9: list labels in every Word number format + raw symbol-font bullets; 8: gutter placement (right-to-left / at top) in section widths; 5: compact per-block tables; 6: no per-block tables — span anchors + list counter state, Elias-Fano lists; 7: section first blocks
     /// <summary>Characters between span anchors (256 KB of UTF-16 text): a random block rescans at most this much of the piece text.</summary>
     public const int AnchorSpanCharacters = 128 << 10;
 
@@ -30,21 +30,12 @@ public sealed class DocBinaryBlockIndex
     public int[] NoteReferenceBlocks { get; }
     /// <summary>The block every section starts in, in the order of <see cref="DocBinarySectionTable.ReadStartCps"/> - a reopen rescans no span for them.</summary>
     public int[] SectionFirstBlocks { get; }
-    /// <summary>Outer table rows whose cells the next row continues (vertically merged): the row's block and a bit per cell (by its TC order).</summary>
-    public int[] MergedRowBlocks { get; private init; } = [];
-    public ulong[] MergedRowCells { get; private init; } = [];
     /// <summary>
     /// Each section's page layout, in the order of <see cref="SectionFirstBlocks"/> (unmerged, FirstBlockIndex unused; empty when the
     /// document has no PlcfSed): read from the Sepx records by the index pass (<see cref="DocBinarySectionTable.ReadLayouts"/>).
     /// </summary>
     public WordDocumentSection[] SectionLayouts { get; private init; } = [];
 
-    /// <summary>The cells of row <paramref name="blockIndex"/> that the next row continues (bit i = cell i); 0 when none.</summary>
-    public ulong CellsMergedBelow(int blockIndex)
-    {
-        int at = Array.BinarySearch(MergedRowBlocks, blockIndex);
-        return at >= 0 ? MergedRowCells[at] : 0;
-    }
     private readonly WordListCounterState.DeltaChain _listStates;
 
     private DocBinaryBlockIndex(long sourceFileLength, long sourceLastWriteTicksUtc, int mainTextCharacterCount, int blockCount,
@@ -114,8 +105,6 @@ public sealed class DocBinaryBlockIndex
         return new DocBinaryBlockIndex(sourceLength, sourceLastWriteTicksUtc, endCp, blockCount, anchors,
                                        WordIndexTextLengthGroups.Totals(lengths), scanner.Headings.ToArray(), noteBlocks, sectionBlocks)
         {
-            MergedRowBlocks = scanner.MergedRowBlocks.ToArray(),
-            MergedRowCells = scanner.MergedRowCells.ToArray(),
             SectionLayouts = sectionLayouts.ToArray(),
         };
     }
@@ -176,9 +165,6 @@ public sealed class DocBinaryBlockIndex
         Section($"note references ({NoteReferenceBlocks.Length})");
         new EliasFanoSequence(SectionFirstBlocks).Write(writer);
         Section($"section first blocks ({SectionFirstBlocks.Length})");
-        IndexBinaryArrays.WriteDeltaVarints(writer, MergedRowBlocks);
-        foreach (ulong cells in MergedRowCells) writer.Write(cells);
-        Section($"rows merged down ({MergedRowBlocks.Length})");
         IndexBinaryArrays.WriteVarints(writer, SectionLayouts.SelectMany(SectionLayoutFields).ToArray());
         IndexBinaryArrays.WriteCompressedStrings(writer, SectionLayouts.Select(section => section.PageNumberFormat ?? "").ToArray());
         Section($"section layouts ({SectionLayouts.Length})");
@@ -208,10 +194,6 @@ public sealed class DocBinaryBlockIndex
         if (noteBlocks.Any(block => block >= Math.Max(1, blockCount))) throw new InvalidDataException(".doc index: note references do not match the blocks.");
         int[] sectionBlocks = EliasFanoSequence.Read(reader).ToArray();
         if (sectionBlocks.Any(block => block >= Math.Max(1, blockCount))) throw new InvalidDataException(".doc index: section starts do not match the blocks.");
-        int[] mergedRowBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
-        if (mergedRowBlocks.Any(block => (uint)block >= (uint)blockCount)) throw new InvalidDataException(".doc index: merged rows do not match the blocks.");
-        var mergedRowCells = new ulong[mergedRowBlocks.Length];
-        for (int i = 0; i < mergedRowCells.Length; i++) mergedRowCells[i] = reader.ReadUInt64();
         int[] layoutFields = IndexBinaryArrays.ReadVarints(reader);
         if (layoutFields.Length != sectionBlocks.Length * SectionLayoutFieldCount)
             throw new InvalidDataException(".doc index: section layouts do not match the sections.");
@@ -222,8 +204,6 @@ public sealed class DocBinaryBlockIndex
             layouts[i] = SectionLayoutOf(layoutFields, i * SectionLayoutFieldCount) with { PageNumberFormat = pageNumberFormats[i].Length > 0 ? pageNumberFormats[i] : null };
         return new DocBinaryBlockIndex(length, ticks, mainText, blockCount, anchors, groupTotals, headings, noteBlocks, sectionBlocks)
         {
-            MergedRowBlocks = mergedRowBlocks,
-            MergedRowCells = mergedRowCells,
             SectionLayouts = layouts,
         };
     }

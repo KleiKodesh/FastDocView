@@ -17,11 +17,11 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     {
         public readonly List<string> Cells = new();
         public readonly StringBuilder Cell = new();
-        /// <summary>A nested table's rows read so far: drawn as one table (real rowspans) when the cell around it goes on.</summary>
-        public readonly List<NestedRow> PendingRows = new();
+        /// <summary>The rows read so far that are drawn as one table: a nested one's when the cell around it goes on, outer ones while a cell merged down ties them.</summary>
+        public readonly List<ReadRow> PendingRows = new();
     }
 
-    private sealed record NestedRow(RtfCellDefinition[] Cells, RtfBorder[] RowBorders, bool IsRightToLeft, string[] Html, int HeightTwips, WordCellMargins Margins);
+    private sealed record ReadRow(RtfCellDefinition[] Cells, RtfBorder[] RowBorders, bool IsRightToLeft, string[] Html, int HeightTwips, WordCellMargins Margins, int Left = 0, int Alignment = 0, RtfRowPagination Pagination = default);
 
     /// <summary>Where paragraphs go: the block (or a note body) and the paragraph being built.</summary>
     private sealed class Flow
@@ -32,6 +32,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         public readonly WordParagraphLineBoxes LineBoxes = new();   // the paragraph's runs' lines (noted where they sit in Inline)
         public (int position, string html, bool hasTab)? ListText;   // a \listtext label waiting for its paragraph
         public readonly List<TableLevel> Tables = new();
+        public readonly WordMergedRows MergedRows = new();      // of its outer rows
         public string? OpenLink;            // the <a> tag of a link field whose result is being read in this flow
         public bool IsTextBox;              // a {\shptxt}: its paragraphs are block spans (no <p> inside a <p>)
     }
@@ -112,7 +113,6 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         _instructionNoteMarks.Clear();
         _renderedNotes = notes.Length == 0 ? null : new List<WordDocumentNoteHtml>(notes.Length);
         _indexListLabel = table.ListLabelOf(blockIndex);
-        _cellsMergedBelow = index.CellsMergedBelow(blockIndex);
         _lastWritten = null;
         _isBorderJoinedAbove = index.IsBorderJoinedToNext(blockIndex - 1);
         _isBorderJoinedBelow = index.IsBorderJoinedToNext(blockIndex);
@@ -164,7 +164,6 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         _instructionNoteMarks.Clear();
         _renderedNotes = null;
         _indexListLabel = null;
-        _cellsMergedBelow = 0;
         _lastWritten = null;
         _isBorderJoinedAbove = _isBorderJoinedBelow = false;
         _listAbove = _listBelow = 0;
@@ -449,7 +448,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             return;
         }
         WordParagraphFormatting formatting = ParagraphFormatting(state);
-        if (isInTable) FlushNestedTablesAbove(Math.Max(1, (int)state.NestingLevel));       // a nested table ended: the cell goes on below it
+        if (isInTable) FlushNestedTablesAbove(Math.Max(1, (int)state.NestingLevel)); else FlushOuterRows();       // a nested table ended: the cell goes on below it
         bool isFirst = isInTable ? CellOf(Math.Max(1, (int)state.NestingLevel)).Cell.Length == 0 : _flow.IsTextBox ? _flow.Output.Length == 0 : isTopLevel && _blockIndex == 0 && _isFirstParagraph;
         // (between two paragraphs of one cell, text box or note: JoinPrevious)
         formatting.ResolveAutoSpacing(UsesLargerParagraphSpacing, isFirst, endsCell, () => isTopLevel && formatting.NumberingId > 0 && _listAbove == formatting.NumberingId,
@@ -850,7 +849,6 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     public bool UsesLargerParagraphSpacing { get; set; }
     private int _listAbove, _listBelow;                        // the list (\ls) of the paragraph blocks before and after this one, 0: none
     private bool _isBorderJoinedAbove, _isBorderJoinedBelow;   // the block's paragraph shares its border box with the block before / after (from the index)
-    private ulong _cellsMergedBelow;     // the outer row's cells that the next row continues (\clvmrg), from the index
     private int _pictureOrdinal;                 // pictures met in this block so far (their ids count them)
     private bool _hasDrawnListTextBullet;        // the {\listtext} picture bullet is drawn once per block
     private int _capturedPictureOrdinal = -1;    // >= 0: ReadPicture wants that picture's bytes
@@ -1259,6 +1257,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             if (_flow.Tables[level - 1].Cells.Count > 0 || _flow.Tables[level - 1].Cell.Length > 0) CloseRow(level);
         }
         FlushNestedTablesAbove(1);
+        FlushOuterRows();
     }
 
     /// <summary>Draws the nested tables deeper than <paramref name="level"/> whose rows are all read into the cell that holds them.</summary>
@@ -1276,9 +1275,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     }
 
     /// <summary>
-    /// Closes a row. An outer row is one block and its own &lt;table&gt; (the windowed rule: a cell merged down is drawn by its
-    /// borders - see <see cref="RtfRandomAccessIndex.CellsMergedBelow"/>); a nested row (\nestrow, read inside the outer row's
-    /// block) waits in its level until the cell around it goes on, and its table is drawn whole, with rowspans.
+    /// Closes a row. An outer row is drawn alone, or with the rows a cell merged down ties to it (<see cref="WordMergedRows"/>: what the index makes one block); a nested row (\nestrow) waits in its level
+    /// until the cell around it goes on, and its table is drawn whole.
     /// </summary>
     private void CloseRow(int level)
     {
@@ -1289,120 +1287,173 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         if (level > 1)
         {
             // Word writes the nested row's definition ({\*\nesttableprops}) right before its \nestrow
-            table.PendingRows.Add(new NestedRow(_parser.NestedCells.ToArray(), _parser.NestedRowBorders.ToArray(), _parser.IsNestedRowRightToLeft, cellsHtml, _parser.NestedRowHeightTwips, _parser.NestedRowMargins));
+            table.PendingRows.Add(new ReadRow(_parser.NestedCells.ToArray(), _parser.NestedRowBorders.ToArray(), _parser.IsNestedRowRightToLeft, cellsHtml, _parser.NestedRowHeightTwips, _parser.NestedRowMargins));
             return;
         }
-        var html = new StringBuilder(256);
-        IReadOnlyList<RtfCellDefinition> cells = _parser.Cells;
+        var row = new ReadRow(_parser.Cells.ToArray(), _parser.RowBorders.ToArray(), _parser.IsRowRightToLeft, cellsHtml, _parser.RowHeightTwips, _parser.RowMargins, _parser.RowLeftTwips, _parser.RowAlignment, _parser.RowPagination);
+        if (!_flow.MergedRows.Follow(MergedCellsOf(row.Cells, row.Left, _flow.MergedRows.IsOpen))) DrawOuterRows();
+        table.PendingRows.Add(row);
+        if (!_flow.MergedRows.IsOpen) DrawOuterRows();
+    }
+
+    /// <summary>Something else than a row follows.</summary>
+    private void FlushOuterRows()
+    {
+        _flow.MergedRows.Clear();
+        if (_flow.Tables.Count > 0) DrawOuterRows();
+    }
+
+    private void DrawOuterRows()
+    {
+        List<ReadRow> rows = CellOf(1).PendingRows;
+        if (rows.Count == 0) return;
         // An outer row is as wide as its cells (\cellx are right edges from the column's left, the first cell starts at \trleft -
         // LibreOffice rtfdocumentimpl.cxx: cell width = cellx - previous, first = cellx - trleft; trleft = the table indent);
         // \trqc / \trqr centre it / put it at the right.
-        int rowLeft = _parser.RowLeftTwips;
-        int rowWidth = cells.Count > 0 ? cells[cells.Count - 1].Boundary - rowLeft : 0;
-        ulong mergedBelow = _flow == _bodyFlow ? _cellsMergedBelow : 0;
-        var cellsOut = new StringBuilder(256);
-        WordRowLines lines = AppendRowCells(cellsOut, cells, _parser.RowBorders, cellsHtml, rowLeft, rowSpans: null, mergedBelow, _parser.RowHeightTwips, _parser.RowMargins);
-        string rowCss = "table-layout:fixed;" + (rowWidth > 0 ? "width:" + WordParagraphFormatting.TwipsToPt(rowWidth) + "pt;" : "")
-                      + (_parser.RowAlignment switch
-                      {
-                          // \trleft, \trql and \trqr count from the row's own start, the right one of a right-to-left row, in every section (Word 16: scripts/word-rtl-rows-probe.ps1)
-                          1 => "margin-inline:auto;" + WordTableSides.Centered(rowWidth, ColumnWidthPt),
-                          2 => "margin-inline-start:auto;" + WordTableSides.AtEnd(rowWidth, ColumnWidthPt),
-                          _ => WordTableSides.StartCss(rowLeft) + WordTableSides.AtStart(rowWidth, rowLeft, ColumnWidthPt),
-                      }) + lines.Css;
-        WordHtmlText.AppendOpenTag(html, "table", rowCss, "table-row", _parser.IsRowRightToLeft);
-        int rowOpen = html.Length;
-        WordTableRowHeight.AppendRowOpen(html, _parser.RowHeightTwips);
-        // \trkeep / \trhdr (the paged view's row attributes, PAGINATION-CONTRACT.md §3), right after "<tr"
-        if ((_parser.RowPagination & RtfRowPagination.HeaderRow) != 0) html.Insert(rowOpen + 3, " data-header-row");
-        if ((_parser.RowPagination & RtfRowPagination.CantSplit) != 0 || !WordTableRowHeight.MaySplit(_parser.RowHeightTwips)) html.Insert(rowOpen + 3, " data-cant-split");
-        html.Append(cellsOut).Append("</tr></table>");
-        _flow.Output.Append(html);
+        ReadRow first = rows[0];
+        int rowLeft = first.Left, rowWidth = first.Cells.Length > 0 ? first.Cells[first.Cells.Length - 1].Boundary - rowLeft : 0;
+        var body = new StringBuilder(256);
+        WordMergedRows.Grid? grid = null;
+        if (rows.Count > 1)
+        {
+            grid = Lay(rows, out bool hasEdges);
+            if (hasEdges)
+            {
+                (rowLeft, rowWidth) = (grid.Start, grid.End - grid.Start);
+                WordMergedRows.AppendColumns(body, grid);
+            }
+        }
+        WordRowLines lines = AppendRows(body, rows, grid, hasRowAttributes: true);
+        string css = "table-layout:fixed;" + (rowWidth > 0 ? "width:" + WordParagraphFormatting.TwipsToPt(rowWidth) + "pt;" : "")
+                   + (first.Alignment switch
+                   {
+                       // \trleft, \trql and \trqr count from the row's own start, the right one of a right-to-left row, in every section (Word 16: scripts/word-rtl-rows-probe.ps1)
+                       1 => "margin-inline:auto;" + WordTableSides.Centered(rowWidth, ColumnWidthPt),
+                       2 => "margin-inline-start:auto;" + WordTableSides.AtEnd(rowWidth, ColumnWidthPt),
+                       _ => WordTableSides.StartCss(rowLeft) + WordTableSides.AtStart(rowWidth, rowLeft, ColumnWidthPt),
+                   }) + lines.Css;
+        WordHtmlText.AppendOpenTag(_flow.Output, "table", css, "table-row", first.IsRightToLeft);
+        _flow.Output.Append(body).Append("</table>");
+        rows.Clear();
     }
 
-    /// <summary>A nested table, all its rows read: one &lt;table&gt;, cells merged down (\clvmgf + \clvmrg below) as rowspans.</summary>
-    private void AppendNestedTable(StringBuilder html, List<NestedRow> rows)
+    /// <summary>A nested table, all its rows read: one &lt;table&gt;.</summary>
+    private void AppendNestedTable(StringBuilder html, List<ReadRow> rows)
     {
         WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;", "nested-table", rows[0].IsRightToLeft);
-        // a \clvmrg cell with no merge above it at the same edge (malformed, or a table that starts mid-merge) is an ordinary cell
-        for (int row = 0; row < rows.Count; row++)
-            for (int i = 0; i < rows[row].Cells.Length; i++)
-            {
-                ref RtfCellDefinition cell = ref rows[row].Cells[i];
-                if ((cell.Merge & RtfCellMerge.VerticalContinue) == 0) continue;
-                int edge = cell.Boundary;
-                bool hasAbove = row > 0 && rows[row - 1].Cells.Any(above => above.Boundary == edge && (above.Merge & (RtfCellMerge.VerticalFirst | RtfCellMerge.VerticalContinue)) != 0);
-                if (!hasAbove) cell.Merge = (cell.Merge & ~RtfCellMerge.VerticalContinue) | RtfCellMerge.VerticalFirst;
-            }
-        for (int row = 0; row < rows.Count; row++)
-        {
-            RtfCellDefinition[] cells = rows[row].Cells;
-            var rowSpans = new int[cells.Length];
-            for (int i = 0; i < cells.Length; i++)
-            {
-                if ((cells[i].Merge & RtfCellMerge.VerticalFirst) == 0) continue;
-                int span = 1;
-                while (row + span < rows.Count && rows[row + span].Cells.Any(below => below.Boundary == cells[i].Boundary && (below.Merge & RtfCellMerge.VerticalContinue) != 0))
-                    span++;
-                rowSpans[i] = span;
-            }
-            WordTableRowHeight.AppendRowOpen(html, rows[row].HeightTwips);
-            AppendRowCells(html, cells, rows[row].RowBorders, rows[row].Html, 0, rowSpans, 0, rows[row].HeightTwips, rows[row].Margins);
-            html.Append("</tr>");
-        }
+        WordMergedRows.Grid grid = Lay(rows, out bool hasEdges);
+        if (hasEdges && !grid.IsAlike) WordMergedRows.AppendColumns(html, grid);
+        AppendRows(html, rows, grid, hasRowAttributes: false);
         html.Append("</table>");
     }
 
     /// <summary>
-    /// The &lt;td&gt;s of one row from its definition: width (\cellx - the previous edge), \clmgf + \clmrg as a colspan (a
-    /// continued cell's text is dropped, as Word and LibreOffice do), \clvmrg cells covered by a rowspan (nested) or drawn
-    /// empty with no top border (outer rows: one block each), fill (\clcbpat, \clshdng), \clvertalc / b, and the borders
-    /// (\clbrdr*, else the row's \trbrdr*; none named = no line, as Word draws it).
+    /// The cells of a row by its definition: \clmgf + \clmrg are one cell, \clvmgf begins a cell merged down, \clvmrg goes on in one. None when no cell is merged down and
+    /// <paramref name="isAsked"/> is false (nearly every row).
     /// </summary>
-    private WordRowLines AppendRowCells(StringBuilder html, IReadOnlyList<RtfCellDefinition> cells, IReadOnlyList<RtfBorder> rowBorders, string[] cellsHtml,
-                                int rowLeft, int[]? rowSpans, ulong mergedBelow, int rowHeightTwips, WordCellMargins rowMargins)
+    internal static List<WordRowCell> MergedCellsOf(IReadOnlyList<RtfCellDefinition> cells, int rowLeft, bool isAsked)
     {
-        int count = Math.Max(cells.Count, cellsHtml.Length);
-        // a row that names no border at all has no lines (Word 16: scripts/word-borderless-tables-probe.ps1; LibreOffice the same)
-        bool hasBorders = rowBorders.Any(border => border.Style != RtfBorderStyle.Absent)
-                          || cells.Any(cell => cell.Top.Style != RtfBorderStyle.Absent || cell.Left.Style != RtfBorderStyle.Absent
-                                               || cell.Bottom.Style != RtfBorderStyle.Absent || cell.Right.Style != RtfBorderStyle.Absent)
-                          || mergedBelow != 0 || cells.Any(cell => (cell.Merge & RtfCellMerge.VerticalContinue) != 0);
-        var lines = new WordRowLines();
-        for (int i = 0; i < count; i++)
+        var found = new List<WordRowCell>();
+        if (!isAsked && !cells.Any(cell => (cell.Merge & RtfCellMerge.VerticalFirst) != 0)) return found;
+        for (int i = 0, end; i < cells.Count; i = end)
         {
-            RtfCellDefinition cell = i < cells.Count ? cells[i] : default;
-            if ((cell.Merge & RtfCellMerge.Continue) != 0 && (cell.Merge & RtfCellMerge.First) == 0 && i > 0) continue;   // drawn by the first cell
-            bool isCoveredBelow = (cell.Merge & RtfCellMerge.VerticalContinue) != 0;
-            if (isCoveredBelow && rowSpans is not null) continue;                                                       // under a rowspan
-            int span = 1;
-            while (i + span < cells.Count && (cells[i + span].Merge & RtfCellMerge.Continue) != 0 && (cells[i + span].Merge & RtfCellMerge.First) == 0) span++;
-            int last = i + span - 1;
+            end = CellsTogether(cells, i);
+            found.Add(new WordRowCell(i, i == 0 ? rowLeft : cells[i - 1].Boundary, cells[end - 1].Boundary, (cells[i].Merge & RtfCellMerge.VerticalFirst) != 0,
+                                      (cells[i].Merge & (RtfCellMerge.VerticalContinue | RtfCellMerge.VerticalFirst)) == RtfCellMerge.VerticalContinue, end - i));
+        }
+        return found;
+    }
+
+    /// <summary>The cell after those merged across with cell <paramref name="first"/>.</summary>
+    private static int CellsTogether(IReadOnlyList<RtfCellDefinition> cells, int first)
+    {
+        int end = first + 1;
+        while (end < cells.Count && (cells[end].Merge & RtfCellMerge.Continue) != 0 && (cells[end].Merge & RtfCellMerge.First) == 0) end++;
+        return end;
+    }
+
+    /// <summary>The rows on one set of columns; <paramref name="hasEdges"/> false: a row's definition does not say where its cells stand (or gives one no width), and they are counted off.</summary>
+    private static WordMergedRows.Grid Lay(List<ReadRow> rows, out bool hasEdges)
+    {
+        var placed = rows.Select(row => (IReadOnlyList<WordRowCell>)MergedCellsOf(row.Cells, row.Left, isAsked: true)).ToList();
+        hasEdges = placed.Zip(rows, (cells, row) => row.Html.Length <= row.Cells.Length && cells.Count > 0 && cells.All(cell => cell.End - cell.Start > 3)).All(isPlaced => isPlaced);
+        return WordMergedRows.Lay(hasEdges ? placed : rows.Select(row => (IReadOnlyList<WordRowCell>)CountedCells(row)).ToList());
+    }
+
+    private const int CountedCellWidth = 1000;
+
+    private static List<WordRowCell> CountedCells(ReadRow row)
+    {
+        List<WordRowCell> cells = MergedCellsOf(row.Cells, row.Left, isAsked: true).Select(cell => cell with { Start = cell.Index * CountedCellWidth, End = (cell.Index + cell.Columns) * CountedCellWidth }).ToList();
+        for (int i = row.Cells.Length; i < row.Html.Length; i++) cells.Add(new WordRowCell(i, i * CountedCellWidth, (i + 1) * CountedCellWidth));
+        return cells;
+    }
+
+    /// <summary>The &lt;tr&gt;s; <paramref name="grid"/> null: one row, which stands alone. Returns the lines over the first and under the last.</summary>
+    private WordRowLines AppendRows(StringBuilder html, List<ReadRow> rows, WordMergedRows.Grid? grid, bool hasRowAttributes)
+    {
+        var lines = new WordRowLines();
+        for (int r = 0; r < rows.Count; r++)
+        {
+            ReadRow row = rows[r];
+            int rowOpen = html.Length;
+            WordTableRowHeight.AppendRowOpen(html, row.HeightTwips);
+            // \trkeep / \trhdr (the paged view's row attributes, PAGINATION-CONTRACT.md §3), right after "<tr"
+            if (hasRowAttributes && (row.Pagination & RtfRowPagination.HeaderRow) != 0) html.Insert(rowOpen + 3, " data-header-row");
+            if (hasRowAttributes && ((row.Pagination & RtfRowPagination.CantSplit) != 0 || !WordTableRowHeight.MaySplit(row.HeightTwips))) html.Insert(rowOpen + 3, " data-cant-split");
+            AppendRowCells(html, rows, r, grid?.Rows[r] ?? WordMergedRows.Alone(CountedCells(row)), ref lines);
+            html.Append("</tr>");
+        }
+        return lines;
+    }
+
+    /// <summary>
+    /// The &lt;td&gt;s of row <paramref name="r"/> from its definition: width (\cellx - the previous edge), the text of the cells merged into another dropped, as Word and LibreOffice do,
+    /// fill (\clcbpat, \clshdng), \clvertalc / b, and the borders (\clbrdr*, else the row's \trbrdr*; none named = no line, as Word draws it). The line under a cell merged down is its last cell's.
+    /// </summary>
+    private void AppendRowCells(StringBuilder html, List<ReadRow> rows, int r, WordMergedRows.Place[] places, ref WordRowLines lines)
+    {
+        ReadRow row = rows[r];
+        RtfCellDefinition[] cells = row.Cells;
+        foreach (WordMergedRows.Place place in places)
+        {
+            int i = place.Index;
+            RtfCellDefinition cell = i < cells.Length ? cells[i] : default;
             var css = new StringBuilder();
-            cell.Margins.Over(rowMargins).AppendCss(css);
-            if (i < cells.Count)
+            cell.Margins.Over(row.Margins).AppendCss(css);
+            if (i < cells.Length)
             {
-                int width = cells[Math.Min(last, cells.Count - 1)].Boundary - (i == 0 ? rowLeft : cells[i - 1].Boundary);
+                int last = CellsTogether(cells, i) - 1, width = cells[last].Boundary - (i == 0 ? row.Left : cells[i - 1].Boundary);
                 if (width > 0) css.Append("width:").Append(WordParagraphFormatting.TwipsToPt(width)).Append("pt;");
                 if (CellFillCss(cell) is { } fill) css.Append("background:").Append(fill).Append(';');
                 if (cell.VerticalAlignment != 0) css.Append("vertical-align:").Append(cell.VerticalAlignment == 1 ? "middle" : "bottom").Append(';');
                 if (DocxTableFormatting.TextDirectionCss(TextDirectionName(cell.TextDirection)) is { } direction) css.Append(direction);
-                bool isFirst = i == 0, isLast = last >= cells.Count - 1;
-                RtfCellDefinition lastCell = cells[Math.Min(last, cells.Count - 1)];
-                if (hasBorders) AppendCellBorders(css, ref lines, cell, lastCell, rowBorders, isFirst, isLast, isCoveredBelow, (mergedBelow & (1UL << Math.Min(i, 63))) != 0);
+                ReadRow lastRow = rows[place.LastRow];
+                RtfCellDefinition lowest = place.LastIndex < lastRow.Cells.Length ? lastRow.Cells[place.LastIndex] : cell;
+                if (HasBorders(row) || HasBorders(lastRow))
+                {
+                    string over = AppendCellBorder(css, "top", cell.Top, row.RowBorders[0], row.RowBorders[4]);
+                    string under = AppendCellBorder(css, "bottom", lowest.Bottom, lastRow.RowBorders[2], lastRow.RowBorders[4]);
+                    lines.Add(r == 0 ? over : null, place.LastRow == rows.Count - 1 ? under : null);
+                    AppendCellBorder(css, "left", cell.Left, i == 0 ? row.RowBorders[1] : row.RowBorders[5], default);
+                    AppendCellBorder(css, "right", cells[last].Right, last == cells.Length - 1 ? row.RowBorders[3] : row.RowBorders[5], default);
+                }
             }
+            WordMergedRows.AppendGaps(html, place);
             html.Append("<td");
-            if (span > 1) html.Append(" colspan=\"").Append(span.ToString(CultureInfo.InvariantCulture)).Append('"');
-            if (rowSpans is not null && i < rowSpans.Length && rowSpans[i] > 1) html.Append(" rowspan=\"").Append(rowSpans[i].ToString(CultureInfo.InvariantCulture)).Append('"');
-            if (isCoveredBelow) html.Append(" class=\"merged-up\"");
+            if (place.Columns > 1) html.Append(" colspan=\"").Append(place.Columns.ToString(CultureInfo.InvariantCulture)).Append('"');
+            if (place.Rows > 1) html.Append(" rowspan=\"").Append(place.Rows.ToString(CultureInfo.InvariantCulture)).Append('"');
             if (css.Length > 0) html.Append(" style=\"").Append(css).Append('"');
             html.Append('>');
-            if (!isCoveredBelow && i < cellsHtml.Length)
-                WordTableRowHeight.AppendCellContent(html, cellsHtml[i], rowHeightTwips, rowSpans is not null && i < rowSpans.Length ? rowSpans[i] : 1);
+            if (i < row.Html.Length) WordTableRowHeight.AppendCellContent(html, row.Html[i], place.Rows == 1 ? row.HeightTwips : WordMergedRows.HeightOver(rows.Skip(r).Take(place.Rows).Select(one => one.HeightTwips)));
             html.Append("</td>");
         }
-        return lines;
     }
+
+    /// <summary>A row that names no border at all has no lines (Word 16: scripts/word-borderless-tables-probe.ps1; LibreOffice the same).</summary>
+    private static bool HasBorders(ReadRow row) =>
+        row.RowBorders.Any(border => border.Style != RtfBorderStyle.Absent)
+        || row.Cells.Any(cell => cell.Top.Style != RtfBorderStyle.Absent || cell.Left.Style != RtfBorderStyle.Absent || cell.Bottom.Style != RtfBorderStyle.Absent || cell.Right.Style != RtfBorderStyle.Absent);
 
     /// <summary>\cltx* as the .docx ST_TextDirection name LibreOffice maps it to (rtfdispatchflag.cxx:486-500).</summary>
     private static string? TextDirectionName(RtfCellTextDirection direction) => direction switch
@@ -1414,19 +1465,10 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         _ => null,
     };
 
-    private void AppendCellBorders(StringBuilder css, ref WordRowLines lines, in RtfCellDefinition cell, in RtfCellDefinition lastCell, IReadOnlyList<RtfBorder> rowBorders,
-                                   bool isFirst, bool isLast, bool isCoveredBelow, bool isMergedBelow)
-    {
-        lines.Add(AppendCellBorder(css, "top", cell.Top, rowBorders[0], rowBorders[4], forceNone: isCoveredBelow),
-                  AppendCellBorder(css, "bottom", cell.Bottom, rowBorders[2], rowBorders[4], forceNone: isMergedBelow));
-        AppendCellBorder(css, "left", cell.Left, isFirst ? rowBorders[1] : rowBorders[5], default, forceNone: false);
-        AppendCellBorder(css, "right", lastCell.Right, isLast ? rowBorders[3] : rowBorders[5], default, forceNone: false);
-    }
-
     /// <summary>One side: the cell's own border, else the row's for that side (\trbrdrt / b / l / r, inner \trbrdrh / v), else none.</summary>
-    private string AppendCellBorder(StringBuilder css, string side, in RtfBorder own, in RtfBorder row, in RtfBorder inner, bool forceNone)
+    private string AppendCellBorder(StringBuilder css, string side, in RtfBorder own, in RtfBorder row, in RtfBorder inner)
     {
-        string? value = forceNone ? "none" : BorderCss(own) ?? BorderCss(row) ?? BorderCss(inner) ?? "none";
+        string value = BorderCss(own) ?? BorderCss(row) ?? BorderCss(inner) ?? "none";
         css.Append("border-").Append(side).Append(':').Append(value).Append(';');
         return value;
     }

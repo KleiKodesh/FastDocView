@@ -18,7 +18,7 @@ public readonly record struct RtfNoteReference(int BlockIndex, WordDocumentNoteK
 public sealed class RtfRandomAccessIndex
 {
     private const string Magic = "KHRTFIDX";
-    internal const int FormatVersion = 39;    // 39: "auto" space in the saved states; 38: paragraphs that share a frame; 37: a paragraph's frame in the saved states; 36: an empty list paragraph that ends a section has no label; 35: {\*\ftnsep} kept as a story (RtfHeaderFooterKind.FootnoteSeparator); 34: \htmautsp (paragraph spacing: the larger) after \margmirror; 33: page borders (\pgbrdr*, \pgbrdropt) in the section layouts, page border targets in the snapshot; 32: \vertal* section vertical alignment in the layout flags; 31: \margmirror (mirrored margins) after the header / footer table; 30: header / footer stories (each {\header*} / {\footer*} group's byte range + parser snapshot, six story ids per section, \facingp), page number format in the section layouts; 29: section layouts for the paged view (page height, columns, \nocolbal, break type, direction, title page, header / footer distance, page number restart) and \widowctrl in the header tables; snapshot: paragraph keep / widow flags, \trkeep / \trhdr; 28: East Asian font (\dbch\af in the snapshot, \stshfdbch in the header tables); 27: note blocks (each note-holding block's byte range, kind, label, field state and parser snapshot: a notes page reads no span); 26: section top / bottom margins (+1, 0 = unknown); 25: each open group's starting tab stops in the snapshot; 24: \deftab in the header tables, tab stops in the snapshot; 23: notes inside a field code (an EQ ruby's base) are indexed; 22: border groups (paragraphs joined to the next), cell text direction, border spacing / shadow / between (snapshot); 21: counted list labels stored beside {\listtext}; 20: list style links (\liststyleid), whole levels in list overrides; 19: note labels by section (\sftn* \saftn*), document restart words; 18: {\mmathPr} math settings in the header tables; 17: row height (\trrh) in the snapshot; 16: row definitions carry merges, vertical alignment, cell + row borders (snapshot), rows merged down; 15: list level character formatting, Word 6 levels; 14: list picture bullets; 13: list level fonts; 12: drop caps, hyphenation, language (group state + header); 11: gutter placement (rtlgutter, gutterprl) in section widths; 10: group state carries borders, shading, underline colour, emphasis; 9: section column lefts; 8: XE / TA entries;     // 7: anchor heads hold the open fields + field counters (RtfFieldTracker)
+    internal const int FormatVersion = 40;    // 40: rows tied by a cell merged down are one block; 39: "auto" space in the saved states; 38: paragraphs that share a frame; 37: a paragraph's frame in the saved states; 36: an empty list paragraph that ends a section has no label; 35: {\*\ftnsep} kept as a story (RtfHeaderFooterKind.FootnoteSeparator); 34: \htmautsp (paragraph spacing: the larger) after \margmirror; 33: page borders (\pgbrdr*, \pgbrdropt) in the section layouts, page border targets in the snapshot; 32: \vertal* section vertical alignment in the layout flags; 31: \margmirror (mirrored margins) after the header / footer table; 30: header / footer stories (each {\header*} / {\footer*} group's byte range + parser snapshot, six story ids per section, \facingp), page number format in the section layouts; 29: section layouts for the paged view (page height, columns, \nocolbal, break type, direction, title page, header / footer distance, page number restart) and \widowctrl in the header tables; snapshot: paragraph keep / widow flags, \trkeep / \trhdr; 28: East Asian font (\dbch\af in the snapshot, \stshfdbch in the header tables); 27: note blocks (each note-holding block's byte range, kind, label, field state and parser snapshot: a notes page reads no span); 26: section top / bottom margins (+1, 0 = unknown); 25: each open group's starting tab stops in the snapshot; 24: \deftab in the header tables, tab stops in the snapshot; 23: notes inside a field code (an EQ ruby's base) are indexed; 22: border groups (paragraphs joined to the next), cell text direction, border spacing / shadow / between (snapshot); 21: counted list labels stored beside {\listtext}; 20: list style links (\liststyleid), whole levels in list overrides; 19: note labels by section (\sftn* \saftn*), document restart words; 18: {\mmathPr} math settings in the header tables; 17: row height (\trrh) in the snapshot; 16: row definitions carry merges, vertical alignment, cell + row borders (snapshot), rows merged down; 15: list level character formatting, Word 6 levels; 14: list picture bullets; 13: list level fonts; 12: drop caps, hyphenation, language (group state + header); 11: gutter placement (rtlgutter, gutterprl) in section widths; 10: group state carries borders, shading, underline colour, emphasis; 9: section column lefts; 8: XE / TA entries;     // 7: anchor heads hold the open fields + field counters (RtfFieldTracker)
      // 4: compact block tables; 5: no per-block tables - span anchors + parser snapshot + list state, Elias-Fano lists; 6: row indent + alignment in the snapshot
     /// <summary>File bytes between span anchors: a random block rescans at most this much.</summary>
     public const long AnchorSpanBytes = 256 << 10;
@@ -100,21 +100,6 @@ public sealed class RtfRandomAccessIndex
 
     /// <summary>XE / TA field codes with their blocks ("block U+0001 code"): an INDEX / TOA saved without a result is built from them.</summary>
     public string[] IndexEntries { get; init; } = [];
-
-    /// <summary>
-    /// Outer table rows whose cells the next row continues (\clvmgf / \clvmrg): the row's block and a bit per cell (by its
-    /// \cellx order). A row is one block, so a cell merged down is drawn as cells without the line between them; which cell
-    /// goes on below needs the next row, so it is found at index time.
-    /// </summary>
-    public int[] MergedRowBlocks { get; init; } = [];
-    public ulong[] MergedRowCells { get; init; } = [];
-
-    /// <summary>The cells of row <paramref name="blockIndex"/> that the next row continues (bit i = cell i); 0 when none.</summary>
-    public ulong CellsMergedBelow(int blockIndex)
-    {
-        int at = Array.BinarySearch(MergedRowBlocks, blockIndex);
-        return at >= 0 ? MergedRowCells[at] : 0;
-    }
 
     /// <summary>
     /// Paragraph blocks in one border group with the next block (the same borders, spacing, shadow and indents: Word boxes them
@@ -253,9 +238,7 @@ public sealed class RtfRandomAccessIndex
         new EliasFanoSequence(Bookmarks.Blocks).Write(writer);
         Section($"bookmarks ({Bookmarks.Names.Length})");
         IndexBinaryArrays.WriteCompressedStrings(writer, IndexEntries);
-        IndexBinaryArrays.WriteDeltaVarints(writer, MergedRowBlocks);
-        foreach (ulong cells in MergedRowCells) writer.Write(cells);
-        Section($"rows merged down ({MergedRowBlocks.Length})");
+        Section($"index entries ({IndexEntries.Length})");
         IndexBinaryArrays.WriteDeltaVarints(writer, FrameJoinedBlocks);
         IndexBinaryArrays.WriteDeltaVarints(writer, BorderJoinedBlocks);
         Section($"border groups ({BorderJoinedBlocks.Length})");
@@ -326,10 +309,6 @@ public sealed class RtfRandomAccessIndex
         if (bookmarkBlocks.Length != bookmarkNames.Length || bookmarkBlocks.Any(block => block < 0 || block >= Math.Max(1, blockCount)))
             throw new InvalidDataException("RTF index: bookmark table does not match the blocks.");
         string[] indexEntries = IndexBinaryArrays.ReadCompressedStrings(reader);
-        int[] mergedRowBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
-        if (mergedRowBlocks.Any(block => (uint)block >= (uint)blockCount)) throw new InvalidDataException("RTF index: merged rows do not match the blocks.");
-        var mergedRowCells = new ulong[mergedRowBlocks.Length];
-        for (int i = 0; i < mergedRowCells.Length; i++) mergedRowCells[i] = reader.ReadUInt64();
         int[] frameJoinedBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
         if (frameJoinedBlocks.Any(block => (uint)block >= (uint)blockCount)) throw new InvalidDataException("RTF index: frames do not match the blocks.");
         int[] borderJoinedBlocks = IndexBinaryArrays.ReadDeltaVarintsInt32(reader);
@@ -344,8 +323,6 @@ public sealed class RtfRandomAccessIndex
             SectionLayouts = sectionLayouts,
             Bookmarks = new WordDocumentBookmarkTable(bookmarkNames, bookmarkBlocks),
             IndexEntries = indexEntries,
-            MergedRowBlocks = mergedRowBlocks,
-            MergedRowCells = mergedRowCells,
             FrameJoinedBlocks = frameJoinedBlocks,
             BorderJoinedBlocks = borderJoinedBlocks,
             NoteBlocks = noteBlockTable,

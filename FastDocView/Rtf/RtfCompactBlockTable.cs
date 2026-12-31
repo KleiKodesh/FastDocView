@@ -65,12 +65,12 @@ internal sealed class RtfCompactBlockTable
     }
 
     /// <summary>Scans the span on through <paramref name="localIndex"/>; at the span's end its block count must be the index's.</summary>
-    private void ScanThrough(int anchorIndex, RtfRandomAccessIndexBuilder scanner, int localIndex, RtfSpanSearch? search = null)
+    private void ScanThrough(int anchorIndex, RtfRandomAccessIndexBuilder scanner, int localIndex, RtfSpanSearch? search = null, int searchFrom = 0)
     {
         try
         {
             if (search is null) scanner.ScanThrough(localIndex);
-            else scanner.Search(search, localIndex);
+            else scanner.Search(search, searchFrom, localIndex);
         }
         catch
         {
@@ -114,9 +114,9 @@ internal sealed class RtfCompactBlockTable
                 ? cached
                 : StartSpan(anchorIndex);
             span.LastUse = ++_useCounter;
-            if (local > 0 && span.Scanner.Starts.Count < local) ScanThrough(anchorIndex, span.Scanner, local - 1);
             search.SpanFirstBlock = spanFirst;
-            ScanThrough(anchorIndex, span.Scanner, last, search);
+            ScanThrough(anchorIndex, span.Scanner, last, search, local);
+            search.DropFrom(spanFirst + last + 1);           // (a row of merged cells was read to know that it ends there)
             block = spanFirst + last + 1;
         }
     }
@@ -158,15 +158,20 @@ internal sealed class RtfCompactBlockTable
     {
         var notesInBlock = new Dictionary<int, int>();
         var unsureBlocks = new HashSet<int>();
-        return new RtfNoteText(read =>
+        // a note in a row that may turn out to be of the block before (a cell merged down) waits until that is known
+        var waiting = new List<RtfNoteRead>();
+        scanner.BlockSettled = () => { foreach (RtfNoteRead read in waiting) Tell(read, scanner.Starts.Count - 1); waiting.Clear(); };
+        return new RtfNoteText(read => { if (scanner.MayJoinLastBlock) waiting.Add(read); else Tell(read, scanner.CurrentBlockIndex); }) { FieldContext = FieldContext };
+
+        void Tell(RtfNoteRead read, int currentBlock)
         {
-            if (read.Note < 0) { unsureBlocks.Add(spanFirst + scanner.CurrentBlockIndex); return; }   // dropped: later places shift
+            if (read.Note < 0) { unsureBlocks.Add(spanFirst + currentBlock); return; }   // dropped: later places shift
             int noteBlock = spanFirst + scanner.NoteBlockOf(read.Note);
             int place = notesInBlock.TryGetValue(noteBlock, out int seen) ? seen : 0;
             notesInBlock[noteBlock] = place + 1;
             if (read.TouchesField) unsureBlocks.Add(noteBlock);
             onNote(noteBlock, place, read, !unsureBlocks.Contains(noteBlock));
-        }) { FieldContext = FieldContext };
+        }
     }
 
     /// <summary>The block's entry in the index's note blocks (stored values, no span rescan), or -1.</summary>

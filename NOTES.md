@@ -3179,8 +3179,7 @@ tlch); checked by the same test.
 - {\*\nesttableprops} fills its own nested row definition (LibreOffice rtfdispatchdestination.cxx:192-200 keeps it apart the same
   way); Word writes it right before its \nestrow. Nested rows wait in their level and are drawn as one table (real rowspans) when
   the cell around them goes on - all inside the outer row's block.
-- Outer rows stay one block each: a cell merged down is drawn without the line between rows. Which cells the next row continues
-  needs that row, so the index pass records it (`RtfRandomAccessIndex.MergedRowBlocks` / `MergedRowCells`, by \cellx edge).
+- Outer rows are a block each, but for those a cell merged down ties: "Rows tied by a cell merged down" below.
 - Borders: a cell's own border, else the row's (outer sides; \trbrdrh / v inside), else no line (Word draws none; \brdrtbl = none).
 - Fixtures: test-data/word-tables (make-tables-fixtures.ps1, Word 16); checks: `--tables` (part of `--fidelity`).
 
@@ -3195,8 +3194,7 @@ tlch); checked by the same test.
 - Nesting: sprmPItap (+ sprmPDtap) is a paragraph's depth; sprmPFInnerTableCell ends a nested cell, sprmPFInnerTtp a nested row
   (and its cell, ww8par.cxx:3686 tdf#106799); only sprmPFTtp ends an outer row = a block. Nested tables are drawn inside their
   cell when a shallower paragraph follows, as one table with rowspans.
-- Rows merged down: found at index time (`DocBinaryBlockIndex.MergedRowBlocks` / `MergedRowCells`, index format 10); first /
-  last row of a table from the block kinds around the row.
+- Rows merged down: "Rows tied by a cell merged down" below; first / last row of a table from the block kinds around the row.
 - RTF: two nested tables with no paragraph between are ONE table in Word 16 (COM: Cell.Tables.Count = 1, 2 rows) - kept so.
   A text box inside a nested row definition no longer overwrites it (the parser saves both definitions around a text box).
 - Live: vue-demo/playwright/tablesCheck.mjs (merged look, nesting depth, computed borders, vertical-align) on tables-v1.rtf / .doc.
@@ -9542,7 +9540,6 @@ Check: paged-view/playwright/rowLinesCheck.mjs (row-lines-v1.rtf), in page-check
 **Open, found beside it (on master too):**
 - A nested .rtf row that states no margins, in a row whose \trpadd* states 400: LibreOffice gives the inner cells the 400 too (they stay in its default state), ours have none (found by the review).
 - A table in a footnote of a .doc or .rtf is drawn as running text (seen with row-lines-v1.rtf and a footnote holding rows, as .rtf and as .doc).
-- In tdf121374_sectionHF2.doc the text of a cell merged down over two rows of exact height is cut at the first row's end ("hyvaksytty", "hylatty" are not seen): the merged rows as one block will mend it.
 
 ### A table that names no line has none (2026-12-31; PAGED_LAYOUT_VERSION 62)
 
@@ -9621,3 +9618,20 @@ twice the blocks, or half a second), and `Sections` are the partial index's; the
 drawn with the finished sections ended there. `RtfWindowedDocument.SettledBlockCount` says how far the sections reach, as in .doc and .docx, and no page is laid out past it.
 Not only under load: a .rtf of 8 MB, 30,000 paragraphs in 60 sections, had 1,964, 1,969, 1,966 and 1,971 pages in four openings, now 1,974 in each; first page and whole layout as fast (0.46 s and 5.9 s). 126 runs of forcepoint-4.rtf, 9 at
 once: 62 pages each. Check: `--paged-rtf`, 400 sections read 37 blocks at a time.
+
+## Rows tied by a cell merged down are one block: .doc and .rtf (2026-12-31; .doc index 21, .rtf index 40)
+
+A row of a .doc or .rtf was always a block and a table of its own, so a cell merged down lay in its first row alone and made that row as high as its whole text (Bug47958.doc: rows up to 85 pt too low, two pages for one).
+Now the rows such a cell ties are one block and one table with a real rowspan; every other row stays a block, so a long table stays windowed. `Html/WordMergedRows.cs` holds the rule for both formats and for nested tables:
+- A cell goes on in the merged cell above that has both its edges, within 3 twips. Word 16 (scripts/word-merged-rows-probe.ps1, test-data/merged-rows): the text of a narrower one is drawn, in a cell of its own. LibreOffice joins
+  a narrower one in a .doc (ww8par2.cxx FindMergeGroup) and one with the same left edge in an .rtf (unotext.cxx lcl_ApplyCellProperties). Of several `\clvmrg` cells with none above them Word shows the first one's text, LibreOffice each; so do ours.
+- Rows with other edges stand on the columns of them all (`<colgroup>`), a place left out is an empty cell (`grid-gap`, as in a .docx). Nested tables too: their rows shared columns by count.
+- The line under a merged cell is its last cell's. Over rows that all have an exact height its text is cut at their sum, as Word and LibreOffice do.
+Index: a row is held back only while it has a merged cell that may go on. .doc: `DocBinaryBlockScanner.EndRow`. .rtf: the row ends as a block and the next one joins it (`JoinLastBlock`: its notes, bookmarks, index entries, matches
+and length go along); the pass never pauses at such a row, so the last block known never grows. Median index time of samples/dor-hamelaktim-shabbat.doc 425-454 ms before, 451-462 now (three runs each, best 338-361 and 373-383).
+Reach: 32 of the 1,470 .doc and .rtf here, no word lost or twice. Two tables of 1,000 rows under one merged cell each: first page of the .rtf and .doc after 1.0 s, of the same table as .docx after 1.25; pages found as fast.
+Block numbers change in those documents: a kept reading place opens a few rows further down, once.
+Check: `--merged-rows` (what Word joins; a long .rtf read whole, while it is indexed, searched in steps of 1, 7 and 500, and with its text), tableColumnsCheck.mjs.
+Found beside it, a search over an .rtf read with small steps had to begin in the same scan it was brought to (`RtfRandomAccessIndexBuilder.Search`).
+Open: **the height a merged cell needs over its rows** the browser shares among them, Word and LibreOffice give it to the last row (merged-rows-v1.rtf "case-tall": rows of 31 pt for 12, 12 and the rest); in a .docx too.
+A row that begins further in under a merged cell: Word draws the cell as a step ("case-in"), ours and LibreOffice's are two cells.
