@@ -9216,7 +9216,7 @@ From the block with an object that text goes round on, the blocks of its flow ar
 | a paragraph cut by a page after lines beside an object | its follow is formatted by its own page: frmform.cxx `SwTextFrame::SplitFrame` | `PageStart.beginsAnew`: it begins at its letter, not pulled up by what stood above |
 | what a moved object formats again | the text that overlaps the old or the new place: frmtool.cxx `Notify_Background`, `lcl_NotifyContent` | the blocks beside it, told by their places (`besideKept`, `BlockHeight.reach`), and those at the pages' ends |
 
-Checked: `playwright/besideCheck.mjs`: 32 documents (test-data/paged-float/beside) line by line beside LibreOffice 24.2.7, 21 the same, 11 with a named reason (beside-lines.json); on all of them and on
+Checked: `playwright/besideCheck.mjs`: 32 documents (test-data/paged-float/beside) line by line beside LibreOffice 24.2.7, 23 the same, 9 with a named reason (beside-lines.json); on all of them and on
 test-data/paged-float: clicks, arrows, selections, copied text, find marks. `playwright/keptPagesCheck.mjs`, "beside objects, random edits": edits that make, move and remove objects, against the page drawn new.
 Of the 931 documents of layout-corpus.txt 14 begin a page elsewhere than without it (Chromium 147, one machine, both trees): 60316.docx (15 pages, now 1), tdf122607_leerzeile.odt and
 tdf135595_HFtableWrap_c12.docx (2, now 1) have LibreOffice's number now, tdf133437.rtf 7, not 24 (LibreOffice 3), TCI-TN65GP-DDRHDLL-partial.rtf 2, not 4 (1), testWORD_2006ml.doc 9, not 10 (7); no letter more is lost.
@@ -9230,6 +9230,7 @@ Named differences:
 - B. Indents beside an object at the side a paragraph begins at count from the object, a hanging first line and a list's number too, as in LibreOffice (itrform2.cxx `CalcFlyWidth`: `nAddMar`, the line's left margin from the
   frame's, is added to the object's width): `indentFromObjects`, by floats that show nothing; lines under the shorter of two objects have one of their own. Word is another (scripts/word-indent-beside-object-probe.ps1, asked
   2026-12-29): an indented paragraph's lines have the room of a plain one's there; the hanging line too in mode 15, 18 pt less in 14; a list's first line 18 pt less in 15, 36 in 14.
+  A border and the space to it are no indent (there they stand outside the lines' room). A tab after a hanging word goes to where the paragraph's lines begin beside the object (txttab.cxx `NewTabPortion`, `HasForcedLeftMargin`: `tabs.ts` nextStop).
   Left: beside the second piece of an object cut by the page an indent counts from the page's side; with two objects side by side it counts from the last, in LibreOffice from the first (`CalcFlyWidth` adds the margin only where the
   object begins at or before the line's start).
 - C. A bordered paragraph: its border runs behind the object, as in LibreOffice; Word draws it round the text's part.
@@ -9238,7 +9239,8 @@ Named differences:
   LibreOffice 24.2.7 lets them begin where they are, as wide, and the text of each goes round the object (measured: a picture 200, 400 and 560 px wide at either side). Without the least width they stood beside
   a wide one with one letter in a line, and with no room at all 0 wide, their words on no page (random document 280).
 - A tab's width goes by its line as it stands beside the objects in the end (`fitFloats`, settle): it was measured before an object was moved into its page (LibreOffice txttab.cxx `NewTabPortion`: by the line being
-  formatted). Set again only in a paragraph whose tabs or pieces moved in it since they were found right (`tabsPlaced`), up to the object being placed, and not after a page that ends before an object. An object placed on the page is drawn on one page, by the letters on either side of it where its line's place is at both pages' edge (`sideOfStart`; anchoredobject.cxx `FindAnchorCharFrame`): the boxes of
+  formatted). Set again only in a paragraph whose tabs or pieces moved in it since they were found right (`tabsPlaced`), up to the object being placed (as indents and beginnings: `isWaiting`), and not after a page that ends before an object.
+  Whole layout of 27 pages with a tab after every seventh word and objects on most, Chromium 147, one machine: 17.2 s before, 4.5 now, master (no text goes round) 0.56. An object placed on the page is drawn on one page, by the letters on either side of it where its line's place is at both pages' edge (`sideOfStart`; anchoredobject.cxx `FindAnchorCharFrame`): the boxes of
   testWORD_2006ml.doc and TCI-TN65GP-DDRHDLL-partial.rtf were on two. An upright line at the text's edge is 0 wide and was on none (tdf133437.rtf, 18 of its 285).
 - A paragraph's side borders stand inside its text area, and a cell without margins of its own has 1 pt above and below and 4 pt at its sides (the reader's, of all paragraphs and tables, older than this;
   LibreOffice and Word: outside it, and none above and below).
