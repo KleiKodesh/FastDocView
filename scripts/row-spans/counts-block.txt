@@ -1,0 +1,28 @@
+  if (only.test('COUNTS')) for (const [name, rows] of JSON.parse(process.env.SETS)) {
+    const told = await page.evaluate(async ([name, rows]) => {
+      let n = 0
+      const words = k => Array.from({ length: k }, () => `w${(n++).toString(36)}`).join(' ')
+      const cell = (inner, more = '') => `<td${more} style="vertical-align:top;border:1px solid;padding:0;font:16px/20px Arial">${inner}</td>`
+      const make = extra => { n = 0; const body = name === 'every' ? Array.from({ length: rows }, (_, i) => `<tr>${cell(words(3))}${cell(words(20 + (i === Math.floor(rows / 2) ? extra : 0)))}${i % 5 ? '' : cell(words(24), ' rowspan="5"')}</tr>`).join('') : name === 'rows'
+        ? Array.from({ length: rows }, (_, i) => i % 40 === 5 ? `<tr>${cell(words(3))}${cell(words(20))}${cell(words(60), ' rowspan="3"')}</tr>` : `<tr>${cell(words(3))}${cell(words(20 + (i === Math.floor(rows / 2) ? extra : 0)))}${i % 40 === 6 || i % 40 === 7 ? '' : cell(words(2))}</tr>`).join('')
+        : `<tr>${cell(words(rows * 90 + extra))}${cell(`<p style="margin:0;line-height:27px">${words(rows * 60)}</p>`)}${cell(words(9))}</tr><tr>${cell('x')}${cell('x')}${cell('x')}</tr>`
+        return { table: 1, html: `<table style="border-collapse:collapse;width:100%"><tbody>${body}</tbody></table>` } }
+      const doc = await openText([{ words: 5 }, make(0), { words: 50 }], [plainSection])
+      await settled(doc.view)
+      const pages = doc.view.layout.regions[0].run.pages.length
+      const measurer = doc.view.layout.measurer, measure = measurer.measure
+      let passes = 0, rects = 0, layouts = 0
+      const LOGP = []; measurer.measure = function (...args) { passes++; const r = measure.apply(this, args); LOGP.push(JSON.stringify([args[2], args[8], r.starts.length, r.starts.slice(1, 9)])); return r }
+      const P = Element.prototype, a = P.getClientRects, b = P.getBoundingClientRect
+      const by = window.BY = {}; const who = () => { const l = new Error().stack.split('\n').slice(3, 7).map(x => (/at (\S+)/.exec(x) ?? [])[1]?.replace(/^\w+\./, '')).filter(x=>x&&!/^(rectsOf|rectOf|Array|http)/.test(x)).slice(0,2).join('<'); by[l] = (by[l] ?? 0) + 1 }
+      P.getClientRects = function () { rects++; who(); return a.call(this) }; P.getBoundingClientRect = function () { rects++; who(); return b.call(this) }
+      const out = []
+      for (const extra of [12, 24]) { passes = rects = 0; const began = performance.now(); await doc.edit(1, 1, [make(extra)]); await settled(doc.view); out.push(`passes ${passes} rects ${rects} ms ${Math.round(performance.now() - began)}`) }
+      P.getClientRects = a; P.getBoundingClientRect = b; measurer.measure = measure
+      const cuts = doc.view.layout.regions[0].run.pages
+      doc.dispose()
+      const opened = performance.now(), again = await openText([{ words: 5 }, make(0), { words: 50 }], [plainSection]); await settled(again.view); const open = Math.round(performance.now() - opened); again.dispose()
+      return `open ${open} pages ${pages}; edits: ${out.join(' | ')} ${JSON.stringify(Object.fromEntries(Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,12)))}`
+    }, [name, rows])
+    console.log('COUNTS', name, rows, told)
+  }

@@ -245,7 +245,8 @@ public static class DocxPagedViewDataTest
           + Row("r1") + Row("r2", "<w:cantSplit/>") + "</w:tbl>"
           + "<w:tbl>" + Row("h1", "<w:tblHeader/>") + Row("h2", "<w:tblHeader/><w:cantSplit w:val=\"0\"/>")     // 6: leading header rows only
           + Row("body") + Row("late", "<w:tblHeader/>") + "</w:tbl>"
-          + "<w:p><w:pPr><w:widowControl/></w:pPr><w:r><w:t>left</w:t><w:br w:type=\"column\"/><w:t>right</w:t><w:br w:type=\"page\"/><w:t>next</w:t><w:br/></w:r></w:p>";   // 7
+          + "<w:p><w:pPr><w:widowControl/></w:pPr><w:r><w:t>left</w:t><w:br w:type=\"column\"/><w:t>right</w:t><w:br w:type=\"page\"/><w:t>next</w:t><w:br/></w:r></w:p>"   // 7
+          + "<w:tbl>" + Row("fixed", "<w:trHeight w:val=\"600\" w:hRule=\"exact\"/>") + Row("least", "<w:trHeight w:val=\"600\"/>") + "</w:tbl>";   // 8: a row of exact height never splits
         List<string> html = Render("attributes", body, styles, documentDefaults);
         string OpenTag(int block) => html.Count > block ? html[block].Substring(0, Math.Max(0, html[block].IndexOf('>'))) : "";
         string[] rows(int block) => html.Count > block ? html[block].Split(["<tr"], StringSplitOptions.None).Skip(1).Select(row => row.Substring(0, row.IndexOf('>'))).ToArray() : [];
@@ -260,7 +261,8 @@ public static class DocxPagedViewDataTest
         // what an Enter's second half has otherwise (DocxParagraphEditor.Split): what the paragraph says itself stays with the first half, what its style says does not
         TestReport.Check(OpenTag(4).Contains("data-enter-pagination=\"\"") && OpenTag(2).Contains("data-enter-pagination=\"keep-next keep-lines page-break-before\"")
                          && !OpenTag(1).Contains("data-enter-") && !OpenTag(0).Contains("data-enter-"), $"docx data-enter-pagination only where a paragraph says it itself ({OpenTag(2)} {OpenTag(4)})");
-        string[] styled = rows(5), headed = rows(6);
+        string[] styled = rows(5), headed = rows(6), high = rows(8);
+        TestReport.Check(high.Length == 2 && high[0].Contains("data-cant-split") && !high[1].Contains("data-cant-split"), $"docx w:trHeight exact -> data-cant-split, at least -> none ({string.Join(" | ", high)})");
         TestReport.Check(styled.Length == 2 && styled[0].Contains("data-header-row") && !styled[1].Contains("data-header-row") && styled[1].Contains("data-cant-split") && !styled[0].Contains("data-cant-split"),
                          $"docx table style first-row w:tblHeader (first-row look) → data-header-row; w:cantSplit → data-cant-split ({string.Join(" | ", styled)})");
         TestReport.Check(headed.Length == 4 && headed[0].Contains("data-header-row") && headed[1].Contains("data-header-row") && !headed[1].Contains("data-cant-split")

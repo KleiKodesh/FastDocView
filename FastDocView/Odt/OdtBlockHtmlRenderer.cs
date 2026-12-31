@@ -1146,7 +1146,7 @@ public sealed partial class OdtBlockHtmlRenderer
             WordTableRowHeight.AppendRowOpen(html, rowHeight);
             // the paged view's row data: a row that may not split (fo:keep-together always) and the rows of table:table-header-rows
             // (ODF 1.3 part 3 9.1.7: repeated on every page the table runs onto)
-            string rowAttributes = (_styles.IsRowKeptTogether(rowStyleName) ? " data-cant-split" : "") + (isHeaderRow ? " data-header-row" : "");
+            string rowAttributes = (_styles.IsRowKeptTogether(rowStyleName) || !WordTableRowHeight.MaySplit(rowHeight) ? " data-cant-split" : "") + (isHeaderRow ? " data-header-row" : "");
             if (rowAttributes.Length > 0) html.Insert(rowOpen + 3, rowAttributes);
             foreach (XElement cell in row.Elements())
             {

@@ -102,8 +102,9 @@ export function fitPage(container: HTMLElement, height: number, columns: FlowCol
   if (end && !isInColumns) { end.block.classList.add('paged-ends-inside'); breakLine(container, end, height, columns) }
   fitFloats(container, height, columns)
   if (!end || !isInColumns) return
-  const area = areaOf(container, end.block, height, columns), first = firstLetterFrom(end.block, end.offset) ?? firstRect(end.block), at = first ? area.of(first) : area.count
-  if (at < area.count) { end.block.classList.add('paged-ends-inside'); moveOn(end, area.count - at) }
+  const area = areaOf(container, end.block, height, columns), columnOfEnd = () => { const first = firstLetterFrom(end.block, end.offset) ?? firstRect(end.block); return first ? area.of(first) : area.count }
+  // (where it came to, not what was counted, as in fitFloats: a table that keeps whole may stand in this column because the one before did not hold it, and one column's end leaves it there)
+  for (let at = columnOfEnd(), tries = area.count; at < area.count && tries > 0; at = columnOfEnd(), tries--) { end.block.classList.add('paged-ends-inside'); moveOn(end, area.count - at) }
 }
 
 /**
@@ -167,7 +168,8 @@ function beginsPast(block: HTMLElement, offset: number, area: Area, at: number):
 }
 
 /** Makes the line that begins at `offset` go on by `passed` columns of its section: a column's end for each. No text, so every offset in the block stays. */
-function moveOn({ block, offset }: LineBreak, passed: number): void {
+/** `cell`: the line's own; where it is the first in it, the line before is another cell's. */
+function moveOn({ block, offset }: LineBreak, passed: number, cell?: Element): void {
   const document = block.ownerDocument, ends = Array.from({ length: passed }, () => {
     const end = document.createElement('span')
     end.className = 'paged-line-on'
@@ -175,6 +177,7 @@ function moveOn({ block, offset }: LineBreak, passed: number): void {
     return end
   })
   const place = offset > 0 ? lineStart(block, textBeforeStart(offset)) : null
+  if (place && cell && !cell.contains(place.node)) { for (const { node } of textOf(cell)) { node.before(...ends); break } return }
   if (!place) { block.before(...ends); return }
   // the line before it is the last of its box now, and stays justified: something as wide as the line after it, in the room the line that goes leaves
   if (document.defaultView!.getComputedStyle(place.node.parentElement!).textAlign === 'justify') {
@@ -197,24 +200,27 @@ export function hangsOverFoot(top: number, bottom: number, parent: Element | nul
   return (top + bottom + lineHeight) / 2 > foot + 1
 }
 
-/** Sends such lines of the drawn page's last table on, as the measurer has them (pagedMeasurer splitStart begins the next page with them). */
+/**
+ * Sends such lines of the drawn page's last table on, as the measurer has them (pagedMeasurer splitStart begins the next page with them).
+ * Not those of a row that may not be split: it has moved whole, though it is told at the page's foot, and a column's end in it would cut it there. (One the page goes on in may be.)
+ */
 export function sendHangingLinesOn(container: HTMLElement, block: HTMLElement, height: number, columns: FlowColumns): void {
   const { top } = container.getBoundingClientRect(), inPage = (y: number) => (y - top) / columns.perPixel
-  const cells = [...block.querySelectorAll<HTMLElement>('td, th')].filter(cell => (cell.closest('tbody')?.rows.length ?? 1) > 1 && !cell.querySelector('table') && !cell.closest('.paged-repeated-header')
+  const cells = [...block.querySelectorAll<HTMLElement>('td, th')].filter(cell => (cell.closest('tbody')?.rows.length ?? 1) > 1 && !cell.querySelector('table') && !cell.closest('.paged-repeated-header') && !cell.closest('tr[data-cant-split]:not(.paged-row-goes-on, .paged-row-cut)')
     && [...cell.getClientRects()].some(rect => columns.of(rect) === 0 && inPage(rect.bottom) >= height - 1))
-  const found: LineBreak[] = []
+  const found: (LineBreak & { cell: Element })[] = []
   for (const { node, start } of textOf(block)) {
     const cell = node.parentElement!.closest<HTMLElement>('td, th')
     if (!cell || !cells.includes(cell) || isIn(node.parentElement, block, OUT_OF_FLOW)) continue
     for (let i = 0; i < node.data.length; i++) {
       const rect = SHOWN.test(node.data[i]!) ? letterRect(node, i) : null
       if (!rect || columns.of(rect) !== 0 || !hangsOverFoot(inPage(rect.top), inPage(rect.bottom), node.parentElement, height)) continue
-      found.push({ block, offset: start + i })
+      found.push({ block, offset: start + i, cell })
       cells.splice(cells.indexOf(cell), 1)                                            // (one line of a cell: what is after it goes with it)
       break
     }
   }
-  for (const line of found.reverse()) moveOn(line, 1)
+  for (const line of found.reverse()) moveOn(line, 1, line.cell)
 }
 
 /** An object in a line of its own that no page holds under its line. */

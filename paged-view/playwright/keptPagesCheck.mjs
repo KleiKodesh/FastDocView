@@ -423,13 +423,15 @@ try {
   // another height on even pages
   // `rows of every kind`: rows that keep (some, or all of a table), rows higher than a page, footnotes and page breaks in cells
   // `rows with heights`: those with a set height too, cells that end without a space and first cells that begin empty or with a picture
-  // `row spans, tables in columns`: those too, with cells over several rows and in some documents a section of two columns. Known not to be right (NOTES.md "The end of a page in a table"): run only when --only names it
-  for (const what of ['beside objects', 'beside objects, among tables', 'rows of every kind', 'rows with heights', ...(only.source.includes('spans') ? ['row spans, tables in columns'] : [])]) if (only.test(what)) {
-    const hasTables = what !== 'beside objects', hasEveryRow = /^row/.test(what), hasSpans = what.startsWith('row spans'), hasHeights = what === 'rows with heights'
-    const bad = [], sum = { edits: 0, pages: 0, made: 0, kept: 0, checked: 0, different: 0, beside: 0, anew: 0, letters: 0, halves: 0 }
+  // `row spans, tables in columns`: those too, with cells over several rows and in some documents a section of two columns. Each cell a page goes on with begins at its own place
+  // `header cells with tables`: the same with a table in a cell of the header rows, which every page's copy of them holds too; every second document has a section of two columns
+  const flowUrl = `/@fs${new URL('../src/pagedFlow.ts', import.meta.url).pathname}`
+  for (const what of ['beside objects', 'beside objects, among tables', 'rows of every kind', 'rows with heights', 'row spans, tables in columns', 'row spans, rows with heights', 'header cells with tables']) if (only.test(what)) {
+    const hasTables = what !== 'beside objects', hasHeadTables = what === 'header cells with tables', hasEveryRow = /^row/.test(what) || hasHeadTables, hasSpans = what.startsWith('row spans') || hasHeadTables, hasHeights = what.endsWith('rows with heights')
+    const bad = [], sum = { edits: 0, pages: 0, made: 0, kept: 0, checked: 0, different: 0, beside: 0, anew: 0, letters: 0, halves: 0, clicked: 0, saved: 0 }
     for (let round = 0; round < 2 * rounds; round++) {
-      const result = await page.evaluate(async ([seed, hasTables, hasEveryRow, hasSpans, hasHeights]) => {
-        const next = random(seed), of = (...all) => all[Math.floor(next() * all.length)], hasColumns = hasEveryRow ? hasSpans && seed % 4 === 0 : !hasTables && seed % 5 === 0
+      const result = await page.evaluate(async ([seed, hasTables, hasEveryRow, hasSpans, hasHeights, hasHeadTables, flowUrl]) => {
+        const next = random(seed), of = (...all) => all[Math.floor(next() * all.length)], hasColumns = hasEveryRow ? hasSpans && seed % (hasHeadTables ? 2 : 4) === 0 : !hasTables && seed % 5 === 0
         let word = 0
         const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)} `).join('')
         const object = () => `<span class="word-picture" style="float:${of('left', 'right')};width:${of(90, 200, 330)}px;height:${hasEveryRow ? of(30, 90, 200) : of(30, 90, 200, 420, 800)}px;margin:${of('0', '0 12px 9px')};background:red"></span>`
@@ -440,10 +442,11 @@ try {
           return { table: 1, html: `<table style="border-collapse:collapse;width:${isWide ? '100%' : '260px'}"><tbody>${Array.from({ length: count }, (_, i) => row(i)).join('')}</tbody></table>` }
         }
         const everyTable = () => {
-          const count = 2 + Math.floor(next() * next() * 70), headers = of(0, 0, 1, 2), keeps = of(0, 0, 0.3, 1), whole = of(0, 0.3, 1), cell = (inner, more = '') => `<td${more} style="border:1px solid;padding:0;font:12pt/1.15 Arial">${inner}</td>`
+          const count = 2 + Math.floor(next() * next() * 70), headers = hasHeadTables ? of(1, 2) : of(0, 0, 1, 2), keeps = of(0, 0, 0.3, 1), whole = of(0, 0.3, 1), cell = (inner, more = '') => `<td${more} style="border:1px solid;padding:0;font:12pt/1.15 Arial">${inner}</td>`
           let spanned = 0, note = 0
           const rows = Array.from({ length: count }, (_, i) => {
-            if (i < headers) return `<tr data-header-row="">${cell('head ')}${cell('<p style="margin:0">head</p>'.repeat(of(1, 3)))}</tr>`
+            const inHead = hasHeadTables ? `<table style="border-collapse:collapse"><tbody>${`<tr>${cell('in ')}${cell('head ')}</tr>`.repeat(1 + i % 3)}</tbody></table>` : ''
+            if (i < headers) return `<tr data-header-row="">${cell(`head ${inHead}`)}${cell('<p style="margin:0">head</p>'.repeat(of(1, 3)))}</tr>`
             let inner = words(of(1, 4, 9, 30, 30, next() < 0.1 ? 900 : 60))
             if (note === 0 && next() < 0.1) { note = 1 + Math.floor(next() * 4); inner = `${words(2)}<sup class="note-reference" data-note-kind="footnote">1</sup>${inner}` }
             if (next() < 0.05) inner = `${words(3)}<span class="page-break"></span>${inner}`
@@ -477,7 +480,7 @@ try {
           return p('', words(count))
         }
         const many = n => Array.from({ length: n }, some), count = 60 + Math.floor(next() * 60), larger = { usesLargerParagraphSpacing: true }, third = Math.floor(count / 3)
-        const sections = [{ ...plainSection, ...of(larger, {}) }, ...(hasColumns ? [{ ...plainSection, columnCount: 2, textWidthTwips: 4153, firstBlockIndex: third, start: of('NextPage', 'Continuous') }, { ...plainSection, firstBlockIndex: 2 * third }] : [])]
+        const sections = [{ ...plainSection, ...of(larger, {}) }, ...(hasColumns ? [{ ...plainSection, columnCount: 2, ...(hasEveryRow ? {} : { textWidthTwips: 4153 }), firstBlockIndex: third, start: of('NextPage', 'Continuous') }, { ...plainSection, firstBlockIndex: 2 * third }] : [])]
         const stories = { 1: '<p style="margin:0;font:16px/20px Arial">odd</p>', 2: '<p style="margin:0;font:16px/20px Arial">even</p>'.repeat(9) }
         if (hasTables && seed % 2) sections.push({ ...plainSection, rightMarginTwips: 3600, firstBlockIndex: third, start: 'Continuous' }, { ...plainSection, firstBlockIndex: 2 * third, start: 'Continuous' })
         if (hasTables && seed % 3 === 0) for (const section of sections) Object.assign(section, { hasEvenAndOddHeaders: true, headers: { headerDefault: 1, headerEven: 2, footerDefault: 0, footerEven: 0, headerFirst: 0, footerFirst: 0 } })
@@ -523,23 +526,55 @@ try {
           await compareDrawn(step)
         }
         // every page, one after the other: its letters
-        let halves = 0
-        const seen = [], body = document.createElement('div'), anew = view.layout.regions.flatMap(region => Array.from({ length: region.run.pages.length }, (_, i) => region.run.pages.beginsAnewAt?.(i))).filter(Boolean).length
+        let halves = 0, clicked = 0, saved = 0
+        const missed = [], seen = [], body = document.createElement('div'), anew = view.layout.regions.flatMap(region => Array.from({ length: region.run.pages.length }, (_, i) => region.run.pages.beginsAnewAt?.(i))).filter(Boolean).length
         body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
         doc.viewport.box.append(body)
+        // Chromium 131 tells a row that moved whole to the next column, and its letters, at the place it would have had, and paints it moved (pagedFlow.ts misplacesRows): there the words of a page's tables are those
+        // found under a grid of points finer than the letters, at two of its letters or more: a point in an empty part of a cell finds the letter nearest to it, though that stands on the next page
+        const isTold = (await import(flowUrl)).misplacesRows(document)
+        const paintedOn = part => {
+          if (!isTold || !part.querySelector('table')) return null
+          const words = new Map(), was = body.style.cssText, { width, height } = part.getBoundingClientRect(), left = part.getBoundingClientRect().left - body.getBoundingClientRect().left, top = part.getBoundingClientRect().top - body.getBoundingClientRect().top
+          for (let from = 0; from < height; from += 450) {
+            body.style.cssText = `position:fixed;left:${10 - left}px;top:${10 - top - from}px;z-index:9999;pointer-events:auto`
+            for (let y = from + 4.5; y < Math.min(from + 450, height); y += 9) for (let x = 6; x < width; x += 6) {
+              const hit = document.elementFromPoint(10 + x, 10 + y - from)?.closest('td, th') && document.caretRangeFromPoint(10 + x, 10 + y - from), node = hit?.startContainer
+              if (node?.nodeType !== 3 || !part.contains(node)) continue
+              for (const match of node.data.matchAll(/w[0-9a-z]+/g)) if (match.index <= hit.startOffset && hit.startOffset <= match.index + match[0].length) {
+                const letters = words.get(node) ?? words.set(node, new Map()).get(node)
+                letters.set(match.index, (letters.get(match.index) ?? new Set()).add(hit.startOffset))
+              }
+            }
+          }
+          body.style.cssText = was
+          return words
+        }
         for (let entry = 0; entry < view.strip.length; entry++) {
           if (!view.strip.isPage(entry)) continue
           const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
           await element.filled
+          let clicks = 0
           const area = element.querySelector('.paged-page-body').getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(element.querySelector('.paged-page-body'), NodeFilter.SHOW_TEXT)
+          const painted = paintedOn(element.querySelector('.paged-page-body'))
           for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
             const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
             // (under header rows made again the rows of the page before are cut off: by the part of their box on this page)
-            const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left < area.right && one.right > area.left)
-            if (rect.width > 0 && rect.left < area.right && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom) {
+            const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left <= rect.left + 1 && one.right > rect.left)
+            const isHere = painted && node.parentElement.closest('tr') ? painted.get(node)?.get(match.index)?.size > 1 : rect.width > 0 && rect.left < area.right && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom
+            if (isHere) {
               const one = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
-              // (a page has one top for all cells of a row: where their lines do not stand level, a line shown on the page before is cut by it. Counted apart)
+              // (a line the page before showed, cut by this page's top. Counted apart)
+              // (a click on a word of a cell raised to where the page goes on in it finds that word: the first ones of a page)
+              if (clicks < 6 && node.parentElement.closest('.paged-cell-raised') && !seen.includes(one)) {
+                clicks++; clicked++
+                const was = body.style.cssText
+                body.style.cssText = `position:fixed;left:0;top:${200 - (rect.top - body.getBoundingClientRect().top)}px;z-index:9999;pointer-events:auto`
+                const now = range.getBoundingClientRect(), hit = document.caretRangeFromPoint((now.left + now.right) / 2, (now.top + now.bottom) / 2), at = hit?.startContainer
+                if (at !== node || hit.startOffset < match.index || hit.startOffset > match.index + match[0].length) missed.push(`page ${entry} ${one}: ${Math.round(now.left)},${Math.round(now.top)} ${at?.data?.slice(Math.max(0, hit.startOffset - 6), hit.startOffset + 6) ?? `${at?.nodeName} ${at?.className}`}`)
+                body.style.cssText = was
+              }
               if (rect.top < Math.max(area.top, rest?.top ?? -Infinity) - 1 && node.parentElement.closest('td') && seen.includes(one)) halves++; else seen.push(one)
             }
           }
@@ -549,13 +584,19 @@ try {
         const wanted = doc.blocks.flatMap((block, i) => [...(block.html ?? '').replace(/<[^>]*>/g, ' ').matchAll(/w[0-9a-z]+/g)].map(match => `${i}:${match[0]}`)), order = hasColumns || /<table/.test(doc.blocks.map(block => block.html).join('')) ? (a => a.slice().sort()) : (a => a)
         const [a, b] = [order(seen), order(wanted)], off = b.findIndex((one, i) => a[i] !== one)
         const lost = off < 0 && a.length === b.length ? null : { at: off, seen: a.slice(Math.max(0, off - 2), off + 4), wanted: b.slice(Math.max(0, off - 2), off + 4), counts: [a.length, b.length] }
+        // (a layout saved and read again goes on in the same cells at the same places: PageStart.cut)
+        const { encodePagedLayout, decodePagedLayout } = await import(flowUrl.replace('pagedFlow', 'pagedLayoutCodec')), cutsOf = layout => layout.regions.flatMap(({ run }) => run ? Array.from({ length: run.pages.length }, (_, i) => run.pages.startAt(i).cut) : [])
+        const cuts = cutsOf(view.layout), again = cutsOf(decodePagedLayout(encodePagedLayout(view.layout.snapshot()))), numbers = cut => cut ? [cut.row, cut.into, cut.cells.length, ...cut.cells.flat()] : []
+        const unsaved = cuts.findIndex((cut, i) => numbers(cut).length !== numbers(again[i]).length || numbers(cut).some((value, k) => Math.abs(value - numbers(again[i])[k]) > 1 / 64))
+        if (unsaved >= 0) missed.push(`saved: page ${unsaved + 1} ${JSON.stringify(cuts[unsaved])} is ${JSON.stringify(again[unsaved])}`)
+        saved = cuts.filter(Boolean).length
         const state = view.state().keptChecks, { made, kept } = view.blocksDrawn, difference = await compare(doc, options)
-        return { edits: log.length, pages, made, kept, beside, anew, letters: wanted.length, halves, ...state, lost, difference, wrong, log }
-      }, [firstSeed + round, hasTables, hasEveryRow, hasSpans, hasHeights])
+        return { edits: log.length, pages, made, kept, beside, anew, letters: wanted.length, halves, clicked, saved, missed, ...state, lost, difference, wrong, log }
+      }, [firstSeed + round, hasTables, hasEveryRow, hasSpans, hasHeights, hasHeadTables, flowUrl])
       for (const key of Object.keys(sum)) sum[key] += result[key]
       // (a known one, not of tables: the text beside and below a picture 800 px high that a page's end cut off is above the next page's top)
       if (what === 'beside objects' && firstSeed + round === 11 && result.lost?.seen[2]?.startsWith('109:')) { console.log(`known: beside objects, seed 11: ${result.lost.counts[1] - result.lost.counts[0]} words on no page`); result.lost = null }
-      if (result.wrong.length > 0 || result.lost || result.difference || result.different > 0) bad.push({ seed: firstSeed + round, lost: result.lost, difference: result.difference, different: result.different, wrong: result.wrong.slice(0, 1), log: result.log.slice(-3) })
+      if (result.wrong.length > 0 || result.missed.length > 0 || result.lost || result.difference || result.different > 0) bad.push({ seed: firstSeed + round, missed: result.missed.slice(0, 5), lost: result.lost, difference: result.difference, different: result.different, wrong: result.wrong.slice(0, 1), log: result.log.slice(-3) })
     }
     tell(`${what}, random edits: ${JSON.stringify(sum)}`, bad.length === 0 ? null : { count: bad.length, seeds: bad.map(one => one.seed), first: bad.slice(0, 3) })
   }
@@ -902,6 +943,11 @@ try {
         'beginning with a picture': cells('', `<p style="margin:0">${small}</p>` + lined('e', 1), lined('f', 9)), 'beginning empty, that keeps': cells('', empty.replace('<p', '<p data-keep-next=""') + lined('e', 1), lined('f', 9)) }
       for (const [name, row] of Object.entries(secondRows)) for (const header of ['', cells('', lined('b', 1), 'b1x', ' data-header-row=""')]) for (let lines = 36; lines <= 44; lines++)
         cases[`a cut row ${name} after ${lines} lines${header && ' and header rows'}`] = [[{ html: lined('a', lines) }, table(header, cells('', lined('c', 1), lined('d', 1)), row, cells('', lined('g', 1), lined('h', 1)))], 4]
+      // the line under the last row alone does not fit (three rows, 3 + 20 + 3 + 40 + 3 + 40 + 3 px); and a row whose second cell goes on with two lines that stay together, beside a first one that has a line more there
+      const thick = (...inner) => `<tr>${inner.map(one => `<td style="vertical-align:top;border:3px solid;padding:0;font:16px/20px Arial">${one}</td>`).join('')}</tr>`
+      for (let above = 815; above <= 820; above += 0.5) cases[`the line under the last row, ${above} above`] = [[{ html: `<p style="margin:0;height:${above}px;font:16px/20px Arial">a0x</p>` }, table(thick(lined('c', 1), lined('d', 1)), thick(lined('e', 2), lined('f', 1)), thick(lined('g', 1), lined('h', 2)))], 3]
+      for (let above = 840; above <= 900; above += 10) cases[`cells cut at other heights, ${above} above`] = [[{ html: `<p style="margin:0;height:${above}px;font:16px/20px Arial">a0x</p>` },
+        table(cells('', lined('c', 2), lined('d', 1) + lined('e', 2).replace('margin:0', 'margin:0;orphans:2;widows:2')), cells('', lined('g', 1), lined('h', 1)))], 3]
       for (const style of ['', 'vertical-align:top', 'float:left', 'display:block']) for (const lines of [1, 2, 3])
         cases[`a picture ${style} after ${lines} lines`] = [[{ html: `<p style="margin:0;font:16px/20px Arial;orphans:2;widows:2">${Array.from({ length: lines }, (_, i) => `d${i}x<br>`).join('')}${image(style)}e0x e1x</p>` }], 5]
       let ended = 0, unseen = 0
@@ -922,7 +968,7 @@ try {
           for (let node = walker.nextNode(); node; node = walker.nextNode()) if (!node.parentElement.closest('.paged-repeated-header')) for (const match of node.data.matchAll(/[a-z]\d+x/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
             const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
-            const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left < area.right && one.right > area.left)
+            const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left <= rect.left + 1 && one.right > rect.left)
             if (rect.width > 0 && rect.left < area.right && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom) seen.push(match[0])
           }
         }
@@ -936,6 +982,65 @@ try {
       return { ended, unseen, wrong }
     })
     tell(`pages that would begin again where they began end (pictures: ${told.ended} pages ended by the layout, ${told.unseen} words on no page: widow control puts the page's own first line on the next)`, told.wrong.length === 0 ? null : { count: told.wrong.length, first: told.wrong.slice(0, 30) })
+  }
+
+  // a cell over three rows with more text than they are high, two page ends in it: the page goes on lower in the row than the row is high in the whole table (settleCutRow), and is laid out with the rows from
+  // that one on (pagedTableRows.ts show). By the height a later row was taken for it, and the rest of the cell was on no page
+  // Two more, where rows the page before showed grew back above this one's top, and a line stood above it: a short cell shares its height with the rows of the long one (settleCutRow holds those too), and one that
+  // ends in them has begun above them (firstJoined)
+  if (only.test('a long cell over low rows')) {
+    const told = await page.evaluate(async () => {
+      const F = 'font:12pt/1.15 Arial', words = (first, count) => Array.from({ length: count }, (_, i) => `${(parseInt(first, 36) + i).toString(36)}q `).join(''), p = (first, count, keep = '') => `<p${keep} style="margin:0pt 0;${F}">${words(first, count)}</p>`
+      const make = border => ({ cell: (inner = '', span = 0) => `<td${span ? ` rowspan="${span}"` : ''} style="border:${border};padding:0;${F}">${inner}</td>`, wide: (inner = '', span = 0) => `<td${span ? ` rowspan="${span}"` : ''} style="border:${border};padding:0 7px;${F}">${inner}</td>` })
+      const row = (cells, height = 0) => `<tr${height ? ` style="height:${height}px"` : ''}>${cells.join('')}</tr>`, table = (width, rows) => ({ table: 1, html: `<table style="border-collapse:collapse;width:${width}"><tbody>${rows.join('')}</tbody></table>` })
+      const thin = make('1px solid'), none = make('0'), thick = make('3px solid'), documents = {}, wrong = []
+      for (const above of [500, 700]) for (const high of [600, 700, 800]) { const { cell, wide } = thin
+        documents[`long, ${above} above, a row of ${high}`] = [table('300px', [row([cell('', 5), cell(), cell(p('w359', 1))]), row([wide(p('w35d', 100)), wide()], 30), row([wide(), wide()], 931), row([cell(), wide()], above), row([wide(), cell()], 60),
+          row([wide(p('w5hp', 105, ' data-keep-next=""')), cell(), cell()]), row([wide(p('w68d', 420), 3), wide(), cell()]), row([wide('<p style="margin:0pt 0"></p>'), wide()]), row([cell(), cell()], high), row([cell(), wide(), wide()], high), row([wide(), wide(), cell()])])] }
+      { const { cell, wide } = thin
+        documents['a short cell beside it'] = [table('300px', [row([cell(), cell(), wide(p('wx3', 30))]), row([wide(), cell(p('w10s', 30) + p('w11m', 25)), cell()]), row([cell(), wide(), wide(p('w135', 30), 5)]), row([wide('', 2)]), row([], 30), row([cell(p('w143', 10), 2)], 60), row([], 60)])] }
+      { const { cell, wide } = thick
+        documents['a cell that ends beside it'] = [table('100%', [row([none.cell(), none.cell(p('h1gu', 30))]), row([none.wide(p('w1ho', 19)), none.cell()])]), table('100%', [row([wide(), cell(), wide(p('h1jb', 25))]),
+          row([wide(`${p('w1lg', 9)}<table style="border-collapse:collapse"><tr><td style="border:1px solid;${F}">${words('w1m2', 7)}</td></tr></table>`, 3), wide('', 5), cell()]), row([wide(), wide()]), row([wide(), cell('', 5)]), row([cell('', 5), wide()]),
+          row([wide(), wide(), wide(p('w1tf', 30))]), row([wide(p('w1v7', 24), 3), cell()]), row([cell('', 2), cell(p('w1x0', 12))]), row([cell(p('w1xc', 24), 5), cell()]), row([cell(p('w212', 25)), wide(), cell()])])] }
+      // (a page's end in header rows whose cells go on from different places; the copy of them over the next page is as high as they are, and what comes after it, the header rows of another table, is all there: words at the
+      // foot of the last page before)
+      { const { cell, wide } = thin, inner = (...texts) => `<table style="border-collapse:collapse">${texts.map(text => `<tr><td style="border:1px solid;${F}">${text}</td></tr>`).join('')}</table>`, head = cells => row(cells).replace('<tr', '<tr data-header-row=""')
+        for (const lines of [45, 47, 48]) for (const count of [8, 9, 10]) documents[`header rows cut after ${lines} lines, ${count} rows`] = [{ html: `<p style="margin:0;${F}">${words('w100', lines).trim().replaceAll(' ', '<br>')}</p>` },
+          table('100%', [head([cell(p('hhe', 30)), wide('<p style="margin:0pt 0"></p>' + inner(p('hi8', 1), p('hi9', 1), p('hia', 9), p('hij', 1))), cell(p('hik', 4))]), head([wide(p('hio', 1)), cell(p('hip', 4)), wide('<p style="margin:0pt 0"></p>' + p('hit', 1))]),
+            ...Array.from({ length: count }, (_, i) => row([wide(p(`w${(i + 370).toString(36)}0`, 30)), cell(p(`w${(i + 410).toString(36)}0`, 12)), cell(p(`w${(i + 450).toString(36)}0`, 4))]))]), { html: `<p style="margin:0pt 0 8pt;${F}">${words('w10cq'.slice(0, 4) + '0', 40)}</p>` },
+          table('300px', [head([thick.wide('<p style="margin:0pt 0"></p>'), thick.cell(p('h11g', 12) + p('h11s', 8))]), head([thick.wide(p('h120', 12)), thick.cell(p('h12c', 30))]), head([thick.cell(p('h136', 13)), thick.cell(p('h13j', 30) + inner(p('h14d', 1), p('h14e', 9)))]),
+            row([thick.wide('<p style="margin:0pt 0"></p>'), thick.wide(p('w14n', 12) + inner(p('w14z', 9), p('w158', 9), p('w15h', 1), p('w15i', 9)))])])] }
+      // (a cell set in its middle, in a row that two pages after one another begin in: raised for the first, it is drawn from the top and was taken for one that is set there)
+      { const { cell, wide } = thin, middle = (inner, at) => cell(inner).replace('style="', `style="vertical-align:${at};`)
+        for (const high of [660, 700, 740]) for (const count of [40, 60, 90, 120]) for (const at of ['middle', 'bottom']) documents[`a cell set at its ${at}, header rows of ${high}, ${count} words beside`] = [table('300px', [row([cell(p('h100', 1)), cell(), wide()], high).replace('<tr', '<tr data-header-row=""'),
+          row([cell(p('w100', 9)), wide(p('w200', count), 2), cell()]), row([middle(p('w300', 30), at), wide()])])] }
+      for (const [name, blocks] of Object.entries(documents)) {
+        const doc = await openText(blocks, [plainSection], { source: { stylesheet: '.word-document p { min-height: 1lh; } .word-document td { vertical-align: top; }' } }), { view } = doc, seen = [], body = document.createElement('div')
+        await settled(view)
+        body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
+        doc.viewport.box.append(body)
+        for (let entry = 0; entry < view.strip.length; entry++) if (view.strip.isPage(entry)) {
+          const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
+          await element.filled
+          const area = element.querySelector('.paged-page-body').getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(element.querySelector('.paged-page-body'), NodeFilter.SHOW_TEXT)
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/[wh][0-9a-z]+q/g)) {
+            range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+            // (under header rows made again the rows of the page before are cut off)
+            const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2, rest = node.parentElement.closest('.paged-cut-rest')?.getClientRects()[0]?.top ?? -Infinity
+            if (y > Math.max(area.top, rest) && y < area.bottom && rect.left < area.right) seen.push(match[0])
+          }
+          element.remove()
+        }
+        const wanted = blocks.flatMap(block => [...block.html.replace(/<[^>]*>/g, ' ').matchAll(/[wh][0-9a-z]+q/g)].map(match => match[0])), lost = wanted.filter(one => !seen.includes(one)), twice = seen.filter((one, i) => seen.indexOf(one) !== i)
+          // (header rows stand on several pages)
+          .filter(one => one[0] !== 'h')
+        if (lost.length + twice.length > 0) wrong.push(`${name}: ${lost.length} lost (${lost[0] ?? ''}), ${twice.length} twice (${twice[0] ?? ''})`)
+        doc.dispose()
+      }
+      return wrong
+    })
+    tell('a long cell over low rows: every word on one page', told.length === 0 ? null : told)
   }
 
   // a table all of whose rows keep, in a section of columns and higher than one: split as if none kept (tabfrm.cxx MakeAll, bAllowSplitOfRow); it filled page after page with the same column
