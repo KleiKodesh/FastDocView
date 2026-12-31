@@ -122,7 +122,9 @@ export class PagedBlockCache {
   }
   keepShape(index: number, shape: TableShape): void {
     const held = this.held.get(index)
-    if (held) held.shape = held.columns = shape
+    if (!held) return
+    held.shape = shape
+    if (!shape.isFixed) held.columns = shape                      // (alignColumns: such a table's rows have them by themselves)
   }
   keepColumns(index: number, columns: TableColumns): void {
     const held = this.held.get(index)

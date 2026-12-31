@@ -171,6 +171,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block :is(tr, tbody, thead, tfoot).paged-row-shown-before { display: none; }
 /* rows of a long table that stand on pages far from this one (pagedOwnRows.ts) */
 .paged-block tr.paged-row-elsewhere { display: none; }
+.paged-block tr.paged-row-for-widths { display: table-row; visibility: collapse; }
 .paged-block .paged-goes-on-inside.paged-goes-on-inside.paged-goes-on-inside { break-inside: auto; }
 .paged-block .paged-ended-above.paged-ended-above.paged-ended-above { break-after: auto; }
 .paged-block tr.paged-row-cut { break-inside: auto; break-before: avoid; }
@@ -830,7 +831,7 @@ export function objectKept(object: HTMLElement): HTMLTemplateElement {
   return kept
 }
 /** The classes a page puts on the elements inside a block. */
-const PAGE_CLASSES = ['paged-goes-on-inside', 'paged-ended-above', 'paged-row-handed-on', 'paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-elsewhere', 'paged-row-cut', 'paged-row-hangs', 'paged-row-goes-on', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
+const PAGE_CLASSES = ['paged-goes-on-inside', 'paged-ended-above', 'paged-row-handed-on', 'paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-elsewhere', 'paged-row-for-widths', 'paged-row-cut', 'paged-row-hangs', 'paged-row-goes-on', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
 
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */
 function isEmptyInline(node: Node): boolean {
