@@ -1,0 +1,27 @@
+{
+  "id": "20261231-220609-word-nested-header-rows-probe-16222",
+  "script": "scripts/word-nested-header-rows-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 14.0,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/53045544505",
+  "at": "2026-12-31T22:07:59Z",
+  "args": [],
+  "commit": "7d089834afc0d87f66e0714eead1508dadc1510d",
+  "scriptSeconds": 12.1,
+  "files": [
+    "scripts/probe-out/nested-header-merged-foot-v1.pdf",
+    "scripts/probe-out/nested-header-one-v1.pdf",
+    "scripts/probe-out/nested-header-text-v1.pdf",
+    "scripts/probe-out/nested-header-two-v1.pdf",
+    "scripts/probe-out/nested-header-plain-v1.pdf",
+    "scripts/probe-out/nested-header-both-v1.pdf",
+    "scripts/probe-out/nested-header-deep-v1.pdf",
+    "scripts/probe-out/nested-header-beside-v1.pdf",
+    "scripts/probe-out/nested-header-one-v1-word.doc",
+    "scripts/probe-out/nested-header-two-v1-word.doc",
+    "scripts/probe-out/nested-header-one-v1-word.rtf",
+    "scripts/probe-out/nested-header-two-v1-word.rtf"
+  ],
+  "leftOut": []
+}

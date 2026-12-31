@@ -1,0 +1,26 @@
+================ CASE one
+Word 16.0 build 16.0.17932, process 5472
+  compatibility mode 15, pages 5
+CASE one made
+================ CASE two
+  compatibility mode 15, pages 5
+CASE two made
+================ CASE both
+  compatibility mode 15, pages 5
+CASE both made
+================ CASE text
+  compatibility mode 15, pages 5
+CASE text made
+================ CASE deep
+  compatibility mode 15, pages 5
+CASE deep made
+================ CASE beside
+  compatibility mode 15, pages 5
+CASE beside made
+================ CASE plain
+  compatibility mode 15, pages 5
+CASE plain made
+================ CASE merged-foot
+  compatibility mode 15, pages 3
+CASE merged-foot made
+CASES made 8 of 8
