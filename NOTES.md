@@ -6539,6 +6539,7 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
 - .NET Framework (net48) keeps the old way: the flush holds the document's lock and an edit waits for it (`FlushesBesideAppends` false; it has no
   `RandomAccess`). The net48 build is for the Word add-in (VSTO); KleiKodeshProject has no net48 project that references FastDocView now, its
   service is net10.
+- A host whose program ended while it waited for an edit's answer: `JournalPlace`, told with every answer, is given to `AttachJournal(folder, answeredTo)`; the records after it are cut off, and the host makes that edit again (test: `--edit-journal`).
 - A host must call `FlushJournalToDisk` and `KeepOriginal` outside `WordWindowedDocumentSet.Use`, whose lock it would hold otherwise.
 - Finding a font's file (`WindowsFontFamilies.cs`, `WordFontFile.cs`, 2026-12-24). It was a table of known files, then a scan of the name table of
   every installed font file, inside the first draw and so inside the document's lock: a document naming a font that is not installed paid it (run
