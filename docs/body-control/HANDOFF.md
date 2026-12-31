@@ -63,7 +63,8 @@ blocks round the number, through the service's windowed read, never the whole do
 - A plain paragraph of 1 MB is slow. A real Windows input method beside a box is not checked (tests send the word by Chromium's protocol).
 
 ## In this folder
-- `word-answers/`: real Word 16 through its API. `bodyword*.txt`: scripts/word-body-control-probe.ps1 (three runs, the last with the most cases); `lockword*.txt`:
+- `word-answers/`: real Word 16 through its API. `bodyword*.txt`: scripts/word-body-control-probe.ps1 (the second run repeats the first's seven cases with the caret put truly
+  inside the control; use it, not the first, for typing and Enter at its start. The third: tables beside a control, everything deleted or typed over); `lockword*.txt`:
   scripts/word-locked-control-probe.ps1; `markword.txt`: scripts/word-format-marks-probe.ps1.
 - `libreoffice/`: `ask.py`, `ask2.py` drive LibreOffice's caret and keys over UNO on a document `mk.py` makes.
 - `time-lookups-in-a-big-table.mjs`: node, arguments: paged-view/src/index.ts, 'head' or '' (a repeated header row), the app's vue-frontend folder.
