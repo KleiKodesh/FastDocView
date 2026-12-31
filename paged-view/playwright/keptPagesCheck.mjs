@@ -809,7 +809,8 @@ try {
           for (const marker of box.querySelectorAll('.list-marker')) { const at = marker.getBoundingClientRect(), block = marker.closest('.paged-block'); if (at.width > 0 && at.left >= area.left - 100 && at.right < area.right && at.top > area.top && at.bottom < area.bottom && on(at).some(one => one.block !== block)) numbers.push(`${block.dataset.block}:number@${pages}`) }
           for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+q/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
-            if (![...range.getClientRects()].some(r => r.width > 0 && r.left < area.right && r.right > area.left && (r.top + r.bottom) / 2 > area.top && (r.top + r.bottom) / 2 < area.bottom)) continue
+            // (a hanging first line may stand out in the page's margin by its hang, 30 px)
+            if (![...range.getClientRects()].some(r => r.width > 0 && r.left < area.right + 31 && r.right > area.left - 31 && (r.top + r.bottom) / 2 > area.top && (r.top + r.bottom) / 2 < area.bottom)) continue
             const w = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
             map.set(w, [...map.get(w) ?? [], pages])
             const at = range.getBoundingClientRect(), block = node.parentElement.closest('.paged-block'), over = on(at)
@@ -971,6 +972,12 @@ try {
         'the same on a page of its own, more words': { blocks: [P(), P(T(0, 1) + BR + O('right', 560, 931, M, true) + T(1, 60)), P(O('left', 200, 940, N)), P(T(300, 1)), P()], sections: S([1, X, 2], [4, C]) },
         // (words and a list's number under a picture lifted beside another: what it takes under that one was not counted)
         'a hanging line and a number under a lifted picture': make(2015, 'columns'),
+        "a tab goes by its line in the trial of an object's place": make(2004, 'margins-note-tabs'),
+        'columns whose height goes by all of their text': make(2007, 'columns3'),
+        'a paragraph begins where its own object stands': make(2007, 'plain-low'),
+        'the same in columns': make(2008, 'columns3'),
+        'tabs of a paragraph that came up onto the page as an object was lifted': make(2022, 'plain-tabs'),
+        'a hanging line beside two objects, one laid over the other': make(2025, 'rtl-margins'),
         'three columns': { blocks: [P(), P(T(0, 1) + BR + O('right', 560, 931, M) + T(1, 1)), P(O('left', 200, 940, N)), P(T(2, 1)), P()], sections: S([1, C, 3], [4, X]) },
       }
     })

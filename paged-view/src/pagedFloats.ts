@@ -386,8 +386,8 @@ function placeObjects(container: HTMLElement, height: number, columns: FlowColum
           break
         }
       }
+      // (settled down to it by its last trial: what comes after it waits)
       lift(float, area, at, columns, trySettle)
-      move()
       continue
     }
     if (!isAbove && (area.height >= height - 1 || outerHeight(float, columns.perPixel) <= area.height)) {
@@ -629,9 +629,12 @@ function indentFromObjects(container: HTMLElement, floats: readonly HTMLElement[
       const padding = isRight ? room(own.paddingRight, own.borderRightWidth) : room(own.paddingLeft, own.borderLeftWidth), other = isRight ? room(own.paddingLeft, own.borderLeftWidth) : room(own.paddingRight, own.borderRightWidth)
       const before = floats.flatMap((float, i) => {
         if (rects[i]!.length === 0 || (!paragraph.contains(float) && !(float.compareDocumentPosition(paragraph) & Node.DOCUMENT_POSITION_FOLLOWING))) return []
-        const isBeside = objects.includes(float), isEnd = styles[i]!.float === (isRight ? 'left' : 'right')
-        /** The room a float takes: its pieces, the space around it too. */
-        const taken = (rects: DOMRect[], style: CSSStyleDeclaration) => rects.map((rect, at) => ({
+        const isEnd = styles[i]!.float === (isRight ? 'left' : 'right'), isBeside = objects.includes(float) && !isEnd      // (`lift` may have turned it to the other side)
+        /** The room a float takes: its pieces, the space around it too. (Not where one is painted that is laid over others, `lift`: it takes none there.) */
+        const taken = (rects: DOMRect[], style: CSSStyleDeclaration) => rects.map(rect => {
+          const across = style.position === 'relative' ? room(style.left) : 0
+          return across === 0 ? rect : new DOMRect(rect.x - across, rect.y, rect.width, rect.height)
+        }).map((rect, at) => ({
           column: area.of(rect), top: rect.top - (at === 0 ? room(style.marginTop) : 0), bottom: rect.bottom + (at === rects.length - 1 ? room(style.marginBottom) : 0),
           from: isEnd ? inwards(isRight ? rect.right : rect.left, isRight) - room(isRight ? style.marginRight : style.marginLeft) : Infinity,
           past: isBeside ? inwards(isRight ? rect.left : rect.right, isRight) + room(isRight ? style.marginLeft : style.marginRight) : -Infinity }))
@@ -1187,7 +1190,8 @@ function fitsUnderLine(float: HTMLElement, area: Area, at: number, { perPixel, u
   settle()
   const fits = placeOfFloat(float, area) === at && Math.round((float.getBoundingClientRect().top - area.top) / perPixel * units) + Math.round(tall * units) <= area.room
   if (own === null) float.removeAttribute('style'); else float.setAttribute('style', own)
-  settle()
+  // (one that fits is lifted next, and that asks anew before it reads a place)
+  if (!fits) settle()
   return fits
 }
 
