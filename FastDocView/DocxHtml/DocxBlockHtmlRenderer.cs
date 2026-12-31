@@ -1667,7 +1667,8 @@ public sealed class DocxBlockHtmlRenderer
                       PageTopFromMargin = (string?)picture.Attribute("relativeFromV") == "margin" }
                with { StoryLeft = StoryPlace((string?)picture.Attribute("relativeFrom"), "column", align, Emu("posOffset")),
                       StoryTop = StoryPlace((string?)picture.Attribute("relativeFromV"), "paragraph", (string?)picture.Attribute("alignV"), Emu("posOffsetV")),
-                      IsBehindText = (string?)picture.Attribute("behindDoc") is "1" or "true" or "on" };
+                      IsBehindText = (string?)picture.Attribute("behindDoc") is "1" or "true" or "on",
+                      CellPlace = (string?)picture.Attribute("layoutInCell") is "0" or "false" or "off" ? WordCellPlace.OnPage : WordCellPlace.InCell };
     }
 
     /// <summary>One axis of a header / footer object's place; names outside the schema's letters never reach the CSS.</summary>

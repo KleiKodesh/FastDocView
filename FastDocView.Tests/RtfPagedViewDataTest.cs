@@ -62,6 +62,7 @@ public static class RtfPagedViewDataTest
         foreach ((string what, RtfWindowedDocument document) in ColdAndCached(directory, "sections.rtf", SectionsRtf))
             using (document) CheckSections(what, document);
         CheckPartialSections();
+        SettledSections(directory);
 
         using (RtfWindowedDocument merged = OpenInMemory(MergedRtf))
         {
@@ -120,6 +121,43 @@ public static class RtfPagedViewDataTest
     }
 
     /// <summary>The first open's partial index: the open section is closed at the last known block with the values in effect there.</summary>
+    /// <summary>While the index is made on demand, a block below SettledBlockCount has the section the finished index gives it: 400 sections of 1 to 40 paragraphs, of every break, size and header.</summary>
+    private static void SettledSections(string directory)
+    {
+        var random = new Random(5);
+        var rtf = new StringBuilder(@"{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}" + "\n");
+        for (int section = 0; section < 400; section++)
+        {
+            rtf.Append(@"\sectd").Append(new[] { @"\sbkpage", @"\sbknone", @"\sbkeven", @"\sbkodd", "" }[random.Next(5)]).Append(random.Next(3) == 0 ? @"\pgwsxn15840\pghsxn12240" : "").Append(random.Next(4) == 0 ? @"\cols2" : "");
+            if (random.Next(3) == 0) rtf.Append(@"{\header\pard h").Append(section).Append(@"\par}");
+            for (int i = random.Next(1, 40); i > 0; i--) rtf.Append(@"\pard\plain s").Append(section).Append(' ').Append('x', random.Next(300)).Append(i > 1 ? @"\par" : section % 2 == 0 ? @"\par\sect" : @"\sect").Append('\n');
+        }
+        rtf.Append('}');
+        string path = Path.Combine(directory, "settled-sections.rtf"), cache = Path.Combine(directory, "index-settled-sections");
+        File.WriteAllText(path, rtf.ToString(), Encoding.ASCII);
+        if (Directory.Exists(cache)) Directory.Delete(cache, true);
+        using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.Sidecar, CacheDirectory = cache, IndexesOnDemand = true });
+        var sectioned = (RtfWindowedDocument)document;
+        static WordDocumentSection At(IReadOnlyList<WordDocumentSection> sections, int block) => sections.Last(section => section.FirstBlockIndex <= block);
+        var seen = new List<(int Block, WordDocumentSection Section)>();
+        int steps = 0, behind = 0;
+        while (!document.IsIndexComplete)
+        {
+            document.ScanAhead(37);
+            // as the paged view asks: how far first, the sections after it
+            int settled = sectioned.SettledBlockCount;
+            IReadOnlyList<WordDocumentSection> sections = sectioned.Sections;
+            for (int block = Math.Max(0, settled - 60); block < settled; block++) seen.Add((block, At(sections, block)));
+            if (settled < document.KnownBlockCount) behind++;
+            steps++;
+        }
+        IReadOnlyList<WordDocumentSection> final = sectioned.Sections;
+        (int Block, WordDocumentSection Section)[] different = seen.Where(one => !one.Section.Equals(At(final, one.Block))).ToArray();
+        TestReport.Check(steps > 50 && behind > 10 && different.Length == 0,
+                         $"blocks below the settled count have their final section while the index grows ({steps} steps, {behind} of them past the sections known, {seen.Count} blocks, {different.Length} different{(different.Length > 0 ? $": {different[0]}, finally {At(final, different[0].Block)}" : "")})");
+        TestReport.Check(sectioned.SettledBlockCount == document.KnownBlockCount, "every block is settled once the index is complete");
+    }
+
     private static void CheckPartialSections()
     {
         byte[] bytes = Encoding.ASCII.GetBytes(SectionsRtf);

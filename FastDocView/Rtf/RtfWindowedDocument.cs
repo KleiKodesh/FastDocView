@@ -11,7 +11,7 @@ namespace FastDocView.Rtf;
 /// <see cref="OnDemandFirstBlockCount"/> blocks; <see cref="ScanAhead"/> parses on (the same one pass, paused between calls),
 /// windows read the known blocks from the partial index, and the finished index is saved when the pass ends.
 /// </summary>
-public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IWordDocumentFollowsIndexPass, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator
+public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSearchScan, IWordDocumentRendersNoteKeys, IWordDocumentNoteTextScan, IWordDocumentFollowsIndexPass, IWordDocumentWithHeadersFooters, IWordDocumentWithPageSides, IWordDocumentWithParagraphSpacing, IWordDocumentWithNoteSeparator, IWordDocumentWithSectionReach
 {
     public const int OnDemandFirstBlockCount = RtfRandomAccessIndexBuilder.DirectionSampleBlocks;   // the direction is known by then
 
@@ -98,6 +98,13 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
     private IReadOnlyList<WordDocumentSection>? _sections;
     public bool IsIndexComplete { get { lock (_readLock) return _builder is null; } }
     public int KnownBlockCount { get { lock (_readLock) return _builder?.KnownBlockCount ?? _indexField.BlockCount; } }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The blocks the partial index covers, as in a .doc: it is re-made less often than the pass moves on (<see cref="IsRefreshDue"/>), and <see cref="Sections"/> are its own. A page laid out past them took
+    /// a section's first blocks for the section's before, without its page break (forcepoint-4.rtf on a slow machine: up to 4,771 letters on no page).
+    /// </remarks>
+    public int SettledBlockCount { get { lock (_readLock) return _builder is null ? _indexField.BlockCount : _index.BlockCount; } }
 
     /// <summary>Parses on by up to <paramref name="blocks"/> blocks (index only, nothing rendered); saves the sidecar when the pass ends.</summary>
     public int ScanAhead(int blocks)

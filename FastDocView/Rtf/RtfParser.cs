@@ -778,13 +778,16 @@ internal sealed class RtfParser
             case RtfWord.Unknown:
                 if (_shapes.Count > 0 && _textBoxDepth < 0)
                 {
-                    // \shpbxpage: \shpleft counts from the page edge (LibreOffice rtfdispatchflag.cxx:1229-1232); other shape keywords (\shpz, \shplid, ...) not drawn
-                    if (name.SequenceEqual("shpbxpage"u8)) _shapes[_shapes.Count - 1].IsPageRelative = true;
-                    // \shpbymargin / \shpbypage / \shpbypara: what \shptop counts from (LibreOffice reads only \shpbypage, rtfdispatchflag.cxx:1234-1238, else the paragraph; RelOrientation
-                    // PAGE_PRINT_AREA / PAGE_FRAME / FRAME); a posrelv property read later wins
-                    else if (name.SequenceEqual("shpbymargin"u8)) _shapes[_shapes.Count - 1].VerticalRelation = 0;
-                    else if (name.SequenceEqual("shpbypage"u8)) _shapes[_shapes.Count - 1].VerticalRelation = 1;
-                    else if (name.SequenceEqual("shpbypara"u8)) _shapes[_shapes.Count - 1].VerticalRelation = 2;
+                    // what \shpleft / \shptop count from (RtfShapePlacement.HorizontalRelation); other shape keywords (\shpz, \shplid, ...) not drawn
+                    RtfShapePlacement placed = _shapes[_shapes.Count - 1];
+                    if (name.SequenceEqual("shpbxmargin"u8)) placed.HorizontalRelationWord = 0;
+                    else if (name.SequenceEqual("shpbxpage"u8)) placed.HorizontalRelationWord = 1;
+                    else if (name.SequenceEqual("shpbxcolumn"u8)) placed.HorizontalRelationWord = 2;
+                    else if (name.SequenceEqual("shpbxignore"u8)) placed.IgnoresHorizontalWord = true;
+                    else if (name.SequenceEqual("shpbymargin"u8)) placed.VerticalRelationWord = 0;
+                    else if (name.SequenceEqual("shpbypage"u8)) placed.VerticalRelationWord = 1;
+                    else if (name.SequenceEqual("shpbypara"u8)) placed.VerticalRelationWord = 2;
+                    else if (name.SequenceEqual("shpbyignore"u8)) placed.IgnoresVerticalWord = true;
                     return;
                 }
                 if (_sink.WantsUnhandledWords) _sink.UnhandledWord(name);
