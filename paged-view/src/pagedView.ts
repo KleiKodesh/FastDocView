@@ -10,7 +10,7 @@ import { formatPageNumber } from './pagedNumbers'
 import { areasAcross, areasDown, placeAcross, placeStoryObjects, read, type PageKind } from './pagedHeaders'
 import { PARAGRAPH_SELECTOR } from './tabs'
 import { blockStart, buildFlow, endPagesInColumns, compareStarts, hideRowsHandedOn, isTextOffset, misplacesRows, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
-import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, sideOfStart, type LineBreak } from './pagedFloats'
+import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, sideOfStart, OUT_OF_FLOW, type LineBreak } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, PagedStripBuilder, STRIP_NONE } from './pagedStrip'
@@ -157,6 +157,28 @@ function topOfPart(object: HTMLElement, { left, top }: DOMRect, scale: number): 
   if (part !== parts[0]) return part.top
   const above = paragraph.previousElementSibling, after = above ? parseFloat(getComputedStyle(above).marginBottom) || 0 : 0
   return part.top - Math.max(0, (parseFloat(getComputedStyle(paragraph).marginTop) || 0) - Math.max(0, after)) * scale
+}
+
+/**
+ * The box of the first thing after the break the object's paragraph begins with: a letter, a picture or a line end. LibreOffice moves such a paragraph whole, its objects with it, those before the break too
+ * (pagedFlow.ts joinWaitingBreaks). Null: it begins with no break, or nothing stands after it.
+ */
+function textAfterBreak(object: HTMLElement): DOMRect | null {
+  const paragraph = object.closest('p, h1, h2, h3, h4, h5, h6'), mark = paragraph?.querySelector('[data-break-waits]')
+  if (!paragraph || !mark || (object.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING) === 0) return null
+  const walker = paragraph.ownerDocument.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT), range = paragraph.ownerDocument.createRange()
+  let isPast = false
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node === mark) { isPast = true; continue }
+    const element = node instanceof Element ? node : node.parentElement!
+    if (element.closest(OUT_OF_FLOW)) continue
+    if (node instanceof Text ? node.data === '' : !element.matches('img, svg, canvas, object, table, br, [data-field]')) continue
+    if (!isPast) return null
+    if (node instanceof Text) { range.setStart(node, 0); range.setEnd(node, 1) }
+    const rect = (node instanceof Text ? range : element).getClientRects()[0]
+    if (rect && (rect.width > 0 || rect.height > 0)) return rect
+  }
+  return null
 }
 
 /** The sides of the column the object's text stands in: a table cell's inside, else the block's. */
@@ -2456,13 +2478,15 @@ export class PagedView {
     const acrossPage = areasAcross(geometry, isEvenPage), downPage = areasDown(geometry)
     // all is read before any is taken out: by the letters where a page begins inside their block, else by the anchor's place, in this page's column or a later page's
     const places = objects.map(object => {
-      const atStart = sideOfStart(object, start), atEnd = next && sideOfStart(object, next), rect = object.getBoundingClientRect()
+      const text = textAfterBreak(object)
+      const atStart = text ? null : sideOfStart(object, start), atEnd = text ? null : next && sideOfStart(object, next), rect = text ?? object.getBoundingClientRect()
       if (atStart === 'before' || atEnd === 'after') return null
       // (an upright line at the text's edge is 0 wide)
-      if (object.getClientRects().length === 0) return null
+      if (!text && object.getClientRects().length === 0) return null
       if (atStart === null && atEnd === null && (rect.left >= bodyRect.left + geometry.bodyWidth * scale || rect.right < bodyRect.left
         // anchored in the part of a block the page before showed (shifted above this page's body): drawn there, not here
-        || rect.top < bodyRect.top - 0.5)) return null
+        // (of a letter its middle: the first line's may be taller than the line)
+        || (text ? (rect.top + rect.bottom) / 2 : rect.top) < bodyRect.top - 0.5)) return null
       const [originX = '', x = ''] = read(object, '--story-left'), [originY = '', y = ''] = read(object, '--story-top')
       // in a cell from the cell, unless it is told otherwise; down from the cell's inside, and aligned there it stands at its top (LibreOffice ww8graf.cxx ProcessEscherAlign, for what Word does)
       const cell = object.closest<HTMLElement>('td, th'), inCell = cell ? object.style.getPropertyValue('--in-cell').trim() : '', isOfCell = cell !== null && inCell === ''

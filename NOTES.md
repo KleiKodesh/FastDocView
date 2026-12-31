@@ -6013,18 +6013,25 @@ anchor; one inside another goes with that. The flow view is as before.
 - `--kept-on-page:1`: one past the paper's edge is moved onto it, the right and the foot first (anchoredobjectposition.cxx `ImplAdjustHoriRelPos`, `ImplAdjustVertRelPos`). .doc and .rtf always, .odt by its settings.xml (`GetInfoAboutObj`),
   .docx never. Word cuts it at the edge in the .doc and .rtf too: LibreOffice's way is taken there.
 - A .doc's shape in the result of a SHAPE field is a letter of its line, whatever its anchor says (ww8par.hxx `IsInlineEscherHack`); it was one the text runs through (testPictures.doc, Bug46817.doc).
-- An object lifted to its paragraph's beginning (WordParagraphFloats) is put behind a page break that opens the paragraph: such a paragraph moves whole. Before, the object stood on the page the break leaves. Floats too.
+- An object of a paragraph that begins with a page break stands on the page of the text after the break, also where it is before the break in the file: LibreOffice moves such a paragraph whole (24.2.7's PDF of
+  test-data/paged-float/through-beside-break-v1.docx). `placeOnPage` goes by the first thing after the break (`textAfterBreak`), and the break rules pass over such an object (`isOfTextThrough`). In the HTML it stays before the
+  break, as WordParagraphFloats lifts it: behind the break it parted that from the text, and Home, set at the paragraph right behind the break, went before it (a letter typed there came on the page before). A float with
+  text beside it, lifted before such a break, still stands on the page the break leaves: open.
 
-The 91 documents of the corpus with such an object (88 with a PDF of LibreOffice 24.2.7; the first 40 pages of each), before this and now: letters on LibreOffice's page 214,931 -> 221,376; within 15 pt of its place 49,312 -> 54,865;
-pages 951 -> 862. Lower in one of the two numbers in seven: letters or objects that stood on two pages before (o_kurs.doc, tdf168017.docx), the text nearer LibreOffice's but no longer near by chance (tdf133065.odt: 154 to
+The 91 documents of the corpus with such an object (88 with a PDF of LibreOffice 24.2.7; the first 40 pages of each), before this and now: letters on LibreOffice's page 214,931 -> 221,430; within 15 pt of its place 49,312 -> 54,907;
+pages 951 -> 864. Lower in one of the two numbers in seven: letters or objects that stood on two pages before (o_kurs.doc, tdf168017.docx), the text nearer LibreOffice's but no longer near by chance (tdf133065.odt: 154 to
 179 pt off, now 82; saved-by-table.doc: an empty page less), a cell whose text LibreOffice centres down and we do not (tdf91632_layoutInCellD.doc), four letters in Bug61268.doc, whose shapes stand in the line now, and
-three in ob_is.doc (not looked into).
+three in ob_is.doc (past its first page they are page numbers alone, and there is a page less).
 Pictures at LibreOffice's place to 2 pt: 27 of 49. The others stand off with the text or the table around them where that was compared (58804.doc, tdf124601.doc, FloatingPictures.doc, Fuzzed.doc: the picture at its
-own paragraph in both); not explained: tdf97038.docx (27 pt down) and tdf162542_notLayoutInCell_charLeft_wrapThrough.doc.
+own paragraph in both); open, not explained: tdf97038.docx (27 pt too high) and
+tdf162542_notLayoutInCell_charLeft_wrapThrough.doc.
 
 LIBREOFFICE-DBDAZAEC.docx: a text box 411 pt below its paragraph (55 letters) is past the paper's foot and on no page, as Word and LibreOffice leave one of a .docx (the section before the last); LibreOffice makes no PDF of this file.
 
-Check: `playwright/objectPlacesCheck.mjs`, `--object-places`. Not asked: real Word, for the top over the space before.
+A letter in a document of 300 paragraphs with two such objects in every third (Chromium 147, one machine, twice): 8.6 and 9.1 ms before, 10.9 and 10.9 now; the longest frame 16.8 and 16.9; the whole layout 160 -> 109 ms. Without
+objects no difference.
+
+Check: `playwright/objectPlacesCheck.mjs` (their places; the caret at a break with an object, by the browser's own keys, not the app's editor), `--object-places`. Not asked: real Word, for the top over the space before.
 
 ## An .odt text box as wide as its text (2026-12-28)
 
