@@ -729,9 +729,9 @@ function repeatHeaderOverCut(block: HTMLElement, { y0, offset, cut }: PageStart)
   while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
   if (!table || headers === 0) { block.style.marginTop = `${-y0}px`; return }
   const header = repeatedHeader(table, rows.slice(0, headers)), text = textBeforeStart(offset)
-  // (not a row that begins at the page's top, where only a cell over it goes on: one that may not be split and does not fit under the header rows gets a page without them, tabfrm.cxx bFollowOmitsHeadline)
+  // (not a row that begins at the page's top, where only a cell over it goes on, nor those of a table in it: one that may not be split and does not fit under the header rows gets a page without them, tabfrm.cxx bFollowOmitsHeadline)
   const whole = cut && cut.into < 0.5 ? rows[cut.row] : undefined
-  for (const row of rowStarts(block)) if (row[1] <= text && row[0] !== whole) row[0].classList.add('paged-row-goes-on')
+  for (const row of rowStarts(block)) if (row[1] <= text && !whole?.contains(row[0])) row[0].classList.add('paged-row-goes-on')
   // a block formatting context: the content's negative margin stays inside and is clipped at its top
   const rest = block.ownerDocument.createElement('div')
   rest.className = 'paged-cut-rest'

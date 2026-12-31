@@ -814,7 +814,8 @@ export class PagedMeasurer {
     const cutInside = (cell: HTMLTableCellElement): { cut: InnerCut; y0: number } | null => {
       const isHere = (one: Element) => [...this.rectsOf(one)].some(rect => rect.height > 0 && inColumn(rect))
       const tables = tablesOf(cell), which = tables.findIndex(isHere), rows = which < 0 ? [] : rowsOf(tables[which]!), first = rows.findIndex(isHere)
-      if (first < 0) return null
+      // (one that stands on the page whole is not cut: its first row, all of whose cells go on into the next, has no height and tells no place)
+      if (first < 0 || [...this.rectsOf(tables[which]!)].every(rect => rect.height === 0 || inColumn(rect))) return null
       const whole = probed(cell), drawn = whole && tablesOf(whole)[which], drawnRows = drawn ? rowsOf(drawn) : []
       const found = this.cellsGoingOn({ rows, joints: spanJoints(rows), placeOf: one => one, probedRow: one => drawnRows[one] }, first, topOf, inColumn, tops, boxTop)
       return found && !found.isLevel ? { cut: { table: which, ...found.cut }, y0: found.y0 } : null
@@ -891,6 +892,8 @@ export class PagedMeasurer {
     /** The cells of a cut row, and those over it, that do not all go on from one place. */
     let cut: ReturnType<typeof this.cutCells> = null
     const restTops = new Map<Element, number>()
+    /** Cells of tables in a cell (`part`) that begin on the page: how far below the block's top it would begin for them to stand where they do here. */
+    const begunInside: [part: Element, y0: number][] = []
     let repeatsHeader: HTMLTableRowElement | null = null
     this.isFirstRow = false
     let cutRow: HTMLTableRowElement | null = null
@@ -986,6 +989,8 @@ export class PagedMeasurer {
       const start = isSentOn ? { ...from, handsOnRow: split.placeOf(at) } : from
       if (isHandedOn) return { ...start, cutsTable: true, handsOnRow: split.placeOf(at) }
       if (hasCutLine) return { ...start, cutsTable: true }
+      // (the rows of a table in a cell under the one cut stand higher or lower in this flow than the page draws them, though its cells all go on from one place: what is left of that row is not as high here)
+      if (begunInside.some(([part, y0]) => Math.abs(y0 - (restTops.get(part) ?? y0)) > 0.5)) return { ...start, cutsTable: true }
       // (a row as high as the page: under the rows above it, which the page draws clipped, the browser may put it on the next one for half its border)
       if (isWholeRow && [...this.rectsOf(rows[at]!)].some(rect => rect.height > bodyHeight - TABLE_EDGE)) return { ...start, cutsTable: true }
       if (rows.length === 0 || start.y0 <= 0 || this.probed?.block !== block) return start
@@ -1051,6 +1056,7 @@ export class PagedMeasurer {
       const isLater = cutRow !== null && later > 0 && !inPieces && !(isBelowSpan && part === movedOn?.row)
       if (!isLater) {
         isOnPage = true
+        if (cell && part && offset === from && lineOffset > 0.5) begunInside.push([part, y0])
         // (of a table in a cell each cell from its own place, and the cells around it from the highest of those)
         if (part && hasLetter(offset, to)) for (let one: Element | null | undefined = cell ?? part; one; one = one === part ? null : one.parentElement!.closest('td, th')) restTops.set(one, Math.min(y0, restTops.get(one) ?? y0))
       }
