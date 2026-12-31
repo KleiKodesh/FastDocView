@@ -936,7 +936,7 @@ export class PagedLayout {
       // from the block before the start: its space after spaces the first block (buildFlow previousHtml)
       const blocks = await this.cache.get(Math.max(0, start.block - 1), end - Math.max(0, start.block - 1))
       // a paragraph with an object stands by what follows it (pagedReach.ts): not the last of a pass
-      while (!endsAtBoundary && end < reach && Number.isFinite(objectOf(blocks.at(-1)!.html))) {
+      while (!endsAtBoundary && end < reach && objectOf(blocks.at(-1)!.html) !== null) {
         if (isGeometryBoundary(end)) endsAtBoundary = true
         else blocks.push(...await this.cache.get(end++, 1))
       }
@@ -1081,7 +1081,7 @@ export class PagedLayout {
   /** True when the flow of `items` may end before block `end`: it continues no paragraph of inline blocks and splits no section of columns. */
   private isFlowEnd(items: { index: number; html: string }[], end: number): boolean {
     const after = items.find(item => item.index === end)
-    if (!after || /^\s*<[^>]*\bdata-paged-inline\b/.test(after.html) || Number.isFinite(objectOf(items.find(item => item.index === end - 1)?.html ?? ''))) return false
+    if (!after || /^\s*<[^>]*\bdata-paged-inline\b/.test(after.html) || objectOf(items.find(item => item.index === end - 1)?.html ?? '') !== null) return false
     const sections = this.sections
     const section = sectionIndexAt(sections, end)
     if (section !== sectionIndexAt(sections, end - 1)) return true

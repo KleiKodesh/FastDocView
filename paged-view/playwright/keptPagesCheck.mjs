@@ -559,6 +559,121 @@ try {
     }
     tell(`${what}, random edits: ${JSON.stringify(sum)}`, bad.length === 0 ? null : { count: bad.length, seeds: bad.map(one => one.seed), first: bad.slice(0, 3) })
   }
+  // documents of plain paragraphs after an object, which go round it over the ends of pages (pagedReach.ts): every word on one page and on no object, the same pages whatever a pass holds, and after random edits the
+  // pages of the document opened anew. `outside`: with several objects, tabs, indents, numbers or borders only, or in columns, no paragraph goes round another's object
+  if (only.test('text beside objects')) {
+    await page.evaluate(() => {
+      const PICTURE = `<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10'/%3E%3C/svg%3E"`
+      const SIZES = { letters: [80, 330, 60, 330], photos: [250, 560, 300, 925], offsets: [40, 260, 20, 220], sizes: [30, 580, 5, 925] }, NARROW = { columns: [40, 230, 60, 330] }
+      // as the library's stylesheet has it (WordDocumentHtmlStylesheet.cs): an empty paragraph has its line
+      const APP = { source: { stylesheet: '.word-document p { min-height: 1lh; white-space: pre-wrap; overflow-wrap: anywhere }' } }
+      window.besideText = (seed, kind) => {
+        const next = random(seed * 104729 + kind.length), of = (...all) => all[Math.floor(next() * all.length)], int = (a, b) => a + Math.floor(next() * (b - a + 1))
+        const [leastWidth, mostWidth, leastHeight, mostHeight] = SIZES[kind] ?? NARROW[kind] ?? SIZES.letters, isOutside = !(kind in SIZES)
+        let word = 0
+        const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)}q ${next() < 0.3 ? 'a '.repeat(int(1, 3)) : ''}`).join('')
+        const object = () => {
+          const side = of('left', 'right'), margin = kind === 'offsets' ? `${of(0, int(10, 120))}px 12px 0 12px` : kind === 'sizes' ? `${of(0, int(0, 60))}px ${int(0, 14)}px ${int(0, 20)}px ${int(0, 14)}px` : side === 'left' ? '0 12px 0 0' : '0 0 0 12px'
+          const style = `style="float:${side};width:${int(leastWidth, mostWidth)}px;height:${int(leastHeight, mostHeight)}px;margin:${margin}`
+          return next() < 0.6 ? `${PICTURE} ${style}">` : `<span class="word-shape" ${style};background:red"></span>`
+        }
+        const sized = n => kind !== 'sizes' ? words(n) : Array.from({ length: Math.ceil(n / 8) }, () => next() < 0.3 ? `<span style="font-size:${of(7, 9, 16, 22, 31)}pt">${words(8)}</span>` : words(8)).join('')
+        const p = (inner, more = '', attributes = '', tag = 'p') => ({ html: `<${tag} ${attributes} style="margin:${of(0, 0, int(1, 14))}pt 0 ${of(0, 8, 10)}pt;font:12pt/${of(1, 1.15, 1.15, 1.5, 2)} Arial;orphans:2;widows:2;text-align:${of('left', 'justify', 'justify', 'center')};${more}">${inner}</${tag}>` })
+        const number = (n, first = '') => p(`${first}<span class="list-marker" style="display:inline-block;min-width:24px;margin-left:-24px">1.</span>` + words(n), 'padding-left:24px')
+        const some = () => {
+          const k = next(), n = int(15, 110)
+          if (k < 0.14) return p(object() + (kind === 'several' ? object() : '') + sized(n))
+          if (k < 0.18) return p(words(int(3, 40)) + object() + (kind === 'several' ? object() : '') + words(n))
+          if (kind === 'not plain') return of(() => p(words(n), 'text-indent:30px'), () => p(words(n), 'margin-left:50px'), () => p(words(n), 'border:1px solid;padding:3px'), () => p(words(3) + '\t' + words(n)), () => number(n))()
+          if (k < 0.26) return p(words(int(2, 7)), 'font-weight:bold', 'data-keep-next=""', 'h2')
+          if (k < 0.30) return p('')
+          if (k < 0.36) return number(int(3, 40))
+          if (k < 0.40) return p(words(n), 'text-indent:30px')
+          return p(sized(n))
+        }
+        const count = int(25, 60), sections = [{ ...plainSection, ...(kind === 'columns' ? { columnCount: 2 } : {}) }]
+        return { blocks: Array.from({ length: count }, some), sections, some, isOutside }
+      }
+      window.startsOf = async view => { await settled(view); return view.layout.regions.flatMap(r => Array.from({ length: r.run.pages.length }, (_, i) => { const s = r.run.pages.startAt(i); return `${s.block}:${s.offset}:${s.y0.toFixed(1)}:${s.beginsAnew ? 'anew' : ''}` })) }
+      /** The words on no page, on two, and on an object. (Chromium 131 tells the letters of a paragraph moved whole to the next page where they would have stood, and paints them moved: a word told twice, or on an object, is looked for where it is painted) */
+      window.wordFaults = async doc => {
+        const { view } = doc, body = document.createElement('div'), seen = new Map(), covered = []
+        body.style.cssText = 'position:fixed;left:0;top:0;z-index:99999'
+        document.body.append(body)
+        const isPainted = range => {
+          body.style.top = `${parseFloat(body.style.top || '0') + 300 - range.getBoundingClientRect().top}px`
+          const at = range.getBoundingClientRect(), found = document.caretRangeFromPoint(at.left + at.width / 2, at.top + at.height / 2)
+          return found?.startContainer === range.startContainer
+        }
+        /** The words of a page, each with its place and whether an object lies on it; `isAll`: painted there or not. */
+        const wordsOn = async (entry, isAll, tell) => {
+          body.style.top = '0px'
+          const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
+          await element.filled
+          const box = element.querySelector('.paged-page-body'), range = document.createRange(), walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
+          const objects = [...box.querySelectorAll('.word-picture, .word-shape')]
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+q/g)) {
+            range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+            const area = box.getBoundingClientRect(), at = range.getBoundingClientRect(), y = (at.top + at.bottom) / 2
+            if (at.width === 0 || at.left >= area.right || at.right <= area.left || y <= area.top || y >= area.bottom) continue
+            const word = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
+            if (!isAll && (seen.get(word)?.length ?? 0) < 2) continue
+            const isOn = objects.some(one => [...one.getClientRects()].some(r => r.left < at.right - 1 && r.right > at.left + 1 && r.top < y - 1 && r.bottom > y + 1))
+            if (isAll || isPainted(range)) tell(word)
+            if (isAll && isOn && isPainted(range)) covered.push(word)
+          }
+          element.remove()
+        }
+        const pages = Array.from({ length: view.strip.length }, (_, entry) => entry).filter(entry => view.strip.isPage(entry))
+        for (const entry of pages) await wordsOn(entry, true, word => seen.set(word, [...seen.get(word) ?? [], entry]))
+        const painted = new Map()
+        for (const entry of new Set([...seen.values()].filter(on => on.length > 1).flat())) await wordsOn(entry, false, word => painted.set(word, (painted.get(word) ?? 0) + 1))
+        body.remove()
+        const wanted = doc.blocks.flatMap((b, i) => [...b.html.replace(/<[^>]*>/g, ' ').matchAll(/w[0-9a-z]+q/g)].map(m => `${i}:${m[0]}`)), lost = wanted.filter(word => !seen.has(word)), twice = [...seen].filter(([word, on]) => on.length > 1 && painted.get(word) !== 1).map(([word]) => word)
+        return { words: wanted.length, fault: lost.length + twice.length + covered.length === 0 ? null : { lost: lost.length, twice: twice.length, covered: covered.length, first: [...lost, ...twice, ...covered].slice(0, 3) } }
+      }
+      window.besideCase = async (seed, kind) => {
+        const { blocks, sections, some, isOutside } = besideText(seed, kind), next = random(seed + 99991), bad = []
+        const doc = await openText(blocks, sections, { ...APP, verifyKept: true }), measurer = Object.getPrototypeOf(doc.view.layout.measurer), measure = measurer.measure
+        let beside = 0
+        measurer.measure = function (...args) { const pages = measure.apply(this, args); beside = Math.max(beside, this.box.querySelectorAll('.paged-beside').length); return pages }
+        try {
+          const other = await openText(blocks, sections, { ...APP, pagesPerPass: 1 }), first = await startsOf(doc.view), one = await startsOf(other.view)
+          other.dispose()
+          if (one.join() !== first.join()) bad.push({ pagesPerPass: 1, first: first.slice(0, 9), one: one.slice(0, 9) })
+          const fresh = await wordFaults(doc)
+          if (fresh.fault) bad.push(fresh.fault)
+          const undos = []
+          for (let step = 0; step < 10; step++) {
+            if (next() < 0.35) await doc.viewport.showRow(Math.floor(next() * doc.view.rowCount), 0)
+            const at = Math.min(doc.blocks.length - 2, Math.floor(next() * doc.blocks.length)), old = doc.blocks[at], k = next(), object = doc.blocks.findIndex(b => /word-(picture|shape)/.test(b.html))
+            const typed = b => ({ html: b.html.replace(/(w[0-9a-z]+q )/, '$1zz ') }), bare = b => ({ html: b.html.replace(/<img class="word-picture"[^>]*>|<span class="word-shape".*?<\/span>/g, '') })
+            if (undos.length > 0 && next() < 0.2) await undos.pop()()
+            else undos.push(await doc.edit(...k < 0.3 ? [at, at, [typed(old)]] : k < 0.45 ? [at, at, [old, some()]] : k < 0.6 ? [at, at + 1, [some()]] : k < 0.75 && object >= 0 && !isOutside ? [object, object, [bare(doc.blocks[object])]] : [at, at, [some()]]))
+            if (next() < 0.6) await settled(doc.view)
+          }
+          const now = await startsOf(doc.view), edited = await wordFaults(doc), again = await openText(doc.blocks.slice(), doc.sections.map(one => ({ ...one })), APP), wanted = await startsOf(again.view)
+          again.dispose()
+          const at = Array.from({ length: Math.max(now.length, wanted.length) }, (_, i) => i).find(i => now[i] !== wanted[i])
+          if (at !== undefined) bad.push({ now: now.slice(at, at + 3), wanted: wanted.slice(at, at + 3) })
+          if (edited.fault) bad.push({ edited: edited.fault })
+          if (doc.view.state().keptChecks.different > 0) bad.push(doc.view.state().keptChecks)
+          if (isOutside && beside > 0) bad.push({ goRound: beside })
+          return { words: fresh.words + edited.words, pages: first.length + now.length, beside, anew: [...first, ...now].filter(s => s.endsWith('anew')).length, bad }
+        } finally { measurer.measure = measure; doc.dispose() }
+      }
+    })
+    for (const kind of ['letters', 'photos', 'offsets', 'sizes', 'several', 'not plain', 'columns']) {
+      const sum = { words: 0, pages: 0, beside: 0, anew: 0 }, bad = []
+      for (let seed = firstSeed; seed < firstSeed + rounds; seed++) {
+        const result = await page.evaluate(([seed, kind]) => besideCase(seed, kind), [seed, kind])
+        for (const key of Object.keys(sum)) sum[key] += result[key]
+        if (result.bad.length > 0) bad.push({ seed, bad: result.bad })
+      }
+      if (['letters', 'photos', 'offsets', 'sizes'].includes(kind) && sum.beside === 0) bad.push('no paragraph went round an object')
+      tell(`text beside objects, ${kind}: ${JSON.stringify(sum)}`, bad.length === 0 ? null : bad.slice(0, 4))
+    }
+  }
   await check('a held Enter', (`
     doc.view.quietMs = 1500                                          // as in the app
     await doc.viewport.showRow(100, 0)

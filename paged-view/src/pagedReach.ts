@@ -17,18 +17,25 @@ const INSIDE = /\t|float:|<table|<hr|list-marker|page-break|column-break|tab-spa
 
 const lengthOf = (style: string, name: string) => { const found = new RegExp(`(?:^|[;"\\s])${name}\\s*:\\s*(-?[\\d.]+)(px|pt)`).exec(style); return found ? Number(found[1]) * (found[2] === 'pt' ? 4 / 3 : 1) : null }
 
-/**
- * The paragraph's only object that text goes round: how far below its line it reaches, px (its box and the spaces over and under it). None or more than one, or its height is not told: more than any page.
- * One higher than a page is cut over two, and text beside it would stand on neither.
- */
-export function objectOf(html: string): number {
-  if (!html.includes('float:') || !ROOT.test(html) || /drop-cap|text-box-splits|data-paged-inline|data-column-span|page-break|column-break|<table/.test(html)) return Infinity
+/** Less room than this beside an object, px, is none (LibreOffice itrform2.cxx SwTextFormatter::CalcFlyWidth: MINLAY, 23 twips). */
+const LEAST_ROOM = 23 / 15
+
+/** The paragraph's only object that text goes round, with the spaces about it, px. Null: it has none, or more, or its size is not told. */
+export function objectOf(html: string): { width: number; height: number } | null {
+  if (!html.includes('float:') || !ROOT.test(html) || /drop-cap|text-box-splits|data-paged-inline|data-column-span|page-break|column-break|<table/.test(html)) return null
   const floats = html.match(FLOAT)
-  if (floats?.length !== 1) return Infinity
+  if (floats?.length !== 1) return null
   const style = floats[0], width = lengthOf(style, 'width'), ratio = /aspect-ratio:\s*([\d.]+)\s*\/\s*([\d.]+)/.exec(style)
-  const height = lengthOf(style, 'height') ?? (width !== null && ratio ? width * Number(ratio[2]) / Number(ratio[1]) : Infinity)
-  const sides = (SIDES.exec(style)?.[1] ?? '').trim().split(/\s+/).map(side => { const value = parseFloat(side) || 0; return side.endsWith('pt') ? value * 4 / 3 : value })
-  return height + Math.max(0, lengthOf(style, 'margin-top') ?? sides[0] ?? 0) + Math.max(0, lengthOf(style, 'margin-bottom') ?? sides[2] ?? sides[0] ?? 0)
+  const height = lengthOf(style, 'height') ?? (width !== null && ratio ? width * Number(ratio[2]) / Number(ratio[1]) : null)
+  if (width === null || height === null) return null
+  const [top = 0, right = top, bottom = top, left = right] = (SIDES.exec(style)?.[1] ?? '0').trim().split(/\s+/).map(side => { const value = parseFloat(side) || 0; return side.endsWith('pt') ? value * 4 / 3 : value })
+  return { width: width + (lengthOf(style, 'margin-left') ?? left) + (lengthOf(style, 'margin-right') ?? right), height: height + Math.max(0, lengthOf(style, 'margin-top') ?? top) + Math.max(0, lengthOf(style, 'margin-bottom') ?? bottom) }
+}
+
+/** Such an object the paragraphs after it can go round on a page of this text: how far below its line it reaches, px. One higher than the page is cut over two, and text beside it would stand on neither; one that leaves no room has all of it below. */
+export function reachOf(html: string, bodyWidth: number, bodyHeight: number): number | null {
+  const object = objectOf(html)
+  return object && object.height <= bodyHeight && object.width <= bodyWidth - LEAST_ROOM ? object.height : null
 }
 
 /** Whether the block is a paragraph of plain text, that lines beside an object change nothing in but where they end. */

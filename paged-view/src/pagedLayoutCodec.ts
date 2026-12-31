@@ -9,7 +9,7 @@ import { isTextOffset, type NoteCarry, type PageStart } from './pagedFlow'
  * its notes, and a small table of the distinct page geometries. About 6 bytes a page: a 10,000-page document is ~60 KB,
  * beside the lines index it belongs to. Lengths and positions are LEB128 varints; px values are kept to 1/64 px.
  */
-const FORMAT_VERSION = 6   // 6: a page that begins its paragraph again (beginsAnew). 5: the row a page begins with though the browser has a piece of it on the page before (PageStart.handsOnRow). 4: a page that ends before a floating object's line (endsAtNextAt). 3: how far a page's last line reaches below its text height (lastLineGapAt). 2: a start where no text begins is a fraction (pagedFlow placeOffset)
+const FORMAT_VERSION = 8   // 8 (6, 7: branches): a page that begins its paragraph again (beginsAnew). 5: the row a page begins with though the browser has a piece of it on the page before (PageStart.handsOnRow). 4: a page that ends before a floating object's line (endsAtNextAt). 3: how far a page's last line reaches below its text height (lastLineGapAt). 2: a start where no text begins is a fraction (pagedFlow placeOffset)
 const PIXEL_STEPS = 64
 const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16, IS_PLACE = 32, HAS_LAST_LINE_GAP = 64, ENDS_AT_NEXT = 128, HANDS_ON_ROW = 256, BEGINS_ANEW = 512
 /** The steps a place's fraction is written in (pagedFlow placeOffset: a multiple of 2^-27). */

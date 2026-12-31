@@ -6033,6 +6033,39 @@ objects no difference.
 
 Check: `playwright/objectPlacesCheck.mjs` (their places; the caret at a break with an object, by the browser's own keys, not the app's editor), `--object-places`. Not asked: real Word, for the top over the space before.
 
+## Text beside an object of a paragraph before (2026-12-31; Pages view, PAGED_LAYOUT_VERSION 72, codec version 8)
+
+An object higher than its paragraph pushed the next one down to its foot: every block was a formatting context of its own. LibreOffice: every line of the page goes round every object of it (txtfly.cxx
+`SwTextFly::InitAnchoredObjList`; its room off the line, itrform2.cxx `SwTextFormatter::CalcFlyWidth`). Now the plain paragraphs after it stand beside it, by the browser's own floats (`.paged-beside`: a block in the page's own context).
+
+**Limits, decided by the HTML alone before anything is laid out (pagedReach.ts), so that the measurer and every drawn page say the same.** Outside them all is as before: the paragraph begins below the object.
+- the object: the only one of its paragraph that text goes round, its size told, no higher than the page's text and leaving room beside it (more than MINLAY, 23 twips: `CalcFlyWidth`); a section of one column;
+- the paragraphs after it: text from side to side. The first with a tab, an indent, a number, a border, a shading, an object, a break, and a table, end the reach (`.paged-reach-ends`, clear: both), and so does a section.
+At the most height / 8 px paragraphs are marked: nothing walks on to the document's end.
+
+How a page goes on:
+- a page that begins inside a paragraph which began beside an object of a paragraph before begins it anew at its letter (`PageStart.beginsAnew`, `goOnFrom`), as LibreOffice's follow is formatted by its own page (frmform.cxx
+  `SwTextFrame::SplitFrame`). Pulled up by the height of its lines before, laid out without the object, it would show other lines. Exactly then: the object stands in the column where the paragraph begins (`beginsBeside`), whichever pass
+  finds it there. Such a paragraph has nothing but text, so its first line is the page's;
+- an object whose foot, with the space under it, passes the page's: Chromium moves it on with nothing, or leaves it hanging there, by what it had laid out before. `fitFloats` takes it as not fitting in both (`hangs`);
+- the spaces before and after such a paragraph are its block's (`keepSpaceOnBlock`): inside, they would fold into one another. A box between the blocks to part them kept the browser from ending a page before the object;
+- a word too long for the gap goes below, whole (portxt.cxx `SwTextPortion::Format_`): where every word surely fits the page's width (`hasShortWords`); the object's own paragraph by WordWholeWords.cs.
+
+An edit: the paragraphs beside an object, and its own, are always laid out, never stand as a kept height (`shortenFlow`, `BlockHeight.isBeside`). LibreOffice formats again the text that overlaps the old or the new place (frmtool.cxx
+`Notify_Background`). A pass does not end with an object's paragraph: what follows decides where it stands. An edit under a heading left alone on its page goes one page further back (`isKeptApart`).
+
+Checks:
+- `playwright/besideCheck.mjs`: 32 documents (test-data/paged-float/beside) line by line beside LibreOffice 24.2.7; 14 the same, 18 with a named reason (beside-lines.json; 15 of them the limits above); clicks, arrows, selections, copied text and
+  marks on their pages and those of test-data/paged-float;
+- `playwright/keptPagesCheck.mjs --only 'text beside objects'`: random documents, ten random edits in each: every word on one page and on no object, the same pages whatever a pass holds, the pages of the document opened anew;
+  with several objects, unlike paragraphs or columns no paragraph goes round.
+  Ran here with seeds 11-50 beside the state before (ae5da133's tree), Chromium 147 and 131: 160 documents in which text goes round, no fault that is not there without it; 120 outside the limits, every page begins at the same letter.
+Open:
+- the paragraphs outside the limits. A design for all of them is on branch wip/text-beside-2 (tabs, indents, borders, columns, tables): there a key took twice as long, for an object's place was found by trials;
+- a last table row 930.5 px down on a page of 930.53 is on no page (keptPagesCheck 'among tables' seed 127): the rule of tables at a page's foot, met here because the text above stands higher now;
+- as before this: a paragraph that goes on into a continuous section of another width; words on an object ('text beside objects' photos 29: 8, sizes 13: 1); Chromium 131 alone, sizes 22: 235 words
+  on no page. All three are the same without the text beside.
+
 ## An .odt text box as wide as its text (2026-12-28)
 
 `fo:min-width` was the box's width: tdf135035.odt, 0.041 cm, a letter a line, and 26 of 75 letters below the page. LibreOffice (fly.cxx `SwFlyFrame::Format`, `lcl_CalcAutoWidth`) takes the widest paragraph, at least the
@@ -7510,7 +7543,8 @@ How far an edit reaches, case by case (what is exact stays so only with the same
 - a border group: `SwBorderAttrs::JoinedWithPrev`, `CalcJoinedWithNext` compare one frame each way. A paragraph whose border changes by it has another HTML and is read again;
 - a list: a number that changes is another HTML (`PagedEditReach.renumbered`), read again wherever it is; its width can move a line, so its height goes;
 - an initial (drop cap): inside its own block, its lines are the block's;
-- an object that hangs past its paragraph: a block here holds its floats (`display: flow-root`), so nothing reaches the next one; one the text runs through takes no room.
+- an object that hangs past its paragraph: the plain paragraphs after it stand beside it ("Text beside an object of a paragraph before"); they and the object's own are laid out, never kept (`shortenFlow`). After any other block, or
+  before any other, a block holds its floats (`display: flow-root`) and nothing reaches the next one. One the text runs through takes no room.
 
 Never a kept height: a block cut by a page or last on it (Chromium cuts the space after there), one with a page or column break or a footnote, one that runs on in its paragraph, a block of a section with several
 columns, a section's first block, a picture still loading. With no height known every block is laid out: the first layout of a document is the same way as before, not another one.
