@@ -11,7 +11,13 @@ public static class AutoSpaceTest
     public static void Run()
     {
         TestReport.Step("Paragraphs with \"auto\" space in cells");
-        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-spacing", "auto-space-v1.docx"));
+        // Word's own .doc and .rtf of the first
+        foreach (string name in (string[])["auto-space-v1.docx", "auto-space-v1-word.doc", "auto-space-v1-word.rtf"]) Check(name);
+    }
+
+    private static void Check(string name)
+    {
+        string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-spacing", name));
         using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-auto-space") });
         string html = string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html));
         // the paragraph, whether it has space before, after ("first" is the document's own first, "nestedB" stands behind a table in its cell)
@@ -21,7 +27,7 @@ public static class AutoSpaceTest
         {
             string style = Regex.Match(html, "<p[^>]*style=\"([^\"]*)\"[^>]*>(?:<(?!p[ >])[^>]*>|[0-9]+\\.)*" + text + "<").Groups[1].Value;
             bool isBefore = style.Contains("margin-top:14pt"), isAfter = style.Contains("margin-bottom:14pt");
-            TestReport.Check(style.Length > 0 && isBefore == before && isAfter == after, $"\"{text}\": 14 pt before {before}, after {after} ({style})");
+            TestReport.Check(style.Length > 0 && isBefore == before && isAfter == after, $"{name}, \"{text}\": 14 pt before {before}, after {after} ({style})");
         }
     }
 }

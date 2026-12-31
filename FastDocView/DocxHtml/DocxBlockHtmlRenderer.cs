@@ -240,27 +240,9 @@ public sealed class DocxBlockHtmlRenderer
     private int _cellDepth;                              // > 0 inside a table cell
     private bool _isTrimmingTrailingSpaces;              // the current paragraph drops its trailing spaces (table cell, compatibility mode 11-14)
 
-    /// <summary>
-    /// Automatic spacing (w:spacing beforeAutospacing / afterAutospacing), resolved as LibreOffice does: 280 twips, or 100
-    /// with the compatibility option doNotUseHTMLParagraphAutoSpacing (DomainMapper.cxx); unless that option is set, none
-    /// before the first paragraph of the document, a cell or a text box and none after the last one of a cell or text box, but
-    /// for a numbered one (DomainMapper_Impl finishParagraph / ClearPreviousParagraph; Word 16: scripts/word-auto-space-probe.ps1); and none between list paragraphs of the same
-    /// list (tdf#133363 there).
-    /// </summary>
     private void ResolveAutoSpacing(WordParagraphFormatting formatting, DocxBlockNeighbours neighbours)
-    {
-        if (!formatting.IsSpaceBeforeAuto && !formatting.IsSpaceAfterAuto) return;
-        DocxCompatibilitySettings compatibility = _styles.Compatibility;
-        int automatic = compatibility.DoesNotUseHtmlParagraphAutoSpacing ? 100 : 280;
-        bool adjusts = !compatibility.DoesNotUseHtmlParagraphAutoSpacing;
-        if (formatting.IsSpaceBeforeAuto)
-        {
-            bool isFirst = neighbours.IsFirstInContainer;
-            formatting.SpaceBeforeTwips = adjusts && isFirst || IsSameList(formatting, neighbours.Previous) ? 0 : automatic;
-        }
-        if (formatting.IsSpaceAfterAuto)
-            formatting.SpaceAfterTwips = adjusts && neighbours.IsLastInContainer && formatting.NumberingId <= 0 || IsSameList(formatting, neighbours.Next) ? 0 : automatic;
-    }
+        => formatting.ResolveAutoSpacing(!_styles.Compatibility.DoesNotUseHtmlParagraphAutoSpacing, neighbours.IsFirstInContainer, neighbours.IsLastInContainer,
+                                         () => IsSameList(formatting, neighbours.Previous), () => IsSameList(formatting, neighbours.Next));
 
     private bool IsSameList(WordParagraphFormatting formatting, XElement? neighbour)
     {

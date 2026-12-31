@@ -83,10 +83,10 @@ internal enum RtfStateFlags : uint
 
 /// <summary>
 /// The paragraph's pagination properties (RTF 1.5 spec "Paragraph Formatting Properties": \keep, \keepn, \widctlpar, \nowidctlpar),
-/// reset by \pard. Widow control is three-way: set on or off for the paragraph, or neither (the document's \widowctrl decides).
+/// reset by \pard, and \sbauto, \saauto with them. Widow control is three-way: set on or off for the paragraph, or neither (the document's \widowctrl decides).
 /// </summary>
 [Flags]
-internal enum RtfParagraphKeep : byte { None = 0, KeepTogether = 1, KeepWithNext = 2, WidowControlOn = 4, WidowControlOff = 8 }
+internal enum RtfParagraphKeep : byte { None = 0, KeepTogether = 1, KeepWithNext = 2, WidowControlOn = 4, WidowControlOff = 8, AutoSpaceBefore = 16, AutoSpaceAfter = 32 }
 
 /// <summary>\trkeep / \trhdr of a row definition.</summary>
 [Flags]
