@@ -36,7 +36,7 @@ public static class WordDocumentHtmlStylesheet
             .word-document [data-whole-words="small"], .paged-block [data-whole-words], .paged-story [data-whole-words] { overflow-wrap: normal; }
             .word-document h1, .word-document h2, .word-document h3, .word-document h4, .word-document h5, .word-document h6 { margin: 0; font-size: inherit; font-weight: inherit; white-space: pre-wrap; }
             .word-document table { border-collapse: collapse; margin: 0; }
-            .word-document td { border: 1px solid var(--fdv-table-border, #999); padding: 1pt 4pt; vertical-align: top; }
+            .word-document td { padding: var(--cell-margins, 0); vertical-align: top; }
             .word-document .list-marker { display: inline-block; text-indent: 0; }
             .word-document p, .word-document .word-paragraph-block, .word-document h1, .word-document h2, .word-document h3, .word-document h4, .word-document h5, .word-document h6 { tab-size: 36pt; }
             .word-document .tab-space { position: relative; tab-size: 0; }
@@ -67,7 +67,6 @@ public static class WordDocumentHtmlStylesheet
             .word-document .text-box { display: inline-block; vertical-align: top; max-width: 100%; border: 1px solid var(--fdv-frame-border, #c8c8c8); padding: 2pt 6pt; margin: 2pt; }
             .word-document .section-break { border: 0; border-top: 3px double var(--fdv-rule, #bbb); margin: 8pt 0; }
             .word-document table.table-row { width: 100%; margin: 0; }
-            .word-document table.table-row + table.table-row td { border-top: 0; }
             .word-document .word-picture { max-width: 100%; height: auto; box-sizing: border-box; }
             .word-document .text-box.word-shape { position: relative; }
             .word-document .text-box.word-shape .word-shape-geometry { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }

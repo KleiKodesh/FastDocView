@@ -754,7 +754,7 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             if (_releasableFile is not null && _releasableFile.HasSourceChanged) throw new WordDocumentSourceChangedException(FilePath);
             try
             {
-                _storyRenderer ??= new RtfBlockHtmlRenderer(_index.Tables) { FieldContext = _fieldContext };
+                _storyRenderer ??= new RtfBlockHtmlRenderer(_index.Tables) { FieldContext = _fieldContext, UsesLargerParagraphSpacing = _index.UsesLargerParagraphSpacing };
                 IReadOnlyList<WordDocumentSection> sections = Sections;
                 _storyRenderer.ColumnWidthPt = sections.Count > 0 ? sections[0].TextWidthTwips / 20.0 : WordDocumentPageSetup.DefaultTextWidthTwips / 20.0;
                 _storyRenderer.ColumnLeftPt = sections.Count > 0 && sections[0].ColumnLeftTwips >= 0 ? sections[0].ColumnLeftTwips / 20.0 : -1;

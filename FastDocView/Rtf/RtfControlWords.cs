@@ -45,10 +45,11 @@ internal enum RtfWord : ushort
     NonBreakingSpace, OptionalHyphen, NonBreakingHyphen, Backslash, OpenBrace, CloseBrace, FootnoteMark, SubEntry, Formula,
     // ── paragraph ──
     ParagraphDefault, AlignLeft, AlignRight, AlignCenter, AlignJustify, AlignDistribute,
-    LeftIndent, RightIndent, StartIndent, EndIndent, FirstLineIndent, SpaceBefore, SpaceAfter, LineSpacing, LineSpacingMultiple,
+    LeftIndent, RightIndent, StartIndent, EndIndent, FirstLineIndent, SpaceBefore, SpaceAfter, AutoSpaceBefore, AutoSpaceAfter, LineSpacing, LineSpacingMultiple,
     RightToLeftParagraph, LeftToRightParagraph, InTable, NestingLevel, PageBreakBefore, KeepTogether, KeepWithNext, WidowControl, NoWidowControl, DropCapLines, DropCapType, FrameDistance, FrameHorizontalDistance, FrameVerticalDistance, FrameX, FrameY, FrameWidth, FrameHeight, FrameFlag, ParagraphHyphenation,
     TabPosition, TabBar, TabRight, TabCenter, TabDecimal, TabLeaderDot, TabLeaderMiddleDot, TabLeaderHyphen, TabLeaderUnderline, TabLeaderThick, TabLeaderEqual, DefaultTab,
     // ── table row ──
+    RowGapHalf, RowMarginTop, RowMarginLeft, RowMarginBottom, RowMarginRight, CellMarginTop, CellMarginLeft, CellMarginBottom, CellMarginRight,
     RowDefault, CellBoundary, CellShading, RightToLeftRow, LeftToRightRow, RowLeft, RowHeight, RowAlignLeft, RowAlignCenter, RowAlignRight,
     RowKeepTogether, RowHeader, CellMergeFirst, CellMergeContinue, CellVerticalMergeFirst, CellVerticalMergeContinue, CellAlignTop, CellAlignCenter, CellAlignBottom, CellShadingPercent,
     CellTextLeftToRight, CellTextTopToBottom, CellTextBottomToTop, CellTextLeftToRightVertical, CellTextTopToBottomVertical,
@@ -190,7 +191,7 @@ internal static class RtfControlWords
         ("zwnbo", RtfWord.ZeroWidthNoBreak), ("ltrmark", RtfWord.LeftToRightMark), ("rtlmark", RtfWord.RightToLeftMark), ("chftn", RtfWord.FootnoteMark),
         ("pard", RtfWord.ParagraphDefault), ("ql", RtfWord.AlignLeft), ("qr", RtfWord.AlignRight), ("qc", RtfWord.AlignCenter), ("qj", RtfWord.AlignJustify),
         ("qd", RtfWord.AlignDistribute), ("li", RtfWord.LeftIndent), ("ri", RtfWord.RightIndent), ("lin", RtfWord.StartIndent), ("rin", RtfWord.EndIndent),
-        ("fi", RtfWord.FirstLineIndent), ("sb", RtfWord.SpaceBefore), ("sa", RtfWord.SpaceAfter), ("sl", RtfWord.LineSpacing), ("slmult", RtfWord.LineSpacingMultiple),
+        ("fi", RtfWord.FirstLineIndent), ("sb", RtfWord.SpaceBefore), ("sa", RtfWord.SpaceAfter), ("sbauto", RtfWord.AutoSpaceBefore), ("saauto", RtfWord.AutoSpaceAfter), ("sl", RtfWord.LineSpacing), ("slmult", RtfWord.LineSpacingMultiple),
         ("rtlpar", RtfWord.RightToLeftParagraph), ("ltrpar", RtfWord.LeftToRightParagraph), ("intbl", RtfWord.InTable), ("itap", RtfWord.NestingLevel),
         // tab stops (LibreOffice rtfdispatchflag.cxx:214-260 kind + leader, rtfdispatchvalue.cxx:1056-1068 \tx, 1372 \deftab)
         ("tx", RtfWord.TabPosition), ("tb", RtfWord.TabBar), ("tqr", RtfWord.TabRight), ("tqc", RtfWord.TabCenter), ("tqdec", RtfWord.TabDecimal),
@@ -209,6 +210,8 @@ internal static class RtfControlWords
         ("frmtxlrtb", RtfWord.FrameFlag), ("frmtxlrtbv", RtfWord.FrameFlag), ("frmtxtbrl", RtfWord.FrameFlag), ("frmtxtbrlv", RtfWord.FrameFlag), ("frmtxbtlr", RtfWord.FrameFlag),
         ("hyphpar", RtfWord.ParagraphHyphenation), ("lang", RtfWord.Language),
         ("trowd", RtfWord.RowDefault), ("cellx", RtfWord.CellBoundary), ("clcbpat", RtfWord.CellShading), ("rtlrow", RtfWord.RightToLeftRow), ("ltrrow", RtfWord.LeftToRightRow),
+        ("trgaph", RtfWord.RowGapHalf), ("trpaddt", RtfWord.RowMarginTop), ("trpaddl", RtfWord.RowMarginLeft), ("trpaddb", RtfWord.RowMarginBottom), ("trpaddr", RtfWord.RowMarginRight),
+        ("clpadt", RtfWord.CellMarginTop), ("clpadl", RtfWord.CellMarginLeft), ("clpadb", RtfWord.CellMarginBottom), ("clpadr", RtfWord.CellMarginRight),
         ("trleft", RtfWord.RowLeft), ("trrh", RtfWord.RowHeight), ("trql", RtfWord.RowAlignLeft), ("trqc", RtfWord.RowAlignCenter), ("trqr", RtfWord.RowAlignRight),
         // cell merges, vertical alignment, shading percentage (LibreOffice rtfdispatchflag.cxx:804-845 CLMGF / CLMRG / CLVMGF / CLVMRG / CLVERTAL*,
         // rtfdispatchvalue.cxx:477 CLSHDNG)

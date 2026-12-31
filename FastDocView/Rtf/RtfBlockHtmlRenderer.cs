@@ -21,7 +21,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         public readonly List<NestedRow> PendingRows = new();
     }
 
-    private sealed record NestedRow(RtfCellDefinition[] Cells, RtfBorder[] RowBorders, bool IsRightToLeft, string[] Html, int HeightTwips);
+    private sealed record NestedRow(RtfCellDefinition[] Cells, RtfBorder[] RowBorders, bool IsRightToLeft, string[] Html, int HeightTwips, WordCellMargins Margins);
 
     /// <summary>Where paragraphs go: the block (or a note body) and the paragraph being built.</summary>
     private sealed class Flow
@@ -113,10 +113,13 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         _renderedNotes = notes.Length == 0 ? null : new List<WordDocumentNoteHtml>(notes.Length);
         _indexListLabel = table.ListLabelOf(blockIndex);
         _cellsMergedBelow = index.CellsMergedBelow(blockIndex);
-        _lastBordered = null;
+        _lastWritten = null;
         _isBorderJoinedAbove = index.IsBorderJoinedToNext(blockIndex - 1);
         _isBorderJoinedBelow = index.IsBorderJoinedToNext(blockIndex);
         _sharesFrame = index.SharesFrame(blockIndex);
+        UsesLargerParagraphSpacing = index.UsesLargerParagraphSpacing;
+        int ListOf(int block) => block >= 0 && block < index.BlockCount && table.BlockKindOf(block) == WordDocumentBlockKind.Paragraph ? table.ListOf(block) : 0;
+        (_listAbove, _listBelow) = (ListOf(blockIndex - 1), ListOf(blockIndex + 1));
         _isFirstParagraph = true;
         _fields.Restore(table.FieldStateOf(blockIndex));
         _fieldLinks.Clear();
@@ -162,8 +165,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         _renderedNotes = null;
         _indexListLabel = null;
         _cellsMergedBelow = 0;
-        _lastBordered = null;
+        _lastWritten = null;
         _isBorderJoinedAbove = _isBorderJoinedBelow = false;
+        _listAbove = _listBelow = 0;
         _isFirstParagraph = true;
         _fields.Restore(null);
         _fieldLinks.Clear();
@@ -426,7 +430,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     private static bool HoldsOnlyBookmarks(StringBuilder inline) =>
         inline.Length == 0 || System.Text.RegularExpressions.Regex.IsMatch(inline.ToString(), "^(<span class=\"bookmark[^>]*></span>)*$");
 
-    private void EmitParagraph(in RtfGroupState state, bool isSectionEnd)
+    /// <param name="endsCell">The last paragraph of its cell.</param>
+    private void EmitParagraph(in RtfGroupState state, bool isSectionEnd, bool endsCell = false)
     {
         bool isInTable = (_flow == _bodyFlow || _flow.IsTextBox) && (state.IsInTable || _flow.Tables.Count > 0 && _flow.Tables[0].Cells.Count > 0);
         bool isTopLevel = _flow == _bodyFlow && !isInTable;
@@ -444,6 +449,11 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             return;
         }
         WordParagraphFormatting formatting = ParagraphFormatting(state);
+        if (isInTable) FlushNestedTablesAbove(Math.Max(1, (int)state.NestingLevel));       // a nested table ended: the cell goes on below it
+        bool isFirst = isInTable ? CellOf(Math.Max(1, (int)state.NestingLevel)).Cell.Length == 0 : _flow.IsTextBox ? _flow.Output.Length == 0 : isTopLevel && _blockIndex == 0 && _isFirstParagraph;
+        // (between two paragraphs of one cell, text box or note: JoinPrevious)
+        formatting.ResolveAutoSpacing(UsesLargerParagraphSpacing, isFirst, endsCell, () => isTopLevel && formatting.NumberingId > 0 && _listAbove == formatting.NumberingId,
+                                      () => isTopLevel && formatting.NumberingId > 0 && _listBelow == formatting.NumberingId);
         int outline = isTopLevel ? (state.OutlineLevel is >= 0 and <= 8 ? state.OutlineLevel : state.OutlineLevel == 9 ? -1 : _tables.OutlineLevelOfStyle(state.Style)) : -1;
         string tag = _flow.IsTextBox ? "span" : outline is >= 0 and <= 5 ? "h" + (outline + 1) : "p";
         if (isTopLevel && _storyParagraphs is null && formatting.Frame is { IsInline: false })
@@ -483,7 +493,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         // auto line spacing: a multiple of the largest single line of the text's faces (the paragraph's own when it has none)
         // (each run its own line when they differ: WordParagraphLineBoxes)
         double lineEm = _flow.LineBoxes.ApplyRuns(_flow.Inline, formatting, _documentRun);   // runs are written against the document run
-        if (!_flow.LineBoxes.IsExactWithRunsZero) formatting.SetAutoLineHeight(html, tagStart, lineEm);
+        double? tagLineEm = _flow.LineBoxes.IsExactWithRunsZero ? null : lineEm;
+        if (tagLineEm is { } single) formatting.SetAutoLineHeight(html, tagStart, single);
         int tagLength = html.Length - tagStart;
         if (dropCap is { } initial)
         {
@@ -531,14 +542,13 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         if (isInTable)
         {
             int level = Math.Max(1, (int)state.NestingLevel);
-            FlushNestedTablesAbove(level);                                // a nested table ended: the cell goes on below it
             StringBuilder cell = CellOf(level).Cell;
-            JoinBorderGroup(cell, html, tagStart, tagLength, tag, formatting);
+            JoinPrevious(cell, html, tagStart, tagLength, tag, formatting, tagLineEm);
             cell.Append(html);
         }
         else
         {
-            if (!isTopLevel) JoinBorderGroup(_flow.Output, html, tagStart, tagLength, tag, formatting);
+            if (!isTopLevel) JoinPrevious(_flow.Output, html, tagStart, tagLength, tag, formatting, tagLineEm);
             _flow.Output.Append(html);
         }
     }
@@ -572,32 +582,39 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         return attributes.ToString(1, attributes.Length - 1);
     }
 
-    /// <summary>The last bordered paragraph written inside a cell, text box or note: where its open tag is, to re-draw it joined.</summary>
-    private sealed record BorderedParagraph(StringBuilder Target, int TagStart, int TagLength, int End, string Tag, bool IsTextBox, WordParagraphFormatting Formatting, string Key);
-    private BorderedParagraph? _lastBordered;
+    /// <summary>The last paragraph written inside a cell, text box or note: where its open tag is, to re-draw it joined to the next one.</summary>
+    private sealed record WrittenParagraph(StringBuilder Target, int TagStart, int TagLength, int End, string Tag, bool IsTextBox, WordParagraphFormatting Formatting, double? LineEm);
+    private WrittenParagraph? _lastWritten;
 
     /// <summary>
-    /// Border groups inside a cell, a text box or a note (the block itself is read whole, so no index is needed): a paragraph with
+    /// What two paragraphs that follow each other in a cell, a text box or a note do to each other (the block itself is read whole, so no index is needed). Border groups: a paragraph with
     /// the same borders and indents right after the last one written to the same place joins its box, as Word prints them
-    /// (borders-cell-groups-v1 Word PDF) and LibreOffice frmtool.cxx SwBorderAttrs::JoinWithCmp :2566-2582. The previous
-    /// paragraph's open tag is re-drawn open at the bottom, this one's open at the top.
+    /// (borders-cell-groups-v1 Word PDF) and LibreOffice frmtool.cxx SwBorderAttrs::JoinWithCmp :2566-2582: the previous
+    /// paragraph's open tag is re-drawn open at the bottom, this one's open at the top. "Auto" space: none between two of one list (WordParagraphFormatting.ResolveAutoSpacing).
     /// </summary>
-    private void JoinBorderGroup(StringBuilder target, StringBuilder html, int tagStart, int tagLength, string tag, WordParagraphFormatting formatting)
+    private void JoinPrevious(StringBuilder target, StringBuilder html, int tagStart, int tagLength, string tag, WordParagraphFormatting formatting, double? lineEm)
     {
-        string? key = formatting.BorderGroupKey;
-        if (key is not null && _lastBordered is { } last && ReferenceEquals(last.Target, target) && last.End == target.Length && last.Key == key)
+        if (_lastWritten is { } last && ReferenceEquals(last.Target, target) && last.End == target.Length)
         {
-            last.Formatting.IsBorderJoinedBelow = true;
-            var previous = new StringBuilder();
-            AppendParagraphTag(previous, last.Tag, last.Formatting, last.IsTextBox);
-            target.Remove(last.TagStart, last.TagLength).Insert(last.TagStart, previous.ToString());
-            formatting.IsBorderJoinedAbove = true;
-            var current = new StringBuilder();
-            AppendParagraphTag(current, tag, formatting, _flow.IsTextBox);
-            html.Remove(tagStart, tagLength).Insert(tagStart, current.ToString());
-            tagLength = current.Length;
+            bool isOneBox = formatting.BorderGroupKey is { } key && last.Formatting.BorderGroupKey == key;
+            bool isOneList = formatting.NumberingId > 0 && last.Formatting.NumberingId == formatting.NumberingId && (formatting.IsSpaceBeforeAuto || last.Formatting.IsSpaceAfterAuto);
+            if (isOneBox) last.Formatting.IsBorderJoinedBelow = formatting.IsBorderJoinedAbove = true;
+            if (isOneList && last.Formatting.IsSpaceAfterAuto) last.Formatting.SpaceAfterTwips = 0;
+            if (isOneList && formatting.IsSpaceBeforeAuto) formatting.SpaceBeforeTwips = 0;
+            if (isOneBox || isOneList)
+            {
+                var previous = new StringBuilder();
+                AppendParagraphTag(previous, last.Tag, last.Formatting, last.IsTextBox);
+                if (last.LineEm is { } above) last.Formatting.SetAutoLineHeight(previous, 0, above);
+                target.Remove(last.TagStart, last.TagLength).Insert(last.TagStart, previous.ToString());
+                var current = new StringBuilder();
+                AppendParagraphTag(current, tag, formatting, _flow.IsTextBox);
+                if (lineEm is { } own) formatting.SetAutoLineHeight(current, 0, own);
+                html.Remove(tagStart, tagLength).Insert(tagStart, current.ToString());
+                tagLength = current.Length;
+            }
         }
-        _lastBordered = key is null ? null : new BorderedParagraph(target, target.Length + tagStart, tagLength, target.Length + html.Length, tag, _flow.IsTextBox, formatting, key);
+        _lastWritten = new WrittenParagraph(target, target.Length + tagStart, tagLength, target.Length + html.Length, tag, _flow.IsTextBox, formatting, lineEm);
     }
 
     /// <summary>A picture bullet drawn from {\listtext}: the paragraph mark's run size and font (the state at its \par), which its height follows.</summary>
@@ -700,6 +717,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             FirstLineIndentTwips = state.FirstLineIndent,
             SpaceBeforeTwips = WordParagraphFormatting.WordRtfSpace(state.SpaceBefore),
             SpaceAfterTwips = WordParagraphFormatting.WordRtfSpace(state.SpaceAfter),
+            IsSpaceBeforeAuto = (state.Keep & RtfParagraphKeep.AutoSpaceBefore) != 0,
+            IsSpaceAfterAuto = (state.Keep & RtfParagraphKeep.AutoSpaceAfter) != 0,
+            NumberingId = state.ListOverride,
             // \cbpat fill + \cfpat pattern colour at \shading hundredths of a percent, mixed as the .docx pPr w:shd
             ShadingHex = WordShadingColor.Mix(_tables.ColorHex(state.ParagraphPatternColor), _tables.ColorHex(state.ParagraphBackgroundColor), state.ParagraphShading / 10),
             // \brdrl / \brdrr -> w:pBdr left / right (LibreOffice rtfdispatchflag.cxx:762-795), the physical sides (Word), as .docx and .doc
@@ -826,6 +846,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
 
     private int _blockIndex;
     private bool _sharesFrame;                                 // the block's paragraph stands in one frame with the block before or after (from the index)
+    /// <inheritdoc cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/>
+    public bool UsesLargerParagraphSpacing { get; set; }
+    private int _listAbove, _listBelow;                        // the list (\ls) of the paragraph blocks before and after this one, 0: none
     private bool _isBorderJoinedAbove, _isBorderJoinedBelow;   // the block's paragraph shares its border box with the block before / after (from the index)
     private ulong _cellsMergedBelow;     // the outer row's cells that the next row continues (\clvmrg), from the index
     private int _pictureOrdinal;                 // pictures met in this block so far (their ids count them)
@@ -943,7 +966,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         FlushRun();
         _textBoxShape = shape;
         _textBoxOuterFlow = _flow;
-        _flow = new Flow { IsTextBox = true }; _lastBordered = null;
+        _flow = new Flow { IsTextBox = true }; _lastWritten = null;
     }
 
     public override void TextBoxParagraphEnd(in RtfGroupState state)
@@ -960,7 +983,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         if (_flow.HasInline) EmitParagraph(_parser.Current, isSectionEnd: false);
         CloseOpenTables();
         string html = _flow.Output.ToString();
-        _flow = _textBoxOuterFlow; _lastBordered = null;
+        _flow = _textBoxOuterFlow; _lastWritten = null;
         _textBoxOuterFlow = null;
         if (_textBoxShape is not null) _textBoxShape.TextHtml = html;
         _textBoxShape = null;
@@ -1204,12 +1227,12 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             var inCell = state;
             inCell.Set(RtfStateFlags.InTable, true);
             inCell.NestingLevel = (byte)level;
-            EmitParagraph(inCell, isSectionEnd: false);
+            EmitParagraph(inCell, isSectionEnd: false, endsCell: true);
         }
         FlushNestedTablesAbove(level);
         TableLevel table = CellOf(level);
         table.Cells.Add(table.Cell.ToString());
-        table.Cell.Clear(); _lastBordered = null;              // a new cell: no border group across cells
+        table.Cell.Clear(); _lastWritten = null;              // a new cell: no border group across cells
     }
 
     public override void RowEnd(in RtfGroupState state, bool isNested)
@@ -1260,13 +1283,13 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     private void CloseRow(int level)
     {
         TableLevel table = CellOf(level);
-        if (table.Cell.Length > 0) { table.Cells.Add(table.Cell.ToString()); table.Cell.Clear(); _lastBordered = null; }
+        if (table.Cell.Length > 0) { table.Cells.Add(table.Cell.ToString()); table.Cell.Clear(); _lastWritten = null; }
         string[] cellsHtml = table.Cells.ToArray();
         table.Cells.Clear();
         if (level > 1)
         {
             // Word writes the nested row's definition ({\*\nesttableprops}) right before its \nestrow
-            table.PendingRows.Add(new NestedRow(_parser.NestedCells.ToArray(), _parser.NestedRowBorders.ToArray(), _parser.IsNestedRowRightToLeft, cellsHtml, _parser.NestedRowHeightTwips));
+            table.PendingRows.Add(new NestedRow(_parser.NestedCells.ToArray(), _parser.NestedRowBorders.ToArray(), _parser.IsNestedRowRightToLeft, cellsHtml, _parser.NestedRowHeightTwips, _parser.NestedRowMargins));
             return;
         }
         var html = new StringBuilder(256);
@@ -1276,31 +1299,31 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         // \trqc / \trqr centre it / put it at the right.
         int rowLeft = _parser.RowLeftTwips;
         int rowWidth = cells.Count > 0 ? cells[cells.Count - 1].Boundary - rowLeft : 0;
+        ulong mergedBelow = _flow == _bodyFlow ? _cellsMergedBelow : 0;
+        var cellsOut = new StringBuilder(256);
+        WordRowLines lines = AppendRowCells(cellsOut, cells, _parser.RowBorders, cellsHtml, rowLeft, rowSpans: null, mergedBelow, _parser.RowHeightTwips, _parser.RowMargins);
         string rowCss = "table-layout:fixed;" + (rowWidth > 0 ? "width:" + WordParagraphFormatting.TwipsToPt(rowWidth) + "pt;" : "")
                       + (_parser.RowAlignment switch
                       {
-                          1 => "margin-left:auto;margin-right:auto;",
-                          2 => "margin-left:auto;margin-right:0;",
-                          // \trleft: "the leftmost edge of the table with respect to the left edge of its column" (RTF 1.5 spec,
-                          // Row Formatting) - a physical left, also in a right-to-left row
-                          _ => "margin-left:" + (rowLeft != 0 ? WordParagraphFormatting.TwipsToPt(rowLeft) + "pt" : "0") + ";margin-right:auto;",
-                      });
-        WordHtmlText.AppendOpenTag(html, "table", rowCss, "table-row", _parser.IsRowRightToLeft ? true : null);
+                          // \trleft, \trql and \trqr count from the row's own start, the right one of a right-to-left row, in every section (Word 16: scripts/word-rtl-rows-probe.ps1)
+                          1 => "margin-inline:auto;" + WordTableSides.Centered(rowWidth, ColumnWidthPt),
+                          2 => "margin-inline-start:auto;" + WordTableSides.AtEnd(rowWidth, ColumnWidthPt),
+                          _ => WordTableSides.StartCss(rowLeft) + WordTableSides.AtStart(rowWidth, rowLeft, ColumnWidthPt),
+                      }) + lines.Css;
+        WordHtmlText.AppendOpenTag(html, "table", rowCss, "table-row", _parser.IsRowRightToLeft);
         int rowOpen = html.Length;
         WordTableRowHeight.AppendRowOpen(html, _parser.RowHeightTwips);
         // \trkeep / \trhdr (the paged view's row attributes, PAGINATION-CONTRACT.md §3), right after "<tr"
         if ((_parser.RowPagination & RtfRowPagination.HeaderRow) != 0) html.Insert(rowOpen + 3, " data-header-row");
         if ((_parser.RowPagination & RtfRowPagination.CantSplit) != 0 || !WordTableRowHeight.MaySplit(_parser.RowHeightTwips)) html.Insert(rowOpen + 3, " data-cant-split");
-        ulong mergedBelow = _flow == _bodyFlow ? _cellsMergedBelow : 0;
-        AppendRowCells(html, cells, _parser.RowBorders, cellsHtml, rowLeft, rowSpans: null, mergedBelow, _parser.RowHeightTwips);
-        html.Append("</tr></table>");
+        html.Append(cellsOut).Append("</tr></table>");
         _flow.Output.Append(html);
     }
 
     /// <summary>A nested table, all its rows read: one &lt;table&gt;, cells merged down (\clvmgf + \clvmrg below) as rowspans.</summary>
     private void AppendNestedTable(StringBuilder html, List<NestedRow> rows)
     {
-        WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;", "nested-table", rows[0].IsRightToLeft ? true : null);
+        WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;", "nested-table", rows[0].IsRightToLeft);
         // a \clvmrg cell with no merge above it at the same edge (malformed, or a table that starts mid-merge) is an ordinary cell
         for (int row = 0; row < rows.Count; row++)
             for (int i = 0; i < rows[row].Cells.Length; i++)
@@ -1324,7 +1347,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                 rowSpans[i] = span;
             }
             WordTableRowHeight.AppendRowOpen(html, rows[row].HeightTwips);
-            AppendRowCells(html, cells, rows[row].RowBorders, rows[row].Html, 0, rowSpans, 0, rows[row].HeightTwips);
+            AppendRowCells(html, cells, rows[row].RowBorders, rows[row].Html, 0, rowSpans, 0, rows[row].HeightTwips, rows[row].Margins);
             html.Append("</tr>");
         }
         html.Append("</table>");
@@ -1336,15 +1359,16 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     /// empty with no top border (outer rows: one block each), fill (\clcbpat, \clshdng), \clvertalc / b, and the borders
     /// (\clbrdr*, else the row's \trbrdr*; none named = no line, as Word draws it).
     /// </summary>
-    private void AppendRowCells(StringBuilder html, IReadOnlyList<RtfCellDefinition> cells, IReadOnlyList<RtfBorder> rowBorders, string[] cellsHtml,
-                                int rowLeft, int[]? rowSpans, ulong mergedBelow, int rowHeightTwips)
+    private WordRowLines AppendRowCells(StringBuilder html, IReadOnlyList<RtfCellDefinition> cells, IReadOnlyList<RtfBorder> rowBorders, string[] cellsHtml,
+                                int rowLeft, int[]? rowSpans, ulong mergedBelow, int rowHeightTwips, WordCellMargins rowMargins)
     {
         int count = Math.Max(cells.Count, cellsHtml.Length);
-        // a row that names no border at all keeps the stylesheet's cell lines (old writers save none; drawn as before)
+        // a row that names no border at all has no lines (Word 16: scripts/word-borderless-tables-probe.ps1; LibreOffice the same)
         bool hasBorders = rowBorders.Any(border => border.Style != RtfBorderStyle.Absent)
                           || cells.Any(cell => cell.Top.Style != RtfBorderStyle.Absent || cell.Left.Style != RtfBorderStyle.Absent
                                                || cell.Bottom.Style != RtfBorderStyle.Absent || cell.Right.Style != RtfBorderStyle.Absent)
                           || mergedBelow != 0 || cells.Any(cell => (cell.Merge & RtfCellMerge.VerticalContinue) != 0);
+        var lines = new WordRowLines();
         for (int i = 0; i < count; i++)
         {
             RtfCellDefinition cell = i < cells.Count ? cells[i] : default;
@@ -1355,6 +1379,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             while (i + span < cells.Count && (cells[i + span].Merge & RtfCellMerge.Continue) != 0 && (cells[i + span].Merge & RtfCellMerge.First) == 0) span++;
             int last = i + span - 1;
             var css = new StringBuilder();
+            cell.Margins.Over(rowMargins).AppendCss(css);
             if (i < cells.Count)
             {
                 int width = cells[Math.Min(last, cells.Count - 1)].Boundary - (i == 0 ? rowLeft : cells[i - 1].Boundary);
@@ -1364,7 +1389,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                 if (DocxTableFormatting.TextDirectionCss(TextDirectionName(cell.TextDirection)) is { } direction) css.Append(direction);
                 bool isFirst = i == 0, isLast = last >= cells.Count - 1;
                 RtfCellDefinition lastCell = cells[Math.Min(last, cells.Count - 1)];
-                if (hasBorders) AppendCellBorders(css, cell, lastCell, rowBorders, isFirst, isLast, isCoveredBelow, (mergedBelow & (1UL << Math.Min(i, 63))) != 0);
+                if (hasBorders) AppendCellBorders(css, ref lines, cell, lastCell, rowBorders, isFirst, isLast, isCoveredBelow, (mergedBelow & (1UL << Math.Min(i, 63))) != 0);
             }
             html.Append("<td");
             if (span > 1) html.Append(" colspan=\"").Append(span.ToString(CultureInfo.InvariantCulture)).Append('"');
@@ -1376,6 +1401,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                 WordTableRowHeight.AppendCellContent(html, cellsHtml[i], rowHeightTwips, rowSpans is not null && i < rowSpans.Length ? rowSpans[i] : 1);
             html.Append("</td>");
         }
+        return lines;
     }
 
     /// <summary>\cltx* as the .docx ST_TextDirection name LibreOffice maps it to (rtfdispatchflag.cxx:486-500).</summary>
@@ -1388,20 +1414,21 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         _ => null,
     };
 
-    private void AppendCellBorders(StringBuilder css, in RtfCellDefinition cell, in RtfCellDefinition lastCell, IReadOnlyList<RtfBorder> rowBorders,
+    private void AppendCellBorders(StringBuilder css, ref WordRowLines lines, in RtfCellDefinition cell, in RtfCellDefinition lastCell, IReadOnlyList<RtfBorder> rowBorders,
                                    bool isFirst, bool isLast, bool isCoveredBelow, bool isMergedBelow)
     {
-        AppendCellBorder(css, "top", cell.Top, rowBorders[0], rowBorders[4], forceNone: isCoveredBelow);
-        AppendCellBorder(css, "bottom", cell.Bottom, rowBorders[2], rowBorders[4], forceNone: isMergedBelow);
+        lines.Add(AppendCellBorder(css, "top", cell.Top, rowBorders[0], rowBorders[4], forceNone: isCoveredBelow),
+                  AppendCellBorder(css, "bottom", cell.Bottom, rowBorders[2], rowBorders[4], forceNone: isMergedBelow));
         AppendCellBorder(css, "left", cell.Left, isFirst ? rowBorders[1] : rowBorders[5], default, forceNone: false);
         AppendCellBorder(css, "right", lastCell.Right, isLast ? rowBorders[3] : rowBorders[5], default, forceNone: false);
     }
 
     /// <summary>One side: the cell's own border, else the row's for that side (\trbrdrt / b / l / r, inner \trbrdrh / v), else none.</summary>
-    private void AppendCellBorder(StringBuilder css, string side, in RtfBorder own, in RtfBorder row, in RtfBorder inner, bool forceNone)
+    private string AppendCellBorder(StringBuilder css, string side, in RtfBorder own, in RtfBorder row, in RtfBorder inner, bool forceNone)
     {
         string? value = forceNone ? "none" : BorderCss(own) ?? BorderCss(row) ?? BorderCss(inner) ?? "none";
         css.Append("border-").Append(side).Append(':').Append(value).Append(';');
+        return value;
     }
 
     /// <summary>
@@ -1467,6 +1494,6 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             _flow.Inline.Append(mark);
             _flow.HasInline = true;
         }
-        _renderedNotes?.Add(RendersNoteBodies ? new WordDocumentNoteHtml(kind, number, label, body, isProvisional) : new WordDocumentNoteHtml(kind, number, label, ""));
+        _renderedNotes?.Add(RendersNoteBodies ? new WordDocumentNoteHtml(kind, number, label, WordPictureLines.Mark(body), isProvisional) : new WordDocumentNoteHtml(kind, number, label, ""));
     }
 }

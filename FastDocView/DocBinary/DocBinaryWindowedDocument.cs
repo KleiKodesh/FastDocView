@@ -966,7 +966,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         string html = _renderer.RenderNote(reference.TextStartCp, reference.TextEndCp, label);
         bool isProvisional = context?.UsedIncompleteIndex == true;
         if (context is not null) context.UsedIncompleteIndex = outer || isProvisional;
-        return new WordDocumentNoteHtml(reference.Kind, reference.Number, label, html, isProvisional);
+        return new WordDocumentNoteHtml(reference.Kind, reference.Number, label, Html.WordPictureLines.Mark(html), isProvisional);
     }
 
     /// <summary>The notes' direct text (<see cref="IWordDocumentNoteTextScan"/>): each note's own CP range fed to the search's
