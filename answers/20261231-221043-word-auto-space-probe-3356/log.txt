@@ -1,0 +1,20 @@
+================ CASE auto-space-v1
+Word 16.0 build 16.0.17932, process 9328
+CASE auto-space-v1 try 1 FAILED: Exception setting "Open": Cannot convert the "True" value of type "bool" to type "Object". line 10
+Word 16.0 build 16.0.17932, process 4144
+CASE auto-space-v1 try 2 FAILED: Exception setting "Open": Cannot convert the "True" value of type "bool" to type "Object". line 10
+Word 16.0 build 16.0.17932, process 8372
+CASE auto-space-v1 try 3 FAILED: Exception setting "Open": Cannot convert the "True" value of type "bool" to type "Object". line 10
+================ CASE auto-space-off-v1
+Word 16.0 build 16.0.17932, process 3716
+CASE auto-space-off-v1 try 1 FAILED: Exception setting "Open": Cannot convert the "True" value of type "bool" to type "Object". line 10
+Word 16.0 build 16.0.17932, process 10140
+CASE auto-space-off-v1 try 2 FAILED: Exception setting "Open": Cannot convert the "True" value of type "bool" to type "Object". line 10
+Word 16.0 build 16.0.17932, process 9756
+CASE auto-space-off-v1 try 3 FAILED: Exception setting "Open": Cannot convert the "True" value of type "bool" to type "Object". line 10
+CASES made 0 of 2
+Exception: D:\a\_temp\word-open\work\20261231-221043-word-auto-space-probe-3356\scripts\word-probe-cases.ps1:118
+Line |
+ 118 |  … ed.Count) { throw "Not made: $($script:casesAsked.Count - $script:cas …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Not made: 2 (auto-space-v1, auto-space-off-v1)
