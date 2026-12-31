@@ -3,6 +3,7 @@ import { mergeDirtyRanges, pairsOf, renumberedRanges, type DirtyRange } from './
 import type { BlockHeight } from './pagedKeptHeights'
 import type { PagedBlock, PagedDocumentSource, PagedEditReach } from './pagedDocumentSource'
 import type { TableColumns } from './pagedTableRows'
+import type { TableShape } from './pagedOwnRows'
 
 /**
  * Whether a block drawn before an edit reads otherwise after it, at `index` now (outside the blocks the edit changed): DocxBlocksChange.Reaches is the
@@ -36,7 +37,7 @@ export function isSupersededFetchError(error: unknown): boolean {
 }
 
 /** A block held, when it was read last (the oldest go first), and what it takes on a page, once measured (`columns`: of a table whose header rows repeat). */
-interface HeldBlock { block: PagedBlock; used: number; height?: BlockHeight; columns?: TableColumns }
+interface HeldBlock { block: PagedBlock; used: number; height?: BlockHeight; columns?: TableColumns; shape?: TableShape }
 
 /**
  * A block beside `held` changed or went: its height is near what it was, no more exact. One block to either side and no further: the spaces and
@@ -113,6 +114,15 @@ export class PagedBlockCache {
   columnsOf(index: number, key: string): TableColumns | undefined {
     const columns = this.held.get(index)?.columns
     return columns?.key === key ? columns : undefined
+  }
+  /** What the pages of long table `index` lay out only their own rows by, as last measured with `key`. */
+  shapeOf(index: number, key: string): TableShape | undefined {
+    const shape = this.held.get(index)?.shape
+    return shape?.key === key ? shape : undefined
+  }
+  keepShape(index: number, shape: TableShape): void {
+    const held = this.held.get(index)
+    if (held) held.shape = held.columns = shape
   }
   keepColumns(index: number, columns: TableColumns): void {
     const held = this.held.get(index)

@@ -11,6 +11,7 @@ import { areasAcross, areasDown, placeAcross, placeStoryObjects, read, type Page
 import { PARAGRAPH_SELECTOR } from './tabs'
 import { blockStart, buildFlow, endPagesInColumns, compareStarts, hideRowsHandedOn, isTextOffset, misplacesRows, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
 import { settleCutRow } from './pagedCutRow'
+import { isLongTable, layOutLongTables, type TableShape } from './pagedOwnRows'
 import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, sideOfStart, OUT_OF_FLOW, type LineBreak } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
@@ -214,6 +215,8 @@ const TEXT_FIT_PADDING = 12
 const IDLE_STEP_TIMEOUT = 2000
 /** Idle steps start only once no real edit was announced for this long (ms): a burst of edits is laid out first. */
 const IDLE_QUIET_MS = 1500
+/** How far below its top a drawn page has the rows of a long table laid out, in pages (of a column): the browser ends the page by what follows. */
+const OWN_ROWS_PAGES = 2
 /** The background layout, waiting for input to be quiet, looks again this often (ms): a jump asked meanwhile is not held back. */
 const PUMP_INPUT_CHECK_MS = 100
 /** The most blocks one idle step lays out again: a longer dirty range takes several steps. */
@@ -2254,6 +2257,7 @@ export class PagedView {
         const columns = alignColumns(body.querySelector<HTMLElement>('.paged-block')!, () => body.getBoundingClientRect().height / (page.bodyHeight + page.lastLineGap), known)
         if (columns) this.cache.keepColumns(first, { key, ...columns })
       }
+      const own = layOutLongTables(body, page.start, OWN_ROWS_PAGES * geometry.bodyHeight, index => this.shapeOf(index, page.start, next, geometry))
       const notes = this.notesArea(body, page.notes, geometry, page.bodyHeight, before?.notes ?? null, section, decoratedBy)
       const frame = this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry, before?.frame ?? null, decoratedBy)
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
@@ -2264,11 +2268,15 @@ export class PagedView {
         const isNew = (part: PagePart | null, old: PagePart | null) => part !== old ? part?.elements ?? [] : []
         const stay = new Set(blocks.filter(block => stood.has(block)).map(block => block.element))
         const anew = [...([...body.children] as HTMLElement[]).filter(child => !stay.has(child)), ...isNew(notes, before.notes), ...isNew(frame, before.frame)]
-        for (const part of anew) this.decorate(part)
+        for (const part of [...anew, ...own.anew.filter(row => !anew.some(part => part.contains(row)))]) this.decorate(part)
         this.decorateFilled(element, refilled.filter(field => !anew.some(part => part.contains(field))))
       }
       // (the scale by the height the browser gave the body, rounded as its rectangle is: by the page's own height it is off by some 1/60,000, and a row far down its table stood 0.14 px lower than measured)
-      if (page.start.cut) { const area = body.getBoundingClientRect(); settleCutRow(body.querySelector<HTMLElement>('.paged-block')!, page.start.cut, area.top, area.height / parseFloat(getComputedStyle(body).height)) }
+      if (page.start.cut || own.isAny) {
+        const area = body.getBoundingClientRect(), scale = area.height / parseFloat(getComputedStyle(body).height)
+        own.settle(scale)
+        if (page.start.cut) settleCutRow(body.querySelector<HTMLElement>('.paged-block')!, page.start.cut, area.top, scale)
+      }
       endPagesInColumns(body)
       hideRowsHandedOn(body, next)
       // in a section of columns also a page that ends between two blocks: what follows is here for the columns' height (pageContent drawnEnd), and headings that keep with a text further
@@ -2332,6 +2340,15 @@ export class PagedView {
     const columns = { of: (rect: DOMRect) => Math.max(0, Math.floor((rect.left + Math.min(rect.width / 2, pitch / 4) - left + pitch / 4) / pitch)), perPixel }
     if (hasFloats) fitPage(body, height, columns, end)
     if (table) sendHangingLinesOn(body, table, height, columns)
+  }
+
+  /** Of table `index` on a page from `start` to `next` (PagedBlockCache.shapeOf); one cut by the page whose shape went with its block is laid out for it once more. */
+  private shapeOf(index: number, start: PageStart, next: PageStart | null, geometry: PageGeometry): TableShape | undefined {
+    const { sections } = this.layout, key = this.measurer.columnsKey(geometry.bodyWidth, sections[sectionIndexAt(sections, index)]!), known = this.cache.shapeOf(index, key), html = known ? undefined : this.cache.peek(index)?.html
+    if (known || !html || !isLongTable(html) || !((start.block === index && (start.y0 > 0 || start.repeatsHeader)) || (next?.block === index && next.offset > 0))) return known
+    const shape = this.measurer.shapeOf({ index, html }, sections, geometry)
+    if (shape) this.cache.keepShape(index, shape)
+    return shape ?? undefined
   }
 
   /** The page at strip entry `entry`: where it is laid out, and the blocks its drawing takes, [from, end) and those of its notes. `isHere`: they are all in the cache now. */

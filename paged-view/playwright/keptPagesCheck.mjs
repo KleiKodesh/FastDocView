@@ -1081,6 +1081,62 @@ try {
     tell('a long cell over low rows: every word on one page', told.length === 0 ? null : told)
   }
 
+  // a drawn page lays out only its own rows of a long table (pagedOwnRows.ts): each word and cell of it stands where it does with the whole table laid out, the others stay in the block's text; also after an edit, and
+  // for a page whose table went out of the cache (scripts/row-spans, OWN=1: the same over random documents)
+  if (only.test('own rows of a long table')) {
+    const told = await page.evaluate(async () => {
+      const cell = (inner, more = '') => `<td${more} style="border:1px solid;padding:0 4px;font:12pt/1.15 Arial">${inner}</td>`, wrong = []
+      const table = (rows, { head = 0, span = 0, keep = 0, extra = '' } = {}) => {
+        let n = 0
+        const words = count => Array.from({ length: count }, () => `w${(n++).toString(36)}`).join(' ')
+        return { html: `<table style="border-collapse:collapse;width:100%"><tbody>${Array.from({ length: rows }, (_, i) => `<tr${i < head ? ' data-header-row=""' : i % 7 === 3 ? ' data-cant-split=""' : ''}>${cell(`<p style="margin:0"${keep && i % keep === 1 ? ' data-keep-next=""' : ''}>${words(2 + i % 5)}</p>`)}${
+          cell(words(8 + i % 40) + (i === rows >> 1 ? extra : ''))}${span && i >= head && (i - head) % span !== 0 ? '' : cell(words(30), span && i >= head ? ` rowspan="${Math.min(span, rows - i)}"` : '')}</tr>`).join('')}</tbody></table>` }
+      }
+      const twoColumns = [plainSection, { ...plainSection, columnCount: 2, textWidthTwips: 4153, start: 'Continuous', firstBlockIndex: 1 }]
+      const documents = { plain: [{}, [plainSection]], 'header rows': [{ head: 2 }, [plainSection]], 'cells over four rows': [{ span: 4 }, [plainSection]], 'header rows, cells over three, rows that keep': [{ head: 1, span: 3, keep: 9 }, [plainSection]],
+        'two columns': [{ span: 3 }, twoColumns] }
+      for (const [name, [options, sections]] of Object.entries(documents)) {
+        const doc = await openText([{ words: 5 }, { words: 60 }, table(240, options), { words: 80 }], sections), { view } = doc, body = document.createElement('div')
+        body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
+        doc.viewport.box.append(body)
+        const read = async entry => {
+          const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
+          await element.filled
+          const page = element.querySelector('.paged-page-body'), area = page.getBoundingClientRect(), range = document.createRange(), found = [], walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT)
+          const rests = [...page.querySelector('.paged-cut-rest')?.getClientRects() ?? []]
+          const tell = (what, rects, isHead) => { for (const r of rects) if (r.width > 0 && r.height > 0 && r.left < area.right && r.right > area.left && r.bottom > area.top + 0.5 && r.top < area.bottom - 0.5 && (isHead || !rests.some(rest => rest.left < r.right && rest.right > r.left && r.bottom <= rest.top + 0.5)))
+            found.push(`${what} ${[r.left - area.left, Math.max(0, r.top - area.top), r.width, Math.min(area.bottom, r.bottom) - Math.max(area.top, r.top)].map(value => Math.round(value * 5) / 5)}`) }
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) { range.selectNodeContents(node); tell(node.data.slice(0, 12), range.getClientRects(), !!node.parentElement.closest('.paged-repeated-header')) }
+          for (const one of page.querySelectorAll('td')) tell('cell', one.getClientRects(), !!one.closest('.paged-repeated-header'))
+          const told = { found: found.sort(), left: element.querySelectorAll('.paged-row-elsewhere').length, text: page.querySelector('.paged-block[data-block="2"]')?.textContent }
+          element.remove()
+          return told
+        }
+        for (const when of ['', ', after an edit', ', out of the cache']) {
+          if (when === ', after an edit') await doc.edit(2, 2, [table(240, { ...options, extra: ' more words that make the row a line higher than it was before the edit came and all after it lower' })])
+          await settled(view)
+          let own = 0
+          for (let entry = 0; entry < view.strip.length; entry++) if (view.strip.isPage(entry)) {
+            if (when === ', out of the cache') delete view.cache.held.get(2).shape
+            const mine = await read(entry)
+            if (mine.left === 0) continue
+            own++
+            view.shapeOf = () => undefined
+            const whole = await read(entry)
+            delete view.shapeOf
+            const at = whole.found.findIndex((one, i) => one !== mine.found[i])
+            if (at >= 0 || whole.found.length !== mine.found.length) wrong.push(`${name}${when}, page ${entry + 1}: ${mine.found.length} of ${whole.found.length}, ${mine.found[at] ?? ''} is ${whole.found[at] ?? ''}`)
+            if (mine.text !== whole.text) wrong.push(`${name}${when}, page ${entry + 1}: other text`)
+          }
+          if (own < 5) wrong.push(`${name}${when}: ${own} pages with rows left out`)
+        }
+        doc.dispose()
+      }
+      return wrong
+    })
+    tell('own rows of a long table: every page as with the whole table laid out', told.length === 0 ? null : told.slice(0, 6))
+  }
+
   // a table all of whose rows keep, in a section of columns and higher than one: split as if none kept (tabfrm.cxx MakeAll, bAllowSplitOfRow); it filled page after page with the same column
   if (only.test('rows that keep in columns')) {
     const told = await page.evaluate(async () => {
