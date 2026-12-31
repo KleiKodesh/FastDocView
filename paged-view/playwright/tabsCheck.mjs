@@ -96,7 +96,7 @@ try {
   // tabs on many lines: a word that an earlier tab sends down to a tab's line moves it along that line; each still ends at a stop (LibreOffice counts it from the place reached as the line is
   // formatted, txttab.cxx NewTabPortion), and the widths do not hang on those that stood before
   for (const direction of ['ltr', 'rtl']) for (const look of ['', 'text-align:justify', 'object']) {
-    const { off, apart, other, all } = await page.evaluate(async ({ source, css, direction, look }) => {
+    const { off, apart, other, all, needless } = await page.evaluate(async ({ source, css, direction, look }) => {
       const { placeTabs } = await import(source)
       let state = 7
       const next = n => (state = state * 48271 % 2147483647) % n
@@ -120,12 +120,18 @@ try {
         const at = (direction === 'rtl' ? edge.right - line.left : line.right - edge.left) * 0.75, away = Math.abs(at - Math.round(at / 36) * 36)
         if (away > 0.3 && at < 399) off.push(+at.toFixed(1))
       }
+      // a tab goes to the next line where the one it left has no stop any more, not by a break it needed when its word still stood on another
+      const needless = look === 'text-align:justify' ? 0 : [...document.querySelectorAll('.tab-break')].filter(one => {
+        const at = one.getBoundingClientRect(), edge = one.closest('p').getBoundingClientRect(), x = (direction === 'rtl' ? edge.right - at.right : at.left - edge.left) * 0.75
+        return (Math.floor(x / 36 + 0.01) + 1) * 36 < 400 - 0.5
+      }).length
       for (const span of document.querySelectorAll('.tab-space')) span.style.paddingInlineEnd = `${next(40)}pt`
       placeTabs(document.body)
-      return { off, apart, other: widths().filter((width, i) => width !== first[i]).length, all: first.length }
+      return { off, apart, other: widths().filter((width, i) => width !== first[i]).length, all: first.length, needless }
     }, { source, css, direction, look })
     if (look !== 'text-align:justify') check(off.length === 0, `${direction} ${look} tabs on many lines: ${off.length} of ${all} end beside their stop: ${off.slice(0, 8)}`)
     if (look === 'text-align:justify') check(apart === 0, `${direction} justified tabs on many lines: ${apart} of ${all} other widths than not justified`)
+    check(needless === 0, `${direction} ${look} tabs on many lines: ${needless} sent to the next line though a stop was left`)
     check(other === 0, `${direction} ${look} tabs on many lines, placed again: ${other} of ${all} other widths`)
   }
   for (const scale of [1, 1.5]) for (const direction of ['ltr', 'rtl']) for (const [name, one] of Object.entries(CASES)) {

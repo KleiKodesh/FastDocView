@@ -2277,7 +2277,7 @@ export class PagedView {
     const pitch = right - left + (parseFloat(body.style.columnGap) || 0) * perPixel
     // (the next column is two pages off: what hangs out to either side is still this one's)
     const columns = { of: (rect: DOMRect) => Math.max(0, Math.floor((rect.left + Math.min(rect.width / 2, pitch / 4) - left + pitch / 4) / pitch)), perPixel, units }
-    if (hasFloats) fitPage(body, height, columns, end, next, ends, part => this.decorate(part))
+    if (hasFloats) fitPage(body, height, columns, end, next, ends)
     if (table) sendHangingLinesOn(body, table, height, columns)
   }
 

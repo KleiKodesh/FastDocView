@@ -262,7 +262,7 @@ export class PagedMeasurer {
     const pitch = geometry.bodyWidth + COLUMN_GAP
     const columnOf = (rect: DOMRect) => Math.max(0, this.columnAt(rect, boxLeft, pitch))
     const columns = { of: (rect: DOMRect) => columnOf(this.unzoomed(rect)), perPixel: this.cssZoom, units: this.unitsPerPixel() }
-    const { cut, ends, endsOn } = fitColumns(box, bodyHeight, columns, part => this.decorate(part))
+    const { cut, ends, endsOn } = fitColumns(box, bodyHeight, columns)
 
     this.objects = objectPlaces(box, columns).map(place => ({ ...place, top: place.top / this.cssZoom, bottom: place.bottom / this.cssZoom }))
 

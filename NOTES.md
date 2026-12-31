@@ -5945,7 +5945,7 @@ Two faults of long paragraphs with many tabs (2026-12-29), in every view and wit
   Still different: Chromium then stretches the spaces before a tab too, so on a justified line the text after it can stand past its stop. LibreOffice gives each part between tabs the room of its own tab. Centred and right-aligned lines are
   still read where they stand: not checked against LibreOffice.
 - **A word sent down.** An earlier tab pushed a word onto the next tab's line; that tab moved along the line, but kept the width of its old place, as only another line's height counted as moved. Where in the text its line begins counts now
-  too (`lineBegin`), and the first moved tab is laid out again even where a later one goes to the next line. About a quarter of the tabs in such paragraphs missed their stop.
+  too (since 2026-12-31 by reading all tabs again until each is right where it stands: `settleTabs`), and the first moved tab is laid out again even where a later one goes to the next line. About a quarter of the tabs in such paragraphs missed their stop.
 
 Documents with tabs, in justified text above all, may have other page starts than before.
 
@@ -9240,7 +9240,13 @@ Named differences:
   a wide one with one letter in a line, and with no room at all 0 wide, their words on no page (random document 280).
 - A tab's width goes by its line as it stands beside the objects in the end (`fitFloats`, settle): it was measured before an object was moved into its page (LibreOffice txttab.cxx `NewTabPortion`: by the line being
   formatted). Set again only in a paragraph whose tabs or pieces moved in it since they were found right (`tabsPlaced`), up to the object being placed (as indents and beginnings: `isWaiting`), and not after a page that ends before an object.
-  Whole layout of 27 pages with a tab after every seventh word and objects on most, Chromium 147, one machine: 17.2 s before, 4.5 now, master (no text goes round) 0.56. An object placed on the page is drawn on one page, by the letters on either side of it where its line's place is at both pages' edge (`sideOfStart`; anchoredobject.cxx `FindAnchorCharFrame`): the boxes of
+  How (tabs.ts `settleTabs`, one way for the first placement and for tabs an object moved): all tabs are read in one layout, those whose width does not take them from their place to their stop are written, and read
+  again, until all are right in the same layout. LibreOffice places a tab once, as its line is formatted (itrform2.cxx `NewPortion`, txttab.cxx `NewTabPortion`). Before, each try set all widths of a paragraph to
+  nothing and laid the flow out twice, for each paragraph beside an object and each probe of an object's place. A document of 27 pages with a tab after every seventh word and objects on most (random document 2002
+  plain-tabs; Chromium 147, one machine, layouts counted by the browser): 3,224 layouts at 4.5 s, now 1,256 and 2.0 s; master, where no text goes round, 508 and 0.56 s. An Enter or a letter there: 86-132 layouts,
+  now 38-59, master 20-34; the same in the document eight times as long, at its start and its end.
+  It also mends a line break left before a tab whose word had gone to another line since (tabsCheck: "sent to the next line though a stop was left"). 120 paragraphs with tabs beside LibreOffice 24.2.7, all lines
+  the same: 75, before 69, master 65; without any tab 85 (letters' widths).
   testWORD_2006ml.doc and TCI-TN65GP-DDRHDLL-partial.rtf were on two. An upright line at the text's edge is 0 wide and was on none (tdf133437.rtf, 18 of its 285).
 - A paragraph's side borders stand inside its text area, and a cell without margins of its own has 1 pt above and below and 4 pt at its sides (the reader's, of all paragraphs and tables, older than this;
   LibreOffice and Word: outside it, and none above and below).

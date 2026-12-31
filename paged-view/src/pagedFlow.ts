@@ -145,6 +145,7 @@ export const PAGED_FLOW_CSS = `
 .paged-line-on::before { height: 1px; margin-bottom: -1px; }
 .paged-line-on::after { break-before: column; }
 /* a paragraph's indent beside an object (pagedFloats.ts indentFromObjects) */
+.paged-tabs-level { text-align: start !important; text-align-last: auto !important; }
 .paged-line-indent { float: left; }
 .paged-line-indent-right { float: right; }
 .paged-text-below { padding-top: var(--paged-text-below) !important; }

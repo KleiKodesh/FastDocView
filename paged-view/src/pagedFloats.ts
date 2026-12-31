@@ -1,3 +1,4 @@
+import { PARAGRAPH_SELECTOR, placeMovedTabs } from './tabs'
 import { BREAKING, endPagesInColumns, isObjectBesideText, isTextOffset, type PageStart, textBeforeStart } from './pagedFlow'
 
 /**
@@ -39,12 +40,10 @@ export const holdsFloats = (container: Element) => container.querySelector(FLOAT
 /** A written length in the browser's layout units: what is over a whole one is cut off (the little more is for a whole number a hair too low). */
 export const wholeUnits = (length: number, units: number) => Math.floor(length * units + 0.001)
 
-/** The host's decoration of a part of the flow: its tab stops among other things. */
-export type Decorate = (part: HTMLElement) => void
 /** What the decoration gives a width that goes by where its line stands. */
 const PLACED_BY_LINE = '[data-tabs], [data-ptab]'
 const tabbedBeside = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('.paged-beside')].filter(block => block.querySelector(PLACED_BY_LINE))
-/** Where a block's tabs stand in it (placeInBlock) with the widths they have, found again there: given them once more, none changed. */
+/** Where a block's tabs stand in it (placeInBlock) with the widths they have, found right there. */
 const tabsPlaced = new WeakMap<HTMLElement, string>()
 /** Where the block's tabs stand in it, and its paragraphs' pieces: with these the same, their widths are the same. Null: a tab whose width goes by the text after it too (tabs.ts: right, centred, decimal, placed on the page). */
 function placeInBlock(block: HTMLElement): string | null {
@@ -57,10 +56,8 @@ function placeInBlock(block: HTMLElement): string | null {
 /** Blocks whose tabs were left as they stood before the objects were placed: they are not on the page (fitFloats). */
 const tabsLeft = new WeakSet<HTMLElement>()
 export const hasTabsLeft = (block: HTMLElement) => tabsLeft.has(block)
-/** The widths the block's tabs have, pt, NaN for a line's end put before one. */
-const tabWidths = (block: HTMLElement) => [...block.querySelectorAll<HTMLElement>('.tab-space, .tab-break')].map(tab => tab.matches('.tab-break') ? NaN : parseFloat(tab.style.paddingInlineEnd) || 0)
-/** (they are cut to a hundredth of a point) */
-const areSameWidths = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((width, i) => Object.is(width, b[i]) || Math.abs(width - b[i]!) < 0.03)
+/** A justified paragraph with tabs while objects are placed: a tab goes by its line before that is stretched (tabs.ts placeTabs). */
+const LEVEL = 'paged-tabs-level'
 
 /** The columns a block's lines stand in: the page's one, or those of its section. A place is a column counted through the pages. */
 interface Area { wrapper: HTMLElement | null; count: number; of: (rect: DOMRect, side?: 'left' | 'right') => number; top: number; height: number; /** Its height in whole layout units. */ room: number }
@@ -148,9 +145,9 @@ function pastColumns(wrapper: HTMLElement, perPixel: number): number {
  * objects in their places: balanced they are not in them yet, and Chromium's answer goes by what follows the section.
  * `endsOn`: the later pages the others end on, which get a flow of their own (pagedLayout.ts ownCut).
  */
-export function fitColumns(container: HTMLElement, height: number, columns: FlowColumns, decorate: Decorate): { cut: number | null; ends: ColumnsHeight[]; endsOn: number[] } {
+export function fitColumns(container: HTMLElement, height: number, columns: FlowColumns): { cut: number | null; ends: ColumnsHeight[]; endsOn: number[] } {
   const all = columnsWithObjects(container), { perPixel, units } = columns
-  if (all.length === 0) return { cut: fitFloats(container, height, columns, decorate), ends: [], endsOn: [] }
+  if (all.length === 0) return { cut: fitFloats(container, height, columns), ends: [], endsOn: [] }
   const isBalanced = new Set(all.filter(wrapper => !wrapper.classList.contains(UNBALANCED)))
   // (not one filled in any case that the flow ends in: its text goes on after the flow, or the document ends)
   const mayEnd = all.filter(wrapper => isBalanced.has(wrapper) || wrapper.nextElementSibling !== null)
@@ -169,7 +166,7 @@ export function fitColumns(container: HTMLElement, height: number, columns: Flow
       if (way === 'filled') wrapper.classList.remove(GOES_ON)
     }
     endPagesInColumns(container)
-    return fitFloats(container, height, columns, decorate)
+    return fitFloats(container, height, columns)
   }
   /** In whole layout units, a quarter more, which the browser cuts off: never one less (a rectangle is told to a thousandth of a pixel only). */
   const inUnits = (length: number) => (Math.ceil(length * units - 0.1) + 0.25) / units
@@ -220,7 +217,7 @@ export function fitColumns(container: HTMLElement, height: number, columns: Flow
  * Puts the first page's objects where they belong: lifts those that have nothing above them, moves lines on to the next column with theirs, and ends the page before a line that
  * goes to the next one. `end`: the line a drawn page ends before; what is after it stays as it is. Returns the first page that ends before an object's line (the page of a later column gets a layout that begins with it). Null: every object stands with its text.
  */
-export function fitFloats(container: HTMLElement, height: number, columns: FlowColumns, decorate: Decorate, end: LineBreak | null = null): number | null {
+export function fitFloats(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null = null): number | null {
   const floats = [...container.querySelectorAll<HTMLElement>(FLOATS)].filter(float => {
     const parent = float.closest('.paged-block')!.parentElement!
     return (parent === container || (parent.parentElement === container && parent.classList.contains('paged-columns')))
@@ -234,11 +231,12 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   const indented = indentedBeside(container, floats)
   // (forgotten only once the styles are read without it, which neither of these may have done: a flow of columns fitted again, balanced after it was filled, kept an object where it had stood)
   void getComputedStyle(floats[0]!).display
+  const tabbed = tabbedBeside(container), level = tabbed.flatMap(block => [...block.querySelectorAll<HTMLElement>(PARAGRAPH_SELECTOR)]).filter(one => { const { textAlign, textAlignLast } = getComputedStyle(one); return textAlign === 'justify' || textAlignLast === 'justify' })
+  for (const one of level) one.classList.add(LEVEL)
   takeLayoutBack(container)
   let isFresh = true
   // (whether an object reaches past its block is read only while none did: the reading alone lays out all that changed)
   let isPast = false
-  const tabbed = tabbedBeside(container)
   /** The last block that has a part in where the object being placed stands: its own, or one that is kept with. Those after it wait until it is placed (null: none is being placed). */
   let last: HTMLElement | null = null, hasWaiting = false
   const isWaiting = (block: HTMLElement) => last !== null && block !== last && (last.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
@@ -256,25 +254,19 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
       // (narrower by its indent, a paragraph may have no line beside the object any more, and goes on: the others' indents then stand elsewhere)
       while (indentFromObjects(container, floats, due, height, columns) && beginWithText(container, floats, height, columns, isWaiting)) { /* each time a paragraph more goes on */ }
       // a tab's width goes by where its line stands, and that by the objects beside it as they are now (LibreOffice txttab.cxx SwTextFormatter::NewTabPortion: from the line's left edge and the
-      // place reached in it, as the line is formatted). What a tab moves may move another: twice at the most. One paragraph after the other, as what stands above moves those below, and only where the
-      // tabs or the paragraph's pieces moved in it
+      // place reached in it, as the line is formatted). What a tab moves may move another: twice at the most. Only where the tabs or the paragraph's pieces moved in it
       if (pass === 2) return
-      let isPlaced = false, isWritten = false
-      for (const block of tabbed) {
-        if (isWaiting(block)) break
+      const moved = tabbed.filter(block => {
+        if (isWaiting(block)) return false
         tabsLeft.delete(block)
         const at = placeInBlock(block)
-        if (at !== null && tabsPlaced.get(block) === at) continue
-        const before = tabWidths(block)
-        decorate(block)
-        isWritten = true
-        // (in a layout that goes by what stood, a tab may get another width than it would where it then stands: only one found again is right)
-        const isSame = areSameWidths(before, tabWidths(block))
-        if (isSame && at !== null) tabsPlaced.set(block, at); else tabsPlaced.delete(block)
-        if (!isSame) isPlaced = true
-      }
+        return at === null || tabsPlaced.get(block) !== at
+      })
+      const { isWritten, changed } = placeMovedTabs(moved, columns.perPixel * 4 / 3)
+      // (all of them are right in this one layout)
+      for (const block of moved) { const at = placeInBlock(block); if (at !== null) tabsPlaced.set(block, at); else tabsPlaced.delete(block) }
       // (written again, though the same: laid out from nothing all the same, or Chromium goes by what stood)
-      if (!isPlaced) { if (isWritten) forgetLayout(container); return }
+      if (changed.size === 0) { if (isWritten) forgetLayout(container); return }
     }
   }
   // (at the start forgotten before it is read: the tabs were placed by a layout of their own)
@@ -293,6 +285,8 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   const { cut, isWhole } = placeObjects(container, height, columns, end, floats, settle, turnTo)
   // (what comes after a page that ends before an object is laid out again, or is the next page's)
   if (isWhole) turnTo(null)
+  for (const one of level) one.classList.remove(LEVEL)
+  if (level.length > 0 && isPast) forgetLayout(container)
   else if (hasWaiting) for (const block of tabbed) if (isWaiting(block)) tabsLeft.add(block)
   return cut
 }
@@ -683,7 +677,7 @@ function raiseText(paragraph: HTMLElement): void {
  * A drawn page's objects as the measurer left them, and its end: before the line of `end`, where an object of that line did not fit. `next`: where the next page begins (null: with the document).
  * `ends`: the sections of columns that end on the page, as high as the measurer made them; the others go on past it.
  */
-export function fitPage(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null, next: Pick<PageStart, 'block' | 'offset'> | null, ends: readonly ColumnsHeight[], decorate: Decorate): void {
+export function fitPage(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null, next: Pick<PageStart, 'block' | 'offset'> | null, ends: readonly ColumnsHeight[]): void {
   const isInColumns = end !== null && end.block.parentElement!.closest('.paged-columns') !== null, sections = columnsWithObjects(container)
   if (sections.length > 0) {
     for (const wrapper of sections) { const last = lastBlockOf(wrapper); setColumns(wrapper, ends.find(one => one.block === last)?.height ?? null) }
@@ -691,7 +685,7 @@ export function fitPage(container: HTMLElement, height: number, columns: FlowCol
     endPagesInColumns(container)
   }
   // first the objects, as the measurer has them: a line sent on before them took the one above along, with its object. (Not those after the page's end; in columns these too: their height goes by it)
-  fitFloats(container, height, columns, decorate, isInColumns ? null : end)
+  fitFloats(container, height, columns, isInColumns ? null : end)
   if (!end && next && next.offset > 0 && isTextOffset(next.offset)) {
     // the line the next page begins with stands here all the same: Chromium sends the last line that has room beside an object on with a single one after it (widows) or keeps it, by how the
     // flow was laid out before (147 and 131, a screen at 125 %)
@@ -831,7 +825,7 @@ function moveOn({ block, offset }: LineBreak, passed: number): void {
   const place = offset > 0 ? lineStart(block, textBeforeStart(offset)) : null
   if (!place) { block.before(...ends); return }
   // the line before it is the last of its box now, and stays justified: something as wide as the line after it, in the room the line that goes leaves
-  if (document.defaultView!.getComputedStyle(place.node.parentElement!).textAlign === 'justify') {
+  if (document.defaultView!.getComputedStyle(place.node.parentElement!).textAlign === 'justify' || place.node.parentElement!.closest(`.${LEVEL}`)) {
     const wide = document.createElement('span')
     wide.className = 'paged-line-full'
     wide.setAttribute('aria-hidden', 'true')

@@ -173,37 +173,18 @@ function widthOnLine(range: Range, line: Box, flow: Flow, parts: Part[], part: P
   return end > start ? end - start : 0
 }
 
-/**
- * Where the text of the tab's line begins, after the tab before it at the earliest: the place in the text, not on the page.
- * What an earlier tab's width sends down to this line begins it anew, and moves the tab along it.
- */
-function lineBegin(paragraph: HTMLElement, tab: HTMLElement, line: Box, flow: Flow, previous: HTMLElement | undefined): string {
-  const range = document.createRange(), walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT)
-  const isOnLine = (node: Text, from: number) => {
-    range.setStart(node, from); range.setEnd(node, node.length)
-    return [...range.getClientRects()].every((rect) => { const box = boxOf(rect, flow); return box.lineEnd > line.lineStart + 1 && box.lineStart < line.lineEnd - 1 })
-  }
-  let before = 0
-  walker.currentNode = tab
-  for (let node = walker.previousNode() as Text | null; node && !previous?.contains(node); node = walker.previousNode() as Text | null) {
-    if (node.parentElement?.closest(OWNER_SELECTOR) !== paragraph) continue
-    if (isOnLine(node, 0)) { before += node.length; continue }
-    let from = 0, to = node.length
-    while (to - from > 1) { const middle = (from + to) >> 1; if (isOnLine(node, middle)) to = middle; else from = middle }
-    return `${before + node.length - to}`
-  }
-  return before + FROM_START
-}
-const FROM_START = ' from the start'
-
-/** Where the paragraph's first line begins, the line `tab` stands on. */
-function startOnLine(paragraph: HTMLElement, tab: HTMLElement, line: Box, flow: Flow): number {
+/** Where the paragraph's first line begins, if `tab` stands on that line (null: on a later one). */
+function firstLineStart(paragraph: HTMLElement, tab: HTMLElement, line: Box, flow: Flow): number | null {
   const range = document.createRange(), walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT)
   let start = line.start
   for (let node = walker.nextNode(); node && !tab.contains(node); node = walker.nextNode()) {
     if (node.parentElement?.closest(OWNER_SELECTOR) !== paragraph && !node.parentElement?.closest('.list-marker')) continue
     range.selectNodeContents(node)
-    for (const rect of range.getClientRects()) if (rect.height > 0) start = Math.min(start, boxOf(rect, flow).start)
+    for (const rect of range.getClientRects()) if (rect.height > 0) {
+      const box = boxOf(rect, flow)
+      if (box.lineEnd <= line.lineStart + 1 || box.lineStart >= line.lineEnd - 1) return null
+      start = Math.min(start, box.start)
+    }
   }
   return start
 }
@@ -264,7 +245,7 @@ function drawBars(paragraph: Paragraph) {
   }
 }
 
-type Job = { paragraph: Paragraph; from: number; wrapped?: number }
+type Planned = { span: HTMLElement; at: string; width: number; leader: string; underline: Underline | null; wraps: boolean; isFirst: boolean; staysBroken: boolean }
 
 /**
  * The line break before a tab that goes to the next line: an empty span whose break is CSS generated content (library stylesheet
@@ -275,18 +256,19 @@ function isTabBreak(node: Node | null): node is HTMLElement {
   return node instanceof HTMLElement && node.classList.contains('tab-break')
 }
 
+/** The paragraphs of `root` whose tabs are placed here. */
+function tabbedParagraphs(root: Element): Set<HTMLElement> {
+  const found = new Set<HTMLElement>(root.querySelectorAll<HTMLElement>('[data-tabs]'))
+  for (const ptab of root.querySelectorAll<HTMLElement>('[data-ptab]')) { const owner = ptab.closest<HTMLElement>(PARAGRAPH_SELECTOR); if (owner) found.add(owner) }
+  return found
+}
+
 /**
- * Lays out the tabs of every marked paragraph inside `root`: wrap and zero (writes), measure (one layout), set widths (writes),
- * then once more for each paragraph where a tab or its text landed on another line than it was measured on, or its line begins
- * with other words now (they moved the tab along it) - from that tab on, measured where it stands, as Word measures a tab on the
- * line it ends up on (LibreOffice: as the line is formatted, from the place reached in it, NewTabPortion). Each round fixes at least one more tab (a
- * tab's own place depends only on what comes before it), so it ends after at most two rounds per tab (moved, then to the next line).
+ * Lays out the tabs of every marked paragraph inside `root`: wrap and zero (writes), then `settleTabs`.
  */
 export function placeTabs(root: Element) {
   const paragraphs: Paragraph[] = []
-  const candidates = new Set<HTMLElement>(root.querySelectorAll<HTMLElement>('[data-tabs]'))
-  for (const ptab of root.querySelectorAll<HTMLElement>('[data-ptab]')) { const owner = ptab.closest<HTMLElement>(PARAGRAPH_SELECTOR); if (owner) candidates.add(owner) }
-  for (const element of candidates) {
+  for (const element of tabbedParagraphs(root)) {
     const data = parseTabData(element.dataset.tabs)
     const hasTab = (element.textContent ?? '').includes('\t')
     const paragraph: Paragraph = { element, data, tabs: hasTab ? ownTabs(element) : [], flow: { isVertical: false, isReversed: false } }
@@ -302,74 +284,129 @@ export function placeTabs(root: Element) {
     .map(({ element }) => ({ element, own: element.getAttribute('style') }))
   for (const { element } of stretched) Object.assign(element.style, { textAlign: 'start', textAlignLast: 'auto' })
 
-  let jobs: Job[] = paragraphs.map((paragraph) => ({ paragraph, from: 0 }))
-  let pixelsPerPoint = 0
-  const rounds = 2 * Math.max(...paragraphs.map((p) => p.tabs.length)) + 1
-  for (let round = 0; round < rounds && jobs.length; round++) {
-    for (const { paragraph, from, wrapped } of jobs)
-      paragraph.tabs.slice(from).forEach(({ span }, k) => {
-        if (span.style.paddingInlineEnd) span.style.paddingInlineEnd = '0px'
-        delete span.dataset.leader
-        delete span.dataset.underline
-        const previous = span.previousSibling
-        if (from + k !== wrapped && isTabBreak(previous)) previous.remove()
-      })
-    // one layout: the scale (pt -> px, zoom included) from a box out of the line (a tab in a justified line is stretched with it), then every tab and its text
-    if (!pixelsPerPoint) {
-      const probe = root.ownerDocument.createElement('span')
-      probe.style.cssText = 'position:absolute;inline-size:100pt;block-size:0;min-inline-size:0;max-inline-size:none;margin:0;border:0;padding:0;visibility:hidden'
-      const scaleIn = (element: HTMLElement) => {
-        element.append(probe)
-        const box = boxOf(probe.getBoundingClientRect(), flowOf(getComputedStyle(element)))
-        return (box.end - box.start) / 100
-      }
-      pixelsPerPoint = scaleIn(paragraphs[0]!.element)
-      // in the same layout: a tab in hidden text has no box, takes no room and ends no other tab's text (LibreOffice: the whole range is one hidden portion, itrform2.cxx lcl_BuildHiddenPortion)
-      for (const paragraph of paragraphs) paragraph.tabs = paragraph.tabs.filter(({ span }) => span.getClientRects().length > 0)
-      jobs = jobs.filter(({ paragraph }) => paragraph.tabs.length > 0)
-      // (the first paragraph itself hidden: the scale is read in the first one shown)
-      if (!pixelsPerPoint) pixelsPerPoint = (jobs.length > 0 && scaleIn(jobs[0]!.paragraph.element)) || 4 / 3
-      probe.remove()
-    }
-    const results = jobs.map((job) => planTabs(job, pixelsPerPoint))
-    for (const result of results)
-      for (const { span, width, leader, underline, wraps } of result) {
-        // a left stop past the line's end: the tab goes to the next line (txttab.cxx PreFormat bFull) - a break before it
-        const previous = span.previousSibling
-        if (wraps && !isTabBreak(previous)) {
-          const lineBreak = document.createElement('span'); lineBreak.className = 'tab-break'; span.before(lineBreak)
-        }
-        span.style.paddingInlineEnd = `${Math.floor(width * 100) / 100}pt`
-        if (leader) span.dataset.leader = leader
-        if (underline) {
-          span.dataset.underline = ''
-          span.style.setProperty('--fdv-tab-underline-style', underline.style)
-          span.style.setProperty('--fdv-tab-underline-color', underline.color)
-          span.style.setProperty('--fdv-tab-underline-thickness', underline.thickness)
-        }
-      }
-    // where a set width sent a tab or its text to another line, or a tab went to the next line, it is laid out again there
-    const next: Job[] = []
-    results.forEach((result, j) => {
-      const { paragraph, from } = jobs[j]!
-      const wrapped = result.findIndex((r) => r.wraps)
-      if (wrapped === 0 && jobs[j]!.wrapped === from) return     // already on its own line: no stop fits there either
-      const moved = result.findIndex(({ span, line, begin }, k) => {
-        if (k === 0) return false
-        const box = boxOf(span.getBoundingClientRect(), paragraph.flow)
-        return Math.abs(box.lineStart - line) > 1 || begin !== null && lineBegin(paragraph.element, span, box, paragraph.flow, result[k - 1]!.span) !== begin
-      })
-      // (the first of them; a tab that goes to the next line has moved by the break before it)
-      if (wrapped >= 0 && (moved < 0 || moved >= wrapped)) next.push({ paragraph, from: from + wrapped, wrapped: from + wrapped })
-      else if (moved > 0) next.push({ paragraph, from: from + moved })
-    })
-    jobs = next
+  // one layout: the scale (pt -> px, zoom included) from a box out of the line (a tab in a justified line is stretched with it), then every tab and its text
+  for (const paragraph of paragraphs) for (const { span } of paragraph.tabs) takeWidth(span)
+  const probe = root.ownerDocument.createElement('span')
+  probe.style.cssText = 'position:absolute;inline-size:100pt;block-size:0;min-inline-size:0;max-inline-size:none;margin:0;border:0;padding:0;visibility:hidden'
+  const scaleIn = (element: HTMLElement) => {
+    element.append(probe)
+    const box = boxOf(probe.getBoundingClientRect(), flowOf(getComputedStyle(element)))
+    return (box.end - box.start) / 100
   }
+  let pixelsPerPoint = scaleIn(paragraphs[0]!.element)
+  // in the same layout: a tab in hidden text has no box, takes no room and ends no other tab's text (LibreOffice: the whole range is one hidden portion, itrform2.cxx lcl_BuildHiddenPortion)
+  const shown = paragraphs.filter((paragraph) => (paragraph.tabs = paragraph.tabs.filter(({ span }) => span.getClientRects().length > 0)).length > 0)
+  // (the first paragraph itself hidden: the scale is read in the first one shown)
+  if (!pixelsPerPoint) pixelsPerPoint = (shown.length > 0 && scaleIn(shown[0]!.element)) || 4 / 3
+  probe.remove()
+  settleTabs(shown, pixelsPerPoint, true)
   for (const { element, own } of stretched) if (own === null) element.removeAttribute('style'); else element.setAttribute('style', own)
 }
 
-/** Widths of the job's tabs (from its first one on; the ones before keep theirs), from one measuring pass - reads only. */
-function planTabs({ paragraph, from }: Job, pixelsPerPoint: number) {
+/** The tab has no width, and no break before it. */
+function takeWidth(span: HTMLElement) {
+  if (span.style.paddingInlineEnd) span.style.paddingInlineEnd = '0px'
+  delete span.dataset.leader
+  delete span.dataset.underline
+  const previous = span.previousSibling
+  if (isTabBreak(previous)) previous.remove()
+}
+
+/** Gives a tab what was planned for it. */
+function giveWidth({ span, width, leader, underline, wraps }: Planned) {
+  // a left stop past the line's end: the tab goes to the next line (txttab.cxx PreFormat bFull) - a break before it
+  if (wraps && !isTabBreak(span.previousSibling)) {
+    const lineBreak = document.createElement('span'); lineBreak.className = 'tab-break'; span.before(lineBreak)
+  }
+  span.style.paddingInlineEnd = `${Math.floor(width * 100) / 100}pt`
+  if (leader) span.dataset.leader = leader; else delete span.dataset.leader
+  if (underline) {
+    span.dataset.underline = ''
+    span.style.setProperty('--fdv-tab-underline-style', underline.style)
+    span.style.setProperty('--fdv-tab-underline-color', underline.color)
+    span.style.setProperty('--fdv-tab-underline-thickness', underline.thickness)
+  } else delete span.dataset.underline
+}
+
+/** Widths are cut to a hundredth of a point, and boxes to a layout unit. */
+const SAME_WIDTH = 0.06
+const widthOf = (span: HTMLElement) => parseFloat(span.style.paddingInlineEnd) || 0
+const isSameWidth = ({ span, width }: Planned) => Math.abs(Math.floor(width * 100) / 100 - widthOf(span)) <= SAME_WIDTH
+
+/**
+ * Gives every tab of the paragraphs the width that takes it from its place to its stop: all of them read in one layout, those that are wrong written, and read again, until every one is right in the same
+ * layout. LibreOffice places a tab once, as its line is formatted (itrform2.cxx SwTextFormatter::NewPortion, txttab.cxx NewTabPortion), from the place reached in it, and formats only lines that moved.
+ * Lines are filled one after the other, so where each tab in turn has its width, all of them are right; each step sets the first wrong one of every paragraph for good, and those after it as their lines
+ * stand now. Two are asked more: a tab sent on by a break before it has to go on still, from the place it left; and one that begins a line without a break may be there by a width it had elsewhere: it is
+ * asked without one. `areBare`: no tab has a width yet. Returns whether anything was written.
+ */
+function settleTabs(paragraphs: readonly Paragraph[], pixelsPerPoint: number, areBare: boolean): boolean {
+  /** The tabs that begin a line, and stood there without a width: at this place (null: asked now). */
+  const asked = new Map<HTMLElement, string | null>()
+  if (areBare) for (const { tabs } of paragraphs) for (const { span } of tabs) asked.set(span, null)
+  let isWritten = false
+  for (let step = 4 * Math.max(0, ...paragraphs.map(({ tabs }) => tabs.length)) + 2; step > 0; step--) {
+    const wrong: { plan: Planned; isDoubtful: boolean }[] = []
+    for (const paragraph of paragraphs) {
+      const planned = planTabs(paragraph, pixelsPerPoint)
+      for (const { span, at } of planned) if (asked.get(span) === null) asked.set(span, at)
+      const first = planned.findIndex((plan) => !isRight(plan, paragraph, asked))
+      if (first < 0) continue
+      const plan = planned[first]!, isBroken = isTabBreak(plan.span.previousSibling)
+      if (isBroken ? !plan.staysBroken : !plan.wraps && isSameWidth(plan)) { wrong.push({ plan, isDoubtful: true }); continue }
+      for (const one of planned.slice(first)) if (one.wraps || !isSameWidth(one)) wrong.push({ plan: one, isDoubtful: false })
+    }
+    if (wrong.length === 0) break
+    isWritten = true
+    for (const { plan, isDoubtful } of wrong) if (isDoubtful) { takeWidth(plan.span); asked.set(plan.span, null) } else giveWidth(plan)
+  }
+  return isWritten
+}
+
+/** Whether a tab is surely right where it stands with the width it has, those before it being right. Reads only. */
+function isRight(plan: Planned, { element, flow }: Paragraph, asked: ReadonlyMap<HTMLElement, string | null>): boolean {
+  const { span } = plan, isBroken = isTabBreak(span.previousSibling)
+  // (on a line of its own already, and no stop there either)
+  if (plan.wraps) return isBroken && plan.staysBroken && widthOf(span) === 0
+  if (!isSameWidth(plan)) return false
+  return isBroken ? plan.staysBroken : !plan.isFirst || asked.get(span) === plan.at || !beginsLine(element, span, boxOf(span.getBoundingClientRect(), flow), flow)
+}
+
+/**
+ * The tabs in `roots`, placed before (placeTabs), where their lines may stand elsewhere now: an object beside them has moved. Read, and written only where one is not right any more (`settleTabs`).
+ * Justified lines must not be stretched while this runs (placeTabs sees to that for itself). Returns whether anything was written, and the roots with a tab that has another width now.
+ */
+export function placeMovedTabs(roots: readonly HTMLElement[], pixelsPerPoint: number): { isWritten: boolean; changed: Set<HTMLElement> } {
+  const paragraphs: Paragraph[] = [], changed = new Set<HTMLElement>(), before: { root: HTMLElement; span: HTMLElement; isBroken: boolean; width: number }[] = []
+  for (const root of roots) for (const element of tabbedParagraphs(root)) {
+    if (!element.querySelector('.tab-space')) continue                                       // (the host places none)
+    const tabs = ownTabs(element).filter(({ span }) => span.getClientRects().length > 0)
+    if (tabs.length === 0) continue
+    paragraphs.push({ element, data: parseTabData(element.dataset.tabs), tabs, flow: { isVertical: false, isReversed: false } })
+    for (const { span } of tabs) before.push({ root, span, isBroken: isTabBreak(span.previousSibling), width: widthOf(span) })
+  }
+  const isWritten = settleTabs(paragraphs, pixelsPerPoint, false)
+  if (isWritten) for (const { root, span, isBroken, width } of before) if (isTabBreak(span.previousSibling) !== isBroken || Math.abs(widthOf(span) - width) > SAME_WIDTH) changed.add(root)
+  return { isWritten, changed }
+}
+
+/** Whether the tab is the first thing of a line that is not the paragraph's first. */
+function beginsLine(paragraph: HTMLElement, tab: HTMLElement, line: Box, flow: Flow): boolean {
+  const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT), range = document.createRange()
+  walker.currentNode = tab
+  for (let node = walker.previousNode() as Text | null; node; node = walker.previousNode() as Text | null) {
+    if (node.length === 0 || node.parentElement?.closest(OWNER_SELECTOR) !== paragraph) continue
+    range.setStart(node, node.length - 1); range.setEnd(node, node.length)
+    const rect = [...range.getClientRects()].at(-1)
+    if (!rect) continue
+    const box = boxOf(rect, flow)
+    return box.lineEnd <= line.lineStart + 1 || box.lineStart >= line.lineEnd - 1
+  }
+  return false
+}
+
+/** The widths of a paragraph's tabs, from one layout - reads only. They stand where the widths they have took them (`shift`: what the ones before on the line will take more). */
+function planTabs(paragraph: Paragraph, pixelsPerPoint: number) {
   const { element, data, tabs } = paragraph
   const style = getComputedStyle(element)
   const flow = paragraph.flow = flowOf(style)
@@ -383,19 +420,21 @@ function planTabs({ paragraph, from }: Job, pixelsPerPoint: number) {
   // (a hanging first line may stand beside an object: of its own paragraph, or of one before in the page's flow)
   const mayBePushed = data.firstLine < 0 && (element.closest('.paged-beside') !== null || element.querySelector('[style*="float:"]') !== null)
   const lineStart = data.start + Math.max(0, data.firstLine) + 0.5
-  const planned: { span: HTMLElement; line: number; begin: string | null; width: number; leader: string; underline: Underline | null; wraps: boolean }[] = []
-  for (let i = from; i < tabs.length; i++) {
+  const planned: Planned[] = []
+  for (let i = 0; i < tabs.length; i++) {
     const tab = tabs[i]!
     const line = boxOf(tab.span.getBoundingClientRect(), flow)
     const part = parts.length > 1 ? partOf(tab.span, line, parts, element, flow) : parts[0]!
-    const isFirst = part !== partAt || Math.abs(line.lineStart - lineAt) > 1
+    const isFirst = part !== partAt || Math.abs(line.lineStart - lineAt) > 1, at = `${line.start.toFixed(1)} ${line.lineStart.toFixed(1)}`
     if (isFirst) { shift = 0; lineAt = line.lineStart; partAt = part }
-    // (those after it on the line move with it)
-    const begin = isFirst && i > from ? lineBegin(element, tab.span, line, flow, tabs[i - 1]!.span) : null
     const toPoints = (x: number) => (x - part.start - insetStart) / pixelsPerPoint + data.start
     const right = toPoints(part.end - insetEnd)
-    if (isFirst) pushed = mayBePushed && lineBegin(element, tab.span, line, flow, undefined).endsWith(FROM_START) ? Math.max(0, toPoints(startOnLine(element, tab.span, line, flow)) - data.start - data.firstLine) : 0
+    if (isFirst) { const begins = mayBePushed ? firstLineStart(element, tab.span, line, flow) : null; pushed = begins === null ? 0 : Math.max(0, toPoints(begins) - data.start - data.firstLine) }
     const x = toPoints(line.start) + shift
+    // (whether one sent on by a break before it still has no stop on the line it left)
+    const before = tab.span.previousSibling, left = isTabBreak(before) ? boxOf(before.getBoundingClientRect(), flow) : null
+    const leftAt = left && toPoints(left.start), leftStop = leftAt !== null ? nextStop(data, leftAt, right, 0) : null
+    const staysBroken = left !== null && Math.abs(left.lineStart - line.lineStart) > 1 && leftAt! > lineStart && leftStop!.alignment === 'l' && leftStop!.position >= right - 0.01
     let stop: Stop
     if (tab.ptab) {
       const [alignment = 'l', leader = '-', relativeTo = 'm'] = tab.ptab
@@ -403,7 +442,7 @@ function planTabs({ paragraph, from }: Job, pixelsPerPoint: number) {
       stop = { position: alignment === 'r' ? right : alignment === 'c' ? (start + right) / 2 : start, alignment, leader: leader === '-' ? '' : leader }
     } else stop = nextStop(data, x, right, pushed)
     if (!tab.ptab && stop.alignment === 'l' && stop.position >= right - 0.01 && x > lineStart) {   // bFull: Width() <= X + PrtWidth()
-      planned.push({ span: tab.span, line: line.lineStart, begin, width: 0, leader: '', underline: null, wraps: true })
+      planned.push({ span: tab.span, at, width: 0, leader: '', underline: null, wraps: true, isFirst, staysBroken })
       break                                    // the rest is laid out after the break, on the next line
     }
     // the text after the tab is measured only for a stop that needs it (right / centre / decimal)
@@ -412,8 +451,8 @@ function planTabs({ paragraph, from }: Job, pixelsPerPoint: number) {
     const beforePoint = stop.alignment === 'd' ? decimalRange(element, tab.span, next, stop.decimal ?? '.') : null
     const decimal = beforePoint ? widthOnLine(beforePoint, line, flow, parts, part) / pixelsPerPoint : null
     const width = tabWidth(stop, x, segment, decimal, right)
-    shift += width
-    planned.push({ span: tab.span, line: line.lineStart, begin, width, leader: width > 0 ? stop.leader : '', underline: width > 0 ? underlineOf(tab.span, element) : null, wraps: false })
+    shift += width - widthOf(tab.span)
+    planned.push({ span: tab.span, at, width, leader: width > 0 ? stop.leader : '', underline: width > 0 ? underlineOf(tab.span, element) : null, wraps: false, isFirst, staysBroken })
   }
   return planned
 }
