@@ -92,6 +92,16 @@ const MAX_KEPT_TRIES = 3
 /** The pages laid out before an edit that made blocks up to `newLast` of those up to `oldLast`: they bound its passes; `aim`: the pages a pass aims at. */
 interface OldPages { oldLast: number; newLast: number; aim: number }
 
+/** The room the objects of a block that text goes round take together, square px (their width and height as the renderer writes them). */
+function objectArea(html: string): number {
+  let area = 0
+  for (const [, style] of html.matchAll(/style="([^"]*float:[^"]*)"/g)) {
+    const [width, height] = ['width', 'height'].map(side => { const found = new RegExp(`(?:^|;)\\s*${side}:\\s*([\\d.]+)(px|pt)`).exec(style!); return found ? Number(found[1]) * (found[2] === 'pt' ? 4 / 3 : 1) : 0 })
+    area += width! * height!
+  }
+  return area
+}
+
 /** What a measuring pass found: its pages, and where the next one starts (null: the document's end). */
 interface MeasuredPages { pages: PagedMeasuredPage[]; next: PageStart | null; end: number }
 
@@ -163,8 +173,10 @@ export class PagedLayout {
 
   /** Pages a pass aims at now. */
   private pagesPerPass: number
-  /** The most pages the next pass through the document aims at (an edit's knows its own): those the last one gave before an object that did not fit ended it (what it laid out past them is lost), twice as many after each that none ended. */
-  private aimAfterObject = PAGES_PER_PASS
+  /** The most pages the next pass through the document aims at (an edit's knows its own): those the last one gave before an object that did not fit ended it (what it laid out past them is lost), twice as many after each that none ended. One at first: the first page is shown when its pass is done. */
+  private aimAfterObject = 1
+  /** The last pass had text beside objects (MeasuredPass.hasObjects). */
+  private hasObjects = false
   private readonly fitsPassToBudget: boolean
 
   /** A pass's layout took `ms` for `pages` pages: the next passes aim at the pages that fit PASS_BUDGET_MS at that cost. */
@@ -444,6 +456,8 @@ export class PagedLayout {
     // ... and an edit that changed it: those after it moved by as much. No more is aimed at than the pages shown need (isEditReplaced): LibreOffice formats
     // the visible pages and leaves the rest to the idle layout (layact.cxx SwLayAction::IsShortCut)
     const old: OldPages = { oldLast, newLast, aim: restart && shownEnd && !untilJoined ? this.pagesToShown(restart, shownEnd, oldLast, newLast) : this.pagesPerPass }
+    // beside objects a page costs several layouts, and most edits end on their page: first as far as that, the others only where the page after it begins elsewhere now
+    const shownAim = old.aim, editAim = restart && this.hasObjects ? this.pagesToEdit(restart, oldLast) : shownAim
     let pass: Awaited<ReturnType<PagedLayout['measurePass']>> = null
     // a failed pass still renumbers (the layout goes on from the cut).
     // A later edit splices the block cache under the pass (its fetches are dropped, so a block can come back "not
@@ -451,9 +465,11 @@ export class PagedLayout {
     if (restart) this.editPasses++
     for (let tries = 1; restart && pass === null && isNumbered(); tries++) try {
       epoch = this.editEpoch
+      old.aim = Math.min(shownAim, editAim)
       pass = await this.measurePass(restart.start, number, old)
       if (pass === null) break                                                     // the index has not reached further yet
       for (let more = 0; pass.next && !this.isEditReplaced(pass.pages, pass.next, first, oldLast, newLast, shownEnd, untilJoined) && more < MAX_MORE_EDIT_PASSES && isNumbered(); more++) {
+        old.aim = Math.max(1, editAim < shownAim ? shownAim - pass.pages.length : shownAim)
         // past what the pages shown held: one page more is what the check above waits for
         if (shownEnd && !untilJoined && compareStarts(pass.next, shownEnd) >= 0) old.aim = 1
         const following: MeasuredPages | null = await this.measurePass(pass.next, this.numberAfterPages(pass.pages, pass.next), old)
@@ -591,6 +607,13 @@ export class PagedLayout {
       return newLast === oldLast ? block + 1 : block > oldLast ? block + newLast - oldLast + 1 : null
     }
     return null
+  }
+
+  /** The pages from the one an edit is measured from to the one its last block ended on: the next begins past the block after it (isKeptStart). */
+  private pagesToEdit({ run, pageIndex }: { run: PagedRun; pageIndex: number }, oldLast: number): number {
+    let pages = 1
+    while (pages < this.pagesPerPass && pageIndex + pages < run.pages.length && run.pages.blockAt(pageIndex + pages) <= oldLast + 1) pages++
+    return pages
   }
 
   /** The pages an edit's pass aims at (measurePass takes one more): those from the page it is measured from to `shownEnd`, and one that starts past it. An edit after the
@@ -891,6 +914,19 @@ export class PagedLayout {
     return pass
   }
 
+  /** The end of the blocks from `first` on that fill `wanted` weight, the objects text goes round counted by their part of a page (their sizes in the file). At least three: those a page's end goes by. */
+  private endWithObjects(blocks: readonly { index: number; html: string }[], first: number, wanted: number, before: number, geometry: PageGeometry): number {
+    const end = blocks.at(-1)!.index + 1, page = geometry.bodyWidth * geometry.bodyHeight
+    let taken = 0
+    for (const { index, html } of blocks) {
+      if (index < first || !html.includes('float:')) continue
+      if (taken > 0 && index >= first + 3 && this.weightBefore(index) - before + taken >= wanted) return index
+      taken += Math.min(1, objectArea(html) / page) * this.weightPerPage
+    }
+    for (let index = first + 3; taken > 0 && index < end; index++) if (this.weightBefore(index) - before + taken >= wanted) return index
+    return end
+  }
+
   /** What the last pass's layout took (ms). */
   private layingTook = 0
 
@@ -931,7 +967,7 @@ export class PagedLayout {
         end++
       }
       if (!endsAtBoundary && end < reach) endsAtBoundary = isGeometryBoundary(end)
-      const reachesEnd = end >= reach
+      let reachesEnd = end >= reach
       if (reachesEnd && !this.source.isIndexComplete()) {
         await this.source.scan(5000)
         this.refreshBlockCount()
@@ -944,6 +980,9 @@ export class PagedLayout {
       // from the block before the start: its space after spaces the first block (buildFlow previousHtml)
       const blocks = await this.cache.get(Math.max(0, start.block - 1), end - Math.max(0, start.block - 1))
       this.weighRead(blocks)
+      // the weight counts letters: where objects take the pages' room, as many blocks as they leave it for
+      const last = this.endWithObjects(blocks, start.block, wanted, before, this.measuringGeometry(start, number))
+      if (last < end) { blocks.splice(blocks.findIndex(block => block.index === last)); end = last; endsAtBoundary = reachesEnd = false }
       if (isInterrupted?.()) {
         this.interruptedPasses++
         // the live test's log (set by the test rig only): whether a background pass's blocks came back after a key and were dropped
@@ -986,6 +1025,7 @@ export class PagedLayout {
       if (bounded?.pass.withoutHeaderRows) return this.measureFrom(bounded.pass.withoutHeaderRows, number, old, isInterrupted)
       const pass = bounded?.pass ?? this.layOut(geometry, start, items, isEnd, geometry.bodyHeight, previousHtml, MeasuredKind.Pass, isOneByOne ? 1 : undefined)
       if (pass.withoutHeaderRows) return this.measureFrom(pass.withoutHeaderRows, number, old, isInterrupted)
+      this.hasObjects = pass.hasObjects
       if (!isOneByOne) this.aimAfterObject = pass.floatCut !== undefined ? Math.max(1, Math.min(PAGES_PER_PASS, pass.floatCut)) : Math.min(PAGES_PER_PASS, this.aimAfterObject * 2)
       // (a flow with kept boxes tells nothing of what a whole one takes, nor one that ended at a table's repeated header rows, with the whole table in it)
       if (!this.wasShortened && !isOneByOne && !pass.starts.at(-1)!.repeatsHeader) this.passTook(performance.now() - laying, pass.starts.length)

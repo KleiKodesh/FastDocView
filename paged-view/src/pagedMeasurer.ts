@@ -54,6 +54,8 @@ export interface MeasuredPass {
   ownCut?: number
   /** The sections of columns with objects that end on the pass's first page, and how high each is there. On a later page none does (ownCut). */
   columns: ColumnsHeight[]
+  /** Text goes round an object in this flow: it costs several layouts (pagedFloats.ts). */
+  hasObjects: boolean
   /** Footnote references per column (page), in DOM order; columns without any are absent. */
   footnotes: Map<number, MeasuredNoteReference[]>
   /** All of the pass's blocks fitted: every start is a complete page. Otherwise the last start begins the next pass. */
@@ -412,7 +414,7 @@ export class PagedMeasurer {
     const second = starts[1], isStuck = start.repeatsHeader === true && second !== undefined && compareStarts(second, start) <= 0
     const withoutHeaderRows = isStuck ? { ...start, y0: start.y0 > 0 ? start.y0 : this.rowTopAt(start, flow[0]!, sections, geometry) } : undefined
     if (withoutHeaderRows) delete withoutHeaderRows.repeatsHeader
-    const pass: MeasuredPass = { starts, withoutHeaderRows, floatCut, ownCut, columns: ends, footnotes, isComplete, undecidedAt, besideKept, trailingBlanks, milliseconds: performance.now() - began,
+    const pass: MeasuredPass = { starts, withoutHeaderRows, floatCut, ownCut, columns: ends, hasObjects: this.objects.length > 0, footnotes, isComplete, undecidedAt, besideKept, trailingBlanks, milliseconds: performance.now() - began,
       laidOutHeight: Math.max(0, column - 1) * bodyHeight + lastColumnUsed + start.y0, laidOutColumnsHeight: column * bodyHeight + start.y0 }
     this.shown = pass
     this.split = null

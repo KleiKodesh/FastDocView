@@ -1,5 +1,5 @@
 import { PARAGRAPH_SELECTOR, placeMovedTabs } from './tabs'
-import { BREAKING, endPagesInColumns, isObjectBesideText, isTextOffset, type PageStart, textBeforeStart } from './pagedFlow'
+import { BREAKING, endPagesInColumns, isObjectBesideText, isTextOffset, misplacesRows, type PageStart, textBeforeStart } from './pagedFlow'
 
 /**
  * Floating objects that do not fit where they are anchored. Every Chromium puts such an object into the next column alone and leaves its text beside it, so that page would
@@ -147,7 +147,7 @@ function pastColumns(wrapper: HTMLElement, perPixel: number): number {
  */
 export function fitColumns(container: HTMLElement, height: number, columns: FlowColumns): { cut: number | null; ends: ColumnsHeight[]; endsOn: number[] } {
   const all = columnsWithObjects(container), { perPixel, units } = columns
-  if (all.length === 0) return { cut: fitFloats(container, height, columns), ends: [], endsOn: [] }
+  if (all.length === 0) return { cut: fitFloats(container, height, columns, null, true), ends: [], endsOn: [] }
   const isBalanced = new Set(all.filter(wrapper => !wrapper.classList.contains(UNBALANCED)))
   // (not one filled in any case that the flow ends in: its text goes on after the flow, or the document ends)
   const mayEnd = all.filter(wrapper => isBalanced.has(wrapper) || wrapper.nextElementSibling !== null)
@@ -166,7 +166,7 @@ export function fitColumns(container: HTMLElement, height: number, columns: Flow
       if (way === 'filled') wrapper.classList.remove(GOES_ON)
     }
     endPagesInColumns(container)
-    return fitFloats(container, height, columns)
+    return fitFloats(container, height, columns, null, true)
   }
   /** In whole layout units, a quarter more, which the browser cuts off: never one less (a rectangle is told to a thousandth of a pixel only). */
   const inUnits = (length: number) => (Math.ceil(length * units - 0.1) + 0.25) / units
@@ -215,9 +215,9 @@ export function fitColumns(container: HTMLElement, height: number, columns: Flow
 
 /**
  * Puts the first page's objects where they belong: lifts those that have nothing above them, moves lines on to the next column with theirs, and ends the page before a line that
- * goes to the next one. `end`: the line a drawn page ends before; what is after it stays as it is. Returns the first page that ends before an object's line (the page of a later column gets a layout that begins with it). Null: every object stands with its text.
+ * goes to the next one. `end`: the line a drawn page ends before; what is after it stays as it is. Returns the first page that ends before an object's line (the page of a later column gets a layout that begins with it). `staysLevel`: justified paragraphs with tabs stay unstretched, as nobody sees them. Null: every object stands with its text.
  */
-export function fitFloats(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null = null): number | null {
+export function fitFloats(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null = null, staysLevel = false): number | null {
   const floats = [...container.querySelectorAll<HTMLElement>(FLOATS)].filter(float => {
     const parent = float.closest('.paged-block')!.parentElement!
     return (parent === container || (parent.parentElement === container && parent.classList.contains('paged-columns')))
@@ -237,9 +237,19 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   let isFresh = true
   // (whether an object reaches past its block is read only while none did: the reading alone lays out all that changed)
   let isPast = false
-  /** The last block that has a part in where the object being placed stands: its own, or one that is kept with. Those after it wait until it is placed (null: none is being placed). */
+  /** The last block that is settled: those after it wait (null: all are). While an object is being placed it is the last that has a part in where that stands: its own, or one that is kept with. */
   let last: HTMLElement | null = null, hasWaiting = false
-  const isWaiting = (block: HTMLElement) => last !== null && block !== last && (last.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+  /** The last block that begins on the flow's first page, as it first stood (null: all do). */
+  let firstPage: HTMLElement | null = null, isFirst = true
+  /** An object was moved since all up to `last` was settled. */
+  let isMoved = false, placing: HTMLElement | null = null
+  const isAfter = (block: HTMLElement, one: HTMLElement) => block !== one && (one.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+  /** The block, or the last one it is kept with. */
+  const withKept = (block: HTMLElement) => {
+    while (block.classList.contains('paged-keep-next') && block.nextElementSibling instanceof HTMLElement && block.nextElementSibling.matches('.paged-block')) block = block.nextElementSibling
+    return block
+  }
+  const isWaiting = (block: HTMLElement) => last !== null && isAfter(block, last)
   const settle = () => {
     for (let pass = 0; ; pass++) {
       for (const drawn of container.querySelectorAll(`.paged-begins-on, .${LINE_INDENT}`)) drawn.remove()
@@ -248,6 +258,13 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
       else if (floats.some(reachesPast)) { isPast = true; forgetLayout(container) }
       else { isFresh = false; indentFromObjects(container, floats, indented, height, columns); return }
       isFresh = false
+      // (what begins on later pages waits: this one may end before an object, and all of them be laid out again)
+      if (isFirst) {
+        const later = [...container.querySelectorAll<HTMLElement>('.paged-block.paged-beside')].find(block => { const begins = [...block.getClientRects()].find(piece => piece.height > 0); return begins !== undefined && columns.of(begins) > 0 })
+        const before = later && [...container.querySelectorAll<HTMLElement>('.paged-block')].filter(one => isAfter(later, one)).at(-1)
+        isFirst = false
+        if (before) last = firstPage = withKept(before)
+      }
       const due = last === null ? indented : indented.filter(({ block }) => !isWaiting(block))
       if (last !== null) hasWaiting = true
       beginWithText(container, floats, height, columns, isWaiting)
@@ -273,29 +290,45 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   isPast = floats.some(float => float.closest('.paged-beside'))
   settle()
   isPast &&= floats.some(reachesPast)
-  /** The blocks that waited and are due now. */
-  const turnTo = (float: HTMLElement | null) => {
-    const before = last
-    last = float && float.closest<HTMLElement>('.paged-block')
-    while (last?.classList.contains('paged-keep-next') && last.nextElementSibling instanceof HTMLElement && last.nextElementSibling.matches('.paged-block')) last = last.nextElementSibling
-    if (!hasWaiting || last === before) return
-    hasWaiting = false
+  /** For a trial of the object's place: what stands above its line goes by nothing it does, so indents and tabs stay as they are, and only which paragraphs begin on this page is asked again. */
+  const trySettle = () => {
+    if (!isPast) { settle(); return }
+    if (placing) last = withKept(placing.closest<HTMLElement>('.paged-block')!)
+    for (const begins of container.querySelectorAll('.paged-begins-on')) begins.remove()
+    hasWaiting = true
+    forgetLayout(container)
+    beginWithText(container, floats, height, columns, isWaiting)
+  }
+  /** Settles up to `to` (null: all), where something in it waits or an object was moved. */
+  const settleTo = (to: HTMLElement | null) => {
+    if (!isMoved && !(hasWaiting && last !== null && (to === null || isAfter(to, last)))) return
+    last = to
+    hasWaiting = isMoved = false
     settle()
   }
-  const { cut, isWhole } = placeObjects(container, height, columns, end, floats, settle, turnTo)
-  // (what comes after a page that ends before an object is laid out again, or is the next page's)
-  if (isWhole) turnTo(null)
-  for (const one of level) one.classList.remove(LEVEL)
-  if (level.length > 0 && isPast) forgetLayout(container)
-  else if (hasWaiting) for (const block of tabbed) if (isWaiting(block)) tabsLeft.add(block)
+  /** The object it comes to is placed next: false where that is on none of a drawn page's lines. */
+  const turnTo = (float: HTMLElement) => {
+    placing = float
+    const block = withKept(float.closest<HTMLElement>('.paged-block')!), isLater = firstPage !== null && isAfter(block, firstPage)
+    if (isLater && !staysLevel) return false
+    settleTo(isLater ? null : block)
+    return true
+  }
+  const { cut, isWhole } = placeObjects(container, height, columns, end, floats, { settle, trySettle, turnTo, move: () => { isMoved = true } })
+  // (what comes after a page that ends before an object is laid out again; what follows a drawn page is not on it)
+  if (isWhole) settleTo(staysLevel ? null : firstPage)
+  if (hasWaiting) for (const block of tabbed) if (isWaiting(block)) tabsLeft.add(block)
+  if (level.length > 0 && !staysLevel) { for (const one of level) one.classList.remove(LEVEL); if (isPast) forgetLayout(container) }
   return cut
 }
 
-/** fitFloats, one object after the other; `turnTo`: the one it comes to. `isWhole`: all of them were asked, the flow stands to its end. */
-function placeObjects(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null, floats: readonly HTMLElement[], settle: () => void, turnTo: (float: HTMLElement) => void): { cut: number | null; isWhole: boolean } {
+/** What placeObjects does with the flow: settled whole, for a trial of an object's place, up to the object it comes to (false: it is not on the page), and that one was moved. */
+interface Settling { settle: () => void; trySettle: () => void; turnTo: (float: HTMLElement) => boolean; move: () => void }
+/** fitFloats, one object after the other. `isWhole`: all of them were asked, the flow stands to its end. */
+function placeObjects(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null, floats: readonly HTMLElement[], { settle, trySettle, turnTo, move }: Settling): { cut: number | null; isWhole: boolean } {
   const top = container.getBoundingClientRect().top, bottom = top + height * columns.perPixel, again = new Set<HTMLElement>()
   for (let i = 0; i < floats.length; i++) {
-    turnTo(floats[i]!)
+    if (!turnTo(floats[i]!)) break
     // (those after the page's end are the next page's)
     if (end && isAfterStart(floats[i]!, end)) return { cut: null, isWhole: false }
     const float = floats[i]!, block = float.closest<HTMLElement>('.paged-block')!, area = areaOf(container, block, height, columns), place = placeOfFloat(float, area)
@@ -309,7 +342,7 @@ function placeObjects(container: HTMLElement, height: number, columns: FlowColum
     if (page > 0) return { cut: page, isWhole: false }
     const line = lineOf(float, block, anchor, area),
       // (it may stand far below its line: where it fits under the line itself it is lifted within that room, and the lines above it keep their place)
-      isAbove = isShownAbove(container, block, line.before, float, area, at, top) && !fitsUnderLine(float, area, at, columns, settle)
+      isAbove = isShownAbove(container, block, line.before, float, area, at, top) && !fitsUnderLine(float, area, at, columns, trySettle)
     if (!area.wrapper) {
       if (isAbove) {
         for (let { offset } = line; ;) {
@@ -326,12 +359,13 @@ function placeObjects(container: HTMLElement, height: number, columns: FlowColum
           break
         }
       }
-      lift(float, area, at, columns, settle)
+      lift(float, area, at, columns, trySettle)
+      move()
       continue
     }
     if (!isAbove && (area.height >= height - 1 || outerHeight(float, columns.perPixel) <= area.height)) {
       const style = float.getAttribute('style')!, isOwn = float.hasAttribute(OWN_STYLE)
-      lift(float, area, at, columns, settle)
+      lift(float, area, at, columns, trySettle)
       const lifted = anchorRect(float, block)
       if (at > 0 && lifted && areaOf(container, block, height, columns).of(lifted) < at) {
         // the line stood in this column for the object's height alone, and went back without it (Chromium 131), the object over what is above it there: held here
@@ -340,13 +374,13 @@ function placeObjects(container: HTMLElement, height: number, columns: FlowColum
         if (!isOwn) float.removeAttribute(OWN_STYLE)
         moveOn({ block, offset: line.offset }, 1)
         settle()
-        lift(float, area, at, columns, settle)
+        lift(float, area, at, columns, trySettle)
       }
-      endPagesInColumns(container); settle(); continue
+      endPagesInColumns(container); move(); continue
     }
     // from the page's last column, and past columns too low for it, to the next page
     const passed = isAbove ? 1 : area.count - at
-    const first = isAbove ? firstOfNext(block, line.offset, anchor, area, at, columns.perPixel, settle) : { block, offset: line.offset }
+    const first = isAbove ? firstOfNext(block, line.offset, anchor, area, at, columns.perPixel, trySettle) : { block, offset: line.offset }
     moveOn(first, passed)
     settle()
     // where it came to, not what was counted: a heading kept with it that stood in this column stands at the end of the one before again, and it begins this one
@@ -447,32 +481,35 @@ function keepWordsWhole(container: HTMLElement): void {
 /**
  * A paragraph none of whose lines has room beside an object goes on whole, the headings kept with it too, where something stands before it (LibreOffice widorp.cxx SwTextFrameBreak::IsBreakNow: the
  * first line of a frame with a GetIndPrev makes no split, the frame moves). The browser leaves an empty piece of it there, and Chromium 131 then tells its lines' places from that piece,
- * though it draws them in the next column (a box at the text's start is told right by both).
+ * though it draws them in the next column: asked there by a box at the text's start (`isMarked`), which it tells right.
  */
 function beginWithText(container: HTMLElement, floats: readonly HTMLElement[], height: number, columns: FlowColumns, isWaiting: (block: HTMLElement) => boolean): boolean {
   let hasMoved = false
+  const isMarked = misplacesRows(container.ownerDocument)
   const begins = (block: HTMLElement) => [...block.getClientRects()].find(piece => piece.height > 0)!
   const blocks = [...container.querySelectorAll<HTMLElement>('.paged-block.paged-beside')].filter(block => !isWaiting(block))
   // one after the other: where a paragraph stands goes by those before it that went on
   for (let from = 0; ;) {
-    const objects = floats.flatMap(float => [...float.getClientRects()]), marks: { at: number; mark: HTMLElement }[] = []
+    const objects = floats.flatMap(float => [...float.getClientRects()]), marks: { at: number; begins: () => DOMRect; mark: HTMLElement | null }[] = []
     for (let i = from; i < blocks.length; i++) {
       const block = blocks[i]!
       if ([...block.getClientRects()].filter(piece => piece.height > 0).length < 2) continue
       const first = begins(block), text = block.querySelector<HTMLElement>(':scope > p, :scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6')
       // (only an object in it takes a line's room)
       if (!text || !objects.some(one => one.top < first.bottom && one.bottom > first.top && one.left < first.right && one.right > first.left)) continue
+      const letter = isMarked ? null : firstLetterFrom(block, 0)
+      if (letter) { marks.push({ at: i, begins: () => letter, mark: null }); continue }
       const mark = block.ownerDocument.createElement('span')
       mark.style.cssText = 'position:absolute;width:0;height:0'
-      marks.push({ at: i, mark })
+      marks.push({ at: i, begins: () => mark.getBoundingClientRect(), mark })
       text.prepend(mark)
     }
     if (marks.length === 0) return hasMoved
-    forgetLayout(container)
+    if (marks.some(({ mark }) => mark !== null)) forgetLayout(container)
     let head: Element | null = null
-    for (const { at: i, mark } of marks) {
+    for (const { at: i, begins: textBegins } of marks) {
       const block = blocks[i]!, { of } = areaOf(container, block, height, columns), at = of(begins(block))
-      if (of(mark.getBoundingClientRect()) <= at) continue
+      if (of(textBegins()) <= at) continue
       /** The block or kept room before `one` that ends in the same column. */
       const before = (one: Element) => {
         const previous = one.previousElementSibling, last = previous && [...previous.getClientRects()].filter(piece => piece.height > 0).at(-1)
@@ -485,14 +522,14 @@ function beginWithText(container: HTMLElement, floats: readonly HTMLElement[], h
       from = i + 1
       break
     }
-    for (const { mark } of marks) mark.remove()
+    for (const { mark } of marks) mark?.remove()
     if (head) {
       const end = head.ownerDocument.createElement('span')
       end.className = 'paged-line-on paged-begins-on'
       end.setAttribute('aria-hidden', 'true')
       head.before(end)
     }
-    forgetLayout(container)
+    if (head || marks.some(({ mark }) => mark !== null)) forgetLayout(container)
     if (!head) return hasMoved
     hasMoved = true
   }
