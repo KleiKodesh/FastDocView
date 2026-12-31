@@ -1444,8 +1444,8 @@ function textRange(texts: readonly TextRun[], element: Element): [number, number
 }
 
 /**
- * The same in parts, where `byCell`: a cell that holds a table has its text in the order of its pages only within each innermost cell, which stand beside one another (LibreOffice cuts such a table one level down,
- * tabfrm.cxx lcl_PreprocessRowsInCells).
+ * The same in parts, where `byCell`: a cell that holds a table has its text in the order of its pages only within each innermost cell, which stand beside one another (LibreOffice cuts such a table as it does
+ * the outer one, tabfrm.cxx SwTabFrame::Split, each cell with a rest of its own).
  */
 function textRanges(texts: readonly TextRun[], element: Element, byCell: boolean): [number, number][] {
   if (!byCell || !element.querySelector('table')) { const range = textRange(texts, element); return range ? [range] : [] }
@@ -1459,6 +1459,6 @@ function textRanges(texts: readonly TextRun[], element: Element, byCell: boolean
   return ranges
 }
 
-/** Whether a cell of `row` has its text in the middle or at the foot. */
+/** Whether a cell of `row` has its text in the middle or at the foot, or may have: one raised for this page is drawn from its top whatever it says (pagedFlow.ts .paged-cell-raised). */
 function isSetDown(row: HTMLTableRowElement): boolean { return [...row.cells].some(isDown) }
-function isDown(cell: Element): boolean { return /middle|bottom/.test(getComputedStyle(cell).verticalAlign) }
+function isDown(cell: Element): boolean { return cell.classList.contains('paged-cell-raised') || /middle|bottom/.test(getComputedStyle(cell).verticalAlign) }

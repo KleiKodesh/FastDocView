@@ -1011,6 +1011,10 @@ try {
             ...Array.from({ length: count }, (_, i) => row([wide(p(`w${(i + 370).toString(36)}0`, 30)), cell(p(`w${(i + 410).toString(36)}0`, 12)), cell(p(`w${(i + 450).toString(36)}0`, 4))]))]), { html: `<p style="margin:0pt 0 8pt;${F}">${words('w10cq'.slice(0, 4) + '0', 40)}</p>` },
           table('300px', [head([thick.wide('<p style="margin:0pt 0"></p>'), thick.cell(p('h11g', 12) + p('h11s', 8))]), head([thick.wide(p('h120', 12)), thick.cell(p('h12c', 30))]), head([thick.cell(p('h136', 13)), thick.cell(p('h13j', 30) + inner(p('h14d', 1), p('h14e', 9)))]),
             row([thick.wide('<p style="margin:0pt 0"></p>'), thick.wide(p('w14n', 12) + inner(p('w14z', 9), p('w158', 9), p('w15h', 1), p('w15i', 9)))])])] }
+      // (a cell set in its middle, in a row that two pages after one another begin in: raised for the first, it is drawn from the top and was taken for one that is set there)
+      { const { cell, wide } = thin, middle = (inner, at) => cell(inner).replace('style="', `style="vertical-align:${at};`)
+        for (const high of [660, 700, 740]) for (const count of [40, 60, 90, 120]) for (const at of ['middle', 'bottom']) documents[`a cell set at its ${at}, header rows of ${high}, ${count} words beside`] = [table('300px', [row([cell(p('h100', 1)), cell(), wide()], high).replace('<tr', '<tr data-header-row=""'),
+          row([cell(p('w100', 9)), wide(p('w200', count), 2), cell()]), row([middle(p('w300', 30), at), wide()])])] }
       for (const [name, blocks] of Object.entries(documents)) {
         const doc = await openText(blocks, [plainSection], { source: { stylesheet: '.word-document p { min-height: 1lh; } .word-document td { vertical-align: top; }' } }), { view } = doc, seen = [], body = document.createElement('div')
         await settled(view)
