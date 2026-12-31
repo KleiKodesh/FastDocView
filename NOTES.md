@@ -8732,14 +8732,21 @@ A page that goes on in a row had one top for all its cells. Where the lines of t
   | --- | --- | --- |
   | what a cut row goes on with | a follow row with cell frames of its own, each with what is left of that cell (`Split`, `lcl_InsertNewFollowFlowLine`) | `CutCells`: the page's row, how far below its top y0 is, and of each cell how much the pages before showed; `raiseCells` pulls each cell up by its own part |
   | a cell over several rows across the page's end | goes on beside the row, as high as what is left of it (`lcl_AdjustRowSpanCells`); the row span line itself has height zero (`lcl_CalcMinRowHeight`, `SwRowFrame::Format`) | the same: `cut.cells` names it by how many rows above it begins; `settleCutRow` keeps the rows above at the height they have without it |
-  | the last row of such a cell | is as high as what is left of the cell (`lcl_CalcMinRowHeight`, -1 == nRowSpan) | the same |
+  | the last row of such a cell | is as high as what is left of the cell (`lcl_CalcMinRowHeight`, -1 == nRowSpan) | the same: `settleCutRow` measures the rows without the cells over them, holds them so and gives the last one the rest |
+  | header rows that do not fit | not repeated (`Split`, `SetRowsToRepeat(0)`), but in a section, which it counts on to grow (tdf#150149) | not repeated; in columns too, by the column's height (`isHeaderOverColumn`): a page's columns do not grow. Word not asked |
   | rows of the pages before, in columns | are not on the page | taken out but for those a cell of which reaches the page's row (`holdRowsAbove`); left there they were places to end a column |
   | a table in a cell | cut one level down (`lcl_PreprocessRowsInCells`) | cut as the cell's text |
   | a row of exact height | never splits (`IsRowSplitAllowed`: `HasFixSize`) | `data-cant-split`, in all four formats (`WordTableRowHeight.MaySplit`). Word the same (`word-exact-rows-probe.ps1`) |
   | a cell filled from the middle or the bottom | its rest is aligned anew on the next page | its rest begins at the top: a difference |
 
 - Rows whose cells all stand level begin as before, with no `cut`.
-- `settleCutRow` finds each cell's place step by step, each step the same share of the one before, so the last two tell where they lead. Eight single steps did not always arrive: a page filled again went on from there and stood up to 0.8 px off one drawn anew (random edits, "rows with heights" 19 and 45).
+- `settleCutRow` found a cell's place step by step, the browser sharing the height the cell needs among all its rows. Where all had set heights the steps ran away (a row 6,532 px high). Now at once, by the last row; no steps.
+- In columns the rows above the page's are taken out (`holdRowsAbove`), so (2026-12-31):
+  - they stay in up to a row no cell reaches into: without a row whose cell reaches into the first one left, the cells left stood a column aside;
+  - a cell over the page's row is told also where it is level with it: the row it begins in is not as high without those above;
+  - a row that goes on with its height alone tells its `cut` too, from its own height, not from a cell over it that stands higher in the table laid out whole.
+- A paragraph that keeps, begun on the page before, is not held whole where it goes on (`goOnInside`), and one that ended there keeps with nothing: a column's end sent it on from its first line, or its last line with the next one.
+- 131 tells a row without height at the table's outer edge, and what is above the top of the table's rest at the foot of the column before: `settleCutRow` asks no row without height, and compares along the columns (`flowTopIn`).
 - A row that keeps with one higher than the page, beside a cell from the row above: in columns Chromium puts it below ALL that is left of that cell, pages further on. The page then held only that cell, and the layout ended it itself with a row lost (seed 36; the code before this too). It begins the next page now, beside the cell (`isBelowSpan`).
 - Word moves a row of at least 120 pt with 72 pt left whole to the next page where LibreOffice splits it (same probe). Not followed: layout goes by LibreOffice.
 - A keeping row higher than what header rows leave of the page: split under them, as LibreOffice 24.2.7 does (asked). One that may not split goes without them (`bOmitHeadline`). As the newer source reads, the keeping one would too, on `Split`'s second try; no such version was run.

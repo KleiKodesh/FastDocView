@@ -44,7 +44,7 @@
     window.starts = async view => { await settled(view); return view.layout.regions.flatMap(r => Array.from({ length: r.run.pages.length }, (_, i) => { const s = r.run.pages.startAt(i); return `${s.block}:${s.offset}:${s.y0.toFixed(1)}:${s.beginsAnew ? 'A' : ''}` })) }
     /** Every word: on how many pages (h…: words of header rows, on several). Pictures are not looked at. */
     window.lettersOf = async doc => {
-      const { view } = doc, map = new Map(), body = document.createElement('div')
+      window.WH = new Map(); const { view } = doc, map = new Map(), body = document.createElement('div')
       await settled(view)
       body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
       doc.viewport.box.append(body)
@@ -54,12 +54,17 @@
         pages++
         const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
         await element.filled
+        { const h = element.querySelector('.paged-columns .paged-repeated-header'), H = element.querySelector('.paged-page-body').clientHeight; if (h) { const sum = [...h.getClientRects()].reduce((n, r) => n + r.height, 0); if (sum > H) (window.OVER ??= []).push(`p${pages} b${h.closest('.paged-block').dataset.block} ${Math.round(sum)}/${H}`) } }
+        if (pages === (window.DP ?? -1)) { const o = element.querySelector('.paged-page-body').getBoundingClientRect(), f = e => [...e.getClientRects()].map(r => `${Math.round(r.left-o.left)},${(r.top-o.top).toFixed(1)}+${r.height.toFixed(1)}`).filter(x => !/^-|^\d{4}/.test(x)).join(' & ')
+          for (const e of element.querySelectorAll('.paged-page-body *')) if (!/^(P|SPAN|BR|COL|COLGROUP|TBODY)$/.test(e.tagName) && !(e.tagName==='TD' && !e.closest('table')?.querySelector('.paged-row-cut'))) { const q = f(e); if (q) console.warn('DBG BOX', e.tagName, e.className, e.tagName==='TD' ? `c${e.cellIndex} span${e.rowSpan} ${e.textContent.slice(0,7)}` : '', e.getAttribute('style')?.slice(0,90), e.tagName === 'TR' ? 'r'+e.rowIndex+(e.hasAttribute('data-header-row')?'H':'')+(e.hasAttribute('data-cant-split')?'C':'') : '', q) } 
+          console.warn('DBG HTML '+JSON.stringify('<!doctype html><style>'+[...document.styleSheets].flatMap(c=>{try{return [...c.cssRules].map(r=>r.cssText)}catch{return []}}).join('\n')+'</style><body style="margin:0">'+element.outerHTML)) }
         const box = element.querySelector('.paged-page-body'), area = box.getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
         for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/[wh][0-9a-z]+q/g)) {
           // (rows handed on take no room; above .paged-cut-rest's box stand the header rows)
           if (node.parentElement.closest('.paged-row-handed-on')) continue
           const rest = node.parentElement.closest('.paged-cut-rest')?.getClientRects()[0]?.top ?? -1e9
           range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+          if (window.DP !== undefined) { const c=node.parentElement.closest('td'), r=range.getClientRects()[0]; if (r) { const k=`${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`; (WH.get(k)??WH.set(k,[]).get(k)).push(`p${pages} x${Math.round(r.left-area.left)} y${Math.round(r.top-area.top)}/${Math.round(area.height)}${c?` r${c.parentElement.rowIndex}c${c.cellIndex}${c.parentElement.hasAttribute('data-cant-split')?'C':''}${c.parentElement.querySelector(':scope > td:first-child [data-keep-next]')?'K':''}h${c.parentElement.style.height}`:''}`) } }
           if (![...range.getClientRects()].some(r => r.width > 0 && r.left < area.right && r.right > area.left && (r.top + r.bottom) / 2 > Math.max(area.top, rest) && (r.top + r.bottom) / 2 < area.bottom)) continue
           const w = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
           map.set(w, [...map.get(w) ?? [], pages])
@@ -74,8 +79,12 @@
       let doc
       try {
         doc = await openText(blocks, sections, OPT)
+        await settled(doc.view)
+        console.warn('DBG starts '+doc.view.layout.regions.flatMap(r=>Array.from({length:r.run.pages.length},(_,i)=>{const p=r.run.pages.startAt(i);return `${i+1}=${p.block}:${Math.round(p.offset)}/${p.y0.toFixed(1)}${p.repeatsHeader?'H':''}${p.cut?'c'+JSON.stringify(p.cut):''}${p.handsOnRow!==undefined?'>'+p.handsOnRow:''}`})).join(' '))
         const l = await lettersOf(doc), one = await starts(doc.view), endless = doc.view.layout.endlessAt ?? []; doc.dispose()
         if (endless.length) return { endless, starts: one.slice(0, 12) }
+        if (l.lost.length || l.twice.length) { const show = k => console.warn('DBG '+k+' '+(WH.get(k.split('@')[0])??[]).filter((_, i, a) => true).slice(-4).join(' ; ')); l.lost.slice(0, 200).filter((_, i) => i % Math.max(1, Math.floor(l.lost.length / 6)) === 0).forEach(show); l.twice.filter((_, i) => i % Math.max(1, Math.floor(l.twice.length / 6)) === 0).forEach(show) }
+        console.warn('DBG over '+(l.lost.length || l.twice.length ? 'WRONG ' : 'right ')+JSON.stringify([...l.lost, ...l.twice].slice(0,2))+' '+(window.OVER??[]).join(' ; ')); window.OVER = []
         if (l.lost.length || l.twice.length) return { lost: l.lost.length, twice: l.twice.length, first: [...l.lost, ...l.twice].slice(0, 3), starts: one.slice(0, 12) }
         for (const pagesPerPass of [1, 3, 12]) {
           const other = await openText(blocks, sections, { ...OPT, pagesPerPass }), s = await starts(other.view); other.dispose()
@@ -130,6 +139,8 @@
     }
   })
   const env = process.env, say = (...all) => console.log(...all.map(x => typeof x === 'string' ? x : JSON.stringify(x)?.slice(0, 500)))
+  if (env.DB) await page.evaluate(n => { window.DB = n }, Number(env.DB))
+  if (env.DP) await page.evaluate(n => { window.DP = n }, Number(env.DP))
   if (env.HEIGHTS) await page.evaluate(h => { window.HEIGHTS = h }, env.HEIGHTS.split(',').map(Number))
   say(browser.version(), 'dpr', await page.evaluate(() => devicePixelRatio))
   if (!env.KINDS) {
