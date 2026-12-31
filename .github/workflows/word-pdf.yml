@@ -25,7 +25,7 @@ on:
         description: Font files in C:\Windows\Fonts to print the line metrics of (hhea, OS/2 typo and win), e.g. "david.ttf calibri.ttf"
         default: ''
       hebrewFonts:
-        description: Install the Windows Hebrew fonts first (slow, about 20 minutes)
+        description: Install the Windows Hebrew fonts first (kept between runs; about 15 minutes on a new Windows image)
         type: boolean
         default: false
 
@@ -36,10 +36,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Windows Hebrew fonts
+      - uses: ./.github/actions/windows-hebrew-fonts
         if: ${{ inputs.hebrewFonts }}
-        shell: pwsh
-        run: Add-WindowsCapability -Online -Name 'Language.Fonts.Hebr~~~und-HEBR~0.0.1.0' -ErrorAction Continue
+        with: { step: begin }
+      - uses: ./.github/actions/windows-hebrew-fonts
+        if: ${{ inputs.hebrewFonts }}
+        with: { step: wait }
 
       - name: Font line metrics (hhea / OS2 typo / win, units per em)
         if: ${{ inputs.fontMetrics != '' }}
