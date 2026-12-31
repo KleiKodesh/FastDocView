@@ -1946,7 +1946,7 @@ export class PagedView {
     const section = this.layout.sections[this.entrySection(entry)], number = this.strip.numberAt(entry)
     const side = (section?.hasMirrorMargins ? `:${number % 2}` : '')
       + (section?.hasEvenAndOddHeaders ? this.layout.headers.isEvenPage(section, number, pages.geometryAt(pageIndex)) ? ':even' : ':odd' : '')
-    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex) + pages.lastLineGapAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${pages.endsAtNextAt(pageIndex) ? ':ends' : ''}`
+    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex) + pages.lastLineGapAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${pages.endsAtNextAt(pageIndex) ? ':ends' : ''}${pages.beginsAnewAt(pageIndex) ? ':anew' : ''}`
   }
 
   /** The block a drawn page ends before (pageContent drawnEnd), -1 where it ends inside one by its height, the place where it ends there before a floating object's line. */
@@ -2785,7 +2785,7 @@ export class PagedView {
       // the paragraph's space after counts too (Word's PDF: the last line ends that far above the bottom margin)
       const root = block.firstElementChild as HTMLElement | null
       if (root) {
-        const after = parseFloat(getComputedStyle(root).marginBottom) * scale || 0
+        const after = ((parseFloat(getComputedStyle(root).marginBottom) || 0) + (block.classList.contains('paged-beside') ? parseFloat(getComputedStyle(block).marginBottom) || 0 : 0)) * scale
         for (const piece of root.getClientRects()) rects.push(new DOMRect(piece.left, piece.top, piece.width, piece.height + after))
       }
     }

@@ -1,6 +1,7 @@
 import type { PagedSection } from './pagedDocumentSource'
 import { FLOATS, markObjectsTooLow, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAILING } from './pagedFloats'
-import { sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
+import { goesBeside, hasShortWords, LEAST_PARAGRAPH, objectOf } from './pagedReach'
+import { pageGeometry, sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 
 /**
  * Where a page starts: a block, the text offset in it (UTF-16 units of its text nodes in DOM order; 0 = the block's start;
@@ -21,6 +22,11 @@ export interface PageStart {
    * page gets a layout of its own, as the page draws it (measurePass).
    */
   cutsTable?: boolean
+  /**
+   * The page goes on with a paragraph that began beside an object of a paragraph before it: it begins the paragraph again at `offset` (goOnFrom). Laid out whole, without the
+   * object, its lines end elsewhere.
+   */
+  beginsAnew?: boolean
   /**
    * The page begins with this row of the block's table, whole, though the browser put a piece of it on the page before (movedRow): that page is drawn without it (hideRowsHandedOn). A row the page before
    * only cuts has none: its first letter and its height do not tell the two apart.
@@ -69,7 +75,7 @@ export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && 
  * Pages from the two starts are the same pages: the same place, with the same footnotes going on there from the same line. The place is its height in the block too: a row the page before cuts lower is named by the
  * same letter while another of its cells goes on from there. (px; a stored start is rounded)
  */
-export const isSamePage = (a: PageStart, b: PageStart) => sameStart(a, b) && (a.carry?.length ?? 0) === (b.carry?.length ?? 0)
+export const isSamePage = (a: PageStart, b: PageStart) => sameStart(a, b) && !a.beginsAnew === !b.beginsAnew && (a.carry?.length ?? 0) === (b.carry?.length ?? 0)
   && Math.abs(a.y0 - b.y0) < 0.5 && a.handsOnRow === b.handsOnRow
   && (a.carry ?? []).every(({ block, ordinal, shown }, i) => { const other = b.carry![i]!; return other.block === block && other.ordinal === ordinal && Math.abs(other.shown - shown) < 0.5 })
 export const compareStarts = (a: PageStart, b: PageStart) => a.block !== b.block ? a.block - b.block : a.offset - b.offset
@@ -85,6 +91,13 @@ export const PAGED_FLOW_CSS = `
 /* a block that runs on in its paragraph (data-paged-inline): its text flows on the line of the block before (buildFlow) */
 .paged-block.paged-inline { display: inline; }
 .paged-paragraph { display: flow-root; }
+/* a paragraph whose object the ones after it go round, and those (pagedReach.ts): in the page's own context, so that the object reaches past its block. Their spaces are the block's own (keepSpaceOnBlock),
+   so that they add up as before. No box between the blocks: nothing parts it from its paragraph, and then the browser leaves an object that does not fit hanging over the page's foot */
+.paged-block.paged-beside { display: block; }
+.paged-block.paged-beside > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+/* words the gap beside the object is too narrow for stay whole, below it */
+.paged-beside > .paged-words-whole { overflow-wrap: normal; }
+.paged-reach-ends, .paged-endnotes-separator { clear: both; }
 /* the measurer's alone: one box for a run of blocks whose heights are known (pagedKeptHeights.ts) */
 .paged-kept { break-inside: avoid; }
 /* (an object has a display of its own in its style) */
@@ -265,7 +278,8 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
   let previousParagraph: { afterPt: number; element?: HTMLElement } | null = null
   let previousEndsWithBreak = false
   /** The space after of the block before, less what the next one takes back of it (spaceTakenBack). */
-  const takeBack = (points: number) => { if (points > 0 && previousParagraph?.element && !previousEndsWithBreak) setSpace(previousParagraph.element, 'marginBottom', `${Math.max(0, previousParagraph.afterPt - points)}pt`) }
+  const takeBack = (points: number) => { if (points > 0 && previousParagraph?.element && !previousEndsWithBreak) setSpace(previousParagraph.element, 'marginBottom', `${Math.max(0, previousParagraph.afterPt - points)}pt`)
+    if (previousParagraph?.element) keepSpaceOnBlock(previousParagraph.element) }
   /** The block before is a break alone: this one begins a page. */
   let previousIsBreakOnly = false
   /** The block before ends with a page break that waits for this one's text (.docx: joinWaitingBreaks). */
@@ -275,6 +289,8 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
   const isFirstOfSection = (index: number) => index === 0 || sections[sectionIndexAt(sections, index)]!.firstBlockIndex === index
   /** The block before asks for a break after it (.odt fo:break-after). */
   let breaksAfterPrevious = false
+  /** The object the paragraphs go round now (pagedReach.ts): its section, and what is left of its height at the least, px. */
+  let reach: { section: number; left: number } | null = null
   /** The block before the next one is block `index`, laid out elsewhere or not at all: what the next one's space and break take from it. */
   const goOnAfter = (index: number, html: string) => {
     const template = document.createElement('template')
@@ -299,15 +315,19 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
       put(box)
       columnsWrapper = paragraph = null
       columnsSection = -1
+      reach = null                                                       // (never beside an object: shortenFlow)
       goOnAfter(item.kept.last, item.html)
       continue
     }
     const sectionIndex = sectionIndexAt(sections, item.index)
     const section = sections[sectionIndex]!
+    const after = items[place + 1], isReached: boolean = reach?.section === sectionIndex && goesBeside(item.html)
+    let isOpen = !isReached && section.columnCount <= 1 && after !== undefined && sectionIndexAt(sections, after.index) === sectionIndex && item.html.includes('float:') && objectOf(item.html) !== null && goesBeside(after.kept?.firstHtml ?? after.html)
+    const endsReach = reach !== null && !isReached
     // what the block's drawing goes by beside its own text: what the one before leaves to it, its place in the section, and the page's start in it
     const beside = drawn && [decoratedBy, previousBreakWaits, previousIsBreakOnly, previousEndsWithBreak, breaksAfterPrevious, isPageDue, section.usesLargerParagraphSpacing ? previousParagraph?.afterPt ?? '' : '',
-      item.index === 0, isFirstOfSection(item.index), sectionIndex > 0 && startsNewPage(section), section.columnCount, section.isRightToLeft].join('|')
-    const under = drawn && [pagePoints, item.index === start.block ? [start.offset, start.y0, start.repeatsHeader] : '', beside].join('|')
+      item.index === 0, isFirstOfSection(item.index), sectionIndex > 0 && startsNewPage(section), section.columnCount, section.isRightToLeft, isReached, isOpen, endsReach].join('|')
+    const under = drawn && [pagePoints, item.index === start.block ? [start.offset, start.y0, start.repeatsHeader, start.beginsAnew] : '', beside].join('|')
     const nextTakes = drawn ? spaceTakenBack(items[place + 1]?.html, pagePoints) : 0
     if (drawn) {
       while (held < drawn.length && drawn[held]!.index < item.index) held++
@@ -327,6 +347,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
         previousIsBreakOnly = old.leaves.isBreakOnly
         isPageDue = false
         breaksAfterPrevious = old.leaves.breaksAfter
+        reach = old.leaves.reach && { ...old.leaves.reach }
         made.push(old)
         continue
       }
@@ -447,7 +468,16 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     // a page starting inside its block after a page / column break of that block: the break made the page before end there,
     // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
     // page repeated without end, ofz21385-1.doc). Whatever names the start: a text offset, or a place without text (placeOffset)
-    if (item.index === start.block && start.offset > 0) { markBreaksDone(block, start.offset); if (!isInline) goOnFrom(block, start.offset) }
+    if (item.index === start.block && start.offset > 0) { markBreaksDone(block, start.offset); if (!isInline) goOnFrom(block, start.offset, start.beginsAnew) }
+
+    if (isOpen && block.querySelector(FLOATS)?.closest('.paged-cut-hidden')) isOpen = false                 // (on the page before)
+    if (isReached || isOpen) {
+      block.classList.add('paged-beside')
+      if (root instanceof HTMLElement) { keepSpaceOnBlock(root); if (isReached && hasShortWords(item.html, pageGeometry(section).bodyWidth)) root.classList.add('paged-words-whole') }
+    }
+    if (endsReach) block.classList.add('paged-reach-ends')
+    if (isReached) { reach!.left -= LEAST_PARAGRAPH; if (reach!.left <= 0) reach = null }
+    else { const height = isOpen ? objectOf(item.html)! : NaN; reach = isOpen ? { section: sectionIndex, left: height > 0 ? height : pageGeometry(section).bodyHeight } : null }
 
     if (section.columnCount > 1 && root?.hasAttribute('data-column-span')) {
       // a block across all the columns (data-column-span, CSS column-span: all): the columns before it end here, balanced (their
@@ -474,6 +504,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
         columnsWrapper.style.columnGap = `${columns.gap}px`
         if (columns.hasSeparator) columnsWrapper.style.columnRule = '1px solid currentColor'
         columnsSection = sectionIndex
+        if (endsReach) columnsWrapper.classList.add('paged-reach-ends')
         put(columnsWrapper)
       }
       paragraph = isInline ? inlineParagraph(columnsWrapper, null, paragraph, inlineClasses, columnsWrapper.dir === 'rtl') : null
@@ -490,7 +521,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
       else {
         put(block)
         if (drawn) made.push({ index: item.index, html: item.html, under: under!, beside: beside!, nextTakes, takesBack, element: block,
-          leaves: { breakWaits: previousBreakWaits, afterPt: previousParagraph?.afterPt ?? null, endsWithBreak: previousEndsWithBreak, isBreakOnly: previousIsBreakOnly, breaksAfter: breaksAfterPrevious } })
+          leaves: { breakWaits: previousBreakWaits, afterPt: previousParagraph?.afterPt ?? null, endsWithBreak: previousEndsWithBreak, isBreakOnly: previousIsBreakOnly, breaksAfter: breaksAfterPrevious, reach: reach && { ...reach } } })
       }
     }
   }
@@ -511,7 +542,13 @@ export interface DrawnBlock {
   nextTakes: number
   takesBack: number
   element: HTMLElement
-  leaves: { breakWaits: boolean; afterPt: number | null; endsWithBreak: boolean; isBreakOnly: boolean; breaksAfter: boolean }
+  leaves: { breakWaits: boolean; afterPt: number | null; endsWithBreak: boolean; isBreakOnly: boolean; breaksAfter: boolean; reach: { section: number; left: number } | null }
+}
+
+/** Beside an object the spaces before and after a paragraph are the block's own (PAGED_FLOW_CSS). */
+function keepSpaceOnBlock(root: HTMLElement): void {
+  const block = root.parentElement
+  if (block?.classList.contains('paged-beside')) { block.style.paddingTop = root.style.marginTop; block.style.marginBottom = root.style.marginBottom }
 }
 
 /** A page that begins inside `block` (its text: `html`) draws it whole, pulled up, whatever the page's height: a table with no breaks, shapes, floating objects or
@@ -880,12 +917,12 @@ export function markBreaksDone(block: HTMLElement, offset: number): void {
  * around the objects of its own page only (txtfly.cxx SwTextFly::InitAnchoredObjList). Returns whether it did; the breaks before the place are marked (markBreaksDone).
  * The measurer finds y0 in the block begun again the same way (pagedMeasurer goOnTop).
  */
-export function goOnFrom(block: HTMLElement, offset: number): boolean {
-  if (!block.querySelector(FLOATS) || block.querySelector('.text-box-splits')) return false      // (an .odt frame that may split goes on itself)
+export function goOnFrom(block: HTMLElement, offset: number, isAnew = false): boolean {
+  if ((!isAnew && !block.querySelector(FLOATS)) || block.querySelector('.text-box-splits')) return false      // (an .odt frame that may split goes on itself)
   const cut = placeOfCut(block, offset)
   if (!cut || cut.node.parentElement!.closest('td, th')) return false
   const isBefore = (float: Element) => float === cut.node || (float.compareDocumentPosition(cut.node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
-  if (![...block.querySelectorAll(FLOATS)].some(isBefore)) return false
+  if (!isAnew && ![...block.querySelectorAll(FLOATS)].some(isBefore)) return false
   if (cut.node instanceof Text && cut.at < cut.node.data.length) cut.node.splitText(cut.at)
   for (let around = cut.node.parentElement; around && around !== block; around = around.parentElement) around.classList.add('paged-goes-on')
   hideNodesBefore(block, cut.node, true)
