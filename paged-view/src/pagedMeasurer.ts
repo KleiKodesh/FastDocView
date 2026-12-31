@@ -1063,7 +1063,8 @@ export class PagedMeasurer {
     // (a row that goes on without a letter has the header rows over it too)
     const underHeaders = (start: PageStart): PageStart => row && split.headersBefore(at) > 0 && start.y0 > 0 ? { ...inColumnsCut(start), repeatsHeader: true } : withTableCut(inColumnsCut(start))
     // no text there (a picture, an empty cell): the first leaf element laid out in the column
-    const leavesOf = (part: HTMLElement) => [...part.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && !element.closest('col, .paged-repeated-header, .paged-column-passed, .paged-line-moves'))
+    // (a row all of whose cells begin above it has nothing in it either, and is none: its height goes on, below)
+    const leavesOf = (part: HTMLElement) => [...part.querySelectorAll<HTMLElement>('*')].filter(element => element.childElementCount === 0 && element.tagName !== 'TR' && !element.closest('col, .paged-repeated-header, .paged-column-passed, .paged-line-moves'))
     const leaves = leavesOf(block)
     for (let leaf = 0; leaf < leaves.length; leaf++) {
       const rect = this.rectOf(leaves[leaf]!)

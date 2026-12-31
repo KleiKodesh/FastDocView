@@ -789,6 +789,8 @@ function repeatHeaderOverCut(block: HTMLElement, { y0, offset, cut }: PageStart)
 }
 
 const RAISED = 'paged-cell-raised', RAISED_BY = '--paged-raised', HELD_ROW = 'data-paged-own-height'
+/** px a cell is raised by for nothing of it to take room. */
+const NOTHING_LEFT = 1e5
 /** Takes back what raiseCells did in `root`. */
 export function lowerCells(root: ParentNode): void {
   for (const row of root.querySelectorAll('.paged-row-cut')) row.classList.remove('paged-row-cut')
@@ -825,13 +827,35 @@ export function raiseCells(block: HTMLElement, cut: CutCells | undefined, rows?:
  */
 export function settleCutRow(block: HTMLElement, cut: CutCells, top: number, perPixel: number, rows: readonly HTMLTableRowElement[] = ownRows(block)): void {
   const row = rows[cut.row], holdAgain = goOnInside(block, row, top)
-  // what a cell over the row needs from there on is for that row and those below (lcl_CalcMinRowHeight: the last one, -1 == nRowSpan); the browser shares it out among all rows of the cell without a height of
-  // their own, so those above are held at the height they have with nothing of the cell in them (raiseCells has raised all that was shown)
-  const highest = Math.max(0, ...cut.cells.map(([up]) => up)), above = rows.slice(Math.max(0, cut.row - highest), cut.row).filter(one => !one.hasAttribute(HELD_ROW)), heights = above.map(one => one.getClientRects()[0]?.height ?? 0)
-  above.forEach((one, i) => { one.setAttribute(HELD_ROW, one.style.height); one.style.height = `${heights[i]! / perPixel}px` })
+  // What a cell over the row needs from there on is for that row and those below, as in LibreOffice: its last row is as high as what is left of the cell less the rows between (lcl_CalcMinRowHeight, -1 == nRowSpan).
+  // The browser shares it out among all rows of the cell, those above the page too, and more to them the more it is pushed down: so each row has the height it has with nothing of these cells in it, and the last one
+  // the rest besides.
+  const over = cut.cells.flatMap(([up, at, shown]) => {
+    const cell = up > 0 ? rows[cut.row - up]?.cells[at] : undefined, first = cut.row - up
+    if (!cell) return []
+    let last = first
+    while (last + 1 < rows.length && rows[last + 1]!.parentElement === rows[first]!.parentElement && (cell.rowSpan === 0 || last + 1 < first + cell.rowSpan)) last++
+    return [{ cell, shown, first, last }]
+  }).sort((a, b) => a.last - b.last)
+  if (over.length > 0) {
+    const from = Math.min(...over.map(one => one.first)), end = Math.max(...over.map(one => one.last)) + 1, own = rows.slice(from, end)
+    const heightOf = (one: Element) => [...one.getClientRects()].reduce((sum, piece) => sum + piece.height, 0) / perPixel
+    const hold = (one: HTMLElement, height: number) => { if (!one.hasAttribute(HELD_ROW)) one.setAttribute(HELD_ROW, one.style.height); one.style.height = `${height}px` }
+    const sumOf = (heights: readonly number[], first: number, past: number) => heights.slice(first - from, past - from).reduce((sum, height) => sum + height, 0)
+    for (const { cell } of over) cell.style.setProperty(RAISED_BY, `${NOTHING_LEFT}px`)
+    const heights = own.map(heightOf)
+    own.forEach((one, i) => { if (from + i < cut.row) hold(one, heights[i]!) })
+    // (stretched by such a cell on the page before, it may have shown more than all of its own)
+    if (row && heights[cut.row - from]! < cut.into) hold(row, heights[cut.row - from] = cut.into)
+    for (const { cell, shown, first, last } of over) {
+      cell.style.setProperty(RAISED_BY, `${shown - sumOf(heights, first, cut.row) - cut.into}px`)
+      const more = sumOf(own.map(heightOf), first, last + 1) - sumOf(heights, first, last + 1)
+      if (more > 0.01) hold(own[last - from]!, heights[last - from]! += more)
+    }
+  }
   // (the row was begun on the page before: one kept whole and higher than the page went on to the next once more)
   row?.classList.add('paged-row-cut')
-  // where the row stands, or would without a page's end above it: before all is in its place a row kept whole may have gone on to the next page, under the rows above it all the same
+  // where the row stands, or would without a page's end above it: before it is in its place a row kept whole may have gone on to the next page, under the rows above it all the same
   // (not told by a row without height: Chromium 131 has that at the table's outer edge, beside its border, and at the top of the page, wherever its neighbours are)
   const piecesOf = (one: Element) => [...one.getClientRects()].filter(piece => piece.height > 0)
   const standing = rows.find(one => piecesOf(one).length > 0), left = standing ? piecesOf(standing)[0]!.left : 0
@@ -843,25 +867,6 @@ export function settleCutRow(block: HTMLElement, cut: CutCells, top: number, per
       if (i < cut.row) for (const piece of pieces) below += piece.height
     }
     return undefined
-  }
-  // (where those below have heights of their own too, all get a part: a smaller one each time, by the same share. So the last two steps tell where they lead: step by step the eighth was still up to a pixel off, and a page filled
-  // again went on from there and stood otherwise than one drawn anew)
-  const lastStep = new Map<Element, number>()
-  if (row) for (let times = 0; times < 8; times++) {
-    let isSettled = true
-    for (const [up, at, shown] of cut.cells) {
-      const cell = up > 0 ? rows[cut.row - up]?.cells[at] : undefined
-      if (!cell) continue
-      const raised = shown - (placeOfRow()! - cell.getClientRects()[0]!.top) / perPixel - cut.into
-      const old = parseFloat(cell.style.getPropertyValue(RAISED_BY)), step = raised - old, share = step / (lastStep.get(cell) ?? Infinity)
-      if (Math.abs(step) < 0.02) continue
-      lastStep.set(cell, step)
-      const isLeading = Math.abs(step) > 0.1 && share > 0 && share < 0.95
-      if (isLeading) lastStep.delete(cell)
-      cell.style.setProperty(RAISED_BY, `${isLeading ? old + step / (1 - share) : raised}px`)
-      isSettled = false
-    }
-    if (isSettled) break
   }
   const rest = block.querySelector<HTMLElement>(':scope > .paged-cut-rest'), pulled = (rest?.firstElementChild as HTMLElement | null) ?? block
   const topOf = (element: Element) => element.getClientRects()[0]?.top
