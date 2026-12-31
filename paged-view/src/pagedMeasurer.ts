@@ -818,7 +818,8 @@ export class PagedMeasurer {
       if (first < 0 || [...this.rectsOf(tables[which]!)].every(rect => rect.height === 0 || inColumn(rect))) return null
       const whole = probed(cell), drawn = whole && tablesOf(whole)[which], drawnRows = drawn ? rowsOf(drawn) : []
       const found = this.cellsGoingOn({ rows, joints: spanJoints(rows), placeOf: one => one, probedRow: one => drawnRows[one] }, first, topOf, inColumn, tops, boxTop)
-      return found && !found.isLevel ? { cut: { table: which, ...found.cut }, y0: found.y0 } : null
+      // (also where they do, of a row that may not be split: held whole, one higher than the room was sent on again from the page's top. SwTabFrame::Split cuts a row higher than the page, SetForceRowSplitAllowed)
+      return found && (!found.isLevel || rows[first]!.hasAttribute('data-cant-split')) ? { cut: { table: which, ...found.cut }, y0: found.y0 } : null
     }
     // (a cell without a letter on the page: its picture there, or, where it ended before, all of it stands above)
     const goesOn = (cell: HTMLTableCellElement): number | null => {
@@ -894,6 +895,8 @@ export class PagedMeasurer {
     const restTops = new Map<Element, number>()
     /** Cells of tables in a cell (`part`) that begin on the page: how far below the block's top it would begin for them to stand where they do here. */
     const begunInside: [part: Element, y0: number][] = []
+    /** The places the page's columns of text after the first one go on from, and that column's (in a section of columns). */
+    let asideTop = Infinity, firstColumnTop = Infinity
     let repeatsHeader: HTMLTableRowElement | null = null
     this.isFirstRow = false
     let cutRow: HTMLTableRowElement | null = null
@@ -989,6 +992,8 @@ export class PagedMeasurer {
       const start = isSentOn ? { ...from, handsOnRow: split.placeOf(at) } : from
       if (isHandedOn) return { ...start, cutsTable: true, handsOnRow: split.placeOf(at) }
       if (hasCutLine) return { ...start, cutsTable: true }
+      // (a row of a table in a cell that moved whole may leave the page's first column of text empty; the page is drawn from that row on, and holds more)
+      if (cutRow && asideTop < firstColumnTop - 0.5 && Math.abs(start.y0 - asideTop) < 0.5) return { ...start, cutsTable: true }
       // (the rows of a table in a cell under the one cut stand higher or lower in this flow than the page draws them, though its cells all go on from one place: what is left of that row is not as high here)
       if (begunInside.some(([part, y0]) => Math.abs(y0 - (restTops.get(part) ?? y0)) > 0.5)) return { ...start, cutsTable: true }
       // (a row as high as the page: under the rows above it, which the page draws clipped, the browser may put it on the next one for half its border)
@@ -1056,6 +1061,7 @@ export class PagedMeasurer {
       const isLater = cutRow !== null && later > 0 && !inPieces && !(isBelowSpan && part === movedOn?.row)
       if (!isLater) {
         isOnPage = true
+        if (textColumns.count > 1 && !inPieces) { if (textColumns.of(fragmentRect) > 0) asideTop = Math.min(asideTop, y0); else firstColumnTop = Math.min(firstColumnTop, y0) }
         if (cell && part && offset === from && lineOffset > 0.5) begunInside.push([part, y0])
         // (of a table in a cell each cell from its own place, and the cells around it from the highest of those)
         if (part && hasLetter(offset, to)) for (let one: Element | null | undefined = cell ?? part; one; one = one === part ? null : one.parentElement!.closest('td, th')) restTops.set(one, Math.min(y0, restTops.get(one) ?? y0))
