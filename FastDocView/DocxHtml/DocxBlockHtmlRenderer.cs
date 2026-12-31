@@ -2049,6 +2049,7 @@ public sealed class DocxBlockHtmlRenderer
         bool isRightToLeft = Last("bidiVisual") is { } bidi && DocxStyleCascade.IsOn(bidi.Attribute(W + "val"));
         var tableCss = new StringBuilder();
         if (DocxTableFormatting.WidthCss(Last("tblW")) is { } width) tableCss.Append("width:").Append(width).Append(';');
+        else if (OwnColumnsWidth(table) is > 0 and var columnsWidth) tableCss.Append("--columns-width:").Append(WordParagraphFormatting.TwipsToPt(columnsWidth)).Append("pt;");
         tableCss.Append(TablePlacementCss(Last("jc"), Last("tblInd"), Last("tblCellMar"), table));
         if (DocxStyleCascade.TwipsAttribute(Last("tblCellSpacing"), "w") is { } spacing and > 0)
             tableCss.Append("border-collapse:separate;border-spacing:").Append(WordParagraphFormatting.TwipsToPt(spacing * 2)).Append("pt;");
@@ -2244,6 +2245,22 @@ public sealed class DocxBlockHtmlRenderer
 
     private static XElement? LastTableProperty(List<XElement> layers, string name)
         => layers.Select(layer => layer.Element(W + name)).LastOrDefault(element => element is not null);
+
+    /// <summary>
+    /// The columns' width in twips of a table that says no width of its own ("auto"); 0: a column has none, or it stands in a cell or a text box. A page draws it that wide, also past the text area
+    /// (LibreOffice DomainMapperTableManager.cxx <c>endOfRowAction</c>: TABLE_WIDTH is the grid's sum, FIX); by CSS alone it would be squeezed into it. The continuous view fits its column.
+    /// </summary>
+    private int OwnColumnsWidth(XElement table)
+    {
+        if (_textBoxDepth > 0 || table.Ancestors(W + "tc").Any()) return 0;
+        long sum = 0;
+        foreach (XElement column in table.Element(W + "tblGrid")?.Elements(W + "gridCol") ?? [])
+        {
+            if (DocxStyleCascade.TwipsAttribute(column, "w") is not (> 0 and var width)) return 0;
+            sum += width;
+        }
+        return (int)Math.Min(sum, int.MaxValue);
+    }
 
     private static List<int> GridOf(XElement table, List<XElement> rows)
     {

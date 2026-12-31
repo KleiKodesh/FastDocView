@@ -157,6 +157,9 @@ export const PAGED_FLOW_CSS = `
 /* nor in columns (the same function: no split in multi-column sections) */
 .paged-columns .text-box:not(.paged-object-too-low) { break-inside: avoid; }
 .paged-block tr.paged-row-shown-before { display: none; }
+/* a table without a width of its own (DocxBlockHtmlRenderer.OwnColumnsWidth) is as wide as its columns, past the text area too */
+:is(.paged-block, .paged-story) table[style*="--columns-width:"] { min-width: var(--columns-width); }
+:is(.paged-block, .paged-story) td { box-sizing: border-box; }
 /* a table whose columns are held (pagedTableRows.ts holdColumns): its own ones say nothing */
 .paged-block table[data-paged-held-style] > :is(col, colgroup):not(.paged-held-columns) { display: none; }
 /* the rows above the one a page begins with (openAboveRow): off the paper, their room and the columns' widths kept; collapsed borders are the table's drawing and stay where they were */
