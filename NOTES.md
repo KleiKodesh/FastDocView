@@ -6058,7 +6058,7 @@ An edit: the paragraphs beside an object, and its own, are always laid out, neve
 `Notify_Background`). A pass does not end with an object's paragraph: what follows decides where it stands. An edit under a heading left alone on its page goes one page further back (`isKeptApart`).
 
 Checks:
-- `playwright/besideCheck.mjs`: 32 documents (test-data/paged-float/beside) line by line beside LibreOffice 24.2.7; 14 the same, 18 with a named reason (beside-lines.json; 15 of them the limits above); clicks, arrows, selections, copied text and
+- `playwright/besideCheck.mjs`: 32 documents (test-data/paged-float/beside) line by line beside LibreOffice 24.2.7; 16 the same, 16 with a named reason (beside-lines.json; 13 of them the limits above); clicks, arrows, selections, copied text and
   marks on their pages and those of test-data/paged-float;
 - `playwright/keptPagesCheck.mjs --only 'text beside objects'`: random documents, ten random edits in each: every word on one page and on no object, the same pages whatever a pass holds, the pages of the document opened anew;
   with several objects, unlike paragraphs or columns no paragraph goes round.
@@ -6085,7 +6085,7 @@ Open:
 rectangles, a collapsed range too), selected, marked by a highlight, or gets the caret; no code of ours is needed. With a space between them, or both in one run: nothing. No Hebrew pair tried does it (points, cantillation, alef and lamed).
 On Windows with its own fonts, 7 fonts by 12 pairs (run 53040671528, branch wip/arabic-run-crash, not landed): Chromium 147 and 131 die in 25 of 84 (Calibri also at a second run of alef, lam, alef maksura), WebView2 158.0.4370.61 and Edge 159 in none:
 mended in the browser by then, the cause not looked up. So no way round is built.
-test-data/libreoffice/sw/qa/extras/ooxmlimport/data/tdf87533_bidi.docx has such a pair: laid out and drawn it is right, but a check that asks each letter's place kills the tab in the older ones.
+test-data/libreoffice/sw/qa/extras/ooxmlimport/data/tdf87533_bidi.docx has such a pair: it is laid out and drawn, but a check that asks each letter's place kills the tab in the older ones.
 
 ## An .odt text box as wide as its text (2026-12-28)
 
