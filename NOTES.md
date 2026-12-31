@@ -9558,6 +9558,9 @@ auto-space-v1.docx: every distance within 0.3 pt of LibreOffice's, but behind a 
 - An .rtf cell's last paragraph, when it is empty, has no line (auto-space-v1-word.rtf, the last row: 10 pt less than Word's).
 - A numbered line of an .rtf is 2.7 pt too high where its text is smaller than 12 pt (the same file: 16.0, Word 13.3): its label's line.
 
+- Where a document adds two spaces up (`w:doNotUseHTMLParagraphAutoSpacing`, no `\htmautsp`, the .doc's Dop), ours takes the larger of the two in a cell (auto-space-off-v1.docx: 16.5 pt from one to the next, LibreOffice 21.5, Word the
+  same in its lines). Found in 6 .doc, 1 .rtf and 1 .odt of 929 (32 places), in no .docx.
+
 **Two spaces added up in a cell** (`w:doNotUseHTMLParagraphAutoSpacing`, no `\htmautsp`, the .doc's Dop, an .odt without `AddParaTableSpacing`): the paragraphs of a cell stand in one block, where a browser takes the larger of two margins.
 The lower one now holds both (`WordParagraphFormatting.AddSpaceOf`), in text boxes and notes too (each text box begins anew, of several in one paragraph as well: space-add-boxes-v1.docx, .odt). auto-space-off-v1.docx: 21.5 pt from one to the next, as LibreOffice and Word (16.5 before); the case `cellnone` of
 contextual-spacing-add-v1.docx 24 pt, Word 24.25 (14 before). With contextual spacing on the lower one alone it is 24 as LibreOffice's rule for such documents has it, Word 10 (14 before), as in the text. Of 929 documents 5 .doc (53379, Bug53380_3,
@@ -9575,6 +9578,17 @@ Asked: scripts/word-nested-header-rows-probe.ps1 (Word 16.0.17932), test-data/pa
 in a table in a table, and where the outer table repeats its own (that one does). LibreOffice 24.2 makes them again on every page in all of these. Ours are as Word's; `headerRowPagesCheck` holds four of the cases. LibreOffice's way was not built.
 A merged cell over rows that may not be split ends in Word with the last row on the page, with a line under it, as in LibreOffice (nested-header-merged-foot-v1.docx: M27 beside the end of the fourth row, M28 on the next page).
 Open: ours has no line under the merged cell there.
+
+### Empty paragraphs and numbers of an .rtf, and what a cell ends with (2027-01-01; PAGED_LAYOUT_VERSION 75)
+
+Asked of Word: scripts/word-cell-ends-probe.ps1, test-data/paged-tables/cell-ends-v1.docx and .rtf (13 rows by the paragraph their cell ends with). LibreOffice 24.2 has the same heights within 0.1 pt.
+- The paragraph an .rtf cell ends with had no line when it was empty (`\cell` without a letter before it): a row of empty cells had no height at all. It has one now (`RtfBlockHtmlRenderer.CellEnd`), but right after a table in the cell, where Word
+  gives it none.
+- An empty paragraph of an .rtf, in the text too, had the line of the document's font (12 pt); it has that of its mark, the run properties at its `\par` or `\cell`, as in .docx and .doc.
+- A list number's box was as high as the document's font, not the number's: numbered lines under 12 pt stood 2.7 pt too high.
+Of 127 .rtf the page starts of 11 move, no letter more lost or twice. tblrepeat.rtf 2 pages, as LibreOffice (1 before). testRTFJapanese.rtf 1 page, 2 in LibreOffice and before: its Japanese font is not installed, and the one LibreOffice takes in its place
+has lines 13.5 pt high for our 11.5. Check: paged-view/playwright/cellEndsCheck.mjs (Word's heights in cell-ends-word.txt), in page-checks.yml.
+Open: in .docx, .doc and .odt an empty paragraph that ends a cell right after a table in it has a line; Word and LibreOffice give it none.
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 
