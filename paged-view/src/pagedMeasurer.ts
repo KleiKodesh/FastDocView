@@ -932,7 +932,7 @@ export class PagedMeasurer {
         // (LibreOffice tabfrm.cxx:1517-1539, GetLayoutRowSpan 6669-6681): the page starts inside them as inside a cut row
         const spanning = (split.joints[at] ? [] : spanningCells(row)).filter(cell => [...this.rectsOf(cell)].some(rect => rect.height > 0 && inColumn(rect)))
         const isWhole = spanning.length === 0 && (isHandedOn || isMovedOn || [...this.rectsOf(row)].every(rect => rect.height === 0 || inColumn(rect)))
-        for (const part of isWhole ? [row] : [...isMovedOn || isHandedOn ? [row] : row.cells, ...spanning]) { const range = textRange(part.parentElement === row || part === row ? split.textsOf(at) : texts, part); if (range) ranges.push([...range, part]) }
+        for (const part of isWhole ? [row] : [...isMovedOn || isHandedOn ? [row] : row.cells, ...spanning]) for (const range of textRanges(part.parentElement === row || part === row ? split.textsOf(at) : texts, part, part !== row)) ranges.push([...range, part])
         // a whole row after the table's leading header rows: the page repeats them on top (buildFlow)
         isWholeRow = isWhole
         // (one that had room on the page before went on for the text after the table: that page is drawn without that text, and is told)
@@ -1024,7 +1024,7 @@ export class PagedMeasurer {
       if (y0 === null) continue
       // a cell that goes on with a picture, its next text on a page after this one: that text names that page
       const isLater = cutRow !== null && later > 0 && !inPieces && !(isBelowSpan && part === movedOn?.row)
-      if (!isLater) { isOnPage = true; if (part && hasLetter(offset, to)) restTops.set(part, y0) }
+      if (!isLater) { isOnPage = true; if (part && hasLetter(offset, to)) restTops.set(part, Math.min(y0, restTops.get(part) ?? y0)) }
       if (offset < first) { first = offset; isFirstLater = isLater; firstOffset = lineOffset }
       best = { block: index, offset: first, y0: Math.min(y0, (best as PageStart | null)?.y0 ?? y0) }
     }
@@ -1432,6 +1432,22 @@ function textRange(texts: readonly TextRun[], element: Element): [number, number
   let from = -1, to = -1
   for (const run of texts) if (element.contains(run.node)) { if (from < 0) from = run.start; to = run.end }
   return from < 0 ? null : [from, to]
+}
+
+/**
+ * The same in parts, where `byCell`: a cell that holds a table has its text in the order of its pages only within each innermost cell, which stand beside one another (LibreOffice cuts such a table one level down,
+ * tabfrm.cxx lcl_PreprocessRowsInCells).
+ */
+function textRanges(texts: readonly TextRun[], element: Element, byCell: boolean): [number, number][] {
+  if (!byCell || !element.querySelector('table')) { const range = textRange(texts, element); return range ? [range] : [] }
+  const ranges: [number, number][] = []
+  let last: Element | null = null
+  for (const run of texts) if (element.contains(run.node)) {
+    const cell = run.node.parentElement!.closest('td, th')
+    if (cell === last) ranges[ranges.length - 1]![1] = run.end; else ranges.push([run.start, run.end])
+    last = cell
+  }
+  return ranges
 }
 
 /** Whether a cell of `row` has its text in the middle or at the foot. */

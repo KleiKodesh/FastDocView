@@ -894,7 +894,8 @@ function goOnInside(block: HTMLElement, row: HTMLTableRowElement | undefined, to
   for (const one of held) one.classList.add(GOES_ON_INSIDE)
   return () => {
     const flowTop = flowTopIn(block), rest = block.querySelector(':scope > .paged-cut-rest')?.getClientRects()[0], from = rest ? flowTop(rest) : top
-    const ended = held.filter(one => { const last = [...one.getClientRects()].at(-1); return !!last && flowTop({ left: last.left, top: last.bottom }) <= from + 0.5 })
+    // (one with nothing after it in its cell says that its row keeps with the next one, rowKeeps: that stands)
+    const ended = held.filter(one => { if (!one.nextElementSibling) return false; const last = [...one.getClientRects()].at(-1); return !!last && flowTop({ left: last.left, top: last.bottom }) <= from + 0.5 })
     release(held.filter(one => { const first = one.getClientRects()[0]; return !first || flowTop(first) >= from - 0.5 }))
     for (const one of ended) if (one.classList.contains(GOES_ON_INSIDE)) one.classList.add(ENDED_ABOVE)
   }

@@ -8735,7 +8735,7 @@ A page that goes on in a row had one top for all its cells. Where the lines of t
   | the last row of such a cell | is as high as what is left of the cell (`lcl_CalcMinRowHeight`, -1 == nRowSpan) | the same: `settleCutRow` measures the rows without the cells over them, holds them so and gives the last one the rest |
   | header rows that do not fit | not repeated (`SwTabFrame::Split`, 24.2.7 lines 1157-1177: `SetRowsToRepeat(0)`), but in a section they stay (`IsInSct`: `bKeepNextRow`, tdf#150149) | not repeated, in columns either (`isHeaderOverColumn`): a difference, below |
   | rows of the pages before, in columns | are not on the page | taken out but for those a cell of which reaches the page's row (`holdRowsAbove`); left there they were places to end a column |
-  | a table in a cell | cut one level down (`lcl_PreprocessRowsInCells`) | cut as the cell's text |
+  | a table in a cell | cut one level down (`lcl_PreprocessRowsInCells`) | cut as the cell's text; where it goes on is looked for in each innermost cell (`textRanges`): they stand beside one another, not in the order of the text |
   | a row of exact height | never splits (`IsRowSplitAllowed`: `HasFixSize`) | `data-cant-split`, in all four formats (`WordTableRowHeight.MaySplit`). Word the same (`word-exact-rows-probe.ps1`) |
   | a cell filled from the middle or the bottom | its rest is aligned anew on the next page | its rest begins at the top: a difference |
 
@@ -8747,7 +8747,7 @@ A page that goes on in a row had one top for all its cells. Where the lines of t
   - a row that goes on with its height alone tells its `cut` too, from its own height, not from a cell over it that stands higher in the table laid out whole.
 - Header rows higher than a column, a difference: LibreOffice 24.2.7 makes them again at the top of every column, where they fill it and are cut off, and none of the 80 words of the rows after them is shown on any of its
   13 pages (`scripts/row-spans/header-rows-lo.py`); the same table out of columns has them once and all 80 words. Here it is as out of columns: the other way loses the text.
-- A paragraph that keeps, begun on the page before, is not held whole where it goes on (`goOnInside`), and one that ended there keeps with nothing: a column's end sent it on from its first line, or its last line with the next one.
+- A paragraph that keeps, begun on the page before, is not held whole where it goes on (`goOnInside`), and one that ended there, with more after it in its cell, keeps with nothing: a column's end sent it on from its first line, or its last line with the next one.
 - 131 tells a row without height at the table's outer edge, and what is above the top of the table's rest at the foot of the column before: `settleCutRow` asks no row without height, and compares along the columns (`flowTopIn`).
 - A row that keeps with one higher than the page, beside a cell from the row above: in columns Chromium puts it below ALL that is left of that cell, pages further on. The page then held only that cell, and the layout ended it itself with a row lost (seed 36; the code before this too). It begins the next page now, beside the cell (`isBelowSpan`).
 - Word moves a row of at least 120 pt with 72 pt left whole to the next page where LibreOffice splits it (same probe). Not followed: layout goes by LibreOffice.
