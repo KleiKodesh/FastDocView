@@ -6110,8 +6110,8 @@ LibreOffice: the object's paragraph moves forward with it (objectformattertxtfrm
 stays (`DoesObjsFit`) or a cell of it keeps nothing there; `SwTabFrame::Split` then parts the table between its rows. `keepRowsWhole` does so: where the object and its line come to two pages, the paragraph goes on (`.paged-cell-goes-on`, a forced
 break in the cell; the other cells stay) if letters of its cell stand before it on this page, else the row goes whole (`.paged-row-whole`). Decided again at every layout, in the measurer and on the page alike.
 
-47 .docx beside LibreOffice 24.2.7 (12 rows with a picture first in its cell or after a paragraph, rows higher than a page, rows that may not split, inline pictures): 632 words twice before, now none, none lost, Chromium 147 and 131. Page ends:
-32 as LibreOffice's; the others:
+41 .docx beside LibreOffice 24.2.7 (12 rows with a picture first in its cell or after a paragraph, rows higher than a page, rows that may not split, inline pictures): 632 words twice before, now none, none lost, Chromium 147 and 131. Page ends:
+26 as LibreOffice's; the others:
 - a paragraph before the picture's in the cell: in some LibreOffice moves the whole row though that paragraph would fit (`DoesObjsFit` is asked for the row before the paragraph has moved), in others it leaves lines of the picture's paragraph on
   the page without the picture. Here the paragraph before stays and the picture's goes, always;
 - rows higher than a page, and inline pictures: a line more or less, as before.
