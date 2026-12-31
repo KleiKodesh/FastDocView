@@ -1,6 +1,0 @@
-Get-ChildItem: D:\a\_temp\word-open\work\20261228-071042-word-object-places-probe-12810\scripts\word-object-places-probe.ps1:10
-Line |
-  10 |  … h ($file in Get-ChildItem -Path (Join-Path $PSScriptRoot 'cases') -Fi …
-     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-     | Cannot find path 'D:\a\_temp\word-open\work\20261228-071042-word-object-places-probe-12810\scripts\cases'
-     | because it does not exist.

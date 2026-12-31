@@ -1,8 +1,0 @@
-{
- "script": "scripts/word-headers-check.ps1",
- "args": [],
- "limit": 30.0,
- "branch": "wip/cell-lists-2",
- "commit": "6ca5d57fb2a7163b633570a868f2fd7ce64daf27",
- "harness": "--header-edit"
-}

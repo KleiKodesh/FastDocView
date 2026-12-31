@@ -1,7 +1,0 @@
-.: D:\a\_temp\word-open\work\20261228-124858-fid-25766\scripts\fid.ps1:6
-Line |
-   6 |  . $PSScriptRoot/fid-audit.ps1 @rest
-     |    ~~~~~~~~~~~~~~~~~~~~~~~~~~~
-     | The term 'D:\a\_temp\word-open\work\20261228-124858-fid-25766\scripts/fid-audit.ps1' is not recognized as a name
-     | of a cmdlet, function, script file, or executable program. Check the spelling of the name, or if a path was
-     | included, verify that the path is correct and try again.

@@ -1,8 +1,0 @@
-{
- "script": "scripts/word-note-pages-probe.ps1",
- "args": [],
- "limit": 8.0,
- "branch": "",
- "commit": "",
- "harness": ""
-}

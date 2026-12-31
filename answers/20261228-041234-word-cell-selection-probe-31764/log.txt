@@ -1,6 +1,0 @@
-Word 16.0 16.0.17932
-OperationStopped: D:\a\_temp\word-open\work\20261228-041234-word-cell-selection-probe-31764\scripts\word-cell-selection-probe.ps1:63
-Line |
-  63 |  } finally { if ($script:lab) { $script:lab.Close(0) }; $word.Quit(0)  …
-     |                                 ~~~~~~~~~~~~~~~~~~~~
-     | Call was rejected by callee. (0x80010001 (RPC_E_CALL_REJECTED))

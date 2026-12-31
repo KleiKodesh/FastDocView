@@ -1,8 +1,0 @@
-{
- "script": "scripts/word-paste-ours-check.ps1",
- "args": [],
- "limit": 4.0,
- "branch": "",
- "commit": "",
- "harness": ""
-}

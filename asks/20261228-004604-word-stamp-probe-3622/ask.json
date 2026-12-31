@@ -1,8 +1,0 @@
-{
- "script": "scripts/word-stamp-probe.ps1",
- "args": [],
- "limit": 5.0,
- "branch": "",
- "commit": "",
- "harness": ""
-}

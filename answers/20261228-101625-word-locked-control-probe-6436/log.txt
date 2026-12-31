@@ -1,5 +1,0 @@
-ParserError: D:\a\_temp\word-open\work\20261228-101625-word-locked-control-probe-6436\scripts\word-locked-control-probe.ps1:11
-Line |
-  11 |  … `"77`"/>$(if ($lock -ne 'none') { "<w:lock w:val=`"$lock`"/>" })</w:s …
-     |                                                       ~~~~~~~~~~
-     | Unexpected token '$lock`"/>"' in expression or statement.

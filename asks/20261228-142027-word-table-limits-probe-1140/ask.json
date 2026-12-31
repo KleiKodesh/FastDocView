@@ -1,8 +1,0 @@
-{
- "script": "scripts/word-table-limits-probe.ps1",
- "args": [],
- "limit": 15.0,
- "branch": "",
- "commit": "",
- "harness": ""
-}

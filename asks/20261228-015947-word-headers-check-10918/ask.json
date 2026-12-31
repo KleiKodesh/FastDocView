@@ -1,8 +1,0 @@
-{
- "script": "scripts/word-headers-check.ps1",
- "args": [],
- "limit": 30.0,
- "branch": "wip/header-commands",
- "commit": "919e09ae0333cb4fe78a4e17983992f1a918d9ac",
- "harness": "--header-edit"
-}

@@ -1,5 +1,0 @@
-OperationStopped: D:\a\_temp\word-open\work\20261228-040123-word-cell-refs-probe-23709\scripts\word-cell-refs-probe.ps1:7
-Line |
-   7 |    $doc = $word.Documents.Open($path, $false, $true)
-     |    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-     | Sorry, we couldn't find your file. Was it moved, renamed, or deleted? (D:\a\...\cell-lists-references.docx)

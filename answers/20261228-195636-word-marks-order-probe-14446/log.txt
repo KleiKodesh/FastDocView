@@ -1,7 +1,0 @@
-ParserError: D:\a\_temp\word-open\work\20261228-195636-word-marks-order-probe-14446\scripts\word-marks-order-probe.ps1:61
-Line |
-  61 |  … w:id w:val="5"/></w:sdtPr><w:sdtContent><w:p>$(Run 'control')</w:p></ …
-     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-     | Unexpected token '5"/></w:sdtPr><w:sdtContent><w:p>$(Run 'control')</w:p></w:sdtContent></w:sdt><w:p>$(if ($k
-     | -eq 'comment') { '<w:r><w:commentReference w:id="3"/></w:r>' })$(Run 'yy')</w:p>$more<w:p/>"' in expression or
-     | statement.
