@@ -263,17 +263,22 @@ function tabbedParagraphs(root: Element): Set<HTMLElement> {
   return found
 }
 
+/** On a flow whose objects are placed after the decoration (pagedFloats.ts fitFloats): the tabs beside them get their widths there, where their lines then stand, and none before. */
+export const TABS_LATER = 'paged-tabs-later'
+
 /**
  * Lays out the tabs of every marked paragraph inside `root`: wrap and zero (writes), then `settleTabs`.
  */
 export function placeTabs(root: Element) {
   const paragraphs: Paragraph[] = []
+  const isLeft = (element: HTMLElement) => element.closest('.paged-beside')?.closest(`.${TABS_LATER}`) != null
   for (const element of tabbedParagraphs(root)) {
     const data = parseTabData(element.dataset.tabs)
     const hasTab = (element.textContent ?? '').includes('\t')
     const paragraph: Paragraph = { element, data, tabs: hasTab ? ownTabs(element) : [], flow: { isVertical: false, isReversed: false } }
     if (data.stops.some((s) => s.alignment === 'b')) drawBars(paragraph)
     if (!paragraph.tabs.length) continue
+    if (isLeft(element)) { for (const { span } of paragraph.tabs) takeWidth(span); continue }
     paragraphs.push(paragraph)
   }
   if (!paragraphs.length) return

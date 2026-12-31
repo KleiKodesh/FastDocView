@@ -1,4 +1,4 @@
-import { PARAGRAPH_SELECTOR, placeMovedTabs } from './tabs'
+import { PARAGRAPH_SELECTOR, placeMovedTabs, TABS_LATER } from './tabs'
 import { BREAKING, endPagesInColumns, isObjectBesideText, isTextOffset, misplacesRows, type PageStart, textBeforeStart } from './pagedFlow'
 
 /**
@@ -51,11 +51,17 @@ function placeInBlock(block: HTMLElement): string | null {
   const pieces = [...block.getClientRects()].filter(rect => rect.height > 0), own = pieces[0]
   if (!own) return null
   const at = (left: number, top: number) => `${(left - own.left).toFixed(2)},${(top - own.top).toFixed(2)}`
-  return [...pieces.map(rect => `${at(rect.left, rect.top)} ${rect.width.toFixed(2)}`), ...[...block.querySelectorAll('.tab-space')].map(tab => { const { left, top } = tab.getBoundingClientRect(); return at(left, top) })].join(' ')
+  return [...pieces.map(rect => `${at(rect.left, rect.top)} ${rect.width.toFixed(2)}`), ...[...block.querySelectorAll<HTMLElement>('.tab-space')].map(tab => { const { left, top } = tab.getBoundingClientRect(); return `${at(left, top)} ${tab.style.paddingInlineEnd}` })].join(' ')
 }
 /** Blocks whose tabs were left as they stood before the objects were placed: they are not on the page (fitFloats). */
 const tabsLeft = new WeakSet<HTMLElement>()
 export const hasTabsLeft = (block: HTMLElement) => tabsLeft.has(block)
+/** The decoration of a flow (`decorate`) with objects beside text that fitFloats places after it: it leaves the tabs there to that (tabs.ts placeTabs). */
+export function decorateBefore(container: HTMLElement, decorate: () => void): void {
+  const isFitted = holdsFloats(container)
+  if (isFitted) container.classList.add(TABS_LATER)
+  try { decorate() } finally { if (isFitted) container.classList.remove(TABS_LATER) }
+}
 /** A justified paragraph with tabs while objects are placed: a tab goes by its line before that is stretched (tabs.ts placeTabs). */
 const LEVEL = 'paged-tabs-level'
 
@@ -223,7 +229,7 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
     return (parent === container || (parent.parentElement === container && parent.classList.contains('paged-columns')))
       && isObjectBesideText(float)
   })
-  if (floats.length === 0) { takeLayoutBack(container); return null }
+  if (floats.length === 0) { takeLayoutBack(container); placeMovedTabs(tabbedBeside(container), columns.perPixel * 4 / 3); return null }
   // (read before the first layout, or that one was made for the paragraphs' margins alone and thrown away)
   leaveLayout(container)
   keepWordsWhole(container)
@@ -250,13 +256,27 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
     return block
   }
   const isWaiting = (block: HTMLElement) => last !== null && isAfter(block, last)
+  const placeTabsHere = () => {
+    const moved = tabbed.filter(block => {
+      if (isWaiting(block)) return false
+      tabsLeft.delete(block)
+      const at = placeInBlock(block)
+      return at === null || tabsPlaced.get(block) !== at
+    })
+    const placed = placeMovedTabs(moved, columns.perPixel * 4 / 3)
+    // (all of them are right in this one layout)
+    for (const block of moved) { const at = placeInBlock(block); if (at !== null) tabsPlaced.set(block, at); else tabsPlaced.delete(block) }
+    return placed
+  }
+  let indents: Indents
   const settle = () => {
     for (let pass = 0; ; pass++) {
-      for (const drawn of container.querySelectorAll(`.paged-begins-on, .${LINE_INDENT}`)) drawn.remove()
-      for (const text of container.querySelectorAll<HTMLElement>('.paged-text-below')) raiseText(text)
+      for (const begins of container.querySelectorAll('.paged-begins-on')) begins.remove()
+      // (once more only because tabs have another width: the objects stand where they stood, and the indents beside them are asked again as they are, not built anew)
+      if (pass === 0) indents = clearIndents(container)
       if (isPast) { if (!isFresh) forgetLayout(container) }
       else if (floats.some(reachesPast)) { isPast = true; forgetLayout(container) }
-      else { isFresh = false; indentFromObjects(container, floats, indented, height, columns); return }
+      else { isFresh = false; indentFromObjects(container, floats, indented, indents, height, columns); placeTabsHere(); return }
       isFresh = false
       // (what begins on later pages waits: this one may end before an object, and all of them be laid out again)
       if (isFirst) {
@@ -264,24 +284,20 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
         const before = later && [...container.querySelectorAll<HTMLElement>('.paged-block')].filter(one => isAfter(later, one)).at(-1)
         isFirst = false
         if (before) last = firstPage = withKept(before)
+        // (nor does what is after the first object that is to be moved tell where that goes: settled when the next one is asked)
+        const first = floats.find(float => { const place = placeOfFloat(float, areaOf(container, float.closest<HTMLElement>('.paged-block')!, height, columns)); return place !== null && place > 0 })
+        const its = first && withKept(first.closest<HTMLElement>('.paged-block')!)
+        if (its && (last === null || isAfter(last, its))) last = its
       }
       const due = last === null ? indented : indented.filter(({ block }) => !isWaiting(block))
       if (last !== null) hasWaiting = true
       beginWithText(container, floats, height, columns, isWaiting)
       // (narrower by its indent, a paragraph may have no line beside the object any more, and goes on: the others' indents then stand elsewhere)
-      while (indentFromObjects(container, floats, due, height, columns) && beginWithText(container, floats, height, columns, isWaiting)) { /* each time a paragraph more goes on */ }
+      while (indentFromObjects(container, floats, due, indents, height, columns) && beginWithText(container, floats, height, columns, isWaiting)) { /* each time a paragraph more goes on */ }
       // a tab's width goes by where its line stands, and that by the objects beside it as they are now (LibreOffice txttab.cxx SwTextFormatter::NewTabPortion: from the line's left edge and the
       // place reached in it, as the line is formatted). What a tab moves may move another: twice at the most. Only where the tabs or the paragraph's pieces moved in it
       if (pass === 2) return
-      const moved = tabbed.filter(block => {
-        if (isWaiting(block)) return false
-        tabsLeft.delete(block)
-        const at = placeInBlock(block)
-        return at === null || tabsPlaced.get(block) !== at
-      })
-      const { isWritten, changed } = placeMovedTabs(moved, columns.perPixel * 4 / 3)
-      // (all of them are right in this one layout)
-      for (const block of moved) { const at = placeInBlock(block); if (at !== null) tabsPlaced.set(block, at); else tabsPlaced.delete(block) }
+      const { isWritten, changed } = placeTabsHere()
       // (written again, though the same: laid out from nothing all the same, or Chromium goes by what stood)
       if (changed.size === 0) { if (isWritten) forgetLayout(container); return }
     }
@@ -536,7 +552,7 @@ function beginWithText(container: HTMLElement, floats: readonly HTMLElement[], h
 }
 
 /** A paragraph with an indent at the side it begins at, and the objects of that side its lines may stand beside: px, `indent` of its lines, `first` of the first one more, from `edge`. */
-interface Indented { paragraph: HTMLElement; block: HTMLElement; isRight: boolean; indent: number; first: number; edge: number; objects: HTMLElement[] }
+interface Indented { index: number; paragraph: HTMLElement; block: HTMLElement; isRight: boolean; indent: number; first: number; edge: number; objects: HTMLElement[] }
 const LINE_INDENT = 'paged-line-indent'
 /** The paragraphs indentFromObjects looks at. Read before the first layout: a margin asked for later lays all out. */
 function indentedBeside(container: HTMLElement, floats: readonly HTMLElement[]): Indented[] {
@@ -554,9 +570,17 @@ function indentedBeside(container: HTMLElement, floats: readonly HTMLElement[]):
     const objects = floats.filter((float, i) => sides[i] === (isRight ? 'right' : 'left')
       && (paragraph.contains(float) || (isBeside && (float.compareDocumentPosition(paragraph) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)))
     // (one that hangs may have no line beside an object of the other side)
-    if (objects.length > 0 || (first < 0 && isBeside)) found.push({ paragraph, block: paragraph.parentElement!, isRight, indent, first, edge, objects })
+    if (objects.length > 0 || (first < 0 && isBeside)) found.push({ index: found.length, paragraph, block: paragraph.parentElement!, isRight, indent, first, edge, objects })
   }
   return found
+}
+
+/** What indentFromObjects has put in the flow: its floats by their place, and the padding above of the paragraphs it moved down as it was. */
+interface Indents { drawn: Map<string, HTMLElement>; paddings: Map<HTMLElement, number> }
+function clearIndents(container: HTMLElement): Indents {
+  for (const one of container.querySelectorAll(`.${LINE_INDENT}`)) one.remove()
+  for (const one of container.querySelectorAll<HTMLElement>('.paged-text-below')) raiseText(one)
+  return { drawn: new Map(), paddings: new Map() }
 }
 
 /**
@@ -567,11 +591,9 @@ function indentedBeside(container: HTMLElement, floats: readonly HTMLElement[]):
  * before it in the text: so one for the lines above each object that stands lower, before that object, and one for the lines beside and under the last. Nor does it reach back to where a shorter object
  * ended: the lines under that one have another, too wide for the room above them by a pixel, so that it goes down to there. Returns whether any has one.
  */
-function indentFromObjects(container: HTMLElement, floats: readonly HTMLElement[], indented: readonly Indented[], height: number, columns: FlowColumns): boolean {
+function indentFromObjects(container: HTMLElement, floats: readonly HTMLElement[], indented: readonly Indented[], { drawn, paddings }: Indents, height: number, columns: FlowColumns): boolean {
   if (indented.length === 0) return false
-  const { perPixel, units } = columns, drawn = new Map<string, HTMLElement>(), left = new Map<string, number>(), paddings = new Map<HTMLElement, number>()
-  for (const one of container.querySelectorAll(`.${LINE_INDENT}`)) one.remove()
-  for (const one of container.querySelectorAll<HTMLElement>('.paged-text-below')) raiseText(one)
+  const { perPixel, units } = columns, left = new Map<string, number>()
   const length = (value: number) => Math.max(0, Math.round(value / perPixel * units)) / units
   /** A stretch of lines: screen px, `past`: the object's end, `end`: that of the indent, `limit`: where the objects of the other side begin, `limitAbove`: just above it; all inwards from the container's side `isRight`. */
   interface Band { top: number; bottom: number; past: number; end: number; limit: number; limitAbove: number }
@@ -588,7 +610,7 @@ function indentFromObjects(container: HTMLElement, floats: readonly HTMLElement[
       const inside = (isRight ? [own.paddingLeft, own.borderLeftWidth] : [own.paddingRight, own.borderRightWidth]).reduce((sum, one) => sum + (parseFloat(one) || 0), 0) * perPixel
       return inwards(isRight ? rect.left : rect.right, isRight) - inside
     }
-    for (const { paragraph, block, isRight, indent, first, edge, objects } of indented) {
+    for (const { index, paragraph, block, isRight, indent, first, edge, objects } of indented) {
       const area = areaOf(container, block, height, columns), pieces = [...paragraph.getClientRects()].filter(rect => rect.height > 0)
       if (pieces.length === 0) continue
       const own = getComputedStyle(paragraph), room = (...lengths: string[]) => lengths.reduce((sum, one) => sum + (parseFloat(one) || 0), 0) * perPixel
@@ -625,7 +647,7 @@ function indentFromObjects(container: HTMLElement, floats: readonly HTMLElement[
         }
         for (let part = 0; part <= lower.length; part++) {
           const above = lower[part - 1], below = lower[part], top = Math.max(begin, above ? (above.pieces[0]!.column > column ? Infinity : above.pieces[0]!.column < column ? -Infinity : above.pieces[0]!.top) : -Infinity)
-          const isBefore = !above?.isOwn && below !== undefined && !below.isOwn, key = isBefore ? `before ${below.i}` : above?.isOwn ? `after ${above.i}` : `in ${indented.findIndex(one => one.paragraph === paragraph)}`
+          const isBefore = !above?.isOwn && below !== undefined && !below.isOwn, key = isBefore ? `before ${below.i}` : above?.isOwn ? `after ${above.i}` : `in ${index}`
           // (at first as far as the object goes: the paragraph has all of its lines then, and the next round ends it with them. By the paragraph's end now it took a round for each line more)
           const lastLine = isBefore || drawn.has(key) || at < pieces.length - 1 ? piece.bottom : Infinity
           const bottom = Math.min(lastLine, below && below.pieces[0]!.column === column ? below.pieces[0]!.top : below && below.pieces[0]!.column < column ? -Infinity : Infinity)

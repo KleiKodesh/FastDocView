@@ -10,7 +10,7 @@ import { formatPageNumber } from './pagedNumbers'
 import { placeAcross, placeStoryObjects, type PageKind } from './pagedHeaders'
 import { PARAGRAPH_SELECTOR } from './tabs'
 import { blockStart, buildFlow, endPagesInColumns, compareStarts, hideRowsHandedOn, isTextOffset, misplacesRows, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
-import { type ColumnsHeight, fitPage, leaveLayout, takeLayoutBack, hasFloatDrawing, sideOfStart, holdsFloats, sendHangingLinesOn, type LineBreak, forgetLayout, unitsPerPixel, wholeUnits } from './pagedFloats'
+import { type ColumnsHeight, decorateBefore, fitPage, leaveLayout, takeLayoutBack, hasFloatDrawing, sideOfStart, holdsFloats, sendHangingLinesOn, type LineBreak, forgetLayout, unitsPerPixel, wholeUnits } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
 import { PagedStrip, PagedStripBuilder, STRIP_NONE } from './pagedStrip'
@@ -2205,12 +2205,12 @@ export class PagedView {
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
       // before the decoration: a tab's width goes by the number after it
       const refilled = this.fillFields(element, number, isExact, sectionIndex)
-      if (!before) this.decorate(element)
+      if (!before) decorateBefore(body, () => this.decorate(element))
       else {
         const isNew = (part: PagePart | null, old: PagePart | null) => part !== old ? part?.elements ?? [] : []
         const stay = new Set(blocks.filter(block => stood.has(block)).map(block => block.element))
         const anew = [...([...body.children] as HTMLElement[]).filter(child => !stay.has(child)), ...isNew(notes, before.notes), ...isNew(frame, before.frame)]
-        for (const part of anew) this.decorate(part)
+        decorateBefore(body, () => { for (const part of anew) this.decorate(part) })
         this.decorateFilled(element, refilled.filter(field => !anew.some(part => part.contains(field))))
       }
       endPagesInColumns(body)

@@ -4,7 +4,7 @@ import type { PageGeometry } from './pagedGeometry'
 import { pageGeometry, sectionIndexAt } from './pagedGeometry'
 import { alignColumns, PagedTableRows, type TableColumns } from './pagedTableRows'
 import { runPast, textNodes, type TextRun } from './pagedText'
-import { type ColumnsHeight, containerOf, fitColumns, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, objectPlaces, type ObjectPlace, OUT_OF_FLOW, hasTabsLeft, removeFloatDrawing, unitsPerPixel } from './pagedFloats'
+import { type ColumnsHeight, containerOf, decorateBefore, fitColumns, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, objectPlaces, type ObjectPlace, OUT_OF_FLOW, hasTabsLeft, removeFloatDrawing, unitsPerPixel } from './pagedFloats'
 import { objectBeforeText, isObjectBesideText, isTextOffset, BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, lastFreeRow, movedRow, ownRows, placeOffset, repeatHeader, rowKeeps, spanJoints, spanningCells, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart } from './pagedFlow'
 
 /**
@@ -250,8 +250,8 @@ export class PagedMeasurer {
     for (const part of [box, this.probe]) part.style.setProperty('--paged-body-height', `${geometry.bodyHeight}px`)
     const drawn = buildFlow(box, items, sections, start, previousHtml, isShort ? isStanding ? [standing] : [] : undefined, isShort ? this.decorationKey(geometry.bodyWidth) : '', isShort)
     if (!isShort && start.repeatsHeader) alignColumns(box.querySelector<HTMLElement>('.paged-block')!, () => this.cssZoom)
-    if (isStanding && drawn[0] === standing) for (const part of [...box.children].slice(1)) this.decorate(part as HTMLElement)
-    else { if (isStanding) this.clearProbe(); this.decorate(box) }
+    if (isStanding && drawn[0] === standing) decorateBefore(box, () => { for (const part of [...box.children].slice(1)) this.decorate(part as HTMLElement) })
+    else { if (isStanding) this.clearProbe(); decorateBefore(box, () => this.decorate(box)) }
     if (isShort && drawn[0]?.index === start.block && (drawn[0].isPulledOnly ??= isPulledOnly(drawn[0].element, drawn[0].html))) {
       this.standing = drawn[0]
       // nothing in it goes by the page's height: with a value of its own the browser does not style it again for another height
