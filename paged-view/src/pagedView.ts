@@ -11,7 +11,7 @@ import { areasAcross, areasDown, placeAcross, placeStoryObjects, read, type Page
 import { PARAGRAPH_SELECTOR } from './tabs'
 import { shareLinesWithin } from './pagedRowLines'
 import { blockStart, buildFlow, endPagesInColumns, compareStarts, hideRowsHandedOn, isTextOffset, misplacesRows, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
-import { settleCutRow } from './pagedCutRow'
+import { settleCutRow, splitRowGoingOn } from './pagedCutRow'
 import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, sideOfStart, OUT_OF_FLOW, type LineBreak } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
@@ -2270,6 +2270,7 @@ export class PagedView {
       }
       // (the scale by the height the browser gave the body, rounded as its rectangle is: by the page's own height it is off by some 1/60,000, and a row far down its table stood 0.14 px lower than measured)
       if (page.start.cut) { const area = body.getBoundingClientRect(); settleCutRow(body.querySelector<HTMLElement>('.paged-block')!, page.start.cut, area.top, area.height / parseFloat(getComputedStyle(body).height)) }
+      splitRowGoingOn(body, next)
       endPagesInColumns(body)
       hideRowsHandedOn(body, next)
       // in a section of columns also a page that ends between two blocks: what follows is here for the columns' height (pageContent drawnEnd), and headings that keep with a text further
