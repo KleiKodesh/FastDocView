@@ -7782,12 +7782,23 @@ Chromium breaks the pages, so a page's start is a fact of one browser. The one p
   files from the logs, only from a whole run of one browser, and tells for each changed document where its pages part and whether a table's row is cut there, a table stands on
   that page, or neither (`other`: read one by one). No change of the layout goes in with it.
 - The golden run's shape (measured 2026-12-26, runs 51692350357, 51978873130 and 51994548211): all documents of a side take 13 to 25 minutes together, the Windows Hebrew fonts 13 minutes in
-  every job. So three shards a side (24 before, 37 hours of runners for a whole run), the fonts installed beside the build (`scripts/beside.ps1`), and the long documents shared out by
+  every job. (Kept since 2026-12-31: "Hebrew fonts for development".) So three shards a side (24 before, 37 hours of runners for a whole run), the fonts installed beside the build (`scripts/beside.ps1`), and the long documents shared out by
   `playwright/layout-corpus-seconds.txt` (a time that is wrong there makes a shard longer, nothing else; a document that grows long is added). deep-table-cell.docx, which never opens
   (golden: timeout, no page), had 2 x 40 minutes in every side: now 120 s, and a document that did not open at the warmup is not tried again. A document the golden file has whole
   and that is stopped by the time limit fails (its first pages alone were compared before). "base" compares nothing, so it runs only when named in sides.
 - For later: a short scenario in the app's notebook live test (`notebook-live.yml`, the runner's own WebView2): a table that crosses pages, each row's first line whole on one page,
   the browser's version in the log. The checks here run in Playwright's Chromium, never in WebView2 itself.
+
+## Hebrew fonts for development
+
+- **Windows' own (David, Miriam, FrankRuehl, Narkisim, ...) are for development and tests only** (user, 2026-12-31). They are Microsoft's: on a runner they are a part of its own Windows, installed once
+  for each Windows image and kept in this repository's Actions cache (`.github/actions/windows-hebrew-fonts`). Never shipped with an app, never committed, never in an artifact.
+- Measured 2026-12-31: installed 591 to 930 s a job; put back 7 to 10 s. The golden's 1,812 lines of page starts and letters are the same with the fonts installed (run 52981549224) and put back
+  (52985190788). A cache made on a branch serves that branch alone; one made on master serves all.
+- Free fonts: Culmus (David CLM, Frank Ruehl CLM, Miriam CLM, ...; Debian / Ubuntu package `culmus`, whose fontconfig rules give David CLM for David), David Libre, Frank Ruhl Libre, Miriam Libre.
+  `pages-long-checks.yml` uses Culmus: both sides of its comparison have the same fonts. In place of Windows' own where the pages must be a user's: no. The widths of the Hebrew letters, regular
+  weight, the largest difference of one letter in em (run 52981549224): Miriam Fixed and Rod = Cousine and Miriam Mono CLM, 0.000 (their line heights differ); David 0.105 (Alef; David Libre 0.110, all
+  letters 1.102 of the width), FrankRuehl 0.088 (Keter YG), Miriam 0.079, Narkisim 0.061, Aharoni 0.062, Levenim MT 0.080 at best: lines would break elsewhere.
 
 ## The edges of a page: letters and notes lost or doubled there
 
