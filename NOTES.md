@@ -8838,7 +8838,7 @@ had not moved (`misplacesRows`).
 - 131 alone leaves an empty page after a table of one row of just that height (a page less half a border).
 Checks: `headerRowPagesCheck`, `keptPagesCheck`, `pageEdgesCheck`, `rowsAfterEditCheck`; the corpus beside another tree in any browser: `layoutBeside.mjs`.
 
-### Each cell goes on from its own place (`PageStart.cut`, 2026-12-31, layout version 69)
+### Each cell goes on from its own place (`PageStart.cut`, 2026-12-31, layout version 69; the inner cut 71)
 
 A page that goes on in a row had one top for all its cells. Where the lines of the cells do not stand level, or a cell over several rows (w:vMerge) ends lower than the row beside it, lines were on two pages or on none.
 
@@ -8874,7 +8874,16 @@ A page that goes on in a row had one top for all its cells. Where the lines of t
 - A keeping row higher than what header rows leave of the page: split under them, as LibreOffice 24.2.7 does (asked). One that may not split goes without them (`bOmitHeadline`). As the newer source reads, the keeping one would too, on `Split`'s second try; no such version was run.
 - In columns 131 tells a row it moved whole at its old place and draws it at the new one. Which rows it moved is told from the marks (`isTold`, `isTiedWhole`, `isSliver`): a keeping row goes along, unless it stands at its column's top.
 - Header rows that go over the page's foot leave no room for the row under them: the page is laid out again without them. That is read from the header rows themselves, as 131 tells the row beside them (`isOverFoot` in `measure`).
-- A page that begins where the cells of a table in a cell go on from different places begins at the highest and gets a layout of its own (`isUnlevelInside`): it holds less than the flow it was found in.
+- A table in a cell is cut as the one around it (2026-12-31, layout version 71): `InnerCut`, in the cell that holds it, with the row of it the page goes on in and each cell's own place; in one another as deep as they go. LibreOffice does the same:
+  each table in a cell is a `SwTabFrame` of its own, laid out by the same `MakeAll` and cut by the same `Split` (tabfrm.cxx 24.2.7.2). `cellsGoingOn` finds it, `raiseCells` and `settleCellsOver` draw it, the inner table before the row around it.
+  Before, the page began at the highest of all the cells and showed of the others what the page before had. Such a page gets a layout of its own, as beside a cell over rows.
+  One that stands on the page whole is not cut, also where its first row has no height (all its cells go on into the next). Where its cells go on level, but the rows under the one cut stand elsewhere in the flow than drawn (what is left of that row is not as high there), the page gets a
+  layout of its own too (`begunInside`). A row of it that begins at the page's top with the row around it is no row that goes on (`repeatHeaderOverCut`): one that may not split was split there.
+  In columns two more: the page whose first column the browser leaves empty, a row of the inner table moved on whole, gets a layout of its own (it is drawn from that row on, `asideTop`); and an inner row that may not be split is named by the cut also where its cells go on level, and where the page's own columns cut it (`isSplitHere`), so that it may be cut there
+  (`SetForceRowSplitAllowed`: a row higher than the page is split whatever it says).
+  Open: its header rows are not made again on the next page, as before. LibreOffice 24.2.7.2 does so. Read: `Split` makes `GetRowsToRepeat` rows for every follow table, with no exception for one in a cell (tabfrm.cxx 1082, 1306); only where they do not fit at the table's own beginning none are repeated any more
+  (`SetRowsToRepeat(0)`), in columns the next row is kept. Run, .docx to PDF, 119 inner rows: the inner header stands on each of the 3 pages, under the outer table's own header rows where there are any, also one of 30 lines. (With both, the first inner row stood again on pages 2 and 3: a slip we would not follow.)
+  Word: to be asked with the next questions. Not built.
 - A drawn page has to end where it was measured to end (2026-12-31). Its scale goes by the height the browser gave the body, not by the page's own (0.99998 over a pull of 8,905 px: 0.14 px, and a row did not fit any more); the heights rows are held at
   are put on the browser's steps of 1/64 px, or a page filled again lost one each time; in columns `fitPage` looks where the page's end came to, as `fitFloats` does.
 - What is drawn only: no code that writes a file is changed (read in the diff; saving was not run).
@@ -8893,22 +8902,31 @@ A page that goes on in a row had one top for all its cells. Where the lines of t
   | header rows with a table in a cell (`keptPagesCheck --only "header cells"`) | 147: 6 of 8 wrong, up to 973 lost | 147: none of 24; 131: 1 of 20 |
 
 **Open bugs, to be mended next.** `tc` = `scripts/row-spans/tc.sh`, with edits `STILL=0`, tables in cells `NEST=1`; `rev` = `COLS=1 KINDS=spanheightkeephead FROM=n TO=n scripts/row-spans/rev.sh <engine> <port> <tag>`, `PAINTED=1` by the picture. In brackets the code before.
-1. forcepoint-3.rtf (line 403 of layout-corpus.txt; `layoutGolden.mjs` with `--letters`), both: 497 / 113 letters (490 / 33). A table in a cell is cut; one inner cell has a tall line that goes on whole, the others go on some 46 px further down, and the page has one place for them
-   all: up to three of their lines are on both pages, and a text box of 8 letters goes past the last column. LibreOffice cuts the inner table by the same `Split` as the outer one, each of its cells going on from its own place; here `PageStart.cut` knows only the cells of the block's own rows. A design to be shown before code.
+1. Tables in cells of uneven line heights (kinds of `rev.sh` with `deep`; in two columns with `slim` too, or the words run off the column's side). In brackets the code before the inner cut.
+   147, one column, `deep,spandeep,headspandeep` 1-45: none of 135 wrong (1-14: 33 of 42, up to 140 words twice, 6 documents with pages the layout had to end by itself); `spanheightdeep,keepspandeep,valigndeep,cantdeep` 1-20: 1 of 80, `keepspandeep` 11, a page the layout ends by itself, no word lost
+   (the same before). Its row begins with an empty line, then an inner row that may not be split and goes on to the next page whole: the first letter of the row names both pages (`PageStart.offset`), the second one lower (y0 1966.7, 1985.1), and `movesOn` takes them for one. A name of its own for the first, a
+   place, would change what pages are called in other documents and every search over them: not done.
+   147, two columns (with the tables of layout version 70 merged in), `deepslim,spandeepslim` 1-45, `deepslim` 100-190: 3 of 181 (`deepslim,spandeepslim,spanheightdeepslim` 1-20 before: 39 of 60): `deepslim` 26 0 / 3 and 161 0 / 6, a row of an inner table that may not be split, with a cell over it from rows of no height, higher than a column;
+   `spandeepslim` 36 1 / 0, not looked into.
+   Mended there: `deepslim` 117, 143, 166, 185 (161 / 0, 174 / 0, 114 / 0, 191 / 0): a row of an inner table that may not be split and is higher than a column, moved whole to a page's top (`isSplitHere`). Smaller documents made for it did not show it: these seeds are its check.
+   131, one column, 1-14: 9 of 42 (36). By the page's picture four of them have words wrong: `headspandeep` 10 430 / 0, 11 111 / 7, 6 20 / 50, `spandeep` 8 0 / 6; the first three under header rows of a third of the page and more. In the others the browser tells a row it moved whole at its old place; the picture misses single words of 7 and 8 pt there and in 147.
+   Mended: forcepoint-3.rtf (line 403 of layout-corpus.txt), both: 489 / 33 letters (497 / 113, and 490 / 33 before the landing).
 2. 131, `rev 131` 4034: 60 / 0 by the picture (23 / 58). It breaks a paragraph where it tells the row and paints the row a column further on; the rest is on no page of ours.
 3. 131, `rev 131` by the picture: 4021 21 / 0 (118 lost): the first paragraph of a row that keeps, in a cell over several rows, moves whole and the rows do not grow with it. 4194: 3 / 0 (0 / 414), three words painted to a third or less. 4010 (0 / 261), 4146 (0 / 1), 4209 (0 / 52), 4140 (13 / 273), 4243 (192 / 397), 4482 (22 / 140): 1 / 0 each.
    147 4001, 4002, 4003, 4033, 4036, 4049 (131: 4001, 4002, 4003, 4049): 1 / 0. Seen in some of them: a cell over several rows that crosses a column's end gets no height for the few pixels left at its foot, and its last line touches the next row's. Not traced one by one.
 4. `rev` 4212, both: 0 / 2 by the picture (154 / 396, and pages the layout had to end by itself); 131 4471: 0 / 8 (0 / 127). Cause not known.
 5. 131, `NEST=1 tc 131 columns` 8: 0 / 128 (198 / 206), a table in a cell drawn on two pages; 20: 44 / 0 (860 / 205), words of blocks 31 and 48; 24: 0 / 178 (415 / 124). Causes of 20 and 24 not known.
 6. 131, `tc 131 heights 20`, still and with edits: 1 / 0 (5 / 0): a cell's last line is drawn over by the next row's cell. `keptPagesCheck --only "header cells" --rounds 1 --seed 4`, 131: 1 / 0 (557 / 25).
-7. Older, the same before: `PASSES=1,2,3,4,5,8 tc 131 heights 11`, both: page 64 begins at block 78 or 79, a paragraph with a footnote, by how many pages a pass takes. `keptPagesCheck --only among.tables --rounds 1 --seed 30`, both: 6 words lost. `pageEdgesCheck`, both: forcepoint-xstor-1.odt, a row of page 27 not painted where it is told.
+7. Older, the same before: `PASSES=1,2,3,4,5,8 tc 131 heights 11`, both: page 64 begins at block 78 or 79, a paragraph with a footnote, by how many pages a pass takes. `keptPagesCheck --only among.tables --rounds 1 --seed 30`, both: 6 words lost, not of tables: a floating picture 800 px high on a page whose text is 799.86 px high; the second line beside it is measured on that page and drawn on the next (the same kind as seed 11 of `beside objects`, which the check names as known). `pageEdgesCheck`, both: forcepoint-xstor-1.odt, a row of page 27 not painted where it is told.
    fdo74605 (line 616): cause unknown.
    Cells set in the middle or at the foot (`KINDS=...valign`): 131, `spanheadvalign` 2043 17 / 0 (13 / 133), 2039 other page starts with one page a pass, no word lost (0 / 61); 147, `spankeepheadvalign` 2145 0 / 4 (0 / 5), two columns, `spanheightvalign` 2202 13 / 0 (13 / 27), 2234 0 / 3 (0 / 39).
 8. 131, one column, `KINDS=spankeephead FROM=5017 TO=5017 scripts/row-spans/rev.sh 131 <port> <tag>`: 16 / 0 (13 / 0): header rows leave 189 px of the page. `KINDS=spanheight` 5526: 0 / 3, 5544: 0 / 4 (both the same before). Not looked into.
 9. Speed, the code before too: a letter in a table of 2,000 rows takes 1.2 to 2.3 s, and it grows with the table, against our rule that a small change costs a small change. A letter after 24 words put into the middle row, and 24 words near the top, 0.3 s more than before. First piece after the landing: read
    what grows (the rows made ready again, or the whole table laid out), then a design.
-10. A block that begins with a table in a cell of a row: `rowStarts` gives the first text to the inner row, by reading; not tried.
+10. Work: `paged-row-stays` is written on every row above the page's that is in the page, on a page whose own row the browser put on the next one. In a table laid out whole under header rows that leave little room, that can be all rows above, page after page. By reading; not measured.
 
+- The same with tables in cells, `nest` of counts-block.txt, before the inner cut and with it (147, 2026-12-31; two letters in the table, two in the paragraph before it; passes / rectangles read). 30 rows, 14 pages: 7 / 576, 11 / 764, 11 / 764, 14 / 890 -> 6 / 624, 8 / 864, 8 / 864, 8 / 864.
+  120 rows, 60 pages: 40 / 4,426, 49 / 4,219, 48 / 4,213, 51 / 4,342 -> 19 / 3,773, 26 / 4,683, 25 / 4,677, 25 / 4,677. Without tables in cells the same work as before.
 - Work of an edit, beside the code before (147, 2026-12-31, on a machine busy with other checks: the times are rough), two edits each, passes / rectangles read / ms. It grows with the table, before too: to be mended with the tables laid out page by page.
   - a row of 21 pages: 4 / 389 / 155 and 3 / 385 / 129 (4 / 160 / 120 and 3 / 156 / 105).
   - a cell over five rows at every page's end, 250 rows: 5 / 635 / 293 and 3 / 594 / 161 (4 / 454 / 160 and 3 / 433 / 141); 1,000 rows: 9 / 3,904 / 1,435 and 5 / 2,304 / 717 (9 / 3,002 / 1,188 and 5 / 1,693 / 848).
