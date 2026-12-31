@@ -1,0 +1,57 @@
+================ CASE heb440-15.docx
+Word 16.0 build 16.0.17932, process 7872
+  compatibility mode 15, pages 1, direction of the section 0
+  direction 1, alignment 0, indent 0: ltrplainA 78 to 114 | ltrplainB 224.25 to 260.25 | ltrplainC 371.25 to 408
+  direction 1, alignment 1, indent 0: ltrcenterA 91.5 to 134.25 | ltrcenterB 237.75 to 280.5 | ltrcenterC 384.75 to 428.25
+  direction 1, alignment 2, indent 0: ltrrightA 105.75 to 140.25 | ltrrightB 252 to 286.5 | ltrrightC 399 to 434.25
+  direction 1, alignment 0, indent 36: ltrindentA 114 to 156 | ltrindentB 260.25 to 302.25 | ltrindentC 407.25 to 450
+  direction 0, alignment 0, indent 0: bidiplainA 398.25 to 441.75 | bidiplainB 252 to 295.5 | bidiplainC 105 to 149.25
+  direction 0, alignment 1, indent 0: bidicenterA 384 to 434.25 | bidicenterB 237.75 to 288 | bidicenterC 90.75 to 141
+  direction 0, alignment 2, indent 0: bidirightA 370.5 to 412.5 | bidirightB 224.25 to 266.25 | bidirightC 77.25 to 119.25
+  direction 0, alignment 0, indent 36: bidiindentA 370.5 to 420 | bidiindentB 224.25 to 273.75 | bidiindentC 77.25 to 127.5
+CASE heb440-15.docx made
+================ CASE heb480-15.docx
+  compatibility mode 15, pages 1, direction of the section 0
+  direction 1, alignment 0, indent 0: ltrplainA 78 to 114 | ltrplainB 237.75 to 273.75 | ltrplainC 397.5 to 434.25
+  direction 1, alignment 1, indent 0: ltrcenterA 78 to 120.75 | ltrcenterB 237.75 to 280.5 | ltrcenterC 397.5 to 441
+  direction 1, alignment 2, indent 0: ltrrightA 78 to 112.5 | ltrrightB 237.75 to 272.25 | ltrrightC 397.5 to 432.75
+  direction 1, alignment 0, indent 36: ltrindentA 114 to 156 | ltrindentB 273.75 to 315.75 | ltrindentC 433.5 to 476.25
+  direction 0, alignment 0, indent 0: bidiplainA 397.5 to 441 | bidiplainB 237.75 to 281.25 | bidiplainC 77.25 to 121.5
+  direction 0, alignment 1, indent 0: bidicenterA 397.5 to 447.75 | bidicenterB 237.75 to 288 | bidicenterC 77.25 to 127.5
+  direction 0, alignment 2, indent 0: bidirightA 397.5 to 439.5 | bidirightB 237.75 to 279.75 | bidirightC 77.25 to 119.25
+  direction 0, alignment 0, indent 36: bidiindentA 397.5 to 447 | bidiindentB 237.75 to 287.25 | bidiindentC 77.25 to 127.5
+CASE heb480-15.docx made
+================ CASE heb540-15.docx
+  compatibility mode 15, pages 1, direction of the section 0
+  direction 1, alignment 0, indent 0: ltrplainA 78 to 114 | ltrplainB 258 to 294 | ltrplainC 438 to 474.75
+  direction 1, alignment 1, indent 0: ltrcenterA 78 to 120.75 | ltrcenterB 258 to 300.75 | ltrcenterC 438 to 481.5
+  direction 1, alignment 2, indent 0: ltrrightA 78 to 112.5 | ltrrightB 258 to 292.5 | ltrrightC 438 to 473.25
+  direction 1, alignment 0, indent 36: ltrindentA 114 to 156 | ltrindentB 294 to 336 | ltrindentC 474 to 516.75
+  direction 0, alignment 0, indent 0: bidiplainA 437.25 to 480.75 | bidiplainB 257.25 to 300.75 | bidiplainC 77.25 to 121.5
+  direction 0, alignment 1, indent 0: bidicenterA 437.25 to 487.5 | bidicenterB 257.25 to 307.5 | bidicenterC 77.25 to 127.5
+  direction 0, alignment 2, indent 0: bidirightA 437.25 to 479.25 | bidirightB 257.25 to 299.25 | bidirightC 77.25 to 119.25
+  direction 0, alignment 0, indent 36: bidiindentA 437.25 to 486.75 | bidiindentB 257.25 to 306.75 | bidiindentC 77.25 to 127.5
+CASE heb540-15.docx made
+================ CASE heb540-14.docx
+  compatibility mode 14, pages 1, direction of the section 0
+  direction 1, alignment 0, indent 5.4: ltrplainA 77.25 to 113.25 | ltrplainB 257.25 to 293.25 | ltrplainC 437.25 to 474
+  direction 1, alignment 1, indent 0: ltrcenterA 41.25 to 84 | ltrcenterB 221.25 to 264 | ltrcenterC 401.25 to 444.75
+  direction 1, alignment 2, indent 0: ltrrightA 10.5 to 45 | ltrrightB 190.5 to 225 | ltrrightC 370.5 to 405.75
+  direction 1, alignment 0, indent 36: ltrindentA 108 to 150 | ltrindentB 288 to 330 | ltrindentC 468 to 510.75
+  direction 0, alignment 0, indent 5.4: bidiplainA 366 to 409.5 | bidiplainB 186 to 229.5 | bidiplainC 6 to 50.25
+  direction 0, alignment 1, indent 0: bidicenterA 402 to 452.25 | bidicenterB 222 to 272.25 | bidicenterC 42 to 92.25
+  direction 0, alignment 2, indent 0: bidirightA 432.75 to 474.75 | bidirightB 252.75 to 294.75 | bidirightC 72.75 to 114.75
+  direction 0, alignment 0, indent 36: bidiindentA 335.25 to 384.75 | bidiindentB 155.25 to 204.75 | bidiindentC -24.75 to 25.5
+CASE heb540-14.docx made
+================ CASE heb600-14.docx
+  compatibility mode 14, pages 1, direction of the section 0
+  direction 1, alignment 0, indent 5.4: ltrplainA 77.25 to 113.25 | ltrplainB 277.5 to 313.5 | ltrplainC 477 to 513.75
+  direction 1, alignment 1, indent 0: ltrcenterA 11.25 to 54 | ltrcenterB 211.5 to 254.25 | ltrcenterC 411 to 454.5
+  direction 1, alignment 2, indent 0: ltrrightA -49.5 to -15 | ltrrightB 150.75 to 185.25 | ltrrightC 351 to 386.25
+  direction 1, alignment 0, indent 36: ltrindentA 108 to 150 | ltrindentB 307.5 to 349.5 | ltrindentC 507.75 to 550.5
+  direction 0, alignment 0, indent 5.4: bidiplainA 345.75 to 389.25 | bidiplainB 146.25 to 189.75 | bidiplainC -54 to -9.75
+  direction 0, alignment 1, indent 0: bidicenterA 411.75 to 462 | bidicenterB 212.25 to 262.5 | bidicenterC 12 to 62.25
+  direction 0, alignment 2, indent 0: bidirightA 472.5 to 514.5 | bidirightB 272.25 to 314.25 | bidirightC 72.75 to 114.75
+  direction 0, alignment 0, indent 36: bidiindentA 315.75 to 365.25 | bidiindentB 115.5 to 165 | bidiindentC -84.75 to -34.5
+CASE heb600-14.docx made
+CASES made 5 of 5
