@@ -1003,6 +1003,14 @@ try {
         documents['a cell that ends beside it'] = [table('100%', [row([none.cell(), none.cell(p('h1gu', 30))]), row([none.wide(p('w1ho', 19)), none.cell()])]), table('100%', [row([wide(), cell(), wide(p('h1jb', 25))]),
           row([wide(`${p('w1lg', 9)}<table style="border-collapse:collapse"><tr><td style="border:1px solid;${F}">${words('w1m2', 7)}</td></tr></table>`, 3), wide('', 5), cell()]), row([wide(), wide()]), row([wide(), cell('', 5)]), row([cell('', 5), wide()]),
           row([wide(), wide(), wide(p('w1tf', 30))]), row([wide(p('w1v7', 24), 3), cell()]), row([cell('', 2), cell(p('w1x0', 12))]), row([cell(p('w1xc', 24), 5), cell()]), row([cell(p('w212', 25)), wide(), cell()])])] }
+      // (a page's end in header rows whose cells go on from different places; the copy of them over the next page is as high as they are, and what comes after it, the header rows of another table, is all there: words at the
+      // foot of the last page before)
+      { const { cell, wide } = thin, inner = (...texts) => `<table style="border-collapse:collapse">${texts.map(text => `<tr><td style="border:1px solid;${F}">${text}</td></tr>`).join('')}</table>`, head = cells => row(cells).replace('<tr', '<tr data-header-row=""')
+        for (const lines of [45, 47, 48]) for (const count of [8, 9, 10]) documents[`header rows cut after ${lines} lines, ${count} rows`] = [{ html: `<p style="margin:0;${F}">${words('w100', lines).trim().replaceAll(' ', '<br>')}</p>` },
+          table('100%', [head([cell(p('hhe', 30)), wide('<p style="margin:0pt 0"></p>' + inner(p('hi8', 1), p('hi9', 1), p('hia', 9), p('hij', 1))), cell(p('hik', 4))]), head([wide(p('hio', 1)), cell(p('hip', 4)), wide('<p style="margin:0pt 0"></p>' + p('hit', 1))]),
+            ...Array.from({ length: count }, (_, i) => row([wide(p(`w${(i + 370).toString(36)}0`, 30)), cell(p(`w${(i + 410).toString(36)}0`, 12)), cell(p(`w${(i + 450).toString(36)}0`, 4))]))]), { html: `<p style="margin:0pt 0 8pt;${F}">${words('w10cq'.slice(0, 4) + '0', 40)}</p>` },
+          table('300px', [head([thick.wide('<p style="margin:0pt 0"></p>'), thick.cell(p('h11g', 12) + p('h11s', 8))]), head([thick.wide(p('h120', 12)), thick.cell(p('h12c', 30))]), head([thick.cell(p('h136', 13)), thick.cell(p('h13j', 30) + inner(p('h14d', 1), p('h14e', 9)))]),
+            row([thick.wide('<p style="margin:0pt 0"></p>'), thick.wide(p('w14n', 12) + inner(p('w14z', 9), p('w158', 9), p('w15h', 1), p('w15i', 9)))])])] }
       for (const [name, blocks] of Object.entries(documents)) {
         const doc = await openText(blocks, [plainSection], { source: { stylesheet: '.word-document p { min-height: 1lh; } .word-document td { vertical-align: top; }' } }), { view } = doc, seen = [], body = document.createElement('div')
         await settled(view)
@@ -1014,12 +1022,15 @@ try {
           const area = element.querySelector('.paged-page-body').getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(element.querySelector('.paged-page-body'), NodeFilter.SHOW_TEXT)
           for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/[wh][0-9a-z]+q/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
-            const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
-            if (y > area.top && y < area.bottom && rect.left < area.right) seen.push(match[0])
+            // (under header rows made again the rows of the page before are cut off)
+            const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2, rest = node.parentElement.closest('.paged-cut-rest')?.getClientRects()[0]?.top ?? -Infinity
+            if (y > Math.max(area.top, rest) && y < area.bottom && rect.left < area.right) seen.push(match[0])
           }
           element.remove()
         }
         const wanted = blocks.flatMap(block => [...block.html.replace(/<[^>]*>/g, ' ').matchAll(/[wh][0-9a-z]+q/g)].map(match => match[0])), lost = wanted.filter(one => !seen.includes(one)), twice = seen.filter((one, i) => seen.indexOf(one) !== i)
+          // (header rows stand on several pages)
+          .filter(one => one[0] !== 'h')
         if (lost.length + twice.length > 0) wrong.push(`${name}: ${lost.length} lost (${lost[0] ?? ''}), ${twice.length} twice (${twice[0] ?? ''})`)
         doc.dispose()
       }

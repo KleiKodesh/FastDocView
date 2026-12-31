@@ -239,8 +239,9 @@ export class PagedTableRows {
     }
     let end = from
     while (end < count && (this.tops[end]! <= y0 + reach || !this.isJoint[end])) end++
-    this.standOver(isOver)
+    // (first: standOver copies the header rows as they are, and a cell raised for the page before made them higher)
     lowerCells(this.table)
+    this.standOver(isOver)
     // the row a page goes on in is one that splits (pagedFlow.ts repeatHeaderOverCut); not one that begins at the page's top, where only a cell over it goes on
     this.goesOn?.classList.remove('paged-row-goes-on')
     this.goesOn = isOver && this.tops[Math.max(0, from - 1)]! < y0 - SAME ? this.rows[Math.max(0, from - 1)]! : null
