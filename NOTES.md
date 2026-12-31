@@ -9630,7 +9630,7 @@ Now the rows such a cell ties are one block and one table with a real rowspan; e
 Index: a row is held back only while it has a merged cell that may go on. .doc: `DocBinaryBlockScanner.EndRow`. .rtf: the row ends as a block and the next one joins it (`JoinLastBlock`: its notes, bookmarks, index entries, matches
 and length go along); the pass never pauses at such a row, so the last block known never grows. Median index time of samples/dor-hamelaktim-shabbat.doc 425-454 ms before, 451-462 now (three runs each, best 338-361 and 373-383).
 Reach: 32 of the 1,470 .doc and .rtf here, no word lost or twice. Two tables of 1,000 rows under one merged cell each: first page of the .rtf and .doc after 1.0 s, of the same table as .docx after 1.25; pages found as fast.
-Block numbers change in those documents: a kept reading place opens a few rows further down, once.
+Block numbers change in those documents: a kept reading place opens a few rows further down, once. A folder search keeps its hits by block number: `WordDocumentIndexing.TextVersion` 2, so the app reads .doc, .dot and .rtf files again, once.
 Check: `--merged-rows` (what Word joins; a long .rtf read whole, while it is indexed, searched in steps of 1, 7 and 500, and with its text), tableColumnsCheck.mjs.
 Found beside it, a search over an .rtf read with small steps had to begin in the same scan it was brought to (`RtfRandomAccessIndexBuilder.Search`).
 Open: **the height a merged cell needs over its rows** the browser shares among them, Word and LibreOffice give it to the last row (merged-rows-v1.rtf "case-tall": rows of 31 pt for 12, 12 and the rest); in a .docx too.
