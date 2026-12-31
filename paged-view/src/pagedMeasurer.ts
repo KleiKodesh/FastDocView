@@ -1445,8 +1445,8 @@ function textRange(texts: readonly TextRun[], element: Element): [number, number
 }
 
 /**
- * The same in parts, where `byCell`: a cell that holds a table has its text in the order of its pages only within each innermost cell, which stand beside one another (LibreOffice cuts such a table one level down,
- * tabfrm.cxx lcl_PreprocessRowsInCells).
+ * The same in parts, where `byCell`: a cell that holds a table has its text in the order of its pages only within each innermost cell, which stand beside one another (LibreOffice cuts such a table as it does
+ * the outer one, tabfrm.cxx SwTabFrame::Split, each cell with a rest of its own).
  */
 function textRanges(texts: readonly TextRun[], element: Element, byCell: boolean): [number, number][] {
   if (!byCell || !element.querySelector('table')) { const range = textRange(texts, element); return range ? [range] : [] }
