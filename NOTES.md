@@ -5974,7 +5974,7 @@ with all its rows (`PagedMeasurer.probeBlock`).
 - What an .rtf's \shpleft / \shptop count from (16 cases of real Word, `rtf_cases`): the words \shpbx* / \shpby*, each axis on its own, none = the margin; where \shpbxignore / \shpbyignore stands, posrelh / posrelv instead, none = the
   column / paragraph. posh / posv align in the same area. Behind the text goes by `fBehindDocument` alone; \shpfblwtxt changes nothing. LibreOffice does not read the ignore words, lets the property win, and reads \shpfblwtxt.
 
-## Objects placed on the page in .odt and .rtf, and across from the page in all formats (2026-12-31; PAGED_LAYOUT_VERSION 62)
+## Objects placed on the page in .odt and .rtf, and across from the page in all formats (2026-12-31; PAGED_LAYOUT_VERSION 63)
 
 The .odt and .rtf readers did not say that an object the text runs through is placed by the page, so it took a block's room in the text. They say it now as the .doc's and .docx's do (`--text-through`, `--story-left`,
 `--story-top`, `--page-left`, `--page-top`), and `placeOnPage` draws it at its place.
