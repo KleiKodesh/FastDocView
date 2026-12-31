@@ -9239,9 +9239,18 @@ Named differences:
   LibreOffice 24.2.7 lets them begin where they are, as wide, and the text of each goes round the object (measured: a picture 200, 400 and 560 px wide at either side). Without the least width they stood beside
   a wide one with one letter in a line, and with no room at all 0 wide, their words on no page (random document 280).
 - A tab's width goes by its line as it stands beside the objects in the end (`fitFloats`, settle): it was measured before an object was moved into its page (LibreOffice txttab.cxx `NewTabPortion`: by the line being
-  formatted). Set again only in a paragraph whose tabs or pieces moved in it since they were found right (`tabsPlaced`), up to the object being placed (as indents and beginnings: `isWaiting`), and not after a page that ends before an object.
+  formatted). Set again each time the flow is settled, down to the object being placed (as indents and beginnings: `isWaiting`), in every block: one whose tabs stand where they were found right may stand there only by
+  their widths. (A shortcut that skipped such blocks was 10-15 ms a key quicker in the document below; it is out because it cannot be shown to be sound, not because a fault was found with it alone.)
   How (tabs.ts `settleTabs`, one way for the first placement and for tabs an object moved): all tabs are read in one layout, those whose width does not take them from their place to their stop are written, and read
-  again, until all are right in the same layout. LibreOffice places a tab once, as its line is formatted (itrform2.cxx `NewPortion`, txttab.cxx `NewTabPortion`). Before, each try set all widths of a paragraph to
+  again, until all are right in the same layout. What "right" goes by, each found by a lost word:
+  - the line's end is where an object at that side takes room, not the paragraph's end (`endObjects`; LibreOffice txttab.cxx `SwTabPortion::PreFormat`: bFull against rInf.Width(), which itrform2.cxx `CalcFlyWidth` cut to
+    the fly portion); with its margins, and not where `lift` paints one over the lines above its own, which the browser leaves as wide as they were;
+  - a tab stands where its character does (`tabRect`): behind a page's last word its width goes on alone to the next page;
+  - one that begins a line, or whose word does (no line breaks between them), is asked without a width: it may have pushed itself there;
+  - its place is counted from its paragraph's piece: the paragraphs above are being settled too;
+  - some have no settled place in the browser: by the width the object anchored behind it, or the line sent on for the widows, goes elsewhere, and by the width needed there it comes back. One that is wrong a third time
+    in the same state keeps the width with which it stood furthest on (`SAME_WRONG`). Our rule: no function in LibreOffice was found for it.
+  LibreOffice places a tab once, as its line is formatted (itrform2.cxx `NewPortion`, txttab.cxx `NewTabPortion`). Before, each try set all widths of a paragraph to
   nothing and laid the flow out twice, for each paragraph beside an object and each probe of an object's place. A document of 27 pages with a tab after every seventh word and objects on most (random document 2002
   plain-tabs; Chromium 147, one machine): whole layout 4.5 s, now 0.54; master, where no text goes round, 0.53. A letter or an Enter there: 41-71 layouts, the same in the document eight times as long, at its start and
   its end. The host's `placeTabs` leaves the tabs beside objects to `fitFloats` (`decorateBefore`), or they were placed twice.
