@@ -1,0 +1,92 @@
+# Pages view: the long checks of a layout change, in parts side by side on Linux, in both Chromiums of .github/actions/paged-chromium. One after the other on a machine of
+# 4 processors they took about two hours (2026-12-31).
+#   corpus   the documents of playwright/layout-corpus.txt laid out by this commit and by `base` (layoutBeside.mjs): red where one has more letters lost or twice than at `base`
+#   random   the random documents of scripts/row-spans (matrix.sh's list), where the commit has them: the lines not "exit 0", as told there
+# Hebrew text has the free Culmus fonts here (David CLM for David, as their fontconfig rules say): both sides alike. Page starts as Windows' own fonts make them: paged-layout-golden.yml.
+name: Pages view long checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: What is checked, a branch or a commit (empty = the branch this run was started on)
+        default: ''
+      base:
+        description: The commit the corpus is compared with (empty = master)
+        default: ''
+      parts:
+        description: 'As a JSON list: "corpus", "random" or both'
+        default: '["corpus","random"]'
+
+concurrency:
+  group: pages-long-${{ inputs.commit || github.ref }}-${{ inputs.parts }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  part:
+    name: ${{ matrix.part }} ${{ matrix.slice }} (${{ matrix.chromium }})
+    runs-on: ubuntu-24.04      # Playwright 1.59 knows no newer one
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        part: ${{ fromJSON(inputs.parts) }}
+        chromium: [current, old]
+        slice: [0, 1, 2]
+    defaults:
+      run:
+        shell: bash
+    env:
+      SLICES: 3
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.commit || github.ref }}', submodules: recursive, fetch-depth: 0 }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: ./.github/actions/paged-chromium
+        with: { chromium: '${{ matrix.chromium }}' }
+      - name: Free Hebrew fonts, and the build
+        run: |
+          sudo apt-get install -y -q culmus fonts-crosextra-carlito fonts-crosextra-caladea > /dev/null && fc-match David
+          dotnet build FastDocView.DevServer -c Release -nologo -v q
+      - name: The browser, by its path
+        run: |
+          shell=$(find "$PLAYWRIGHT_BROWSERS_PATH" -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1); test -n "$shell"
+          echo "PAGED_VIEW_BROWSER=$shell" >> "$GITHUB_ENV"; "$shell" --version
+      - name: The corpus beside the other commit
+        if: matrix.part == 'corpus'
+        run: |
+          base="${{ inputs.base }}"; git worktree add -q ../base "${base:-origin/master}"; git -C ../base submodule update -q --init --recursive
+          dotnet build ../base/FastDocView.DevServer -c Release -nologo -v q
+          ln -s "$PWD/paged-view/node_modules" ../base/paged-view/node_modules
+          cd paged-view
+          # the long ones first, dealt round the slices; every document is in exactly one
+          python3 - ${{ matrix.slice }} $SLICES > "$RUNNER_TEMP/corpus.txt" <<'P'
+          import sys
+          slice, slices = map(int, sys.argv[1:])
+          took = dict(line.rstrip('\n').split('\t') for line in open('playwright/layout-corpus-seconds.txt', encoding='utf-8') if '\t' in line)
+          lines = [line.rstrip('\n') for line in open('playwright/layout-corpus.txt', encoding='utf-8') if line.strip()]
+          lines.sort(key=lambda line: -float(took.get(line.split('\t')[0], 0)))
+          print('\n'.join(lines[slice::slices]))
+          P
+          echo "$(wc -l < "$RUNNER_TEMP/corpus.txt") of $(wc -l < playwright/layout-corpus.txt) documents"
+          node playwright/layoutBeside.mjs ../../base "$RUNNER_TEMP/beside" --corpus "$RUNNER_TEMP/corpus.txt" | tee "$RUNNER_TEMP/said.txt" || { grep -q '^0 documents' "$RUNNER_TEMP/said.txt" && tail -n 5 "$RUNNER_TEMP"/beside/*.log; exit 1; }
+      - name: The random documents
+        if: matrix.part == 'random'
+        env:
+          LIMIT: '500'
+        run: |
+          if [ ! -f scripts/row-spans/tc.sh ]; then echo "::notice::this commit has no scripts/row-spans: no random documents"; exit 0; fi
+          v=${{ matrix.chromium == 'old' && '131' || '147' }}; export ROWSPANS_WORK="$RUNNER_TEMP/spans" TAG=B
+          mkdir -p "$ROWSPANS_WORK/c$v/chrome-headless-shell-linux64"
+          ln -s "$PAGED_VIEW_BROWSER" "$ROWSPANS_WORK/c$v/chrome-headless-shell-linux64/chrome-headless-shell"
+          { for s in $(seq 1 56); do echo "0 0 columns $s"; echo "0 0 heights $s"; done; for s in $(seq 1 24); do echo "1 0 columns $s"; echo "1 0 heights $s"; echo "1 1 columns $s"; done; } |
+            awk -v n=$SLICES -v i=${{ matrix.slice }} 'NR % n == i' |
+            V=$v xargs -P4 -L1 bash -c 'export STILL=$0; [ $1 = 1 ] && export NEST=1; bash scripts/row-spans/tc.sh $V $2 $3' 2>&1 | tee "$RUNNER_TEMP/random.txt"
+          echo "$(grep -c ' exit ' "$RUNNER_TEMP/random.txt") documents"; echo "NOT RIGHT:"; ! grep ' exit ' "$RUNNER_TEMP/random.txt" | grep -v ' exit 0 '
