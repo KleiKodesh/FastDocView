@@ -119,6 +119,10 @@ jobs:
       - name: Header rows over empty rows and rows too high for them
         if: ${{ !cancelled() && matrix.part == 0 }}
         run: cd paged-view && node playwright/headerRowPagesCheck.mjs
+      # and where its columns stand (test-data/paged-tables/libreoffice-columns.txt)
+      - name: Columns of tables beside LibreOffice's
+        if: ${{ !cancelled() && matrix.part == 0 }}
+        run: cd paged-view && node playwright/tableColumnsCheck.mjs
       - name: Every word on one page, 32 documents
         run: cd paged-view && node playwright/breakWordsCheck.mjs --floats --whole --documents 32 --seed $((${{ inputs.float_seed || '101' }} + 32 * ${{ matrix.part }}))
       # beside an object a word goes below it whole, and no word marked for that is wider than its line (WordWholeWords)

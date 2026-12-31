@@ -9292,13 +9292,24 @@ Four documents of the layout corpus (LibreOffice: a run of 24.2.7; test-data/lib
 
 | Document | Cause | Before | Now | LibreOffice |
 |---|---|---|---|---|
-| FDO78292.docx | rows and cells in controls | 1 page, 319 of 884 letters missing | 2 pages, all there | 1 page, all there (the open bug below) |
+| FDO78292.docx | rows and cells in controls | 1 page, 319 of 884 letters missing | 2 pages, all there | 1 page, all there (squeezed columns, mended below, and the open line) |
 | tdf102466.docx | a cell's margins over the table's, side by side | page 9 begins at block 198 | at 200 | at 200 ("Detalle de Requerimientos funcionales") |
 | tdf158349_SDTstreamStateStack.docx | controls, margins | 9 letters missing, page 2 begins two items early | all there, one item early | 3 pages, 4 here (compared without the control tags: 24.2 does not open the file) |
 | tdf160077_layoutInCellB.docx | controls in the footer | the footer's four labels missing | there, the body 7.6 pt less high | the labels there |
 
-**Open: a table wider than the text area is squeezed to it.** FDO78292.docx: columns of 478.8 pt in 468; two labels wrap ("Requester/Trainer:", "Location/Bldg./Room:"), 11 pt each, and the last lines go to a second page. LibreOffice keeps the
-478.8 pt (measured in its PDF; its source not read). Older than the change above: with the control tags taken out of the file the version before makes the same two pages. It moves pages in many documents: a piece of its own.
+**Open: a line that holds only a picture is higher here than in LibreOffice.** FDO78292.docx, its first paragraph: 100.5 pt, LibreOffice 93.7, the picture's own height; its e-mail line still goes to a second page for it. The cause is not read yet.
+
+### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
+
+| | LibreOffice (read) | Before | Now |
+|---|---|---|---|
+| A cell's stated width | its frame, the side margins taken from inside it (tabfrm.cxx `SwCellFrame::Format`: `SetXMargins`) | the margins added to it: every table with cell widths too wide (.doc, .rtf), or its columns shared out wrongly (.docx) | `box-sizing: border-box` (PAGED_FLOW_CSS) |
+| A table that says no width ("auto") | the sum of its grid, fixed (DomainMapperTableManager.cxx `endOfRowAction`: TABLE_WIDTH), past the text area too | squeezed into the text area | `--columns-width` (`OwnColumnsWidth`, .docx) as the least width on a page; not for a table in a cell or a text box |
+
+The continuous view fits its column as before. Columns that end within 1 pt of LibreOffice's (24.2, its own widths out of a .fodt), before and now: .docx 13 and 83 of 103 tables, .doc 0 and 138 of 144, .rtf 0 and 8 of 8;
+.odt has its widths on `<col>`, nothing changes (216 tables). First 60 pages, letters on no page or on two: fewer in 8 documents, more in one (forcepoint-3.rtf, 497 for 490 on Linux, in the
+same places as before; the cause of either not read): open. Page starts move in 36 of 690 documents.
+Check: paged-view/playwright/tableColumnsCheck.mjs (test-data/paged-tables/libreoffice-columns.txt), in page-checks.yml.
 
 ## Headings by the paragraph's own outline level (2026-12-30; .docx index version 39, .doc 20)
 

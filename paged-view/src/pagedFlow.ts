@@ -159,6 +159,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block tr.paged-row-shown-before { display: none; }
 /* a table without a width of its own (DocxBlockHtmlRenderer.OwnColumnsWidth) is as wide as its columns, past the text area too */
 :is(.paged-block, .paged-story) table[style*="--columns-width:"] { min-width: var(--columns-width); }
+/* a cell's stated width holds its side margins, in every format (LibreOffice tabfrm.cxx SwCellFrame::Format: the frame is the stated width, SetXMargins takes the margins from inside it) */
 :is(.paged-block, .paged-story) td { box-sizing: border-box; }
 /* a table whose columns are held (pagedTableRows.ts holdColumns): its own ones say nothing */
 .paged-block table[data-paged-held-style] > :is(col, colgroup):not(.paged-held-columns) { display: none; }

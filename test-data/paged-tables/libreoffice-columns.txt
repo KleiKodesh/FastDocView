@@ -1,0 +1,8 @@
+# Where the columns of tables end, in pt from the table's start side: LibreOffice 24.2's own column widths (saved as .fodt). tableColumnsCheck.mjs compares the drawn cells with them.
+# file (from test-data), table (block.which one in it), the columns' ends
+apache-poi/table-indent.docx	2.0	120.4 240.9 361.4 481.8
+libreoffice/sw/qa/extras/ooxmlexport/data/tdf102466.docx	10.0	172.4 316.2 396.4 459.5
+libreoffice/sw/qa/extras/ooxmlexport/data/FDO78292.docx	6.0	90.8 171.8 239.4 342.9 413.1 478.7
+apache-poi/simple-table.doc	1.0	147.6 295.2 442.8
+apache-poi/59322.doc	0.0	56.8 127.6 425.3 500.8 524.5
+apache-tika/testRTFVarious.rtf	19.0	159.6 319.2 478.8
