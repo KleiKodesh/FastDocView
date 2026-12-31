@@ -1,0 +1,11 @@
+================ CASE objects alone in a line
+Word 16.0 build 16.0.17932, process 7564
+  compatibility mode 15, pages 1, pictures 2, formulas 4
+  picture in an exact line of 60 pt: 60.1 pt; read back: object 11, mark 11, line rule 4
+  the same, 48 pt mark: 60.1 pt; read back: object 48, mark 48, line rule 4
+  formula 11 pt, 11 pt mark: 22.6 pt; read back: object 11, mark 11, line rule 0
+  formula 11 pt, 48 pt mark: 22.6 pt; read back: object 11, mark 48, line rule 0
+  formula 48 pt, 48 pt mark: 98.35 pt; read back: object 48, mark 48, line rule 0
+  formula 48 pt, 11 pt mark: 99.1 pt; read back: object 48, mark 11, line rule 0
+CASE objects alone in a line made
+CASES made 1 of 1
