@@ -733,7 +733,7 @@ try {
             const word = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
             lettered.add(node.parentElement.closest('.paged-block'))
             if (!isAll && (seen.get(word)?.length ?? 0) < 2) continue
-            const isOn = objects.some(one => [...one.getClientRects()].some(r => r.left < at.right - 1 && r.right > at.left + 1 && r.top < y - 1 && r.bottom > y + 1))
+            const parts = [...range.getClientRects()].filter(part => part.width > 1), isOn = objects.some(one => [...one.getClientRects()].some(r => parts.some(part => { const middle = (part.top + part.bottom) / 2; return r.left < part.right - 1 && r.right > part.left + 1 && r.top < middle - 1 && r.bottom > middle + 1 })))
             if (isAll || isPainted(range)) tell(word)
             if (isAll && isOn && isPainted(range)) covered.push(word)
           }
@@ -821,7 +821,8 @@ try {
     const INSIDE = ['letters', 'photos', 'offsets', 'sizes', 'reach', 'reach-short', 'breaks', 'strut', 'raised']
     for (const kind of [...INSIDE, 'cells', 'several', 'not plain', 'columns']) {
       const sum = { words: 0, pages: 0, beside: 0, anew: 0 }, bad = []
-      for (let seed = firstSeed; seed < firstSeed + rounds; seed++) {
+      // (and those that were wrong)
+      for (const seed of [...Array.from({ length: rounds }, (_, i) => firstSeed + i), ...({ photos: [29], sizes: [13, 22, 41], reach: [20], 'reach-short': [21] }[kind] ?? [])]) {
         const result = await page.evaluate(([seed, kind]) => besideCase(seed, kind), [seed, kind])
         for (const key of Object.keys(sum)) sum[key] += result[key]
         if (result.bad.length > 0) bad.push({ seed, bad: result.bad })

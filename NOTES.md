@@ -6082,8 +6082,7 @@ Time (Chromium 147, one machine alone, three runs of each in turn, medians; with
 Open:
 - the paragraphs outside the limits. A design for all of them is on branch wip/text-beside-2 (tabs, indents, borders, columns, tables): there a key took twice as long, for an object's place was found by trials;
 - a last table row 930.5 px down on a page of 930.53 is on no page (keptPagesCheck 'among tables' seed 127): the rule of tables at a page's foot, met here because the text above stands higher now;
-- as before this: a paragraph that goes on into a continuous section of another width; words on an object ('text beside objects' photos 29: 8, sizes 13: 1); Chromium 131 alone, sizes 22: 235 words
-  on no page. All three are the same without the text beside.
+- as before this: a paragraph that goes on into a continuous section of another width.
 
 ## An object goes to the next page with its own line (2026-12-31; Pages view, PAGED_LAYOUT_VERSION 74)
 
@@ -6128,6 +6127,16 @@ Check: keptPagesCheck 'text beside objects', kind `cells`: random tables, ten ed
   took the lines before it along (9 of 46 heights of one paragraph: two words on no page). `fitPage` goes the measurer's way now, and sets the end itself only where it does not come out at the same letter (`endsBefore`).
 
 Check: keptPagesCheck 'text beside objects', "objects that find no room beside each other" (the reviewer's album 5040 and edge 25, made small).
+
+## The words of an object's own line, and the space under it (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 77)
+
+- An object nearly as high as the page, anchored behind words of the page's first line, that leave it no width there: it stands under that line and does not fit, and `lift` raised it over the words (7 and 8 of them). It stays under them and
+  is cut at the page's foot by what is missing, as one higher than the page is (`isUnderWords`). LibreOffice has the words of that line go round it; here an object changes nothing in the line before it.
+- An object that fits its page, but not with the space under it: Chromium 131 took the rest of that space (11.5 px) to the next page and began a page with it; that page showed nothing where it was measured and was drawn wrong: 235 words on no
+  page, 111 twice. The space ends with the page now (`keepSpaceOnPage`), and the pages are those of 147.
+- The check counted a word broken in two, one part above an object and one under it, as lying on it: it goes by the parts now.
+
+Check: keptPagesCheck 'text beside objects': photos 29, reach-short 21, sizes 13, 22 and 41, all faults it had left in seeds 11-50.
 
 ## A fault of older Chromium: Arabic runs without a space between them (2026-12-31; nothing built)
 

@@ -70,6 +70,7 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
     const hangs = found !== null && !area.wrapper && block.classList.contains('paged-beside') && footOf(float, columns.perPixel) > bottom + columns.perPixel
     const place = hangs ? found + 1 : found
     if (place === null) continue
+    if (!hangs && !area.wrapper) keepSpaceOnPage(float, block, bottom, columns.perPixel)
     const anchor = anchorRect(float, block)
     if (!anchor) continue
     const at = area.of(anchor)
@@ -304,6 +305,17 @@ export function sendHangingLinesOn(container: HTMLElement, block: HTMLElement, h
   for (const line of found.reverse()) moveOn(line, 1, line.cell)
 }
 
+/**
+ * An object that fits its page, but not with the space under it, and nothing else goes on of its block: Chromium 131 has that rest of a space begin the next page, which then showed nothing where it was laid out and everything
+ * wrong where it was drawn. The space ends with the page (147 does so itself).
+ */
+function keepSpaceOnPage(float: HTMLElement, block: HTMLElement, bottom: number, perPixel: number): void {
+  const rects = [...block.getClientRects()], { bottom: foot } = float.getBoundingClientRect(), over = footOf(float, perPixel) - bottom
+  if (rects.length < 2 || over <= perPixel || foot > bottom + perPixel || rects.at(-1)!.height > over + perPixel) return
+  float.setAttribute(OWN_STYLE, float.getAttribute('style') ?? '')
+  float.style.marginBottom = `${Math.max(0, bottom - foot) / perPixel}px`
+}
+
 /** Where the object and the space under it end, in the window's px. */
 const footOf = (float: HTMLElement, perPixel: number) => float.getBoundingClientRect().bottom + (parseFloat(float.ownerDocument.defaultView!.getComputedStyle(float).marginBottom) || 0) * perPixel
 
@@ -517,6 +529,15 @@ function fitsUnderLine(float: HTMLElement, area: Area, at: number, perPixel: num
 /** The object with the style it had before `lift`. */
 function takeDown(float: HTMLElement): void { float.setAttribute('style', float.getAttribute(OWN_STYLE)!); float.removeAttribute(OWN_STYLE) }
 
+/** Whether words of the object's own line stand above it, for they left it no width: it is not raised over them, and what does not fit under them is cut (LibreOffice puts such words beside it: here an object cannot change the line before it). */
+function isUnderWords(float: HTMLElement, area: Area, at: number, top: number): boolean {
+  const paragraph = float.closest('p, h1, h2, h3, h4, h5, h6')
+  if (!paragraph) return false
+  const before = [...textOf(paragraph)].filter(({ node }) => (float.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) !== 0 && SHOWN.test(node.data) && !isIn(node.parentElement, paragraph, OUT_OF_FLOW)).at(-1)?.node
+  const rect = before && letterRect(before, before.data.length - 1 - [...before.data].reverse().findIndex(letter => SHOWN.test(letter)))
+  return !!rect && area.of(rect) === at && rect.bottom > area.top + 1 && (rect.top + rect.bottom) / 2 < top
+}
+
 /**
  * The object moved up until it ends at the page's foot, not above its column's top; one higher than the column is cut at its foot. `mayGo`: the page's objects, where the line may go to the next page
  * instead. False: it has to, for the object stays on the page at no height, and none of those takes its width.
@@ -525,7 +546,7 @@ function lift(float: HTMLElement, area: Area, at: number, perPixel: number, mayG
   const style = float.ownerDocument.defaultView!.getComputedStyle(float), above = parseFloat(style.marginTop) || 0, below = parseFloat(style.marginBottom) || 0
   const isRight = style.float === 'right' || style.float === 'inline-end', left = parseFloat(style.marginLeft) || 0, right = parseFloat(style.marginRight) || 0
   // (Chromium 131 cuts one higher than the page: its width is a piece's, its height all pieces')
-  const { width } = float.getClientRects()[0]!, wide = width / perPixel, own = float.getAttribute('style') ?? '', tall = outerHeight(float, perPixel)
+  const { width } = float.getClientRects()[0]!, wide = width / perPixel, own = float.getAttribute(OWN_STYLE) ?? float.getAttribute('style') ?? '', tall = outerHeight(float, perPixel)
   float.setAttribute(OWN_STYLE, own)
   /** Placed by the line it stands at, with `sides`: its margins at the sides. */
   let from = 0
@@ -534,8 +555,8 @@ function lift(float: HTMLElement, area: Area, at: number, perPixel: number, mayG
     float.setAttribute('style', own)
     Object.assign(float.style, { boxSizing: 'border-box', width: `${wide}px`, aspectRatio: 'auto', minHeight: '0', height: '0', marginTop: '0' }, sides)
     from = float.getBoundingClientRect().top
-    const line = (from - area.top) / perPixel, isCut = tall > area.height, shown = Math.min(tall, area.height)
-    if (isCut) Object.assign(float.style, float.matches('img') ? { objectFit: 'cover', objectPosition: 'top' } : { overflow: 'clip' }, { height: `${area.height}px`, marginBottom: '0' })
+    const line = (from - area.top) / perPixel, room = area.height - (isUnderWords(float, area, at, from) ? Math.max(0, line) : 0), isCut = tall > room, shown = Math.min(tall, room)
+    if (isCut) Object.assign(float.style, float.matches('img') ? { objectFit: 'cover', objectPosition: 'top' } : { overflow: 'clip' }, { height: `${room}px`, marginBottom: '0' })
     else { float.setAttribute('style', own); Object.assign(float.style, sides) }
     // (up to a layout unit, 1/64 px, more: never a hair too low)
     const down = above - Math.min(line + above, Math.max(0, Math.ceil((line + above + shown - area.height) * 64 + 1) / 64))
