@@ -42,6 +42,21 @@ const differ = (a, b) => {
   return at < 0 ? null : `line ${at + 1} is ${a[at]}, not ${b[at]}`
 }
 
+/** Null where a Hebrew document's lines are the same but for the font's width (FreeSans is not on every machine, and how many lines the text takes goes by it): the same other lines, and at the lines' height (15 pt each) the same room:
+ *  the Hebrew lines begin at LibreOffice's right side, none reaches further left than its room, and every other line begins at its left side. */
+const differByRoom = (a, b) => {
+  const isHebrew = line => /\p{Script=Hebrew}/u.test(line[3]), others = lines => lines.filter(line => !isHebrew(line)), begin = b.find(isHebrew)[2], foot = Math.max(...others(b).filter(line => line[1] === b[3][1]).map(line => line[0]))
+  if (others(a).length !== others(b).length || !a.some(isHebrew)) return `${others(a).length} lines beside the Hebrew ones, not ${others(b).length}`
+  if (a.slice(0, 4).some((line, i) => isHebrew(line) || Math.abs(line[0] - b[i][0]) > 2)) return 'the lines before the Hebrew ones stand elsewhere'
+  for (const [i, line] of a.entries()) {
+    // (the first line's room is the page's, as every line's below the object)
+    const room = i >= 3 && line[0] <= foot + 2 ? b[3][1] : b[0][1]
+    if (i > 0 && Math.abs(line[0] - a[i - 1][0] - 15) > 4) return `line ${i + 1} is ${line}, not 15 pt under ${a[i - 1]}`
+    if (isHebrew(line) ? line[1] < room - 3 || Math.abs(line[2] - begin) > 3 : Math.abs(line[1] - room) > 3) return `line ${i + 1} is ${line}, its room begins at ${room}`
+  }
+  return null
+}
+
 /** The letters shown on the page of `index`, each with its text node, place and box; the texts of its blocks. */
 const readLetters = index => {
   const page = document.querySelectorAll('.paged-page')[index], body = page?.querySelector('.paged-page-body')
@@ -136,6 +151,7 @@ try {
     count.files++
     const lines = ours[name] = await page.evaluate(readLines)
     if (!libreOffice) tell(name, 'no lines of LibreOffice recorded')
+    else if (name.startsWith('hebrew-')) tell(name, differByRoom(lines, libreOffice))
     else if (!named) tell(name, differ(lines, libreOffice))
     else if (!differ(lines, libreOffice)) tell(name, `the lines are LibreOffice's: no difference any more (${named.why})`)
     else tell(name, differ(lines, named.ours))
