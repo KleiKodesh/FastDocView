@@ -16,7 +16,7 @@ const option = (name, value) => { const i = argv.indexOf(name); return i >= 0 ? 
 // --only <regular expression>: only the checks it names
 const only = new RegExp(argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : '')
 /** Words on an object of their own paragraph in the hard documents 2000-2003: may not grow. */
-const OWN_WORDS = 1e9
+const OWN_WORDS = 290
 const rounds = option('--rounds', 10), firstSeed = option('--seed', 1)
 // --scale <n>: a screen that draws n device pixels to a pixel (Windows at 125 %)
 const scale = option('--scale', 0)
