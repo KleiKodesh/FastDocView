@@ -183,6 +183,8 @@ export const PAGED_FLOW_CSS = `
 .paged-block .paged-goes-on-inside.paged-goes-on-inside.paged-goes-on-inside { break-inside: auto; }
 .paged-block .paged-ended-above.paged-ended-above.paged-ended-above { break-after: auto; }
 .paged-block tr.paged-row-cut { break-inside: auto; break-before: avoid; }
+/* the rows above it, where the browser would rather end the column there, over the page's top (settleCutRow) */
+.paged-block tr.paged-row-stays { break-before: avoid; break-inside: avoid; }
 /* a table whose columns are held (pagedTableRows.ts holdColumns): its own ones say nothing */
 .paged-block table[data-paged-held-style] > :is(col, colgroup):not(.paged-held-columns) { display: none; }
 /* the rows above the one a page begins with (openAboveRow): off the paper, their room and the columns' widths kept; collapsed borders are the table's drawing and stay where they were */
@@ -794,12 +796,13 @@ function repeatHeaderOverCut(block: HTMLElement, { y0, offset, cut }: PageStart)
   block.append(header, rest)
 }
 
-const RAISED = 'paged-cell-raised', RAISED_BY = '--paged-raised', HELD_ROW = 'data-paged-own-height'
+const STAYS = 'paged-row-stays', RAISED = 'paged-cell-raised', RAISED_BY = '--paged-raised', HELD_ROW = 'data-paged-own-height'
 /** px a cell is raised by for nothing of it to take room. */
 const NOTHING_LEFT = 1e5
 /** Takes back what raiseCells did in `root`. */
 export function lowerCells(root: ParentNode): void {
   for (const row of root.querySelectorAll('.paged-row-cut')) row.classList.remove('paged-row-cut')
+  for (const row of root.querySelectorAll(`.${STAYS}`)) { row.classList.remove(STAYS); if (row.className === '') row.removeAttribute('class') }
   release(root.querySelectorAll(`.${GOES_ON_INSIDE}`))
   for (const cell of root.querySelectorAll<HTMLElement>(`.${RAISED}`)) {
     cell.classList.remove(RAISED)
@@ -885,6 +888,9 @@ export function settleCutRow(block: HTMLElement, cut: CutCells, top: number, per
     if (Math.abs(off) > 0.01) pulled.style.marginTop = `${parseFloat(pulled.style.marginTop || '0') - off}px`
   }
   holdAgain()
+  // Where little of the row fits, the browser ended the page before a row above it, over the page's top, and the next page began with that one again. (In columns those rows are not there: holdRowsAbove)
+  const first = row && !block.closest('.paged-columns') ? (rest ?? block).getClientRects()[0] : undefined, begins = first && piecesOf(row!)[0]
+  if (first && begins && (begins.left >= first.right || begins.right <= first.left)) for (let i = cut.row - 1; i >= 0 && rows[i]!.isConnected; i--) rows[i]!.classList.add(STAYS)
 }
 
 const GOES_ON_INSIDE = 'paged-goes-on-inside', ENDED_ABOVE = 'paged-ended-above'
