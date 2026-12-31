@@ -309,8 +309,19 @@ so the host lists the notes of the visible blocks without a second round trip.
   snapToGrid, spacing, ind, contextualSpacing, mirrorIndents, suppressOverlap, jc, textDirection, ...; then CT_PPr's rPr, sectPr,
   pPrChange). pBdr children in CT_PBdr order top, left, bottom, right, between, bar (from memory). One splice, one undo step;
   paragraphs with the same head (start tag + w:pPr) formatted once.
-- w:jc is logical as the renderer reads it (left = start, right = end; DocxStyleCascade.ApplyParagraphProperties): the page maps
-  Word's visual Align Left / Right buttons from the paragraph's direction. Word's own writing of jc in bidi paragraphs: not checked.
+- w:jc is logical as the renderer reads it (left = start, right = end; DocxStyleCascade.ApplyParagraphProperties):
+  Word's visual Align Left / Right buttons are "visualLeft" / "visualRight", made logical here by the first paragraph's direction. Word's own writing of jc in bidi paragraphs: not checked.
+- A button that takes away what is there (`Toggle`: bullet, number, list, borders, spaceBefore, spaceAfter) is decided inside the edit: one call, no
+  look asked first. Lists by LibreOffice's rule (txtnum.cxx SwTextShell::ExecEnterNum, FN_NUM_BULLET_ON / FN_NUM_NUMBERING_ON; ednumber.cxx
+  SwEditShell::SelectionHasBullet / SelectionHasNumber): the list goes when every paragraph with text in the range is such an item, else all get it
+  (before 2026-12-28 the first paragraph alone decided). Read up to the first paragraph that is none: at most the range the edit writes anyway. A level of
+  w:numFmt none is neither a bullet nor a number (IsItemize / IsEnumeration), and w:numId 0 no item. LibreOffice's outline-numbered paragraph that is not counted (IsCountedInList)
+  has no mark of its own in a .docx: not modelled. Borders and spacing have no toggle in LibreOffice: a picked border is set (svx tbcontrl.cxx DispatchBorderItem -> SwWrtShell::SetAttrItem),
+  spacing goes up and down by 57 twips and is greyed over paragraphs that differ (viewtab.cxx SID_PARASPACE_INCREASE). So they are Word's, asked of Word 16.0.17932
+  (scripts/word-mixed-toggles-probe.ps1, 2026-12-28; the ribbon's commands by ExecuteMso, not a click):
+  - top, bottom, left, outside: taken away only when every paragraph of the range has them, one without text and one in a cell too; else all get them. (Right: not asked.)
+  - inside: only put on, never taken away by a second press.
+  - space before (OpenOrCloseUp): by the first paragraph; any space above 0 is taken away. Space after: the same rule, not asked.
 - Lists: Bullets / Numbering / Multilevel make a w:abstractNum + w:num (ids above the document's, saved into numbering.xml by the
   paste lists' path, a numbering part made when missing). A bullet spec shares one list. "none"
   removes w:numPr (numId 0 when the style gives a list, §17.9.18).
@@ -1369,6 +1380,8 @@ writerfilter/dmapper and Word 16 (COM / PDF export of synthetic files). Regressi
   text. Its height is the paragraph mark's (LibreOffice porlay.cxx `SwLineLayout::CalcLine`, itratr.cxx `SwAttrIter::SeekToEnd`; the flag is set for .docx, .rtf and
   .doc; .odt: the paragraph's own look). It stands in the break's run when the mark's line is as high, so letters typed there take that run's look as in the file; else in a
   span `mark-line` of its own. The span is needed: in Chromium a `<br>`'s own line-height does nothing in standards mode (159 and 131, measured).
+  Real Word gives that line the mark's height as well (word-last-line-probe.ps1, Word 16.0.17932, 2026-12-28, Arial, .docx): two lines, a 20 pt break over an 11 pt mark, are 36 pt
+  high (single lines: 22.5 and 12.75), an 11 pt break over a 20 pt mark 35.25, over a 30 pt mark 47.25; a 20 pt blank after the break leaves it the mark's (36).
   Not drawn: after a break followed only by a floating shape or a blank (a line of blanks is as the drawing makes it), and in DrawingML shape text.
 - **Compatibility** (settings.xml w:compat, `DocxCompatibilitySettings`, read like LibreOffice SettingsTable):
   compatibilityMode (highest valid, absent = 12), doNotExpandShiftReturn (default: lines ending in a manual break
@@ -5619,7 +5632,8 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   runs are written (DocxBlockHtmlRenderer.PlanRunLines: shown w:t runs of the paragraph and of those its deleted marks join
   to it, outside text boxes, deleted text, ruby guides and the mc:AlternateContent side not drawn; not yet: a field result
   replaced by computed text is still counted),
-  each run's span opened with its line-height (white-space runs none: they set no line, as in the .doc path); checked on
+  each run's span opened with its line-height (white-space runs none: they set no line, as in the .doc path; but one that looks as
+  the run beside it is one portion with it and has its line, 2026-12-28: "Blanks and their portion" below); checked on
   LibreOffice's .docx of hon-yosef (block 97). RTF: runs are noted where they sit in the paragraph's inline buffer and
   measured against the document run their spans are written against (the \listtext label's place is shifted by what was
   inserted before it). Writer does the same per line (SwLineLayout::CalcLine, porlay.cxx:256-420: the line is its tallest
@@ -8248,6 +8262,71 @@ editsCheck.mjs; LibreOffice layact.cxx `SwLayAction::InternalAction` starts at t
 Checks: `--find-replace`. FastDocView.Tests/find-cases.txt is one file of over 1,400 cases (expressions, plain texts, marks, fields, soft hyphens, new texts) run by the service's
 engine (`DocxExpressionFindTest.RunCaseFile`; find-joined-cases.txt: the ones with a line end, over paragraphs; find-property-cases.txt: 900 more with properties and characters beyond the first plane) and by the page's (the app's vsCodeFindCases.test.ts); whole-words.txt likewise.
 
+## Blanks and their portion (.docx, 2026-12-28)
+
+| LibreOffice | Here |
+|---|---|
+| porlay.cxx `SwLineLayout::CalcLine`: with IGNORE_TABS_AND_BLANKS_FOR_LINE_CALCULATION a text portion of blanks alone (`lcl_HasOnlyBlanks`) is left out of the line's height | `DocxBlockHtmlRenderer.PlanRunLines`: a run of white space alone carries no line height, at the paragraph's end 0 |
+| thints.cxx `SwpHints::MergePortions`: neighbours of the same attributes are one portion, those that differ by rsid alone too | `SpacesOfText`: white space beside a run that looks the same (its CSS, direction, scale, link) has that run's line. Before, the file's own cut into runs decided, so two files that look the same had lines of two heights |
+| a tab or a break is a portion of its own | different, on purpose: a run with a tab or a break has a line here, and blanks beside it that look the same go with it (the drawing does not say how the file cut them) |
+
+Not done: the .doc and RTF paths (`WordParagraphLineBoxes.NoteSpace`) still go by the file's runs. Check: `--line-height` (line-height-blanks-v1).
+
+## What a drawing tells the app's page beside its look (2026-12-27)
+
+The app's page draws a format (bold, underline, superscript...) itself, at the key, and compares it with the service's drawing when that comes. Four things of a
+.docx paragraph did not stand in its HTML, so those formats waited for the service and showed a frame later:
+
+| Attribute | On | Says | Written only where |
+| --- | --- | --- | --- |
+| `data-own-size` | a raised or lowered run's span, a list's label | the size (points) it has without the raise; its CSS says `smaller` (`WordRunFormatting.HiddenSize`) | it is not the paragraph's |
+| `data-cleared` | a right-to-left paragraph, for its runs; a run's span, where it has another | how it looks without its direct formatting (what `DocxRunFormat.Clear` leaves: a character style's look, the size of w:rtl text), the line under it first; no value: as it looks now, `none`: as the paragraph (`DocxBlockHtmlRenderer.ClearedLookAttribute`) | that is not the paragraph's look |
+| `data-level-css` | a list's label | how many of its declarations, the last ones before `min-width`, are its level's and not the paragraph mark's (`DocxBlockHtmlRenderer.LabelAttributes`) | the level sets bold, italic, a line, a raise or a size |
+| `data-line` | a paragraph | its automatic line spacing, w:line (240ths): how many times its face's line the written line height is | it is not one line (240) |
+
+`data-enter-space="none"` is written for every paragraph with contextual spacing, one without a space of its own too: a space put there may not show (on the same file 13,331 blocks have it, `data-line` 110; together 0.1 %).
+
+Only for .docx: the app edits nothing else. On samples/dor-hamelaktim-shabbat.docx (123,007 blocks) the HTML grows by 1.1 % (73.0 to 73.8 million characters: 42,404 labels, 230 runs).
+Checks: RaisedStylesTest, DocxFidelityTest (list labels); in the app, `format-drawing` (e2e-hosted) compares the page's drawings with the service's.
+
+### The page's copies of the renderer's rules, and what a renderer change has to run
+
+Two files of the app draw what this library will, before its answer: `fastDocViewFormatDrawing.ts` (formats) and `notebookDomText.ts` (Enter, joins, a delete or a letter over paragraphs).
+The answer always takes the place of what they drew, so a rule that is changed here alone shows as a flash at the key, not as a wrong page. No unit test holds the two languages
+together; these scenarios of the app do (`node e2e-hosted/run-linux-rig.mjs <name>`, or notebook-live.yml), and a change to a rule in the table has to run its scenario:
+
+| The rule here | Its copy | Scenario |
+| --- | --- | --- |
+| `WordRunFormatting.ToCss` (order and names of a run's declarations), `DocxBlockHtmlRenderer.RenderRun` (which span is in which) | fastDocViewFormatDrawing.ts `read`, `write`, `drawRunFormat` | `format-drawing` |
+| `DocxBlockHtmlRenderer.PlanRunLines`, `WordParagraphLineBoxes.ApplyRuns` (which runs carry a line height) | fastDocViewFormatDrawing.ts `withLineHeights`; notebookDomText.ts `joinedDrawing`, `giveLineToRuns` | `format-drawing`, `join-at-key` |
+| `DocxParagraphEditor.JoinContents` (whose look a joined paragraph has), `RunAt` (the run typed text goes into) | notebookDomText.ts `joinedDrawing` | `join-at-key` |
+| `DocxParagraphEditor.LookAt` (text put over other text has the look of the first character it takes the place of) | notebookDomText.ts `inLookAt` | `join-at-key` |
+| `DocxParagraphFormatter.WithFormat` (size, grow and shrink, colour, highlight), `DocxRunFormat.KeptByClear`, `WordHtmlColor.Css`, `WordHtmlText.HighlightCss` | fastDocViewFormatDrawing.ts `drawRunFormat`; fastDocViewThemeColor.ts | `format-drawing` |
+| `WordParagraphFormatting.ToCss`, `TabStopsAttribute`, `SetAutoLineHeight`, `BorderGroupKey` and the joined borders (alignment, indents, spaces, line spacing, shading, borders), `DocxParagraphFormat.Decided` (a space button), `AfterEnterAttributes` | fastDocViewParagraphDrawing.ts `drawParagraphFormat` | `format-drawing` |
+| `DocxLinks.WithoutEmptiedRuns` (a run a deletion empties goes), `AppendTypedLook` (the run a letter goes into in a paragraph without text) | fastDocViewFormatDrawing.ts `drawWithoutLook`, `drawOwnLines`; notebookDomText.ts `dropEmptyRuns`, `takeOwnLineOfTyped` | `empty-runs` |
+| `WordLastLineHtml`, `DocxBlockHtmlRenderer.AppendLastLine` | notebookDomText.ts `withLastLine`, `moveIntoBreaksRun` | `justified-break` |
+
+Paragraph formats the page leaves to the service, as the drawing does not tell what they need: a direction (which letters of a right-to-left paragraph are marked w:rtl), a list (its
+number, its level's indents), a style, spaces of a paragraph with contextual or automatic spacing or in a box of borders, a line spacing over an exact or a least one, borders where there
+are some or beside such, or on several paragraphs with a list's item among them, a shading taken off (the style's).
+
+## OPEN: list items in one box of borders (2026-12-28)
+
+Two bordered items of a list whose indent is the list's own are drawn here each in a box of its own; Word draws one box. Read, not mended: `DocxBlockHtmlRenderer.BorderGroupKeyOf` reads the
+neighbour without its list's level (`ResolveParagraph` with no `levelProperties`), while the paragraph itself has them, so `BorderGroupKey`'s `LeftIndentTwips` differ. Not from this change: so before it too.
+
+| Two paragraphs, four borders each | Word (scripts/word-refused-edits-probe.ps1, run 52346606104: the lines in its PDF) |
+| --- | --- |
+| no list, the same indent / 36 and 72 pt | one box / two |
+| items of one level, the list's indent (36, hanging 18) or 50 pt of their own | one box, its edge at the hanging line's start |
+| levels 1 and 2, the list's indents | two boxes that share the line between them |
+| levels 1 and 2, both 50 pt, hanging 18, of their own | one box |
+| an item (36, hanging 18) and a paragraph without a list at 36 | two: the hanging line's start is what counts |
+
+LibreOffice (frmtool.cxx `SwBorderAttrs::JoinWithCmp`, `CmpLeftRight`): shadow, the four lines and `CalcLeft` / `CalcRight` alike; `CalcLeft` has the list's margin in it (`GetLeftMarginWithNum`), in a
+left-to-right paragraph alone. For the mend: the neighbour's level read as the paragraph's own is, the first line's indent in the key where it hangs, and the page's own drawing by the same
+(fastDocViewParagraphDrawing.ts). Not asked: a positive first line indent, items of two lists, right to left.
+
 ## Contextual spacing: each paragraph drops its own space (2026-12-27)
 
 The fault: a paragraph took back, with a negative margin, its OWN space after in place of the one that stood above it, and kept the space it should have dropped. Where the two
@@ -8659,14 +8738,42 @@ so a deleted 20 pt word left its line of 11 pt text tall; and a paragraph with n
 
 Per format (`Html/WordEmptyRunHtml.cs`): .docx `RenderRun`; .odt an empty text:span (one that holds bookmarks alone leaves them). .doc and .rtf cannot have one: both open a span only for characters
 (`DocBinaryParagraphHtmlRenderer.AppendRunHtml` Flush, `RtfBlockHtmlRenderer.FlushRun`). Kept: a run opened again after the last break of a justified paragraph that ends there (that line is the run's), a span
-around a picture or a shape. The file keeps the run as it is; Word takes an emptied one away.
+around a picture or a shape. The file keeps an empty run nobody edits.
+
+One exception (.docx, `AppendTypedLook`): a paragraph that draws nothing at all has the empty element of the run its first letter goes into, or of its mark's look where it has no run. Such an element makes
+no line there, and the page draws a letter typed after "bold word, Enter" bold at the key; without it the letter was plain until the service answered.
 
 Corpus (931 documents, HTML before and after): 34 differ, in empty elements alone. Laid out with 28 more whose headers, footers or notes have such runs, page starts move in samples/dor-hamelaktim-shabbat.docx only
 (28 of 4,428 pages differ), and the body of tdf83309.docx is 9.2 px higher (its header's field marks were of a bigger size). Against LibreOffice's PDF: 56392.docx (two empty paragraphs, 13.8 pt each there; 0 and now 18.39 px),
 fdo76098.docx (block 12: 19.8 pt with its space after; 8 and now 26.39 px). tdf83309.docx, the lines of its
 header (18 pt, one font each, not the same one): LibreOffice's tops 36.03, 57.83, 79.63 pt, 21.8 apart; here 36, 56.7, 77.39 and the body from 98.09, 20.7 apart, all alike; before, the third was 41.39 pt high and the body began at 118.78. The sample book was not compared with LibreOffice.
 
-Check: `--empty-runs`.
+Check: `--empty-runs`; the app's scenario `empty-runs`.
+
+### A run an edit empties is gone from the file (Word; 2026-12-28)
+
+Asked in Word 16.0.17932 (scripts/word-emptied-runs-probe.ps1, file: scripts/make-emptied-runs.py): 12 pt, a word of 20 pt, 14 pt; the paragraph's mark 11 pt. Size of the letter typed next, in points:
+
+| The word deleted | at the start | in the middle | at the end | alone |
+| --- | --- | --- | --- | --- |
+| Word: Delete, Backspace, letter by letter both ways, cut, Replace with nothing | 14 (text after) | 12 (text before) | 12 | 11 (the mark's; 30 where the mark is 30) |
+| here (`DocxParagraphEditor.ReplaceTextKeepingRuns`, `DocxLinks.WithoutEmptiedRuns`) | 14 | 12 | 12 | the mark's |
+| LibreOffice 24.2 (.uno:Delete, InsertText) | 20 | 20 | 11 | 11 |
+
+What is saved follows Word, so LibreOffice's 20 at the start and in the middle is a named difference. Text typed or pasted over a range, over several paragraphs too, has the look of the first character
+it takes the place of, on every line (`LookAt`, Word the same). A link emptied leaves no run. Undo gives the run back byte for byte, redo takes it.
+
+Word otherwise, ours LibreOffice's ("What a deletion takes beside the text"): in Word a bookmark goes when all the text it covers is deleted, letter by letter too, `_Toc`
+and `_Ref` ones as well (undo brings it back), and one that covers nothing when it stands inside what one deletion takes, not at its ends.
+Two paragraphs both emptied, or empty and joined: the first one's properties, the last one's mark (docs/EDIT-FIDELITY.md).
+(A letter typed beside a comment's mark has the look of the text before it, 12 pt, as here.)
+Track changes: Word keeps the run in a `w:del`; no edit here writes one.
+
+In the page at the key: a deletion that takes all of a look draws the paragraph again without it, its line heights by the sizes left (`deleteLookInPage`). Left to the service's answer, a frame later: a
+paragraph emptied whole (its mark's look is in no HTML), a letter at the start of text where the file has an empty run there, a letter of a composition, a run of another face in an empty paragraph,
+a big run in an empty list item (its label's line).
+
+Check: `--empty-runs`, `--editing` (DocxEmptiedRunsTest, DocxRangeDeleteTest, DocxLinkEditTest); the app's scenarios `empty-runs`, `join-at-key`.
 
 ## Lists in table cells and content controls (2026-12-28; docx, index version 37, journal version 17)
 

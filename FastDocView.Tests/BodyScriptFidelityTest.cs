@@ -26,7 +26,7 @@ public static class BodyScriptFidelityTest
     {
         var policy = new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-body-script-" + format.TrimStart('.')) };
         using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, policy);
-        List<string> blocks = document.RenderBlocks(0, document.BlockCount).Select(block => block.Html).ToList();
+        List<string> blocks = document.RenderBlocks(0, document.BlockCount).Select(block => DocxFidelityTest.AsShown(block.Html)).ToList();
         string mixed = blocks.FirstOrDefault(html => html.Contains("English")) ?? "";
         TestReport.Check(Regex.IsMatch(mixed, "font-size:11pt;font-family:'Courier New';\">English</span>"),
                          $"{format}: English in a right-to-left paragraph draws in the Latin set, Courier New 11 pt (got [{Ascii(mixed)}])");
