@@ -2057,6 +2057,7 @@ public sealed class DocxBlockHtmlRenderer
         // the columns' widths, for the page's selection of cells (NOTES.md, "Selecting table cells"); the cells of a text box are not edited
         WordHtmlText.AppendOpenTag(html, "table", tableCss.ToString(), null, isRightToLeft, _textBoxDepth == 0 ? $"data-grid=\"{string.Join(" ", GridOf(table, rows))}\"" : null);
         int headerRowEnd = _textBoxDepth == 0 ? HeaderRowEnd(rows, tableStyleId, look) : 0;   // rows before it repeat on each page
+        var underMerge = new WordRowsUnderMerge();
         for (int rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
             XElement? trPr = rows[rowIndex].Element(W + "trPr");
@@ -2066,6 +2067,8 @@ public sealed class DocxBlockHtmlRenderer
             // absent or "auto"/"atLeast" is a minimum). A table row's CSS height is already a minimum.
             int? rowHeight = DocxStyleCascade.TwipsAttribute(trPr?.Element(W + "trHeight"), "val");
             bool isExactHeight = rowHeight is > 0 && (string?)trPr?.Element(W + "trHeight")?.Attribute(W + "hRule") == "exact";
+            underMerge.BeginRow();
+            int rowOpen = html.Length;
             html.Append("<tr");
             if (rowHeight is > 0) html.Append(" style=\"height:").Append(WordParagraphFormatting.TwipsToPt(rowHeight.Value)).Append("pt\"");
             // pagination data for the paged view (PAGINATION-CONTRACT.md §3): w:cantSplit (17.4.6, LibreOffice
@@ -2094,6 +2097,7 @@ public sealed class DocxBlockHtmlRenderer
                 _tableConditions = conditions;
 
                 int rowSpan = verticalMerge == "restart" ? CountVerticalMergeSpan(rows, rowIndex, column) : 1;
+                underMerge.Cell(rowSpan);
                 html.Append("<td");
                 if (span > 1) html.Append(" colspan=\"").Append(span).Append('"');
                 if (rowSpan > 1) html.Append(" rowspan=\"").Append(rowSpan).Append('"');
@@ -2122,6 +2126,7 @@ public sealed class DocxBlockHtmlRenderer
             }
             int gridAfter = GridSkip(trPr, "gridAfter");
             if (gridAfter > 0) AppendGridGap(html, gridAfter, trPr?.Element(W + "wAfter"));
+            underMerge.EndRow(html, rowOpen, hasHeight: rowHeight is > 0);
             html.Append("</tr>");
         }
         html.Append("</table>");

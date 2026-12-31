@@ -9522,5 +9522,10 @@ Reach: 32 of the 1,470 .doc and .rtf here, no word lost or twice. Two tables of 
 Block numbers change in those documents: a kept reading place opens a few rows further down, once.
 Check: `--merged-rows` (what Word joins; a long .rtf read whole, while it is indexed, searched in steps of 1, 7 and 500, and with its text), tableColumnsCheck.mjs.
 Found beside it, a search over an .rtf read with small steps had to begin in the same scan it was brought to (`RtfRandomAccessIndexBuilder.Search`).
-Open: **the height a merged cell needs over its rows** the browser shares among them, Word and LibreOffice give it to the last row (merged-rows-v1.rtf "case-tall": rows of 31 pt for 12, 12 and the rest); in a .docx too.
+**The last row takes the height a merged cell needs over its rows** (all formats; PAGED_LAYOUT_VERSION 71), as in Word 16 and in LibreOffice (tabfrm.cxx lcl_CalcMinRowHeight, row span -1): the same in all 11 cases of
+merged-heights-v1.docx (scripts/word-merged-heights-probe.ps1). The browser shares it among the rows that name no height, else among all. `WordRowsUnderMerge` gives each row such a cell goes on under, and none ends in, a height of
+1 px, which is a least one: Chromium 131, 147 and 159 then give all to the last. Check: mergedHeightsCheck.mjs. Of 85 documents with merged cells no letter lost or twice more, in 131 and 159.
+Open, the browser still shares it: where the last row states a height (10 of 25 documents in which a merged cell is the higher one: rows of 12, 12 and the rest are 21, 21 and the rest), and where another merge begins or ends
+among the rows (the browser gives to a row that begins one first). Tried and not taken for the first: a percentage or min-height on the row (no least height then), a cell of no width drawn by `tr::after` with the height as its
+padding (right in all three browsers, but its column takes a share of a table without stated columns).
 A row that begins further in under a merged cell: Word draws the cell as a step ("case-in"), ours and LibreOffice's are two cells.

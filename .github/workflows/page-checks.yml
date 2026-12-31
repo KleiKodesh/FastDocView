@@ -131,6 +131,10 @@ jobs:
       - name: Margins of table cells
         if: ${{ !cancelled() && matrix.part == 0 }}
         run: cd paged-view && node playwright/cellMarginsCheck.mjs
+      # and the last row of a merged cell takes what the cell needs over its rows (test-data/merged-rows)
+      - name: Rows of a merged cell
+        if: ${{ !cancelled() && matrix.part == 0 }}
+        run: cd paged-view && node playwright/mergedHeightsCheck.mjs
       # and the one line two rows of a .rtf or .doc table share (test-data/paged-tables/row-lines-v1.rtf)
       - name: Lines between rows
         if: ${{ !cancelled() && matrix.part == 0 }}

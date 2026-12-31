@@ -1138,8 +1138,10 @@ public sealed partial class OdtBlockHtmlRenderer
             foreach (string? width in widths) html.Append(width is null ? "<col>" : "<col style=\"width:" + width + "\">");
             html.Append("</colgroup>");
         }
+        var underMerge = new WordRowsUnderMerge();
         foreach ((XElement row, bool isHeaderRow) in Rows(table, isHeader: false))
         {
+            underMerge.BeginRow();
             string? rowStyleName = (string?)row.Attribute(TableNs + "style-name");
             int rowHeight = _styles.RowHeightTwips(rowStyleName);
             int rowOpen = html.Length;
@@ -1153,7 +1155,7 @@ public sealed partial class OdtBlockHtmlRenderer
                 if (cell.Name != TableNs + "table-cell") continue;          // table:covered-table-cell: part of a span
                 html.Append("<td");
                 if ((int?)cell.Attribute(TableNs + "number-columns-spanned") is > 1 and var columns) html.Append(" colspan=\"").Append(columns).Append('"');
-                if ((int?)cell.Attribute(TableNs + "number-rows-spanned") is > 1 and var rows) html.Append(" rowspan=\"").Append(rows).Append('"');
+                if ((int?)cell.Attribute(TableNs + "number-rows-spanned") is > 1 and var rows) { html.Append(" rowspan=\"").Append(rows).Append('"'); underMerge.Cell(rows); }
                 string cellCss = _styles.CellCss((string?)cell.Attribute(TableNs + "style-name"));
                 if (cellCss.Length > 0) html.Append(" style=\"").Append(cellCss).Append('"');
                 html.Append('>');
@@ -1165,6 +1167,7 @@ public sealed partial class OdtBlockHtmlRenderer
                 _listLabel = savedLabel; _listLevel = savedLevel;
                 html.Append("</td>");
             }
+            underMerge.EndRow(html, rowOpen, hasHeight: rowHeight != 0);
             html.Append("</tr>");
         }
         html.Append("</table>");

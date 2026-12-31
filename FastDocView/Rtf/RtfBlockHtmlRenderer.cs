@@ -1384,6 +1384,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     private WordRowLines AppendRows(StringBuilder html, List<ReadRow> rows, WordMergedRows.Grid? grid, bool hasRowAttributes)
     {
         var lines = new WordRowLines();
+        var underMerge = new WordRowsUnderMerge();
         for (int r = 0; r < rows.Count; r++)
         {
             ReadRow row = rows[r];
@@ -1392,7 +1393,11 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             // \trkeep / \trhdr (the paged view's row attributes, PAGINATION-CONTRACT.md §3), right after "<tr"
             if (hasRowAttributes && (row.Pagination & RtfRowPagination.HeaderRow) != 0) html.Insert(rowOpen + 3, " data-header-row");
             if (hasRowAttributes && ((row.Pagination & RtfRowPagination.CantSplit) != 0 || !WordTableRowHeight.MaySplit(row.HeightTwips))) html.Insert(rowOpen + 3, " data-cant-split");
-            AppendRowCells(html, rows, r, grid?.Rows[r] ?? WordMergedRows.Alone(CountedCells(row)), ref lines);
+            WordMergedRows.Place[] places = grid?.Rows[r] ?? WordMergedRows.Alone(CountedCells(row));
+            underMerge.BeginRow();
+            foreach (WordMergedRows.Place place in places) underMerge.Cell(place.Rows);
+            AppendRowCells(html, rows, r, places, ref lines);
+            underMerge.EndRow(html, rowOpen, hasHeight: row.HeightTwips != 0);
             html.Append("</tr>");
         }
         return lines;
