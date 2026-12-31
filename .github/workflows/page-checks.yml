@@ -127,6 +127,10 @@ jobs:
       - name: Text beside an object of a paragraph before
         if: ${{ !cancelled() && matrix.part == 0 }}
         run: cd paged-view && node playwright/besideCheck.mjs
+      # a page drawn into a container that is not shown, as for a print, is the page drawn into one that is
+      - name: Pages drawn for a print
+        if: ${{ !cancelled() && matrix.part == 0 }}
+        run: cd paged-view && node playwright/hiddenDrawingCheck.mjs
       - name: Every word on one page, 32 documents
         run: cd paged-view && node playwright/breakWordsCheck.mjs --floats --whole --documents 32 --seed $((${{ inputs.float_seed || '101' }} + 32 * ${{ matrix.part }}))
       # beside an object a word goes below it whole, and no word marked for that is wider than its line (WordWholeWords)

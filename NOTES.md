@@ -6039,7 +6039,7 @@ An object higher than its paragraph pushed the next one down to its foot: every 
 `SwTextFly::InitAnchoredObjList`; its room off the line, itrform2.cxx `SwTextFormatter::CalcFlyWidth`). Now the plain paragraphs after it stand beside it, by the browser's own floats (`.paged-beside`: a block in the page's own context).
 
 **Limits, decided by the HTML alone before anything is laid out (pagedReach.ts), so that the measurer and every drawn page say the same.** Outside them all is as before: the paragraph begins below the object.
-- the object: the only one of its paragraph that text goes round, its size told, no higher than the page's text and leaving room beside it (more than MINLAY, 23 twips: `CalcFlyWidth`); a section of one column;
+- the object: the only one of its paragraph that text goes round, its size told, no higher than its page's text (what the notes leave) and leaving room beside it (more than MINLAY, 23 twips: `CalcFlyWidth`); a section of one column;
 - the paragraphs after it: text from side to side. The first with a tab, an indent, a number, a border, a shading, an object, a break, and a table, end the reach (`.paged-reach-ends`, clear: both), and so does a section.
 At the most height / 8 px paragraphs are marked: nothing walks on to the document's end.
 
@@ -6049,6 +6049,9 @@ How a page goes on:
   finds it there. Such a paragraph has nothing but text, so its first line is the page's;
 - an object whose foot, with the space under it, passes the page's: Chromium moves it on with nothing, or leaves it hanging there, by what it had laid out before. `fitFloats` takes it as not fitting in both (`hangs`);
 - the spaces before and after such a paragraph are its block's (`keepSpaceOnBlock`): inside, they would fold into one another. A box between the blocks to part them kept the browser from ending a page before the object;
+- a page that went nowhere ("[paged] endless", a line or two on no page; also before this): an object higher than its page in the last line of its paragraph, one line above it at the page's head. The page ends before the object's line,
+  orphan control took the line above along, and the next page began as this one. The line stays now, though a line stands alone after it (`breakLine`, `.paged-line-alone`; LibreOffice widorp.cxx `WidowsAndOrphans::FindWidows`,
+  "Master cannot give lines to follow");
 - a word too long for the gap goes below, whole (portxt.cxx `SwTextPortion::Format_`): where every word surely fits the page's width (`hasShortWords`); the object's own paragraph by WordWholeWords.cs.
 
 An edit: the paragraphs beside an object, and its own, are always laid out, never stand as a kept height (`shortenFlow`, `BlockHeight.isBeside`). LibreOffice formats again the text that overlaps the old or the new place (frmtool.cxx
@@ -6060,6 +6063,16 @@ Checks:
 - `playwright/keptPagesCheck.mjs --only 'text beside objects'`: random documents, ten random edits in each: every word on one page and on no object, the same pages whatever a pass holds, the pages of the document opened anew;
   with several objects, unlike paragraphs or columns no paragraph goes round.
   Ran here with seeds 11-50 beside the state before (ae5da133's tree), Chromium 147 and 131: 160 documents in which text goes round, no fault that is not there without it; 120 outside the limits, every page begins at the same letter.
+
+Time (Chromium 147, one machine alone, three runs of each in turn, medians; without / with text beside): 300 paragraphs, an object of 200 x 220 px in every twelfth.
+| | tabs in every third paragraph | plain text throughout |
+|---|---|---|
+| a letter, key to paint, ms | 14.0, 11.4, 12.0 / 15.3, 12.0, 13.0 | 10.7, 9.8, 9.8 / 11.6, 9.9, 12.0 |
+| its longest frame | 16.9, 16.8, 16.9 / 16.9, 16.9, 16.9 | 16.8, 16.8, 16.8 / 16.8, 16.8, 16.9 |
+| an Enter | 15.0, 13.6, 12.9 / 12.6, 12.1, 13.0 | 13.0, 14.3, 13.1 / 13.9, 13.9, 17.2 |
+| the first page | 50, 43, 48 / 49, 47, 50 | 32, 40, 42 / 45, 46, 55 |
+| the whole layout | 265, 274, 266 / 266, 266, 267 | 278, 280, 277 / 278, 283, 286 |
+
 Open:
 - the paragraphs outside the limits. A design for all of them is on branch wip/text-beside-2 (tabs, indents, borders, columns, tables): there a key took twice as long, for an object's place was found by trials;
 - a last table row 930.5 px down on a page of 930.53 is on no page (keptPagesCheck 'among tables' seed 127): the rule of tables at a page's foot, met here because the text above stands higher now;

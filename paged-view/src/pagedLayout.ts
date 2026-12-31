@@ -657,8 +657,10 @@ export class PagedLayout {
   }
 
   private compareWhole(pass: MeasuredPass, whole: MeasuredPass): void {
-    const told = (one: MeasuredPass) => JSON.stringify([one.starts.slice(0, pass.starts.length), pass.isComplete ? [one.starts.length, one.trailingBlanks] : null,
-      [...one.footnotes].filter(([page]) => pass.isComplete || page < pass.starts.length - 1)])
+    // (what is taken of it: the pages from one on that ends before a floating object's line are laid out in a pass of their own, measurePass)
+    const pages = pass.floatCut === undefined ? pass.starts.length : Math.min(pass.starts.length, Math.max(1, pass.floatCut) + 1), isWhole = pass.isComplete && pages === pass.starts.length && pass.floatCut === undefined
+    const told = (one: MeasuredPass) => JSON.stringify([one.floatCut === 0, one.starts.slice(0, pages), isWhole ? [one.starts.length, one.trailingBlanks] : null,
+      [...one.footnotes].filter(([page]) => isWhole || page < pages - 1)])
     this.keptChecks[0]!++
     if (told(pass) === told(whole)) return
     this.keptChecks[1]!++

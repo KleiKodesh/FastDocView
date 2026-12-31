@@ -1,5 +1,5 @@
 import type { FlowItem, PageStart } from './pagedFlow'
-import { goesBeside, objectOf } from './pagedReach'
+import { goesBeside, LEAST_PARAGRAPH, objectOf } from './pagedReach'
 
 /**
  * What a block measured in an earlier flow takes, kept with the block in the cache. As LibreOffice keeps a paragraph's height until something of its
@@ -62,11 +62,11 @@ export function shortenFlow({ items, start, bodyHeight, unitsPerPixel, heightOf,
   for (let i = 0; i < count; i++) {
     const info = known[i], height = info ? info.units / unitsPerPixel : estimate(items[i]!.index)
     if (!info?.isExact || isFirstOfSection(items[i]!.index)) isReal[i] = 1
-    // an object the paragraphs after it go round: those beside it, by their heights (each is higher there, its lines narrower: some more than needed)
+    // an object the paragraphs after it go round: those beside it, by their heights (each is higher there, its lines narrower: some more than needed; one last laid out beside an object may be lower now, and counts as a line)
     const object = items[i]!.html.includes('float:') && i + 1 < count && goesBeside(items[i + 1]!.html) ? objectOf(items[i]!.html) : null
     if (object) {
       mark(i, i + 1)
-      for (let k = i + 1, left = Math.min(object.height, bodyHeight); k < count && left > 0 && goesBeside(items[k]!.html); k++) { mark(k, k + 1); left -= known[k] ? known[k]!.units / unitsPerPixel : 0 }
+      for (let k = i + 1, left = Math.min(object.height, bodyHeight); k < count && left > 0 && goesBeside(items[k]!.html); k++) { mark(k, k + 1); left -= known[k] ? known[k]!.isBeside ? LEAST_PARAGRAPH : known[k]!.units / unitsPerPixel : 0 }
     }
     if (info?.turnsPage) { mark(i - 2, i + 3); y = 0; doubt += CUT_DOUBT }
     if (y <= doubt && doubt > 0) mark(i - 2, i + 2)                       // the page before may end here still

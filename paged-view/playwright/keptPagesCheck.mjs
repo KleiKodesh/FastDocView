@@ -663,6 +663,20 @@ try {
         } finally { measurer.measure = measure; doc.dispose() }
       }
     })
+    // an object higher than its page in its paragraph's last line: the line above it is the page's only one, and stays though a line stands alone after it (pagedFloats.ts breakLine)
+    tell('a line above an object higher than its page stays alone', await page.evaluate(async () => {
+      const words = (from, n) => Array.from({ length: n }, (_, i) => `w${(1000 + from + i).toString(36)}q `).join(''), p = inner => ({ html: `<p style="margin:12pt 0 0;font:12pt/1.15 Arial;orphans:2;widows:2;text-align:justify">${inner}</p>` })
+      // (words of the object's own line under it, where the line was full before it: older than this, not asked)
+      const bad = []
+      for (const n of [47, 49, 51]) {
+        const doc = await openText([p(words(0, 3)), p(words(3, n) + '<span class="word-picture" style="float:right;width:330px;height:800px;margin:0 12px 9px;background:red"></span>' + words(90, 3)), p(words(200, 35)), p(words(300, 90))],
+          [{ ...plainSection, bottomMarginTwips: 3400 }], { source: { stylesheet: '.word-document p { min-height: 1lh }' } })
+        const starts = await startsOf(doc.view), { fault } = await wordFaults(doc)
+        if (fault?.lost || fault?.twice || new Set(starts).size !== starts.length || doc.view.layout.endlessAt.length > 0) bad.push({ n, starts, fault, endless: doc.view.layout.endlessAt })
+        doc.dispose()
+      }
+      return bad.length === 0 ? null : bad.slice(0, 3)
+    }))
     for (const kind of ['letters', 'photos', 'offsets', 'sizes', 'several', 'not plain', 'columns']) {
       const sum = { words: 0, pages: 0, beside: 0, anew: 0 }, bad = []
       for (let seed = firstSeed; seed < firstSeed + rounds; seed++) {

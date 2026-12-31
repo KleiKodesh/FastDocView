@@ -116,7 +116,23 @@ export function fitPage(container: HTMLElement, height: number, columns: FlowCol
 export function breakLine(container: HTMLElement, { block, offset }: LineBreak, height: number, columns: FlowColumns): void {
   const first = firstLetterFrom(block, offset), down = first && columns.of(first) === 0 ? (first.top - container.getBoundingClientRect().top) / columns.perPixel : 0
   // higher than the room by half of what stands above: enough for a letter that begins below its line's top, and it fits on the next page whatever else its line holds
-  putMover(block, offset, height - Math.max(0, down) / 2)
+  const mover = putMover(block, offset, height - Math.max(0, down) / 2)
+  // the lines above it on the page went along, for fewer than the paragraph allows would stand alone after them, and nothing is left: the next page would begin as this one, on and on. They stay
+  // (LibreOffice widorp.cxx WidowsAndOrphans::FindWidows, "Master cannot give lines to follow": a paragraph's one line at the head of its page is not given to the next)
+  if (offset > 0 && container.querySelector('.paged-block') === block && !isShownBefore(block, offset, columns, container.getBoundingClientRect().top + 1))
+    (mover.closest('p, h1, h2, h3, h4, h5, h6') ?? block).classList.add(LINE_ALONE)
+}
+
+/** Whether a letter of the block before `offset` stands on the page: looked for backwards, past what went on to the next one, up to the page's `top`. */
+function isShownBefore(block: HTMLElement, offset: number, columns: FlowColumns, top: number): boolean {
+  for (const { node, start } of [...textOf(block)].reverse()) {
+    if (start >= offset || isIn(node.parentElement, block, OUT_OF_FLOW)) continue
+    for (let i = Math.min(node.data.length, Math.ceil(offset) - start) - 1; i >= 0; i--) {
+      const rect = SHOWN.test(node.data[i]!) ? letterRect(node, i) : null
+      if (rect && columns.of(rect) === 0) return rect.bottom > top
+    }
+  }
+  return false
 }
 
 function putMover(block: HTMLElement, offset: number, height: number): HTMLElement {
@@ -223,6 +239,8 @@ export function sendHangingLinesOn(container: HTMLElement, block: HTMLElement, h
 /** Where the object and the space under it end, in the window's px. */
 const footOf = (float: HTMLElement, perPixel: number) => float.getBoundingClientRect().bottom + (parseFloat(float.ownerDocument.defaultView!.getComputedStyle(float).marginBottom) || 0) * perPixel
 
+/** A paragraph whose lines may stand alone at the end and the head of a page. */
+const LINE_ALONE = 'paged-line-alone'
 /** An object in a line of its own that no page holds under its line. */
 const TOO_LOW = 'paged-object-too-low'
 /**
@@ -250,7 +268,7 @@ export function moveAcross(object: HTMLElement, by: number): void {
 /** Takes out of a copy of a drawn block what `lift`, `breakLine` and `moveOn` added. */
 export function removeFloatDrawing(copy: Element): void {
   for (const mover of copy.querySelectorAll('.paged-line-moves, .paged-line-on, .paged-line-full')) { const parent = mover.parentNode!; mover.remove(); parent.normalize() }
-  for (const object of copy.querySelectorAll(`.${TOO_LOW}`)) object.classList.remove(TOO_LOW)
+  for (const name of [TOO_LOW, LINE_ALONE]) for (const one of copy.querySelectorAll(`.${name}`)) one.classList.remove(name)
   for (const float of copy.querySelectorAll(`[${OWN_STYLE}]`)) { float.setAttribute('style', float.getAttribute(OWN_STYLE)!); float.removeAttribute(OWN_STYLE) }
 }
 

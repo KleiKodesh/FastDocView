@@ -177,6 +177,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block tr.paged-row-above > :is(td, th) { border-top-color: transparent !important; border-left-color: transparent !important; border-right-color: transparent !important; }
 .paged-block tr.paged-row-above:not(.paged-row-above-last) > :is(td, th) { border-bottom-color: transparent !important; }
 /* the line that goes to the next page with its floating object, and in a drawn page the lines before it as the measurer left them (pagedFloats.ts breakLine) */
+.paged-block .paged-line-alone { orphans: 1 !important; widows: 1 !important; }
 .paged-line-moves { font-size: 0; line-height: 0; white-space: nowrap; }
 .paged-line-moves > span { display: inline-block; width: 0; vertical-align: top; }
 /* a word joiner: no line ends between it and the letter after it, so it never stands at the end of the line before; generated, so no text of the block */
@@ -263,6 +264,8 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
   /** The page's height in points, which a space past Word's limits is at most (WordParagraphFormatting.SpaceCss). */
   const pagePoints = (Number.parseFloat(container.style.getPropertyValue('--paged-body-height')) || Number.POSITIVE_INFINITY) * 0.75
   const pointsOf = (value: string) => spacePoints(value, pagePoints)
+  /** What the page's notes, header and footer leave of it for the text, px: the height it is laid out and drawn with. */
+  const roomDown = Number.parseFloat(container.style.height)
   let columnsWrapper: HTMLElement | null = null
   let columnsSection = -1
   /** The paragraph inline blocks are going into now (null after a block that is not inline). */
@@ -322,8 +325,9 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     const sectionIndex = sectionIndexAt(sections, item.index)
     const section = sections[sectionIndex]!
     const after = items[place + 1], isReached: boolean = reach?.section === sectionIndex && goesBeside(item.html)
-    let isOpen = !isReached && section.columnCount <= 1 && after !== undefined && sectionIndexAt(sections, after.index) === sectionIndex && item.html.includes('float:') && reachOf(item.html, pageGeometry(section).bodyWidth, pageGeometry(section).bodyHeight) !== null && goesBeside(after.kept?.firstHtml ?? after.html)
+    let isOpen = !isReached && section.columnCount <= 1 && after !== undefined && sectionIndexAt(sections, after.index) === sectionIndex && item.html.includes('float:') && reachOf(item.html, pageGeometry(section).bodyWidth, roomDown || pageGeometry(section).bodyHeight) !== null && goesBeside(after.kept?.firstHtml ?? after.html)
     const endsReach = reach !== null && !isReached
+    const reachAfter = (isOpen: boolean): typeof reach => isOpen ? { section: sectionIndex, left: objectOf(item.html)!.height } : isReached && reach!.left > LEAST_PARAGRAPH ? { section: sectionIndex, left: reach!.left - LEAST_PARAGRAPH } : null
     // what the block's drawing goes by beside its own text: what the one before leaves to it, its place in the section, and the page's start in it
     const beside = drawn && [decoratedBy, previousBreakWaits, previousIsBreakOnly, previousEndsWithBreak, breaksAfterPrevious, isPageDue, section.usesLargerParagraphSpacing ? previousParagraph?.afterPt ?? '' : '',
       item.index === 0, isFirstOfSection(item.index), sectionIndex > 0 && startsNewPage(section), section.columnCount, section.isRightToLeft, isReached, isOpen, endsReach].join('|')
@@ -347,7 +351,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
         previousIsBreakOnly = old.leaves.isBreakOnly
         isPageDue = false
         breaksAfterPrevious = old.leaves.breaksAfter
-        reach = old.leaves.reach && { ...old.leaves.reach }
+        reach = reachAfter(old.leaves.isOpen)
         made.push(old)
         continue
       }
@@ -476,8 +480,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
       if (root instanceof HTMLElement) { keepSpaceOnBlock(root); if (isReached && hasShortWords(item.html, pageGeometry(section).bodyWidth)) root.classList.add('paged-words-whole') }
     }
     if (endsReach) block.classList.add('paged-reach-ends')
-    if (isReached) { reach!.left -= LEAST_PARAGRAPH; if (reach!.left <= 0) reach = null }
-    else reach = isOpen ? { section: sectionIndex, left: objectOf(item.html)!.height } : null
+    reach = reachAfter(isOpen)
 
     if (section.columnCount > 1 && root?.hasAttribute('data-column-span')) {
       // a block across all the columns (data-column-span, CSS column-span: all): the columns before it end here, balanced (their
@@ -521,7 +524,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
       else {
         put(block)
         if (drawn) made.push({ index: item.index, html: item.html, under: under!, beside: beside!, nextTakes, takesBack, element: block,
-          leaves: { breakWaits: previousBreakWaits, afterPt: previousParagraph?.afterPt ?? null, endsWithBreak: previousEndsWithBreak, isBreakOnly: previousIsBreakOnly, breaksAfter: breaksAfterPrevious, reach: reach && { ...reach } } })
+          leaves: { breakWaits: previousBreakWaits, afterPt: previousParagraph?.afterPt ?? null, endsWithBreak: previousEndsWithBreak, isBreakOnly: previousIsBreakOnly, breaksAfter: breaksAfterPrevious, isOpen } })
       }
     }
   }
@@ -542,7 +545,7 @@ export interface DrawnBlock {
   nextTakes: number
   takesBack: number
   element: HTMLElement
-  leaves: { breakWaits: boolean; afterPt: number | null; endsWithBreak: boolean; isBreakOnly: boolean; breaksAfter: boolean; reach: { section: number; left: number } | null }
+  leaves: { breakWaits: boolean; afterPt: number | null; endsWithBreak: boolean; isBreakOnly: boolean; breaksAfter: boolean; isOpen: boolean }
 }
 
 /** Beside an object the spaces before and after a paragraph are the block's own (PAGED_FLOW_CSS). */

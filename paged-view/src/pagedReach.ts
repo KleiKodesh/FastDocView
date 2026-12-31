@@ -32,7 +32,7 @@ export function objectOf(html: string): { width: number; height: number } | null
   return { width: width + (lengthOf(style, 'margin-left') ?? left) + (lengthOf(style, 'margin-right') ?? right), height: height + Math.max(0, lengthOf(style, 'margin-top') ?? top) + Math.max(0, lengthOf(style, 'margin-bottom') ?? bottom) }
 }
 
-/** Such an object the paragraphs after it can go round on a page of this text: how far below its line it reaches, px. One higher than the page is cut over two, and text beside it would stand on neither; one that leaves no room has all of it below. */
+/** Such an object the paragraphs after it can go round on a page with this room for its text (its notes take of it): how far below its line it reaches, px. One higher than the page is cut over two, and text beside it would stand on neither; one that leaves no room has all of it below. */
 export function reachOf(html: string, bodyWidth: number, bodyHeight: number): number | null {
   const object = objectOf(html)
   return object && object.height <= bodyHeight && object.width <= bodyWidth - LEAST_ROOM ? object.height : null
