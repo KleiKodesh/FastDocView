@@ -1,0 +1,67 @@
+// Rows tied by a cell over them that may not be split over two pages (\trkeep, w:cantSplit, an exact height): the page ends between two of them, each is on one page whole, and the cell over them goes on
+// (LibreOffice tabfrm.cxx SwTabFrame::Split). Chromium kept such rows on one page all together. test-data/merged-rows/tied-rows-*.rtf; each line is looked for where it is painted, for Chromium 131 tells
+// one it moved to the next page on this one too.   node playwright/tiedRowsCheck.mjs
+import { chromium } from 'playwright'
+import './endless.mjs'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+import fs from 'node:fs'
+import http from 'node:http'
+import { createServer } from 'vite'
+
+const repository = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..'), folder = path.join(repository, 'test-data')
+const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188', channel = process.env.PAGED_VIEW_BROWSER
+// rows on each page. LibreOffice's are the same but for "keep-long" (53, 37) and "groups" (53, 53, 6), whose lines are 11.5 pt high there and here a little more, "higher-than-page", where it begins a row
+// higher than a page under the one before it (NOTES.md: so too where no cell is over them), and "long-text", whose merged cell makes all its rows higher here and the last one there
+const cases = [['keep-after', [15, 15]], ['keep-long', [52, 38]], ['exact', [31, 32, 27]], ['groups', [52, 52, 8]], ['tall-rows', [3, 9]], ['first-low', [0, 6]], ['higher-than-page', [0, 1, 1, 1, 1, 1, 1]], ['long-text', [1, 3]]]
+const isUp = () => new Promise(resolve => {
+  const request = http.get(`${devUrl}/api/memory`, response => { response.resume(); resolve(response.statusCode === 200) })
+  request.on('error', () => resolve(false)); request.setTimeout(500, () => { request.destroy(); resolve(false) })
+})
+let devServer = null
+if (!(await isUp())) {
+  devServer = spawn(path.join(repository, `FastDocView.DevServer/bin/Release/net10.0/FastDocView.DevServer${process.platform === 'win32' ? '.exe' : ''}`), [], { cwd: path.join(repository, 'FastDocView.DevServer'), stdio: 'ignore', env: { ...process.env, FASTDOCVIEW_DEV_URL: devUrl } })
+  for (let i = 0; i < 150 && !(await isUp()); i++) await new Promise(resolve => setTimeout(resolve, 200))
+}
+const vite = await createServer({ configFile: path.join(repository, 'paged-view/demo/vite.config.ts'), logLevel: 'error' })
+await vite.listen()
+const browser = await chromium.launch(channel ? { executablePath: channel, args: ['--no-sandbox', '--headless=new'] } : {})
+let failures = 0
+try {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 9000 } })
+  await page.goto(vite.resolvedUrls.local[0])
+  const open = async file => { await page.evaluate(file => window.__pagedViewTest.open(file), path.join(folder, file)); await page.waitForFunction(() => window.__pagedViewTest.state()?.isComplete, null, { timeout: 60_000 }) }
+  for (const [name, wanted] of cases) {
+    await open(`merged-rows/tied-rows-${name}-v1.rtf`)
+    await page.waitForFunction(() => { const pages = [...document.querySelectorAll('.paged-page')]; return pages.length === window.__pagedViewTest.pageStarts().length && pages.every(one => !one.classList.contains('paged-page-loading')) }, null, { timeout: 20_000 }).catch(() => {})
+    const { rows, lines, twice, split, wantedLines } = await page.evaluate(async file => {
+      const seen = new Map(), pagesOf = new Map()
+      const rows = [...document.querySelectorAll('.paged-page')].map((paper, number) => {
+        const body = paper.querySelector('.paged-page-body'), box = body.getBoundingClientRect(), here = new Set(), walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), range = document.createRange()
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const line = /^([a-h]\d*x?[rM]\d+)(l\d+)?$/.exec(node.data.trim())
+          if (!line) continue
+          range.selectNodeContents(node)
+          const rect = range.getClientRects()[0], x = rect && rect.left + rect.width / 2, y = rect && rect.top + rect.height / 2
+          if (!rect || y < box.top || y > box.bottom || x < box.left || x > box.right || document.caretRangeFromPoint(x, y)?.startContainer !== node) continue
+          seen.set(line[0], (seen.get(line[0]) ?? 0) + 1)
+          if (!/r/.test(line[1])) continue
+          here.add(line[1])
+          pagesOf.set(line[1], new Set([...pagesOf.get(line[1]) ?? [], number]))
+        }
+        return here.size
+      })
+      return { rows, lines: seen.size, twice: [...seen.values()].filter(count => count > 1).length, split: [...pagesOf.values()].filter(pages => pages.size > 1).length, wantedLines: file }
+    }, new Set(fs.readFileSync(path.join(folder, `merged-rows/tied-rows-${name}-v1.rtf`), 'latin1').match(/\b[a-h]\d*x?[rM]\d+(l\d+)?\b/g)).size)
+    // (one higher than a page is cut, whatever it says)
+    const isRight = JSON.stringify(rows) === JSON.stringify(wanted) && twice === 0 && lines === wantedLines && (split === 0 || name === 'higher-than-page')
+    if (!isRight) failures++
+    console.log(`${isRight ? 'PASS' : 'FAIL'} ${name}: rows a page ${rows.join(', ')}; ${lines} lines, ${twice} twice, ${split} rows on two pages${isRight ? '' : `; wanted ${wanted.join(', ')} and ${wantedLines} lines, each once`}`)
+  }
+} finally {
+  await browser.close()
+  await vite.close()
+  devServer?.kill()
+}
+process.exit(failures === 0 ? 0 : 1)

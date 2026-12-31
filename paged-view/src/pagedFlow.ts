@@ -167,6 +167,10 @@ export const PAGED_FLOW_CSS = `
 .paged-block .paged-empty-line { break-inside: avoid; }
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
 .paged-block tr[data-cant-split] { break-inside: avoid; }
+/* a cell over several rows is of the row it begins in, and that row kept whole kept the cell whole, and with it every row beside it: the row's own cells are kept whole instead, and the page ends between two rows
+   (LibreOffice tabfrm.cxx SwTabFrame::Split: the row that may not be split goes on, and the cell over it is cut, lcl_InsertNewFollowFlowLine) */
+.paged-block tr[data-cant-split]:not(.paged-row-stays, .paged-row-goes-on, .paged-row-cut):has(> [rowspan]) { break-inside: auto; }
+.paged-block tr[data-cant-split]:not(.paged-row-stays, .paged-row-goes-on, .paged-row-cut):has(> [rowspan]) > :is(td, th):not([rowspan]) { break-inside: avoid; }
 /* one higher than a page is split all the same (LibreOffice tabfrm.cxx SwTabFrame::Split: SetForceRowSplitAllowed); going on under header rows it was pushed off page after page */
 .paged-block tr.paged-row-goes-on { break-inside: auto; }
 /* in a row the page cuts, each cell ends with the last line that fits (LibreOffice widorp.cxx WidowsAndOrphans::WidowsAndOrphans: no keep, widows or orphans inside a row that may split).

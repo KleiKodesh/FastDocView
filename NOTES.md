@@ -9608,6 +9608,11 @@ Block numbers change in those documents: a kept reading place opens a few rows f
 Check: `--merged-rows` (what Word joins; a long .rtf read whole, while it is indexed, searched in steps of 1, 7 and 500, and with its text), tableColumnsCheck.mjs.
 Found beside it, a search over an .rtf read with small steps had to begin in the same scan it was brought to (`RtfRandomAccessIndexBuilder.Search`).
 Open: **the height a merged cell needs over its rows** the browser shares among them, Word and LibreOffice give it to the last row (merged-rows-v1.rtf "case-tall": rows of 31 pt for 12, 12 and the rest); in a .docx too.
+**Tied rows that may not be split** (`\trkeep`, `w:cantSplit`, sprmTFCantSplit, an exact height; all formats): a page ends between two of them, as in LibreOffice (tabfrm.cxx SwTabFrame::Split), and only the cell over them is cut. They
+went to the next page all together: "whole" stood on the row the merged cell begins in, and that cell is the row's. Now that row's own cells are kept whole, not the row (pagedFlow.ts PAGED_FLOW_CSS; not where the page
+goes on in it or it stays). 40 paragraphs and 30 such rows: 15 + 15, LibreOffice the same (0 + 30 before); the other cases in tiedRowsCheck.mjs, alike in Chromium 131, 147 and 159. A page that begins in such a group lays the
+table out whole, as for any merged cell: a .docx of 2,000 rows in groups of 8 shows its first page after 0.78 s, as without `w:cantSplit`, 0.52 when its pages ended only between groups. A letter costs the same.
+Open: a row higher than a page that may not be split begins on a page of its own, in LibreOffice right under the one before it; with a cell over it or without.
 A row that begins further in under a merged cell: Word draws the cell as a step ("case-in"), ours and LibreOffice's are two cells.
 
 ## Pages of an .rtf whose index is still being made (2026-12-31)
