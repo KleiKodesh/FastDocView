@@ -11,6 +11,9 @@ internal static class WordTableSides
     public static string AtEnd(int widthTwips, double textWidthPt) => Css(widthTwips, textWidthPt, $"calc(100% - {Points(widthTwips)})", "0px");
     public static string AtStart(int widthTwips, int indentTwips, double textWidthPt) => Css(widthTwips, textWidthPt - indentTwips / 20.0, Points(indentTwips), $"calc(100% - {Points(widthTwips + indentTwips)})");
 
+    /// <summary>The margins of a table that begins at its own start side, so far in: what holds in the continuous view too.</summary>
+    public static string StartCss(int indentTwips) => (indentTwips == 0 ? "" : "margin-inline-start:" + Points(indentTwips) + ";") + "margin-inline-end:auto;";
+
     private static string Points(int twips) => WordParagraphFormatting.TwipsToPt(twips) + "pt";
     private static string Css(int widthTwips, double roomPt, string start, string end) => widthTwips / 20.0 > roomPt && widthTwips > 0 && roomPt > 0 ? $"--side-start:{start};--side-end:{end};" : "";
 }

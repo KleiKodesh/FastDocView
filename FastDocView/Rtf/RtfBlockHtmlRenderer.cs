@@ -1273,13 +1273,12 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         string rowCss = "table-layout:fixed;" + (rowWidth > 0 ? "width:" + WordParagraphFormatting.TwipsToPt(rowWidth) + "pt;" : "")
                       + (_parser.RowAlignment switch
                       {
-                          1 => "margin-left:auto;margin-right:auto;" + WordTableSides.Centered(rowWidth, ColumnWidthPt),
-                          2 => "margin-left:auto;margin-right:0;",
-                          // \trleft: "the leftmost edge of the table with respect to the left edge of its column" (RTF 1.5 spec,
-                          // Row Formatting) - a physical left, also in a right-to-left row
-                          _ => "margin-left:" + (rowLeft != 0 ? WordParagraphFormatting.TwipsToPt(rowLeft) + "pt" : "0") + ";margin-right:auto;",
+                          // \trleft, \trql and \trqr count from the row's own start, the right one of a right-to-left row, in every section (Word 16: scripts/word-rtl-rows-probe.ps1)
+                          1 => "margin-inline:auto;" + WordTableSides.Centered(rowWidth, ColumnWidthPt),
+                          2 => "margin-inline-start:auto;" + WordTableSides.AtEnd(rowWidth, ColumnWidthPt),
+                          _ => WordTableSides.StartCss(rowLeft) + WordTableSides.AtStart(rowWidth, rowLeft, ColumnWidthPt),
                       }) + lines.Css;
-        WordHtmlText.AppendOpenTag(html, "table", rowCss, "table-row", _parser.IsRowRightToLeft ? true : null);
+        WordHtmlText.AppendOpenTag(html, "table", rowCss, "table-row", _parser.IsRowRightToLeft);
         int rowOpen = html.Length;
         WordTableRowHeight.AppendRowOpen(html, _parser.RowHeightTwips);
         // \trkeep / \trhdr (the paged view's row attributes, PAGINATION-CONTRACT.md §3), right after "<tr"
@@ -1292,7 +1291,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     /// <summary>A nested table, all its rows read: one &lt;table&gt;, cells merged down (\clvmgf + \clvmrg below) as rowspans.</summary>
     private void AppendNestedTable(StringBuilder html, List<NestedRow> rows)
     {
-        WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;", "nested-table", rows[0].IsRightToLeft ? true : null);
+        WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;", "nested-table", rows[0].IsRightToLeft);
         // a \clvmrg cell with no merge above it at the same edge (malformed, or a table that starts mid-merge) is an ordinary cell
         for (int row = 0; row < rows.Count; row++)
             for (int i = 0; i < rows[row].Cells.Length; i++)

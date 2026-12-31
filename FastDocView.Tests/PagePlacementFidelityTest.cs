@@ -216,9 +216,9 @@ public static class PagePlacementFidelityTest
         File.WriteAllText(path, rtf);
         using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path);
         List<string> html = document.RenderBlocks(0, document.BlockCount).Select(block => block.Html).ToList();
-        TestReport.Check(html[0].Contains("width:144pt;margin-left:36pt;margin-right:auto;") && html[0].Contains("<td style=\"width:72pt;"),
-                         "\\trleft: the row's indent from the physical left (RTF spec), the first cell from it (" + html[0] + ")");
-        TestReport.Check(html[1].Contains("margin-left:auto;margin-right:auto;"), "\\trqc: a centred row (" + html[1] + ")");
+        TestReport.Check(html[0].Contains("width:144pt;margin-inline-start:36pt;margin-inline-end:auto;") && html[0].Contains("<td style=\"width:72pt;"),
+                         "\\trleft: the row's indent from its own start, the left one here, the first cell from it (" + html[0] + ")");
+        TestReport.Check(html[1].Contains("margin-inline:auto;"), "\\trqc: a centred row (" + html[1] + ")");
         TestReport.Check(html[2].Contains("data-word-picture=\"2:0\" width=\"48\" height=\"24\" loading=\"lazy\" decoding=\"async\" style=\"width:36pt;aspect-ratio:36/18;\"")
                          && html[2].Split("class=\"word-picture").Length == 2 && IsLazyPicture(html[2]), "\\pict \\pngblip in \\shppict: drawn once, at goal x scale, by id (" + html[2] + ")");
         TestReport.Check(document.ReadPicture("2:0") is { ContentType: "image/png" } read && read.Bytes.SequenceEqual(Png), "ReadPicture(2:0): the block parsed again, the \\pict's bytes");

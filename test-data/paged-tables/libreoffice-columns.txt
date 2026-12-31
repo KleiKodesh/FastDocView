@@ -28,3 +28,20 @@ paged-tables/wide-places-v1.docx	15.0	300 540	0
 paged-tables/wide-places-v1.docx	17.0	300 540	36
 paged-tables/wide-places-v1.docx	19.0	300 540	36
 paged-tables/wide-places-v1.rtf	3.0	300 540	36
+# Rows of an .rtf and of Word's own .doc of it, in a left-to-right and in a right-to-left section: \trql, \trqc and \trleft count from the row's own start. Word's places (scripts/word-rtl-rows-probe.ps1).
+paged-tables/rtl-rows-v1.rtf	1.0	120 210	72
+paged-tables/rtl-rows-v1.rtf	3.0	120 210	108
+paged-tables/rtl-rows-v1.rtf	17.0	120 210	330
+paged-tables/rtl-rows-v1.rtf	19.0	120 210	294
+paged-tables/rtl-rows-v1.rtf	25.0	120 210	201
+paged-tables/rtl-rows-v1.rtf	34.0	120 210	72
+paged-tables/rtl-rows-v1.rtf	50.0	120 210	330
+paged-tables/rtl-rows-v1.rtf	52.0	120 210	294
+paged-tables/rtl-rows-word-v1.doc	1.0	120 210	72
+paged-tables/rtl-rows-word-v1.doc	3.0	120 210	108
+paged-tables/rtl-rows-word-v1.doc	17.0	120 210	330
+paged-tables/rtl-rows-word-v1.doc	19.0	120 210	294
+paged-tables/rtl-rows-word-v1.doc	25.0	120 210	201
+paged-tables/rtl-rows-word-v1.doc	34.0	120 210	72
+paged-tables/rtl-rows-word-v1.doc	50.0	120 210	330
+paged-tables/rtl-rows-word-v1.doc	52.0	120 210	294

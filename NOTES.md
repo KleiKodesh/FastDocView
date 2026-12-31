@@ -9386,11 +9386,12 @@ indent counts from the right; a table that is not `w:bidiVisual` begins at the l
 
 **A table wider than the text area goes out on the side its place says** (`WordTableSides`, `--side-start`, pages only): in the middle on both sides, set to its end at its start, else at its end, a right-to-left one from the right margin
 (Word 16, the same probe: wide-places-v1.docx and .rtf). By "auto" margins the browser began it at the left margin, and its text ran off the paper: bug59058.docx lost 161 letters of the first 60 pages, now none.
-A table that fits has the margins it had. Not for .doc and .rtf rows set to the right.
+A table that fits has the margins it had.
 
-**Open: right-to-left rows of an .rtf, and .doc rows set to the right.** Word 16 (scripts/word-rtl-rows-probe.ps1, rtl-rows-v1.rtf and its own .doc of it): `\trql`, `\trqr` and `\trleft` count from the row's own start, in every section, so a
-`\rtlrow` with nothing said stands at the RIGHT margin. Ours: an .rtf's at the left margin (first cell at 168 pt, Word 425), one set "right" at the right (Word: left); a `\ltrrow` in a right-to-left section has its columns turned; in the
-.doc only "right" is wrong (430, Word 162). LibreOffice puts wide-places-v1.rtf's right-to-left rows on the paper's sides, as ours; the narrow ones not looked at.
+**A row of an .rtf or .doc stands at its own side** (PAGED_LAYOUT_VERSION 64). Word 16 (scripts/word-rtl-rows-probe.ps1: rtl-rows-v1.rtf, 32 rows, and its own .doc and .docx of it): `\trql`, `\trqr` and `\trleft` count from the row's own start, in
+every section, so a `\rtlrow` with nothing said stands at the RIGHT margin. An .rtf's stood at the left one (first cell at 168 pt, Word 425), one set "right" at the right (Word: left), and a `\ltrrow` in a right-to-left section had its columns
+turned. Word's .doc says it twice, each where it is not 0: `sprmTJc90` by the paper's sides, `sprmTJc` by the row's own; ours took the last one read (a right-to-left row set "right": 430, Word 162). LibreOffice reads `sprmTJc90` alone (ww8par2.cxx).
+With wide-places-v1.rtf (540 pt in 468) too: out on the side its place says, as a .docx table. Not checked: a .doc of Word 97, which has `sprmTJc90` alone (read as the paper's side).
 
 **Open, wide tables and their places** (found by the review, but for the last; numbers against LibreOffice):
 - A table in a cell with `w:tblW` auto: its second column 26 pt off (21 before).

@@ -2236,14 +2236,14 @@ public sealed class DocxBlockHtmlRenderer
         if (value is "right" or "end") return "margin-inline-start:auto;" + WordTableSides.AtEnd(widthTwips, ColumnWidthPt);
         // start-aligned: from the table's own start edge, whatever the direction of the paragraphs around it (a bidiVisual
         // table in a left-to-right document starts at the right, a plain one in a right-to-left document at the left)
-        if (DocxStyleCascade.TwipsAttribute(indentElement, "w") is not { } indent) return "margin-inline-end:auto;" + WordTableSides.AtStart(widthTwips, 0, ColumnWidthPt);
+        if (DocxStyleCascade.TwipsAttribute(indentElement, "w") is not { } indent) return WordTableSides.StartCss(0) + WordTableSides.AtStart(widthTwips, 0, ColumnWidthPt);
         if (_styles.Compatibility.CompatibilityMode < 15)
         {
             XElement? firstCellMargins = (In(table, "tr").FirstOrDefault() is { } firstRow ? In(firstRow, "tc").FirstOrDefault() : null)?.Element(W + "tcPr")?.Element(W + "tcMar");
             static int? StartMargin(XElement? margins) => DocxStyleCascade.TwipsAttribute(margins?.Element(W + "start") ?? margins?.Element(W + "left"), "w");
             indent -= Math.Max(0, StartMargin(firstCellMargins) ?? StartMargin(tableCellMargins) ?? DocxTableFormatting.DefaultSideMarginTwips);
         }
-        return (indent == 0 ? "" : "margin-inline-start:" + WordParagraphFormatting.TwipsToPt(indent) + "pt;") + "margin-inline-end:auto;" + WordTableSides.AtStart(widthTwips, indent, ColumnWidthPt);
+        return WordTableSides.StartCss(indent) + WordTableSides.AtStart(widthTwips, indent, ColumnWidthPt);
     }
 
     private bool IsInCellOrTextBox(XElement table) => _textBoxDepth > 0 || table.Ancestors(W + "tc").Any();

@@ -156,7 +156,8 @@ public sealed class DocBinaryParagraphHtmlRenderer
         var borderColors = new (byte[] grpprl, int at, int length)?[4];
         int rowHeight = 0;
         bool isCantSplit = false, isHeaderRow = false;
-        int justification = 0, gapHalf = 0;
+        int gapHalf = 0, paperJustification = 0;
+        int? ownJustification = null;
         WordCellMargins? defaultMargins = null;
         WordCellMargins[]? cellMargins = null;
         int? dxaLeft = null, firstCenter = null, lastCenter = null, preferredWidth = null;
@@ -183,7 +184,8 @@ public sealed class DocBinaryParagraphHtmlRenderer
                             cells = ReadCells(grpprl, operandAt, operandLength, widths.Length);
                         }
                         break;
-                    case 0x548A: case 0x5400: justification = grpprl[operandAt] & 0x3; break;   // sprmTJc / sprmTJc90
+                    case 0x548A: ownJustification = grpprl[operandAt] & 0x3; break;             // sprmTJc: by the row's own start and end
+                    case 0x5400: paperJustification = grpprl[operandAt] & 0x3; break;           // sprmTJc90: by the paper's left and right (Word writes both, each where it is not 0)
                     case 0x9601: dxaLeft = BitConverter.ToInt16(grpprl, operandAt); break;       // sprmTDxaLeft
                     case 0x9602: gapHalf = BitConverter.ToInt16(grpprl, operandAt); break;       // sprmTDxaGapHalf
                     // sprmTCellPaddingDefault: itcFirst, itcLim, grfbrc, ftsWidth, wWidth; LibreOffice reads the sides and the width alone (ww8par2.cxx WW8TabBandDesc::ProcessSpacing)
@@ -243,6 +245,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
         // "Use sprmTDxaLeft to adjust the left indent ... Use dxaGapHalf during calculation").
         int? leftEdge = firstCenter is { } first ? (dxaLeft is { } left ? left - gapHalf : first) : null;
         int? rowWidth = preferredWidth ?? (firstCenter is { } a && lastCenter is { } b && b > a ? b - a : null);
+        int justification = ownJustification ?? (isRightToLeft ? paperJustification switch { 0 => 2, 2 => 0, _ => paperJustification } : paperJustification);
         return new TableParagraphInfo(isInTable || isRowEnd || isInnerRowEnd, isRowEnd, widths, isRightToLeft, shading, borders ?? borders80, justification, leftEdge, rowWidth,
                                       Math.Max(1, depth + depthChange), isInnerCellEnd, isInnerRowEnd, edges, cells, rowHeight, isCantSplit, isHeaderRow,
                                       // half the gap between the cells is the side margin only where the row states no default margin at all (ww8par2.cxx WW8TabDesc::SetTabBorders)
@@ -713,7 +716,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
     /// </summary>
     private void AppendNestedTable(StringBuilder html, List<NestedRow> rows)
     {
-        WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;", "nested-table", rows[0].Info.IsRightToLeft ? true : null);
+        WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;", "nested-table", rows[0].Info.IsRightToLeft);
         bool IsContinued(int rowIndex, int edge) => rowIndex < rows.Count && rows[rowIndex].Info.Cells is { } cells
                                                      && Enumerable.Range(0, cells.Length).Any(i => cells[i].ContinuesAbove && RightEdge(rows[rowIndex].Info, i) is { } e && IsSameEdge(e, edge));
         bool HasAbove(int rowIndex, int edge) => rowIndex > 0 && rows[rowIndex - 1].Info.Cells is { } cells
@@ -811,24 +814,19 @@ public sealed class DocBinaryParagraphHtmlRenderer
     }
 
     /// <summary>
-    /// Where a row sits, as LibreOffice places a .doc table (ww8par2.cxx WW8TabDesc): sprmTJc & 3 = 0 left, 1 centre, 2 right,
-    /// 3 centre (aOriArr - physical sides); the row's width is sprmTTableWidth in twips (ftsWidth 3) else its cell boundaries'
-    /// span; the first boundary (after sprmTDxaLeft) is the indent from the margin, applied - as LibreOffice's LEFT_AND_WIDTH -
-    /// to a left-aligned left-to-right table from the left, and to a right-aligned right-to-left (sprmTFBiDi) table from the
-    /// right ("nLeft = text area width - table width - min left").
+    /// Where a row sits: its width is sprmTTableWidth in twips (ftsWidth 3), else its cell boundaries' span; its first boundary (after sprmTDxaLeft) is the indent from the margin at its own start, the right one
+    /// for a right-to-left row (sprmTFBiDi). Word 16 so (scripts/word-rtl-rows-probe.ps1); LibreOffice ww8par2.cxx WW8TabDesc takes sprmTJc90 alone, the paper's side.
     /// </summary>
     private string RowPlacementCss(TableParagraphInfo row)
     {
-        var css = new StringBuilder();
-        if (row.RowWidthTwips is > 0 and var width) css.Append("width:").Append(WordParagraphFormatting.TwipsToPt(width)).Append("pt;");
-        string Indent() => row.LeftEdgeTwips is { } edge and not 0 ? WordParagraphFormatting.TwipsToPt(edge) + "pt" : "0";
-        switch (row.Justification)
+        int width = Math.Max(0, row.RowWidthTwips ?? 0), indent = row.LeftEdgeTwips ?? 0;
+        string css = width > 0 ? "width:" + WordParagraphFormatting.TwipsToPt(width) + "pt;" : "";
+        return css + row.Justification switch
         {
-            case 1: case 3: css.Append("margin-left:auto;margin-right:auto;").Append(WordTableSides.Centered(row.RowWidthTwips ?? 0, ColumnWidthPt)); break;
-            case 2: css.Append("margin-left:auto;margin-right:").Append(row.IsRightToLeft ? Indent() : "0").Append(';'); break;
-            default: css.Append("margin-left:").Append(row.IsRightToLeft ? "0" : Indent()).Append(";margin-right:auto;"); break;
-        }
-        return css.ToString();
+            1 or 3 => "margin-inline:auto;" + WordTableSides.Centered(width, ColumnWidthPt),
+            2 => "margin-inline-start:auto;" + WordTableSides.AtEnd(width, ColumnWidthPt),
+            _ => WordTableSides.StartCss(indent) + WordTableSides.AtStart(width, indent, ColumnWidthPt),
+        };
     }
 
     /// <summary>A footnote/endnote body: its paragraphs; the leading auto-number mark shows <paramref name="label"/>.</summary>
