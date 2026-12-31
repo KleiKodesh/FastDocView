@@ -177,9 +177,10 @@ public sealed class DocxBlockHtmlRenderer
     /// Sibling blocks (a cell, a text box, a note, a content control): consecutive paragraphs share border groups, and a
     /// paragraph whose mark is deleted joins the paragraph after it.
     /// </summary>
-    /// <param name="isAutoSpacingContainer">A table cell or a text box: Word drops the automatic spacing before its first and after its last paragraph.</param>
+    /// <param name="startsContainer">These blocks begin a table cell or a text box, or are those of a content control that does: Word drops the automatic spacing before its first paragraph.</param>
+    /// <param name="endsContainer">The same of its end, and the spacing after its last paragraph.</param>
     /// <param name="outside">A content control: the blocks around it, which its first and last paragraph stand beside.</param>
-    private IEnumerable<RenderStep> RenderBlocks(IEnumerable<XElement> blocks, StringBuilder html, bool isAutoSpacingContainer = false, Func<int, XElement?>? outside = null)
+    private IEnumerable<RenderStep> RenderBlocks(IEnumerable<XElement> blocks, StringBuilder html, bool startsContainer = false, bool endsContainer = false, Func<int, XElement?>? outside = null)
     {
         List<XElement> siblings = blocks.ToList();
         var merged = new List<XElement>();
@@ -194,8 +195,8 @@ public sealed class DocxBlockHtmlRenderer
             int firstOfGroup = i - merged.Count;                       // the group starts at the first joined paragraph
             XElement? before = firstOfGroup > 0 && siblings[firstOfGroup - 1].Name == W + "p" ? siblings[firstOfGroup - 1] : null;
             _blockNeighbours = new DocxBlockNeighbours(before, next, merged.Count > 0 ? merged.ToArray() : null,
-                                                       IsFirstInContainer: isAutoSpacingContainer && firstOfGroup == 0,
-                                                       IsLastInContainer: isAutoSpacingContainer && i == siblings.Count - 1,
+                                                       IsFirstInContainer: startsContainer && BlockBeside(siblings, firstOfGroup, -1, null) is null,
+                                                       IsLastInContainer: endsContainer && BlockBeside(siblings, i, 1, null) is null,
                                                        Beside: direction => BlockBeside(siblings, direction < 0 ? firstOfGroup : at, direction, outside));
             merged.Clear();
             yield return new(RenderBlock(block, html));
@@ -242,8 +243,8 @@ public sealed class DocxBlockHtmlRenderer
     /// <summary>
     /// Automatic spacing (w:spacing beforeAutospacing / afterAutospacing), resolved as LibreOffice does: 280 twips, or 100
     /// with the compatibility option doNotUseHTMLParagraphAutoSpacing (DomainMapper.cxx); unless that option is set, none
-    /// before the first paragraph of the document, a cell or a text box and none after the last one of a cell or text box
-    /// (DomainMapper_Impl finishParagraph / setCellLastParaAfterAutospacing); and none between list paragraphs of the same
+    /// before the first paragraph of the document, a cell or a text box and none after the last one of a cell or text box, but
+    /// for a numbered one (DomainMapper_Impl finishParagraph / ClearPreviousParagraph; Word 16: scripts/word-auto-space-probe.ps1); and none between list paragraphs of the same
     /// list (tdf#133363 there).
     /// </summary>
     private void ResolveAutoSpacing(WordParagraphFormatting formatting, DocxBlockNeighbours neighbours)
@@ -258,7 +259,7 @@ public sealed class DocxBlockHtmlRenderer
             formatting.SpaceBeforeTwips = adjusts && isFirst || IsSameList(formatting, neighbours.Previous) ? 0 : automatic;
         }
         if (formatting.IsSpaceAfterAuto)
-            formatting.SpaceAfterTwips = adjusts && neighbours.IsLastInContainer || IsSameList(formatting, neighbours.Next) ? 0 : automatic;
+            formatting.SpaceAfterTwips = adjusts && neighbours.IsLastInContainer && formatting.NumberingId <= 0 || IsSameList(formatting, neighbours.Next) ? 0 : automatic;
     }
 
     private bool IsSameList(WordParagraphFormatting formatting, XElement? neighbour)
@@ -364,7 +365,7 @@ public sealed class DocxBlockHtmlRenderer
         else if (block.Name == W + "sdt")
         {
             XElement? content = block.Element(W + "sdtContent");
-            if (content is not null) yield return new(RenderBlocks(content.Elements(), html, outside: _blockNeighbours.Beside));
+            if (content is not null) yield return new(RenderBlocks(content.Elements(), html, _blockNeighbours.IsFirstInContainer, _blockNeighbours.IsLastInContainer, _blockNeighbours.Beside));
         }
         // w:sectPr, bookmarks, proofing marks and other body children render nothing.
     }
@@ -1470,7 +1471,7 @@ public sealed class DocxBlockHtmlRenderer
             // and no content (LibreOffice oox/source/shape/WpsContext.cxx:892-926), so each box renders only the text it holds.
             if (boxLayout is not null) WordPictureHtml.OpenTextBox(html, DrawingLayout(boxLayout), TextBoxStyle(boxLayout));
             else html.Append("<span class=\"text-box\">");
-            yield return new(RenderBlocks(textBox.Elements(), html, isAutoSpacingContainer: true));
+            yield return new(RenderBlocks(textBox.Elements(), html, startsContainer: true, endsContainer: true));
             WordPictureHtml.CloseTextBox(html);
             boxLayout = null;   // a second box in one drawing (a group) has no layout of its own here
         }
@@ -1591,7 +1592,7 @@ public sealed class DocxBlockHtmlRenderer
             }
             if (shape.TextIndex < 0 || shape.TextIndex >= textBoxes.Count) continue;
             WordShapeHtml.OpenShapeText(html, shape, inFlow);
-            yield return new(RenderBlocks(textBoxes[shape.TextIndex].Elements(), html, isAutoSpacingContainer: true));
+            yield return new(RenderBlocks(textBoxes[shape.TextIndex].Elements(), html, startsContainer: true, endsContainer: true));
             WordShapeHtml.CloseShapeText(html);
         }
         WordShapeHtml.CloseFrame(html);
@@ -1601,7 +1602,7 @@ public sealed class DocxBlockHtmlRenderer
         {
             if (claimed.Contains(i)) continue;
             html.Append("<span class=\"text-box\">");
-            yield return new(RenderBlocks(textBoxes[i].Elements(), html, isAutoSpacingContainer: true));
+            yield return new(RenderBlocks(textBoxes[i].Elements(), html, startsContainer: true, endsContainer: true));
             WordPictureHtml.CloseTextBox(html);
         }
         _activeLinkOpenTag = outerLink;
@@ -2129,7 +2130,7 @@ public sealed class DocxBlockHtmlRenderer
                 Fields.IWordFieldTable? outerTable = FieldContext?.Table;
                 if (FieldContext is not null) FieldContext.Table = new DocxFieldTable(rows, rowIndex, cells.IndexOf(cell));
                 _cellDepth++;
-                yield return new(RenderBlocks(cell.Elements(), html, isAutoSpacingContainer: true));
+                yield return new(RenderBlocks(cell.Elements(), html, startsContainer: true, endsContainer: true));
                 _cellDepth--;
                 if (FieldContext is not null) FieldContext.Table = outerTable;
                 if (isClipped) html.Append("</div>");

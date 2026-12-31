@@ -9365,8 +9365,18 @@ Check: paged-view/playwright/rowLinesCheck.mjs (row-lines-v1.rtf), in page-check
 The stylesheet drew a grey line of 1 px round every cell whose format named none: in 33 .doc, 21 .docx, 7 .odt and 6 .rtf of 929. Word 16 (scripts/word-borderless-tables-probe.ps1: .docx, .doc, .rtf, a Word 2003 .xml) and LibreOffice
 (its .fodt of the same documents) have no line there, but for that .xml, where LibreOffice puts the thin line of its own new tables. The rule is gone, for the continuous view too: it shows what prints. A web page's `border=1` is the browser's.
 Rows within 0.75 pt of LibreOffice's in those .doc: 57 of 127 and now 114 of 154. Bug49933.doc and word95err.doc 3 pages, now 2 as in LibreOffice; ProblemExtracting.doc 21, 19 (15).
-**Worse: fdo76316.docx 2, now 3 pages, LibreOffice 1**: its outer row is just as high as a page and now goes to the next one whole. The space over and under the paragraphs in its cells (14 pt, "auto") is not there in LibreOffice: not read.
 **Open:** in tdf121374_sectionHF2.doc the header is about 16 pt higher in LibreOffice (its last paragraph is four tabs: not read), so its last line goes to a second page there. Word does not open that file by itself (its call fails).
+
+### "Auto" space round the paragraphs of a cell, .docx (2026-12-31; PAGED_LAYOUT_VERSION 65)
+
+A cell's first paragraph has no "auto" space before it (`w:beforeAutospacing`), its last none after it, but for a numbered one (LibreOffice DomainMapper_Impl.cxx `finishParagraph`, `ClearPreviousParagraph`; Word 16 the same: scripts/word-auto-space-probe.ps1).
+The rule was there and never held for the first one: "first" was the cell's first element, and that is its `w:tcPr`. Nor for a last one before a bookmark's end, nor inside a content control. fdo76316.docx 1 page (master 2), as in LibreOffice.
+auto-space-v1.docx: every distance within 0.3 pt of LibreOffice's, but behind a nested table, where ours keeps the space, as Word (LibreOffice drops it). Check: harness `--auto-space`.
+
+**Open:**
+- .doc and .rtf: the setting is not read at all (`sprmPFDyaBeforeAuto` 0x245B, `sprmPFDyaAfterAuto` 0x245C; `\sbauto1`, `\saauto1`): 5 pt, the number Word writes beside it, for 14, and in cells for none. By a search of the bytes in up to 15 .doc here and in one .rtf.
+- With `w:doNotUseHTMLParagraphAutoSpacing` two spaces are added up; in a cell ours takes the larger (auto-space-off-v1.docx: 16.5 pt from one to the next, LibreOffice 21.5, Word the same in its lines).
+- Word gives a cell of one such paragraph about 8 pt more under it (21.8 pt for 13.8), LibreOffice does not: the cause is not known, not followed.
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 
