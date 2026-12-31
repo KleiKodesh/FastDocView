@@ -185,6 +185,7 @@ public sealed class DocxBlockHtmlRenderer
     /// <param name="outside">A content control: the blocks around it, which its first and last paragraph stand beside.</param>
     private IEnumerable<RenderStep> RenderBlocks(IEnumerable<XElement> blocks, StringBuilder html, bool startsContainer = false, bool endsContainer = false, Func<int, XElement?>? outside = null)
     {
+        if (startsContainer) _paragraphAbove = null;                 // each cell and each text box, of several in one paragraph too, begins anew
         List<XElement> siblings = blocks.ToList();
         var merged = new List<XElement>();
         for (int i = 0; i < siblings.Count; i++)
@@ -2121,7 +2122,6 @@ public sealed class DocxBlockHtmlRenderer
                 Fields.IWordFieldTable? outerTable = FieldContext?.Table;
                 if (FieldContext is not null) FieldContext.Table = new DocxFieldTable(rows, rowIndex, cells.IndexOf(cell));
                 _cellDepth++;
-                _paragraphAbove = null;
                 yield return new(RenderBlocks(cell.Elements(), html, startsContainer: true, endsContainer: true));
                 _paragraphAbove = null;
                 _cellDepth--;

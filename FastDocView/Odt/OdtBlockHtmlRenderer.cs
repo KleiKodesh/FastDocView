@@ -70,8 +70,8 @@ public sealed partial class OdtBlockHtmlRenderer
 
     /// <inheritdoc cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/>
     public bool UsesLargerParagraphSpacing { get; set; }
-    private WordParagraphFormatting? _paragraphAbove;           // in a cell: the paragraph drawn right above in it
-    private bool _isInCell;
+    private WordParagraphFormatting? _paragraphAbove;           // the paragraph drawn right above in the same cell, text box or note
+    private bool _isInContainer;                                // in one of them
 
     /// <summary>settings.xml DoNotCaptureDrawObjsOnPage (<see cref="OdtPackage.ReadSettingFlags"/>): an object the text runs through may stand past the page's edge.</summary>
     public bool LeavesObjectsOffPage { get; set; }
@@ -242,7 +242,7 @@ public sealed partial class OdtBlockHtmlRenderer
             formatting = formatting.Clone();
             formatting.IsHyphenated = true;                     // ODT has no document switch: fo:hyphenate on the paragraph style
         }
-        if (_isInCell && _textBoxDepth == 0 && _noteBodyDepth == 0)
+        if (_isInContainer)
         {
             formatting.AddSpaceOf(_paragraphAbove, UsesLargerParagraphSpacing);
             _paragraphAbove = formatting;
@@ -1041,7 +1041,9 @@ public sealed partial class OdtBlockHtmlRenderer
         string? savedLabel = _listLabel; int savedLevel = _listLevel; bool savedLink = _isInsideLink;
         _listLabel = null; _listLevel = -1;
         _textBoxDepth++;
+        (bool wasInContainer, WordParagraphFormatting? outerAbove, _isInContainer, _paragraphAbove) = (_isInContainer, _paragraphAbove, true, null);
         foreach (XElement child in container.Elements()) RenderBoxBlock(child, html);
+        (_isInContainer, _paragraphAbove) = (wasInContainer, outerAbove);
         _textBoxDepth--;
         _listLabel = savedLabel; _listLevel = savedLevel; _isInsideLink = savedLink;
     }
@@ -1111,6 +1113,7 @@ public sealed partial class OdtBlockHtmlRenderer
         if (Fields is not null) Fields.UsedIncompleteIndex = false;
         var body = new StringBuilder(256);
         bool isFirst = true;
+        (bool wasInContainer, WordParagraphFormatting? outerAbove, _isInContainer, _paragraphAbove) = (_isInContainer, _paragraphAbove, true, null);
         foreach (XElement child in note.Element(TextNs + "note-body")?.Elements() ?? [])
         {
             int before = body.Length;
@@ -1125,6 +1128,7 @@ public sealed partial class OdtBlockHtmlRenderer
                 isFirst = false;
             }
         }
+        (_isInContainer, _paragraphAbove) = (wasInContainer, outerAbove);
         _listLabel = savedLabel; _listLevel = savedLevel;
         bool isProvisional = Fields?.UsedIncompleteIndex == true;
         if (Fields is not null) Fields.UsedIncompleteIndex = blockUsedIncompleteIndex || isProvisional;
@@ -1197,9 +1201,9 @@ public sealed partial class OdtBlockHtmlRenderer
                 string? savedLabel = _listLabel; int savedLevel = _listLevel;
                 _listLabel = null; _listLevel = -1;
                 var content = new StringBuilder();
-                (bool wasInCell, _isInCell, _paragraphAbove) = (_isInCell, true, null);
+                (bool wasInContainer, _isInContainer, _paragraphAbove) = (_isInContainer, true, null);
                 foreach (XElement child in cell.Elements()) RenderBlock(child, content, isTopLevel: false);
-                (_isInCell, _paragraphAbove) = (wasInCell, null);
+                (_isInContainer, _paragraphAbove) = (wasInContainer, null);
                 WordTableRowHeight.AppendCellContent(html, content.ToString(), rowHeight, (int?)cell.Attribute(TableNs + "number-rows-spanned") ?? 1);
                 _listLabel = savedLabel; _listLevel = savedLevel;
                 html.Append("</td>");

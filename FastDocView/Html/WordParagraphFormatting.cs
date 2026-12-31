@@ -161,7 +161,7 @@ public sealed class WordParagraphFormatting
 
     /// <summary>
     /// Two paragraphs one under the other in a cell, a text box or a note: a browser puts them the larger of their two spaces apart. In a document that adds the two up
-    /// (<see cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/> false; LibreOffice flowfrm.cxx SwFlowFrame::CalcUpperSpace without PARA_SPACE_MAX) the space over the lower one holds both.
+    /// (<see cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/> false; LibreOffice flowfrm.cxx SwFlowFrame::CalcUpperSpace with PARA_SPACE_MAX set) the space over the lower one holds both.
     /// </summary>
     public void AddSpaceOf(WordParagraphFormatting? above, bool usesLargerSpacing)
     {
