@@ -1,0 +1,87 @@
+# Where the columns of tables end, in pt from the table's start side: LibreOffice 24.2's own column widths (saved as .fodt). tableColumnsCheck.mjs compares the drawn cells with them.
+# file (from test-data), table (block.which one in it), the columns' ends
+apache-poi/table-indent.docx	2.0	120.4 240.9 361.4 481.8
+libreoffice/sw/qa/extras/ooxmlexport/data/tdf102466.docx	10.0	172.4 316.2 396.4 459.5
+libreoffice/sw/qa/extras/ooxmlexport/data/FDO78292.docx	6.0	90.8 171.8 239.4 342.9 413.1 478.7
+apache-poi/simple-table.doc	1.0	147.6 295.2 442.8
+apache-poi/59322.doc	0.0	56.8 127.6 425.3 500.8 524.5
+apache-tika/testRTFVarious.rtf	19.0	159.6 319.2 478.8
+# In footnotes (note.which one on the page), LibreOffice's and Word's. A fourth column: where the table begins on the paper, pt, Word's (its .pdf, the text less the cell's margin).
+paged-tables/footnote-tables-v1.docx	note.0	100 250 325
+paged-tables/footnote-tables-v1.docx	note.1	200 420 540
+paged-tables/rtl-tables-15-v1.docx	1.0	120 210	329.6
+paged-tables/rtl-tables-15-v1.docx	3.0	120 210	329.6
+paged-tables/rtl-tables-15-v1.docx	5.0	120 210	200.8
+paged-tables/rtl-tables-15-v1.docx	7.0	120 210	72
+paged-tables/rtl-tables-15-v1.docx	9.0	120 210	293.6
+paged-tables/rtl-tables-15-v1.docx	11.0	120 210	72.3
+paged-tables/rtl-tables-15-v1.docx	13.0	120 210	72.3
+paged-tables/rtl-tables-15-v1.docx	15.0	120 210	201
+paged-tables/rtl-tables-15-v1.docx	17.0	120 210	329.8
+paged-tables/rtl-tables-15-v1.docx	19.0	120 210	108.3
+# Wider than the text area (540 pt in 468): out on both sides in the middle, from its own start side else. Word's places.
+paged-tables/wide-places-v1.docx	1.0	300 540	72
+paged-tables/wide-places-v1.docx	5.0	300 540	36
+paged-tables/wide-places-v1.docx	7.0	300 540	36
+paged-tables/wide-places-v1.docx	13.0	300 540	0
+paged-tables/wide-places-v1.docx	15.0	300 540	0
+paged-tables/wide-places-v1.docx	17.0	300 540	36
+paged-tables/wide-places-v1.docx	19.0	300 540	36
+paged-tables/wide-places-v1.rtf	3.0	300 540	36
+# Rows of an .rtf and of Word's own .doc of it, in a left-to-right and in a right-to-left section: \trql, \trqc and \trleft count from the row's own start. Word's places (scripts/word-rtl-rows-probe.ps1).
+paged-tables/rtl-rows-v1.rtf	1.0	120 210	72
+paged-tables/rtl-rows-v1.rtf	3.0	120 210	108
+paged-tables/rtl-rows-v1.rtf	17.0	120 210	330
+paged-tables/rtl-rows-v1.rtf	19.0	120 210	294
+paged-tables/rtl-rows-v1.rtf	25.0	120 210	201
+paged-tables/rtl-rows-v1.rtf	34.0	120 210	72
+paged-tables/rtl-rows-v1.rtf	50.0	120 210	330
+paged-tables/rtl-rows-v1.rtf	52.0	120 210	294
+paged-tables/rtl-rows-word-v1.doc	1.0	120 210	72
+paged-tables/rtl-rows-word-v1.doc	3.0	120 210	108
+paged-tables/rtl-rows-word-v1.doc	17.0	120 210	330
+paged-tables/rtl-rows-word-v1.doc	19.0	120 210	294
+paged-tables/rtl-rows-word-v1.doc	25.0	120 210	201
+paged-tables/rtl-rows-word-v1.doc	34.0	120 210	72
+paged-tables/rtl-rows-word-v1.doc	50.0	120 210	330
+paged-tables/rtl-rows-word-v1.doc	52.0	120 210	294
+# Wider than the text and than the paper: in a right-to-left section of Word 2013 or later no table begins left of the text (72) but by its own indent; in a left-to-right one, and before Word 2013, they do. Word's places.
+paged-tables/off-paper-v1.docx	1.0	200 400 600	72
+paged-tables/off-paper-v1.docx	3.0	200 400 600	6
+paged-tables/off-paper-v1.docx	5.0	200 400 600	-60.8
+paged-tables/off-paper-v1.docx	7.0	200 400 600	-60.8
+paged-tables/off-paper-v1.docx	9.0	200 400 600	6
+paged-tables/off-paper-v1.docx	11.0	200 400 600	72
+paged-tables/off-paper-rtl-v1.docx	1.0	200 400 600	72
+paged-tables/off-paper-rtl-v1.docx	3.0	200 400 600	72
+paged-tables/off-paper-rtl-v1.docx	5.0	200 400 600	72
+paged-tables/off-paper-rtl-v1.docx	7.0	200 400 600	108
+paged-tables/off-paper-rtl-v1.docx	9.0	200 400 600	36
+paged-tables/off-paper-rtl-v1.docx	11.0	200 400 600	72
+paged-tables/off-paper-rtl-v1.docx	13.0	200 400 600	72
+paged-tables/off-paper-rtl-v1.docx	15.0	200 400 600	72
+paged-tables/off-paper-rtl-v1.docx	17.0	200 400 600	72
+paged-tables/off-paper-rtl-v1.docx	19.0	200 400 600	72
+paged-tables/off-paper-rtl-14-v1.docx	1.0	200 400 600	71.8
+paged-tables/off-paper-rtl-14-v1.docx	3.0	200 400 600	5.8
+paged-tables/off-paper-rtl-14-v1.docx	9.0	200 400 600	6
+paged-tables/wide-rtl-v1.docx	1.0	160 320 480	72
+paged-tables/wide-rtl-v1.docx	3.0	160 320 480	72
+paged-tables/wide-rtl-v1.docx	5.0	160 320 480	72
+paged-tables/wide-rtl-v1.docx	7.0	160 320 480	108
+paged-tables/wide-rtl-v1.docx	9.0	160 320 480	36
+paged-tables/wide-rtl-v1.docx	11.0	160 320 480	72
+paged-tables/wide-rtl-v1.docx	13.0	160 320 480	72
+paged-tables/wide-rtl-v1.docx	15.0	160 320 480	72
+paged-tables/wide-rtl-v1.docx	17.0	160 320 480	72
+paged-tables/wide-rtl-v1.docx	19.0	160 320 480	95.2
+paged-tables/near-rtl-v1.docx	1.0	146.7 293.3 440	72
+paged-tables/near-rtl-v1.docx	3.0	146.7 293.3 440	85.5
+paged-tables/near-rtl-v1.docx	5.0	146.7 293.3 440	99.8
+paged-tables/near-rtl-v1.docx	7.0	146.7 293.3 440	108
+paged-tables/near-rtl-v1.docx	9.0	146.7 293.3 440	36
+paged-tables/near-rtl-v1.docx	11.0	146.7 293.3 440	99.8
+paged-tables/near-rtl-v1.docx	13.0	146.7 293.3 440	85.5
+paged-tables/near-rtl-v1.docx	15.0	146.7 293.3 440	72
+paged-tables/near-rtl-v1.docx	17.0	146.7 293.3 440	72
+paged-tables/near-rtl-v1.docx	19.0	146.7 293.3 440	135.8

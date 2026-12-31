@@ -9516,13 +9516,120 @@ Four documents of the layout corpus (LibreOffice: a run of 24.2.7; test-data/lib
 
 | Document | Cause | Before | Now | LibreOffice |
 |---|---|---|---|---|
-| FDO78292.docx | rows and cells in controls | 1 page, 319 of 884 letters missing | 2 pages, all there | 1 page, all there (the open bug below) |
+| FDO78292.docx | rows and cells in controls | 1 page, 319 of 884 letters missing | 2 pages, all there | 1 page, all there (squeezed columns and the picture's line, both mended below) |
 | tdf102466.docx | a cell's margins over the table's, side by side | page 9 begins at block 198 | at 200 | at 200 ("Detalle de Requerimientos funcionales") |
 | tdf158349_SDTstreamStateStack.docx | controls, margins | 9 letters missing, page 2 begins two items early | all there, one item early | 3 pages, 4 here (compared without the control tags: 24.2 does not open the file) |
 | tdf160077_layoutInCellB.docx | controls in the footer | the footer's four labels missing | there, the body 7.6 pt less high | the labels there |
 
-**Open: a table wider than the text area is squeezed to it.** FDO78292.docx: columns of 478.8 pt in 468; two labels wrap ("Requester/Trainer:", "Location/Bldg./Room:"), 11 pt each, and the last lines go to a second page. LibreOffice keeps the
-478.8 pt (measured in its PDF; its source not read). Older than the change above: with the control tags taken out of the file the version before makes the same two pages. It moves pages in many documents: a piece of its own.
+### An object alone in its line (2026-12-31; PAGED_LAYOUT_VERSION 59)
+
+A line is as high as what stands in it; the paragraph's mark is no part of it (LibreOffice porlay.cxx `SwLineLayout::CalcLine`). Objects of 100 pt, marks of 11 and 48 pt; LibreOffice 24.2, Word 16.0.17932 (scripts/word-picture-line-probe.ps1,
+word-objects-alone-probe.ps1), ours in the Pages view:
+
+| | LibreOffice | Word | Ours |
+|---|---|---|---|
+| Picture | 100.0, 100.0 | 99.85, 100.6 | 100.0, 100.0; before 102.9, 111.7: it stood on the baseline, and the mark's font reaches below it. Now on the line's bottom where nothing is written beside it (`Html/WordPictureLines.cs`, .docx, .doc, .rtf, .odt, headers, notes) |
+| Drawn shape, chart | 100.05; 100.0 | not asked | 100.0 |
+| **Open:** picture in a line of exactly 60 pt | 60, the picture's lowest 48 pt seen (itrform2.cxx `CalcRealHeight`, SvxLineSpaceRule::Fix: `SetClipping`, the baseline at 80 %) | 60.1, the same 48 pt seen (its PDF) | 100, the whole picture |
+| **Open:** text box | 100.05 | not asked | 104.0 with either mark; the cause is not read |
+| **Open:** formula a/b of 11 pt, mark 11 and 48 | 12.65, 55.2 (its run states no size) | 22.6, 22.6; of 48 pt 98.4 | 14.8, 14.8 (states no size) |
+
+A line is told by its breaks: where the browser ends one between a picture and its text, the picture stays on the baseline. Check: paged-view/playwright/pictureLinesCheck.mjs, in page-checks.yml; FDO78292.docx has one page now, as in both.
+
+### A cell's margins that are not stated, and those of .doc and .rtf (2026-12-31; PAGED_LAYOUT_VERSION 60)
+
+The stylesheet gave every cell 1 pt above and below and 4 pt at the sides unless its format said otherwise, and .doc and .rtf never said. Now a cell has what its row or it states (`WordCellMargins`), and where nothing is stated:
+
+| | LibreOffice 24.2 (read, and its .pdf) | Word 16 (scripts/word-cell-margins-probe.ps1) | Ours |
+|---|---|---|---|
+| .doc | none above and below; at the sides `sprmTDxaGapHalf`, also none, and only where no `sprmTCellPaddingDefault` is there; `sprmTCellPadding` over all (ww8par2.cxx `WW8TabDesc::SetTabBorders`, `WW8TabBandDesc::ProcessSpacing`, `ProcessSpecificSpacing`) | the same | the same |
+| .rtf | the same with `\trgaph`, `\trpadd*`, `\clpad*`; `\clpadl` is the top margin and `\clpadt` the left one (rtfdispatchvalue.cxx) | the same, the swap too | the same |
+| .docx | sides 0.19 cm, 5.4 pt (DomainMapperTableHandler.cxx `DEF_BORDER_DIST`), none above and below | sides 0.5 pt (breaks-v1.docx, Bug66263-table.docx) | LibreOffice's: the layout is its. 5 of the 308 .docx here say it nowhere |
+| .odt | none (a file without `fo:padding`) | not asked | none |
+
+Text, .mht and Torat Emet pages keep 1 pt and 4 pt (`--cell-margins`). Before Word 2013 a table's indent is less by the cell's side margin, 5.4 pt too where none is stated (`TablePlacementCss`; DomainMapperTableHandler.cxx).
+Check: paged-view/playwright/cellMarginsCheck.mjs (page-checks.yml), harness `--tables`; test-data/cell-margins: the .rtf by hand (make-cell-margins-fixture.py), the .doc is Word's own of it.
+
+Measured beside LibreOffice's .pdf (124 documents with tables, the first word of each cell on the first 4 pages; Linux): text within 1 pt across, .rtf 23 of 154 and now 76 of 177, .doc 222 of 452 and 362 of 472, .docx 413 and 437
+of 686; from one row to the next within 0.75 pt, .rtf 3 of 74 and 36 of 90, .doc 9 of 229 and 19 of 245, .docx 248 and 272 of 369. All 929 .doc, .rtf, .odt, .docx: 71 move, 8 have another count of pages (tdf158978.rtf 2 and now 1,
+LibreOffice 1; tdf158982.rtf 3, 4, LibreOffice 4; wDateValueFormat.docx 21, 20, 18).
+
+**Open, found beside it:**
+- **tdf91632_layoutInCellD.doc has 2 pages, LibreOffice 1** (it had 1): its cells begin where LibreOffice's do now, 36 pt lower in one, and its two pictures that text runs through take the room of a block (62 pt), as before.
+- **forcepoint50-rows-1.doc: 130 pages, LibreOffice 66.** The cause is not read.
+
+### The line between two rows of a .doc or .rtf table (2026-12-31; PAGED_LAYOUT_VERSION 61)
+
+Each row is a block and a table of its own and drew its upper and its lower line, so two stood where rows meet, 0.75 pt too much a row. LibreOffice draws one, as wide as the wider (tabfrm.cxx, collapsing borders:
+`SwRowFrame::GetTopMarginForLowers`, `GetBottomLineSize`). Now a row says its widest lines (`--row-lines`, WordRowLines.cs) and the page puts the row below over the line above it (paged-view pagedRowLines.ts, buildFlow; a header's
+rows: `shareLinesWithin`). The margin is under the upper row, so a row that begins or ends a page keeps its own line. The stylesheet's rule for it reached no row and is gone. The continuous view is as before.
+
+simple-table.doc: 12.98 pt from row to row, now 12.23, LibreOffice 12.05 (its line of 0.5 pt is a whole pixel, 0.75, here). From one row to the next within 0.75 pt of LibreOffice's: .doc 19 of 245 and now 146 of 247, .rtf 36 and 57 of 90,
+no document worse. Of 429 .doc and .rtf 26 move, no letter lost; ProblemExtracting.doc 24 pages, now 21, LibreOffice 15; tdf121374_sectionHF2.doc 2, now 1, LibreOffice 2 (its text begins about 11 pt lower there, under the header: not read).
+Check: paged-view/playwright/rowLinesCheck.mjs (row-lines-v1.rtf), in page-checks.yml.
+
+**Open, found beside it (on master too):**
+- A nested .rtf row that states no margins, in a row whose \trpadd* states 400: LibreOffice gives the inner cells the 400 too (they stay in its default state), ours have none (found by the review).
+- A table in a footnote of a .doc or .rtf is drawn as running text (seen with row-lines-v1.rtf and a footnote holding rows, as .rtf and as .doc).
+- In tdf121374_sectionHF2.doc the text of a cell merged down over two rows of exact height is cut at the first row's end ("hyvaksytty", "hylatty" are not seen): the merged rows as one block will mend it.
+
+### A table that names no line has none (2026-12-31; PAGED_LAYOUT_VERSION 62)
+
+The stylesheet drew a grey line of 1 px round every cell whose format named none: in 33 .doc, 21 .docx, 7 .odt and 6 .rtf of 929. Word 16 (scripts/word-borderless-tables-probe.ps1: .docx, .doc, .rtf, a Word 2003 .xml) and LibreOffice
+(its .fodt of the same documents) have no line there, but for that .xml, where LibreOffice puts the thin line of its own new tables. The rule is gone, for the continuous view too: it shows what prints. A web page's `border=1` is the browser's.
+Rows within 0.75 pt of LibreOffice's in those .doc: 57 of 127 and now 114 of 154. Bug49933.doc and word95err.doc 3 pages, now 2 as in LibreOffice; ProblemExtracting.doc 21, 19 (15).
+**Open:** in tdf121374_sectionHF2.doc the header is about 16 pt higher in LibreOffice (its last paragraph is four tabs: not read), so its last line goes to a second page there. Word does not open that file by itself (its call fails).
+
+### "Auto" space round paragraphs, and in cells (2026-12-31; PAGED_LAYOUT_VERSION 65, .doc and .rtf 66; .rtf index version 39)
+
+A cell's first paragraph has no "auto" space before it (`w:beforeAutospacing`), its last none after it, but for a numbered one (LibreOffice DomainMapper_Impl.cxx `finishParagraph`, `ClearPreviousParagraph`; Word 16 the same: scripts/word-auto-space-probe.ps1).
+The rule was there and never held for the first one: "first" was the cell's first element, and that is its `w:tcPr`. Nor for a last one before a bookmark's end, nor inside a content control. fdo76316.docx 1 page (master 2), as in LibreOffice.
+auto-space-v1.docx: every distance within 0.3 pt of LibreOffice's, but behind a nested table, where ours keeps the space, as Word (LibreOffice drops it). Check: harness `--auto-space`, the .docx and Word's own .doc and .rtf of it.
+
+**Open:**
+- Where a document adds two spaces up (`w:doNotUseHTMLParagraphAutoSpacing`, no `\htmautsp`, the .doc's Dop), ours takes the larger of the two in a cell (auto-space-off-v1.docx: 16.5 pt from one to the next, LibreOffice 21.5, Word the
+  same in its lines). Found in 6 .doc, 1 .rtf and 1 .odt of 929 (32 places), in no .docx.
+- An .rtf cell's last paragraph, when it is empty, has no line (auto-space-v1-word.rtf, the last row: 10 pt less than Word's).
+- A numbered line of an .rtf is 2.7 pt too high where its text is smaller than 12 pt (the same file: 16.0, Word 13.3): its label's line.
+
+**.doc and .rtf** read the setting now: `sprmPFDyaBeforeAuto`, `sprmPFDyaAfterAuto` (LibreOffice ww8par6.cxx `Read_ParaAutoBefore`), `\sbauto`, `\saauto`; one rule for the three formats (`WordParagraphFormatting.ResolveAutoSpacing`). They drew the
+number Word writes beside it, 5 pt for 14, in cells too. Word's own .doc of the fixture (auto-space-v1-word.doc): every distance within 0.5 pt of Word's but one (0.9). Of 429 .doc and .rtf 2 move (Bug51890.doc, tdf77964.doc), no page counts, no letters.
+In a cell of an .rtf LibreOffice 24.2 keeps the 14 pt over the first paragraph (auto-space-v1-word.rtf: "one" stands 14 pt under the plain text beside it), unlike in a .docx and a .doc; Word has none there in all three, and so have ours.
+(Word's lines in the .docx fixture are 13.3 pt, LibreOffice's 11.5, and it has 8 pt after a plain paragraph: Word gives a document without a Normal style its own; its .doc says so in full.)
+
+### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
+
+| | LibreOffice (read) | Before | Now |
+|---|---|---|---|
+| A cell's stated width | its frame, the side margins taken from inside it (tabfrm.cxx `SwCellFrame::Format`: `SetXMargins`) | the margins added to it: every table with cell widths too wide (.doc, .rtf), or its columns shared out wrongly (.docx) | `box-sizing: border-box` (PAGED_FLOW_CSS). No Word format or .odt states a height on a cell (it is on the row). A web page's cell (.mht) keeps the browser's rule, width and height without the margins (`--cell-sizing`) |
+| A table that says no width ("auto") | the sum of its grid, fixed (DomainMapperTableManager.cxx `endOfRowAction`: TABLE_WIDTH), past the text area too | squeezed into the text area | `--columns-width` (`OwnColumnsWidth`, .docx) as the least width on a page; not for a table in a cell or a text box |
+
+The continuous view fits its column as before. Columns that end within 1 pt of LibreOffice's (24.2, its own widths out of a .fodt), before and now: .docx 13 and 83 of 103 tables, .doc 0 and 138 of 144, .rtf 0 and 8 of 8;
+.odt has its widths on `<col>`, nothing changes (216 tables). First 60 pages, letters on no page or on two: fewer in 8 documents, more in one (forcepoint-3.rtf, 497 for 490 on Linux, in the
+same places as before; the cause of either not read): open. Page starts move in 36 of 690 documents.
+Check: paged-view/playwright/tableColumnsCheck.mjs (test-data/paged-tables/libreoffice-columns.txt), in page-checks.yml.
+Tables in footnotes have the same rule (`.paged-note`): footnote-tables-v1.docx, a table of 325 and one of 540 pt, columns 12 to 60 pt off before, now within 1 pt of Word's and LibreOffice's.
+
+**Right-to-left tables in a right-to-left section stand on the right, as ours do.** Word 16 (scripts/word-rtl-tables-probe.ps1, rtl-tables-v1.docx and -15-v1): `w:bidiVisual` with no `w:jc`, or "left", begins at the right; "right" puts it at the left; an
+indent counts from the right; a table that is not `w:bidiVisual` begins at the left, its first cell at the left. LibreOffice 24.2 puts the first kind on the left and turns the columns of the second: not followed, Word is asked and clear.
+
+**A table wider than the text area goes out on the side its place says** (`WordTableSides`, `--side-start`, pages only): in the middle on both sides, set to its end at its start, else at its end, a right-to-left one from the right margin
+(Word 16, the same probe: wide-places-v1.docx and .rtf). By "auto" margins the browser began it at the left margin, and its text ran off the paper: bug59058.docx lost 161 letters of the first 60 pages, now none.
+In a right-to-left section of Word 2013 or later (compatibility mode 15) no table begins left of the text: one that would begins at the text's left edge and goes out at the right, whatever its w:jc and direction;
+only a left-to-right table's own indent takes it further left. In mode 14 and in a left-to-right section it goes out on the left, off the paper too (600 pt in 468). `WordTableSides.AtLeft`; Word 16, the same probe: off-paper-, wide- and
+near-rtl-v1.docx, 39 places in `tableColumnsCheck.mjs`. LibreOffice 24.2 begins the right-to-left ones at the left in a left-to-right section too.
+A table that fits has the margins it had.
+
+**A row of an .rtf or .doc stands at its own side** (PAGED_LAYOUT_VERSION 64). Word 16 (scripts/word-rtl-rows-probe.ps1: rtl-rows-v1.rtf, 32 rows, and its own .doc and .docx of it): `\trql`, `\trqr` and `\trleft` count from the row's own start, in
+every section, so a `\rtlrow` with nothing said stands at the RIGHT margin. An .rtf's stood at the left one (first cell at 168 pt, Word 425), one set "right" at the right (Word: left), and a `\ltrrow` in a right-to-left section had its columns
+turned. Word's .doc says it twice, each where it is not 0: `sprmTJc90` by the paper's sides, `sprmTJc` by the row's own; ours took the last one read (a right-to-left row set "right": 430, Word 162). LibreOffice reads `sprmTJc90` alone (ww8par2.cxx).
+With wide-places-v1.rtf (540 pt in 468) too: out on the side its place says, as a .docx table. Not checked: a .doc of Word 97, which has `sprmTJc90` alone (read as the paper's side).
+
+**Open, wide tables and their places** (found by the review, but for the last; numbers against LibreOffice):
+- A table in a cell with `w:tblW` auto: its second column 26 pt off (21 before).
+- Cells whose stated widths are unlike the grid: 49 pt off (58 before).
+- A picture with hidden text beside it: 62.9 pt high, LibreOffice 72.9.
+- `w:jc` "right" before Word 2013: Word puts the table 5.4 pt, the cell's margin, further out into the page margin (rtl-tables-v1.docx: text of ltrrightA at 340.9 pt, ours 335.4, LibreOffice 335.3; right-to-left, at the left, likewise).
 
 ## Headings by the paragraph's own outline level (2026-12-30; .docx index version 39, .doc 20)
 

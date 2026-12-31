@@ -14,6 +14,8 @@ public static class WordTablesFidelityTest
 {
     public static void Run()
     {
+        RunCellMargins();
+        RunRowSides();
         TestReport.Step("Tables: RTF merges, nesting, right-to-left rows, cell borders, vertical alignment");
         string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "word-tables", "tables-v1.rtf"));
         if (!File.Exists(path)) { TestReport.Check(false, "test-data/word-tables/tables-v1.rtf present"); return; }
@@ -243,6 +245,41 @@ public static class WordTablesFidelityTest
         string two = Render(twoPath, "tables-two-nested").FirstOrDefault(block => block.Contains(">a1<")) ?? "";
         TestReport.Check(Regex.Matches(two, "<table class=\"nested-table\"").Count == 1 && two.Contains(">b3<"), "RTF: two nested tables with no paragraph between are one table, as Word 16 opens them");
         TestReport.Check(Regex.IsMatch(two, "<td style=\"width:50pt[^>]*>(<[^>]+>)*a1<"), "RTF: a text box's table inside a nested row definition does not replace it (a1 keeps its 1000-twip width)");
+    }
+
+    /// <summary>What a row and its cells state of their margins (.rtf \trgaph, \trpadd*, \clpad*), and Word's own .doc of it (sprmTDxaGapHalf, sprmTCellPaddingDefault, sprmTCellPadding): Word 16's numbers.</summary>
+    private static void RunCellMargins()
+    {
+        string[] first = ["", "0 5.4pt 0 5.4pt", "0 15pt 0 15pt", "0 10pt 0 20pt", "10pt 5.4pt 5pt 5.4pt", "20pt 5.4pt 0 5.4pt", "0 5.4pt 0 20pt", "0 20pt 15pt 5.4pt", "0 0 0 5pt"];
+        string[] second = ["", "0 5.4pt 0 5.4pt", "0 15pt 0 15pt", "0 10pt 0 20pt", "10pt 5.4pt 5pt 5.4pt", "0 5.4pt 0 5.4pt", "0 5.4pt 0 5.4pt", "0 5.4pt 0 5.4pt", "0 0 0 20pt"];
+        foreach (string name in (string[])["cell-margins-v1.rtf", "cell-margins-word-v1.doc"])
+        {
+            string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "cell-margins", name));
+            string[] rows = Render(path, name).Where(block => block.Contains("<td")).ToArray();
+            string[] Paddings(int cell) => rows.Select(row => Regex.Match(Regex.Matches(row, "<td[^>]*>")[cell].Value, "padding:([^;]*);").Groups[1].Value).ToArray();
+            TestReport.Check(Paddings(0).SequenceEqual(first), $"{name}: the first cells' margins are Word's: {string.Join(", ", Paddings(0))}");
+            TestReport.Check(Paddings(1).SequenceEqual(second), $"{name}: the second cells' margins are Word's: {string.Join(", ", Paddings(1))}");
+        }
+    }
+
+    /// <summary>Which side a row stands at: \trql, \trqr and \trleft count from its own start (Word 16: scripts/word-rtl-rows-probe.ps1), in the .rtf and in Word's own .doc of it, which says it by the paper's sides (sprmTJc90) or by the row's (sprmTJc).</summary>
+    private static void RunRowSides()
+    {
+        foreach (string name in (string[])["rtl-rows-v1.rtf", "rtl-rows-word-v1.doc"])
+        {
+            List<string> blocks = Render(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-tables", name)), name);
+            var wrong = new List<string>();
+            foreach (string section in (string[])["L", "R"])
+                foreach (string kind in (string[])["ltr", "rtl"])
+                    foreach (string place in (string[])["none", "left", "center", "right"])
+                        foreach (int indent in (int[])[0, 720])
+                        {
+                            string row = blocks.FirstOrDefault(block => block.Contains($">a{section}{kind}{place}{indent}<")) ?? "";
+                            string sides = place switch { "center" => "margin-inline:auto;", "right" => "margin-inline-start:auto;", _ => (indent > 0 ? "margin-inline-start:36pt;" : "pt;") + "margin-inline-end:auto;" };
+                            if (!row.Contains($"dir=\"{kind}\" style=\"table-layout:fixed;") || !row.Contains(sides)) wrong.Add(section + kind + place + indent);
+                        }
+            TestReport.Check(wrong.Count == 0, $"{name}: 32 rows stand at their own side ({string.Join(", ", wrong)})");
+        }
     }
 
     private static List<string> Render(string path, string cache)

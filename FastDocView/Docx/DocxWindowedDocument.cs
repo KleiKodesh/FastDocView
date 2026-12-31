@@ -46,7 +46,8 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
     public string FilePath { get; }
     public bool IsRightToLeft { get; }
     /// <summary>Built on first use (embedded font faces + document defaults): a search or text-only pass never asks for it.</summary>
-    public string Stylesheet => _stylesheet ??= _parts.EmbeddedFonts.StylesheetRules() + WordDocumentHtmlStylesheet.Build(_styles.ResolveParagraphStyle(null).RunFormatting, IsRightToLeft);
+    public string Stylesheet => _stylesheet ??= _parts.EmbeddedFonts.StylesheetRules() + WordDocumentHtmlStylesheet.Build(_styles.ResolveParagraphStyle(null).RunFormatting, IsRightToLeft)
+                                        + "\n.word-document { --cell-margins: 0 " + WordParagraphFormatting.TwipsToPt(DocxTableFormatting.DefaultSideMarginTwips) + "pt; }";
     private string? _stylesheet;
     public WordIndexDecision Decision { get; }
 
@@ -574,7 +575,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         _readsOtherBlocks |= blockReadsOthers;
         _usedUnknownSection = outerSection || _usedUnknownSection;
         if (_renderer.FieldContext is { } after) after.UsedIncompleteIndex = outerFields || after.UsedIncompleteIndex || bodyProvisional;
-        return new WordDocumentNoteHtml(reference.Kind, reference.Number, label, html, isProvisional) { ReadsOtherBlocks = readsOthers };
+        return new WordDocumentNoteHtml(reference.Kind, reference.Number, label, WordPictureLines.Mark(html), isProvisional) { ReadsOtherBlocks = readsOthers };
     }
 
     /// <summary>One note read on demand from its part (never the whole part), rendered, kept in a size-bounded cache with its provisional flag
@@ -1208,7 +1209,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 html.Append(WordParagraphFloats.Hoist(renderer.Render(block, labels, neighbours)));
             }
             // (the whole story is one formatting context: an object of one paragraph stands beside the next one's text too)
-            return (WordWholeWords.Mark(html.ToString(), width, _styles.ResolveParagraphStyle(null).RunFormatting), context?.UsedIncompleteIndex == true);
+            return (WordWholeWords.Mark(WordPictureLines.Mark(html.ToString()), width, _styles.ResolveParagraphStyle(null).RunFormatting), context?.UsedIncompleteIndex == true);
         }
         finally
         {
