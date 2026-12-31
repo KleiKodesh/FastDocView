@@ -1,0 +1,21 @@
+{
+  "id": "20261231-221147-word-cell-ends-probe-12987",
+  "script": "scripts/word-cell-ends-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 5.9,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/53045544505",
+  "at": "2026-12-31T22:11:53Z",
+  "args": [],
+  "commit": "7d089834afc0d87f66e0714eead1508dadc1510d",
+  "scriptSeconds": 5.4,
+  "files": [
+    "scripts/probe-out/cell-ends-v1.docx.pdf",
+    "scripts/probe-out/cell-ends-v1.rtf.pdf",
+    "scripts/probe-out/cell-ends-v1.rtf-word.doc",
+    "scripts/probe-out/cell-ends-v1.docx-word.doc",
+    "scripts/probe-out/cell-ends-v1.rtf-word.rtf",
+    "scripts/probe-out/cell-ends-v1.docx-word.rtf"
+  ],
+  "leftOut": []
+}

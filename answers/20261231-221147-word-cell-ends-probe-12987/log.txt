@@ -1,0 +1,8 @@
+================ CASE cell-ends-v1.docx
+Word 16.0 build 16.0.17932, process 6672
+  compatibility mode 15, pages 1
+CASE cell-ends-v1.docx made
+================ CASE cell-ends-v1.rtf
+  compatibility mode 11, pages 1
+CASE cell-ends-v1.rtf made
+CASES made 2 of 2
