@@ -481,7 +481,8 @@ internal sealed partial class DocxCompactBlockTable : IDocxBlockTable
         labeller.StartAt(new DocxListStartAfter(BeforePassed(span), table.ItemsRunBefore(first)));
         var scanner = new DocxBodyBlockScanner(labeller, headingLevelOfStyle: null);
         scanner.SeedAtBodyLevel(0);
-        scanner.Feed("<w:tbl>"u8.ToArray(), 7);
+        byte[] open = System.Text.Encoding.UTF8.GetBytes("<w:tbl>" + table.OpenOf(first));
+        scanner.Feed(open, open.Length);
         long from = table.StartOf(first);
         var bytes = new byte[table.StartOf(first + count) - from];
         Ring.Fill(_view, BlockStartOffset(table.Block) + from, bytes, 0);

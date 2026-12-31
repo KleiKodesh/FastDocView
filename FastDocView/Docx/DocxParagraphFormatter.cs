@@ -55,6 +55,16 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
     public string? FontName { get; init; }
     public string? ChangeCase { get; init; }
     public int? GrowSteps { get; init; }
+    /// <summary>
+    /// The two sets of letters a run has apart, as Word keeps them: <see cref="Bold"/>, <see cref="Italic"/>, <see cref="FontSizeHalfPoints"/> and <see cref="FontName"/> are the Latin
+    /// letters' alone (<c>w:b</c>, <c>w:i</c>, <c>w:sz</c>, <c>w:rFonts</c> ascii and hAnsi), the four below the right-to-left ones' (<c>w:bCs</c>, <c>w:iCs</c>, <c>w:szCs</c>, <c>w:rFonts</c> cs).
+    /// Off: the first four are both sets', the others are not given. A paste's runs alone say it (NOTES.md "A paste keeps both sets of letters").
+    /// </summary>
+    public bool SetsApart { get; init; }
+    public bool? BidiBold { get; init; }
+    public bool? BidiItalic { get; init; }
+    public int? BidiFontSizeHalfPoints { get; init; }
+    public string? BidiFontName { get; init; }
     /// <summary>The size (half-points) <see cref="GrowSteps"/> starts from for a run without its own <c>w:sz</c>.</summary>
     public int GrowBaseHalfPoints { get; init; } = 22;
 
@@ -92,22 +102,27 @@ public sealed record DocxRunFormat(bool? Bold = null, bool? Italic = null, bool?
     public void Validate()
     {
         if (!Clear && Bold is null && Italic is null && Underline is null && Color is null && Highlight is null && FontSizeHalfPoints is null
-            && UnderlineStyle is null && Strike is null && VertAlign is null && FontName is null && ChangeCase is null && GrowSteps is null)
+            && UnderlineStyle is null && Strike is null && VertAlign is null && FontName is null && ChangeCase is null && GrowSteps is null
+            && BidiBold is null && BidiItalic is null && BidiFontSizeHalfPoints is null && BidiFontName is null)
             throw new ArgumentException("The format sets nothing.");
+        if (!SetsApart && (BidiBold is not null || BidiItalic is not null || BidiFontSizeHalfPoints is not null || BidiFontName is not null))
+            throw new ArgumentException("The right-to-left letters' own formatting without the sets apart.");
         if (Color is { Length: > 0 } color && color != "auto" && !Regex.IsMatch(color, @"\A[0-9A-Fa-f]{6}\z"))
             throw new ArgumentException($"Color \"{color}\" is not six hex digits (RRGGBB) or \"auto\".");
         if (Highlight is { Length: > 0 } highlight && !HighlightColors.Contains(highlight))
             throw new ArgumentException($"Highlight \"{highlight}\" is not one of Word's highlight colors ({string.Join(", ", HighlightColors)}).");
-        if (FontSizeHalfPoints is int size && size != 0 && (size < 2 || size > 3277))
-            throw new ArgumentException($"Font size {size} half-points is outside Word's 2..3277 ([MS-OI29500] §17.18.42).");
+        foreach (int? given in new[] { FontSizeHalfPoints, BidiFontSizeHalfPoints })
+            if (given is int size && size != 0 && (size < 2 || size > 3277))
+                throw new ArgumentException($"Font size {size} half-points is outside Word's 2..3277 ([MS-OI29500] §17.18.42).");
         if (UnderlineStyle is not null && !UnderlineStyles.Contains(UnderlineStyle))
             throw new ArgumentException($"Underline \"{UnderlineStyle}\" is not an ST_Underline value.");
         if (VertAlign is not null && VertAlign is not ("superscript" or "subscript" or "baseline"))
             throw new ArgumentException($"Vertical alignment \"{VertAlign}\" is not superscript, subscript or baseline.");
         if (ChangeCase is not null && !CaseChanges.Contains(ChangeCase))
             throw new ArgumentException($"Change case \"{ChangeCase}\" is not one of {string.Join(", ", CaseChanges)}.");
-        if (FontName is { Length: > 0 } font && (font.Length > 31 || font.Any(char.IsControl)))
-            throw new ArgumentException($"Font name \"{font}\" is not a font name (at most 31 characters, ST_String §17.3.2.26).");
+        foreach (string? given in new[] { FontName, BidiFontName })
+            if (given is { Length: > 0 } font && (font.Length > 31 || font.Any(char.IsControl)))
+                throw new ArgumentException($"Font name \"{font}\" is not a font name (at most 31 characters, ST_String §17.3.2.26).");
         if (GrowBaseHalfPoints < 2 || GrowBaseHalfPoints > 3277)
             throw new ArgumentException($"Grow base {GrowBaseHalfPoints} half-points is outside 2..3277.");
     }
@@ -685,6 +700,29 @@ public static class DocxParagraphFormatter
     {
         string Element(string name, string? value) => value is null ? $"<{prefix}{name}/>" : $"<{prefix}{name} {prefix}val=\"{value}\"/>";
         if (format.Clear) properties = KeepChildren(properties, prefix, "rPr", DocxRunFormat.KeptByClear);
+        if (format.SetsApart)
+        {
+            void One(string name, string? value) => properties = Set(properties, prefix, name, value);
+            void Toggle(string name, bool? on) { if (on is bool isOn) One(name, Element(name, isOn ? null : "0")); }
+            void Size(string name, int? halfPoints) { if (halfPoints is int given) One(name, given == 0 ? null : Element(name, given.ToString(System.Globalization.CultureInfo.InvariantCulture))); }
+            Toggle("b", format.Bold); Toggle("bCs", format.BidiBold); Toggle("i", format.Italic); Toggle("iCs", format.BidiItalic);
+            Size("sz", format.FontSizeHalfPoints); Size("szCs", format.BidiFontSizeHalfPoints);
+            if (format.FontName is not null || format.BidiFontName is not null)
+            {
+                // one element for both: the faces of the set that is not given stay
+                string own = Regex.Match(properties, $@"<{Regex.Escape(prefix)}rFonts\b([^>]*?)/?>").Groups[1].Value;
+                void Face(string? font, string names, params string[] written)
+                {
+                    if (font is null) return;
+                    own = Regex.Replace(own, $@"\s+{Regex.Escape(prefix)}(?:{names})\s*=\s*(?:""[^""]*""|'[^']*')", "");
+                    if (font.Length > 0) foreach (string name in written) own += $" {prefix}{name}=\"{DocxEditXmlText.EscapeAttribute(font)}\"";
+                }
+                Face(format.FontName, "ascii|hAnsi|asciiTheme|hAnsiTheme", "ascii", "hAnsi");
+                Face(format.BidiFontName, "cs|cstheme", "cs");
+                One("rFonts", own.Trim().Length == 0 ? null : $"<{prefix}rFonts{own.TrimEnd()}/>");
+            }
+            format = format with { SetsApart = false, Bold = null, Italic = null, FontSizeHalfPoints = null, FontName = null };
+        }
         if (format.Bold is bool bold)
             properties = Set(Set(properties, prefix, "b", Element("b", bold ? null : "0")), prefix, "bCs", Element("bCs", bold ? null : "0"));
         if (format.Italic is bool italic)

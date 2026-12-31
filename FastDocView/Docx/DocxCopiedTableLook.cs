@@ -41,9 +41,8 @@ internal sealed class DocxCopiedTableLook
     /// <summary>Margins (top, right, bottom, left of the page), the sides `margins` does not name as `otherwise`.</summary>
     private int[] MarginsOf(XElement? margins, int[] otherwise)
     {
-        // w:left is the page's left in a right-to-left table too: Word's own copy (scripts/word-paste-ours-check.ps1) and LibreOffice (CellMarginHandler.cxx lcl_sprm)
-        int Side(string name, string? logical, int none) => DocxStyleCascade.TwipsAttribute(margins?.Element(W + name) ?? (logical is null ? null : margins?.Element(W + logical)), "w") ?? none;
-        return [Side("top", null, otherwise[0]), Side("right", _isRightToLeft ? "start" : "end", otherwise[1]), Side("bottom", null, otherwise[2]), Side("left", _isRightToLeft ? "end" : "start", otherwise[3])];
+        int Side(string name, int none) => DocxTableFormatting.CellMargin(margins, name, _isRightToLeft) ?? none;
+        return [Side("top", otherwise[0]), Side("right", otherwise[1]), Side("bottom", otherwise[2]), Side("left", otherwise[3])];
     }
     private static string Sides(int[] margins) => string.Join(" ", margins.Select(Points));
 

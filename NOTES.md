@@ -6305,6 +6305,24 @@ with direct formatting 281 / 171, 266 / 176, 296 / 126.
 - Measured (`--table-edit`, in memory, one LOCAL run, 2026-12-25; not a GitHub run, not beside Monaco), 10 / 2,000 / 20,000 rows: the read when the caret comes in 0.0 / 5.5 / 116.2 ms,
   a key's, undo's or redo's median 0.11 / 0.34 / 0.11 ms (longest 0.4 / 0.8 / 0.3), one row read each time, 10.6 / 9.3 / 9.3 bytes held a row.
   OPEN: the page draws the whole table again after a key.
+- Rows and cells in a content control or custom XML (`w:sdt`, `w:customXml` around `w:tr` or `w:tc`, one in another too; 2026-12-29). Before, they were not drawn and not in the table's text, while the
+  search and the list numbers counted them. LibreOffice does: draws each as any row or cell (run, 24.2.7: rows in a control, cells in a control, one in another, custom XML). Now they are the table's own rows and
+  cells: drawn, typed in, selected, found; what stands around them stays as it is in the file (saved and read back: `--table-edit`). Real Word was not asked.
+  In `DocxTableRowIndex` each is a row: what opens before it and closes after it alone is its bytes; the tags of a control around several rows are held once and put around the rows read, so a letter in
+  a control around 2,000 rows reads one row, 567 characters, as around 20. With the control read whole it took 24 ms at 2,000 rows and 501 ms at 20,000 (one local run).
+  Not done, as before: commands on rows and columns among such rows, and a paste of cells there, are refused ("Rows in a content control are not edited yet"; LibreOffice has no control left there and does them).
+- Word on content controls and tracking (scripts/word-tracked-control-probe.ps1, run): a control put in with tracking on has `customXmlInsRangeStart` before `w:sdt` and its End right after `w:sdtContent` opens, and the same pair around its closing tags; one taken off with
+  tracking on is not marked in the text (0 revisions). A cell emptied loses a control inside it or around it alone; typed over, a control that is around the whole cell or all its content STAYS around the new letters (ours takes the one around all its content away; LibreOffice not checked).
+  A control around the whole table, or the text before it as well, always stays.
+- Bold, delete, replace over several cells are refused by name ("Rows in a content control are not edited yet") where a row that is read has a control around it. LibreOffice was not asked for these.
+- `w:customXml` around paragraphs in the body is not drawn as such.
+- Not read: `w:tblPrEx/w:tblCellMar` (a row's own cell margins). Text under `sdtContentLocked` can be typed over, in blocks, rows and cells alike; real Word not asked.
+- A cell merged down over a row deleted as a tracked change is as many rows high as are drawn (2026-12-29; `CountVerticalMergeSpan`). Counted, the deleted row pushed the cells of the row after the merge aside.
+  LibreOffice does: no frame for a deleted row while changes are hidden (tabfrm.cxx `SwTabFrame::SwTabFrame`, read).
+- Cell margins are the page's sides (2026-12-29; `DocxTableFormatting.CellMargin`, the drawing and the copy alike): `w:left` stays left in a right-to-left table (before: drawn at the right) and in a cell of
+  vertical text (before: at its top). LibreOffice does: CellMarginHandler.cxx `lcl_sprm` (read), PDFs of tables in both directions and of a vertical cell (run); Word's own copy says left too
+  (scripts/word-paste-ours-check.ps1). Otherwise than LibreOffice: `w:start` / `w:end` go by the table's direction (ECMA-376 17.4); there it is a "TODO", they are taken as left and right. Not asked of Word.
+  A cell's own margins replace the table's side by side (TablePropertiesHandler.cxx, tcMar: the sides that are valid; read); before, one side of its own dropped the other three.
 - A step names only the bytes it changed, so a big document's edited paragraph is mostly in the file. For the text saved when another program changed that file
   (`DocxWindowedDocument.SaveEditedTextAsCopy`), what the file has of an edited block is held from its first edit on, once (`DocxLiveBody.EditedText.cs`): the paragraph; of a table
   the rows an edit was about. Before (from 2adfa64c on) the copy had the typed letters without their paragraph, so none.
@@ -8916,7 +8934,7 @@ An edit that changed an item in a cell had the table's whole span scanned again 
   table; not looked for in a span), `NoteReferences`, `BookmarkNames` / `BookmarkBlocks`, `PageAnchors`, `Section*`, `HeaderFooterParts`, field counts, `BlockOpenFieldIds` / `OpenFieldStacks`. Open fields are the only state that goes on
   after a table; a span's scan starts without those open before it, so its own were never right and are read by nobody.
 - Scanned as before, by an exact test (`DocxTableRowIndex.IsKnownToScan`, `TakeScanned`): a table in which the scan does not find the rows the editor finds, each at the same byte; one with paragraphs before its first
-  row (rows in a content control at its top); a namespace prefix other than w.
+  row; a namespace prefix other than w.
 - The same edit that changes the rows changes all that is held of them (`DocxTableRowIndex.Replace`), an undo and a redo too. An edit of other blocks keeps them; one of the table as a whole and Replace All let go of them.
 - What a run is made from does not change under it: a w:num or w:abstractNum there is never changed, a new one is only added (`DocxNumberingDefinitions.Add`: FormatListNumIdLocked, PastedListNumIdLocked, AddBuiltInListLocked; "new from" a number
   is a new list too). A style changed or deleted has the index made anew, which lets go of the rows and the known tables: `ChangeStylesLocked` sets `_stylesChanging` (or tells `StylesChangedLocked` to), `UndoOrRedoLocked` and
@@ -9042,16 +9060,20 @@ The keys: 57 cases in test-data/cell-selection/libreoffice-cell-keys.txt, asked 
 - A cell takes the copied content whole and keeps its own shading, width and merging. A cell merged into the one above uses up a copied cell and is not written. Which goes where: `Placed`, the one place of the rule.
 - Then the caret is at the start of its cell, or the same cells are selected. One undo step, back to the selection.
 - A locked content control in a cell whose whole content goes (Delete, typing, cells or text pasted over it, one way for all): `sdtLocked` and `sdtContentLocked` refuse all of it, `contentLocked` alone goes, as in
-  Word 16.0.17932 (scripts/word-paste-review-probe.ps1, run); LibreOffice does not look at the lock (read). Not looked at: a control around a whole cell, and a range over paragraphs in the body.
+  Word 16.0.17932 (scripts/word-paste-review-probe.ps1, run); LibreOffice does not look at the lock (read). A table with a control around a cell is not edited (refused). Not looked at: a range over paragraphs in the body.
 - A paste over several selected cells that would make more than 100,000 paragraphs (`DocxTableEditor.MostParagraphsIntoCells`; lines, a copied cell of many paragraphs, a copy with a table in it, counted in one place, `ThrowIfTooMuch`) is refused, nothing changes and the user is told: OURS, by the coordinator's decision. LibreOffice puts all of it
   into each cell without a limit: 3,000 lines over 10 cells took it 2.7 s, 12,000 were not done after three minutes. Ours before the limit: 10,000 lines over 10 cells 0.6 s; 130,000 (a copied table past `MOST_PASTED_CELLS`, as text) 7.2 s and 13 million
   letters in one table, which the page would draw whole. One cell takes any number of lines (130,000: 0.4 s).
 - One end of a mark is never left where the other goes (`DocxRangeContent.IsMark`, `Paired`): bookmarks, permissions, and the ranges of a tracked move and of tracked custom XML. An end stays when the other stands outside what goes, both
   go together, in cells and in the text. Word does so with a move (scripts/word-cells-marks-probe.ps1, run: Delete and typing over one cell and over two, a range over paragraphs); it opens a file with half a move without a word and makes
-  an insertion or a deletion of what is left. Different: of tracked custom XML Word deletes the control with all its marks when one of its ends is in the cell; ours keeps the two.
+  an insertion or a deletion of what is left. A content
+  control put in with tracking on Word writes with one pair of marks around its start and one around its end (scripts/word-tracked-control-probe.ps1, run: in a line, around paragraphs, around a cell's content; one taken off it did not track), so
+  a pair is never in two cells: control and marks go with the cell's content, and none of them when another cell is emptied, as in Word. Different, in a file made by hand alone: a pair with its ends in two cells Word deletes with the
+  control when one end goes, ours keeps the two ends. Typed over, a control around ALL of a cell's content stays in Word with the text in it; ours goes, as when emptied.
 - The page break a table starts with (on its first paragraph, in a table its first cell begins with too) stays its first paragraph's when that cell is filled with a copy, text or a table: it is the table's own (below).
 - Tracked text in such a cell goes too, inserted and deleted, whatever takes the cell's content: Word with tracking off (run), LibreOffice tblcpy.cxx `lcl_CpyBox` deletes the nodes (read; not run with tracked text).
   A comment's marks stay. A tracked change of a paragraph MARK in the table is still refused (`DocxTableText.ThrowIfDrawnWithNext`), by every table command.
+  Nothing is lost by it. A possible step: such a chain of paragraphs counted as the one paragraph it is drawn as, and only an edit that touches it refused. It changes the text every table command counts by, so it goes with the work on tracked changes.
 - Work: the rows from the first to the last one filled, and the copied cells; the last row too when rows are added; every row only when the table style's conditions are written on the cells and rows are added.
 - Word 16 (`Selection.Paste`, run): cells copied from a document that is still open (this one or another) go cell by cell too, from a caret on and over selected cells, again and again or cut, and add rows. Once the document they were copied
   from is closed, Word puts a table of its own at the caret and in every selected cell (scripts/word-paste-cells-from-probe.ps1; word-paste-cells-probe.ps1 always closes it first). Ours goes cell by cell always, as LibreOffice.
@@ -9111,7 +9133,8 @@ DocumentContentOperationsManager.cxx `CopyImplImpl` (the branch where the copy b
   Latin run with w:b was pasted with w:bCs too, and a style with one font for both lost the right-to-left one: 120 of 224 pasted paragraphs of the check below other than in the file, now none.
 - A right-to-left font that is not on the machine: Word gives Hebrew text Arial for both sets, and Times New Roman where the font has no Hebrew letters, in its OWN copy too (the same probe, the same machine). The check's fonts are
   therefore ones every Windows has (Arial, Tahoma, Verdana, Courier New); with David, which the runner does not have, 8 lines came out Arial. Not found out: why the same check had none at f4f1dd4e.
-- Our own paste keeps one bold, italic and size for a run and no font of it (fastDocViewPasteHtml.ts): a copy pasted back here loses the second set. Open.
+- A font said plainly goes to the right-to-left letters too where nothing further out names theirs by `mso-bidi-font-family` (scripts/word-font-said-once-probe.ps1, run); our style sheet always does, so there it is the Latin ones' alone.
+- Our own paste keeps both sets too: "A paste keeps both sets of letters" below.
 - Work: each paragraph's and run's own properties are read once by a plain scan. By regular expressions it was more patterns than .NET keeps parsed (15), each parsed again under one lock: 80,000 paragraphs 2.7 s, now 0.5.
 - A paragraph says what is not its style's (`AppendPlacing`; Word writes the same, scripts/word-copied-indents-probe.ps1, run): margins by the PAGE's sides, also right to left (there both sides, the rule's being its style's), `text-indent`, `line-height` (a
   multiple as a percentage: Word does not read `1.5`; an exact one with `mso-line-height-rule:exactly`), its alignment, its style's too where a table's style changes it. Letters in a rule are a set for each kind of script: the style's direction's as plain CSS, the other's as
@@ -9120,7 +9143,8 @@ DocumentContentOperationsManager.cxx `CopyImplImpl` (the branch where the copy b
 - With Ctrl+V a style the document has is the document's own, as with Word's copy; Keep Source Formatting gives the look (scripts/word-copied-headings-probe.ps1, run). A style with an outline level that is not "heading N" is a paragraph of its class, as Word writes it (run),
   no longer an `h1`.
 - Checked in real Word (scripts/word-paste-ours-check.ps1): 19 paragraphs in each direction, with Ctrl+V and with Keep Source Formatting, each beside the same in the file: place, lines, lists, letters, style names: no difference.
-- Not yet: a list item's own space after with Keep Source Formatting (Word reads it with Ctrl+V alone, in none of nine ways of writing it for an `li`, run; its own copy has no `li` there, but paragraphs of its `mso-list`); a table style's name (Word takes it from a rule, but the cells then need Normal's letters in that rule and keep them, run); character styles.
+- Not yet: a list item's own space after with Keep Source Formatting (Word reads it with Ctrl+V alone, in none of nine ways of writing it for an `li`, run; its own copy has no `li` there, but paragraphs of its `mso-list`); a table style's name (Word takes it from a rule, but the cells then need Normal's letters in that rule and keep them, run); a character style's name
+  (what it looks like goes along).
 - In a header, a footer or a note the table still comes as paragraphs, its cells parted by tabs (headers: with the page part).
 - Work: the clipboard's size and the blocks it stands between.
 
@@ -9152,7 +9176,8 @@ The library writes on the table its column widths (`data-grid`, twips, `DocxTabl
 - The mouse and a finger: the left button begins anew, with Shift it goes on. The right button anywhere in a selected cell keeps the selection, one cell selected as a cell too, so the menu's Copy takes the cell (edtwin.cxx `SelectMenuPosition`, crsrsh.cxx `TestCurrPam`: `m_pTableCursor->Contains`); elsewhere the caret goes there.
   A finger that scrolls keeps it; its tap or its long press on a word begins anew.
 - Rows or cells drawn anew inside a table that stands are marked too (the observer names their table, its rows from one end to the other are gone over once).
-- One cell selected as a cell stays so after another window's edit in the table, and after a format, its block drawn anew: the kept places say so (`isCell`; `selectPlaces` -> `putBack`), as LibreOffice's table cursor stays (edatmisc.cxx `SwEditShell::SetAttrItem` changes no cursor; read). Undo gives back the cell's text selected: the step keeps the two places alone.
+- One cell selected as a cell stays so after another window's edit in the table, and after a format, its block drawn anew: the kept places say so (`isCell`; `selectPlaces` -> `putBack`), as LibreOffice's table cursor stays (edatmisc.cxx `SwEditShell::SetAttrItem` changes no cursor; read). Undo gives back the cell's text selected, as in
+  LibreOffice: the format is a step for each box, and its undo makes a text cursor over that box's text (edattr.cxx `SetAttrSet` over the ring, unattr.cxx `SwUndoAttr::UndoImpl`, undobj.cxx `SwUndRng::AddUndoRedoPaM`; read).
 
 **Service.** The edits keep their form (`OfSelection`, two places); `PointIsStart` says that P is the first of the two. `ReplaceTextInTableLocked`, `ReplaceRangeLocked`, `ReplaceParagraphsLocked`, `SelectionText` and `SelectionHtml`
 take the cells in place of the paragraphs between the places when both are in different cells of one table (`RowsOfSelectionLocked`), headers and footers, the tables in their content controls too, the same (`CellsBetween`; a control's text in the body is not edited). A range from the body into
@@ -9187,6 +9212,21 @@ LibreOffice 15 to 17 s, undo 6.5 to 35 s.
 edits from the rows and from the whole table, 4 rows read for the same four actions on two cells in 100 and in 20,000 rows (6 more for two pastes and an undo); pasted cells against LibreOffice's 40 cases; the saved file in Word: scripts/word-cell-selection-check.ps1. App, live scenario `cell-selection` (e2e-hosted, on Linux: `run-linux-rig.mjs cell-selection`): LibreOffice's 57 key cases in the continuous and in the Pages view, every fifth in a second window; 12 pastes (copied here, as Word and a spreadsheet write HTML, plain text, another option) and the cuts of a whole table, taken back and made again, in all three; 11 drags, Shift+click and a triple click in all
 three; a drag from one table into another and the right button on a cell selected as one, with the menu's Copy (both views); ten edits over cells and two undos in one window while letters are typed in a second (the answer held back, at once, once seen), and a cell selected as a cell while the other window types; keys with no wait between them; a table the browser made wider than its grid; a cell over two pages; the rows gone over for a key or a drag step, the same 2 to 3 on 20 and on 20,000 rows, at the table's start and end.
 A drag over a page's edge too. Not there yet: a finger's handles.
+What is selected dragged elsewhere: LibreOffice moves cells as cells (swdtflvr.cxx `SwTransferable::PrivateDrop`): whole rows or columns go in before the cell of the drop and leave their place; other cells go in from that cell on (in text:
+as a new table; ndtbl.cxx `SwDoc::InsCopyOfTable`) and are emptied where they were; one undo. Not made here: a drag of cells does not begin (useFastDocViewEditor.ts `onDragStart`; the browser gave the text between the two places as one text, and part of it was lost).
+The whole of it there (swdtflvr.cxx `SwTransferable::PrivateDrop`, read), one undo step (UI_DRAG_AND_MOVE, or UI_DRAG_AND_COPY with Ctrl); to be built only when the user asks for it:
+- Dropped on the selection itself: nothing.
+- Whole rows, whole columns or the whole table, in the same document: copied, then put in before the row or column of the drop (FN_TABLE_PASTE_ROW_BEFORE / _COL_BEFORE), then the old ones deleted, found again by a bookmark and their number. With tracking on, rows come as inserted and the old ones as deleted;
+  columns are not tracked.
+- Other cells: `SwFEShell::Copy` to the place of the drop, then their contents deleted, the cells stay (`Delete`, "delete table contents not cells").
+- Text: copied with its look to the drop, then taken out (`DelRight`). A whole word takes one of its blanks along (`IntelligentCut`: WORD_SPACE_BEFORE / AFTER), and where it lands beside a word a blank is put in.
+- A frame or picture whose position is protected is not moved.
+
+Letters of one paragraph go to the place of the drop (`dropText`): put in first, then taken out where they were, so a refused drop (a locked paragraph) loses nothing; what could not be cut is not put in elsewhere.
+Two undo steps, the first brings the letters back where they were (VS Code: one, dragAndDropCommand.ts `getEditOperations`), and plain text: a bold word is not bold there (LibreOffice copies it with its look and then deletes it, one undo:
+`SwTransferable::PrivateDrop`, fecopy.cxx `SwFEShell::Copy`, `DelRight`). For the move command, when there is one.
+Does not begin: over several paragraphs, in a cell too; with a picture, a note's mark, a field or a link in it, or inside a field or link. With Ctrl, and from another window: put in, nothing taken out (Chromium drag_controller.cc `DragIsMove`; the other
+window not run). Dropped on its own selection: nothing (`CanProcessDrag`). On the find box: the letters are written there and stay in the text. What is dragged is held for the drop's own task alone (Chromium drag_controller.cc `ConcludeEditDrag` makes `deleteByDrag` and `insertFromDrop` in one call), so a later drop takes nothing. A note's or a header's field takes no drop and begins no drag (useFastDocViewNoteField.ts).
 Measured on this path (Chromium, 20,000 rows, one local run, only to find where the time goes): choosing and drawing the cells 39 ms, 38 of them the browser's own `extend`; but every change of ANY selection in such a table, one letter in one cell
 too, reads the whole table's text up to six times (`placeOf`: `domOffset`, `readDrawing`; `captureFormatTarget`, `usersSelection`): 1.5 to 5.6 s. Not from the cells; with the caret path's owner.
 The same on master before cells could be selected (1e58950b4 beside this, two runs each, the page's long tasks for a key, 20,000 rows): an arrow near the table's start 0.13 to 0.17 s and 0.13 to 0.15 s here, near its end 1.2 to 1.4 s and 1.2 to 1.3 s;
@@ -9241,6 +9281,106 @@ document's end: it found the next continuous section, however far on, and the pa
 Now it looks no further than the blocks laid out for the page. The other places that read a missing next page (`footnoteFixpoint`'s callers, `nextAfterNotes`, `appendPages`, `calibrate`, `isLaidOutTo`, the runs an edit cuts,
 `PagedView.pageContent`) were read: there it is missing at the document's end alone, or is asked together with `isEnd`.
 Checks: pageEdgesCheck, seven documents (test-data/paged-footnotes/make-section-after-notes-fixtures.py): six failed before; six have LibreOffice's number of pages, the seventh (400 paragraphs, `far`) 21 before and now, LibreOffice 20 (cause not looked at).
+
+## A paste keeps both sets of letters (2026-12-29; journal version 21)
+
+Word keeps font, size, bold and italic of a run twice, for the Latin letters and for the right-to-left ones. The page's paste knew one size, bold and italic for both and no font at all, so a copy of Word's or of our own lost them.
+
+| | Word (run, 16.0.17932) | LibreOffice (519be9d0) | Ours |
+|---|---|---|---|
+| Said plainly in the HTML | both sets, whatever the text, `lang` or `dir` (word-font-said-once-probe.ps1) | all scripts (svxcss1.cxx `ParseCSS1_font_family`, `_size`, `_weight`, `_style`, read) | both |
+| By Word's names (`mso-ansi-`, `mso-ascii-font-family`, `mso-bidi-`) | that set alone | not known there: nothing of them is read | that set alone |
+| Said plainly inside an element, or over a class, that says two | size, bold, italic: both sets are the new ones; a font: the right-to-left one named by its own name stays (word-font-nested-probe.ps1) | the inner one, all scripts | as Word |
+| Keep Source Formatting | font, size, bold, italic of both sets, underline, colour (word-merged-letters-probe.ps1) | a copy of its own is pasted whole (swdtflvr.cxx `SwTransferable::PrivatePaste`, read) | as Word |
+| Merge Formatting | bold and italic of both sets, underline | none in its list (`aPasteSpecialIds`) | as Word |
+| Keep Text Only | nothing | the plain string (`PasteUnformatted`) | nothing |
+
+- In the format: `DocxRunFormat.SetsApart`; then `Bold`, `Italic`, `FontSizeHalfPoints` and `FontName` are the Latin letters' alone and the `Bidi` ones the others', null not touched. Only a paste says it, and only for a run whose sets differ. Off, every command
+  writes what it wrote.
+- Journal: `WriteRunFormat` has the second set after a bit of its second mask, and a paste's record holds each look once, with its first run, and its number at every other. An application of before finds a journal of version 21 as any newer one: it is not
+  replayed, is kept beside and told (`OtherVersionKept`; up to version 5 it was deleted).
+- Undo: as before, one step.
+- Named differences. Of a list of fonts Word takes the first that is installed; the page does not know which are, and takes the first that is a name and not a generic one (`familyOf`). A name over Word's 31 letters is passed over, the paste goes in. A plain font
+  without Hebrew letters (Georgia) Word gives to the Latin set alone; ours to both, as LibreOffice. What the HTML does not say is Times New Roman 12 to Word; ours leaves it to the paragraph's style. Hebrew text in a font without Hebrew letters comes out
+  Arial in Word; ours keeps the name. The size of a `<font size>` is not read (Word reads it).
+- A bold or italic the HTML takes off is sent off where the paragraph's style may bring it (a heading, a style the paste brings) or the other set has it; not everywhere, as a browser writes `font-weight:400` on all its text.
+- The automatic colour over a style with a colour (`w:color auto`): Word's own copy says `color:windowtext`, a character style's too (scripts/word-copied-auto-colour-probe.ps1, run), and its paste of such a paragraph with Ctrl+V writes `auto`
+  over the style (scripts/word-pasted-auto-colour-probe.ps1, run). Ours the same, copy and paste, over a style the paste brings and over a heading; in a plain paragraph, and inside a line of a coloured place, nothing is written, as there (run).
+- Not asked: Merge Formatting of text that is not bold into bold text. Ours leaves it bold, as before.
+- Work: that of the paste. Harness bench on a Linux machine, three runs a line, 130,000 lines: 1.3-1.5 s before, 1.7 s with a font in both sets, 1.7-1.8 s with the sets apart (more XML in each paragraph); journal 10.4 MB before, 9.5 MB now whatever the
+  looks. 10,000 lines: 0.1-0.2 s in all three. The message to the service, 40,000 lines: 7.5 MB with no looks, 12.7 with a font and a size (10.4 before), 25 with every set apart (11.9 before).
+- Checks: harness `--editing` (the XML, undo, redo, the journal's replay, one set over what stands), vitest (Word's answers as its cases), live `notebook-text` "a paste keeps both sets of letters" (Word's HTML, our own copy by the keys, the three options, undo and
+  redo), its saved file opened in Word: both sets as pasted, no repair.
+
+### Pasted where the style is bold
+
+Word (16.0.17932, scripts/word-pasted-into-bold-style-probe.ps1, run; ours as Word, decided 2026-12-29): into a paragraph whose style is bold, italic and underlined, Ctrl+V and Keep Source Formatting alike:
+- letters that say nothing of weight, or `font-weight:normal;font-style:normal;text-decoration:none` by name, or a web page's 400, or Word's own copy: they take the style (no w:b in the run). Hebrew letters too. An underlined word merges.
+- a bold word among others becomes NOT bold there (`<w:b w:val="0"/><w:bCs w:val="0"/>`).
+
+Our copy of a part of a paragraph does write the weight by name (`DocxClipboardHtml.Letters`), and our paste lets it take the style, as Word. Two differences to name: LibreOffice puts letters written not bold by name as not bold (svxcss1.cxx `ParseCSS1_font_weight`, read);
+the bold word stays bold here, as in LibreOffice, where Word turns it off.
+
+## A part of one paragraph copied, and every copy begun at the key (2026-12-29)
+
+A copy inside one paragraph was the browser's, made of what is drawn, where a run shows one set of its letters' looks. It is now the service's as every other (`SelectionHtml`, `DocxClipboardHtml.AddLetters`; the page: useFastDocViewEditor.ts
+`onCopyOrCut`), in a table's cell, a note, a header and a footer too (`NoteSelection`, `HeaderFooterSelection`; useFastDocViewNoteField.ts `toClipboard`). `isBrowsersToCopy` and the browser's cut are gone.
+
+| | Word (run, 16.0.17932) | VS Code / Chromium (read) | Ours |
+|---|---|---|---|
+| A part of one paragraph in the HTML | a bare `span` with the letters' whole look, a heading's too; with the paragraph's mark a `p` (word-pasted-line-probe.ps1) | - | the same; the paragraph without its mark is letters alone |
+| Pasted between the letters of a line | a `span` goes into it; a `p`, `h1`, `li`, of a word too, parts it (same probe) | - | our `span` leaves Word's line one, left-to-right and right-to-left, both sets, links and direction there (word-pasted-own-letters-probe.ps1) |
+| Letters that look as the place does, Keep Source Formatting | no direct formatting; of a bold run bold alone (word-pasted-same-look-probe.ps1) | - | the same (`WithoutThePlaces`), but where a character style or a table style's part for some cells (its first row) plays in: there all is written, as before |
+| When the clipboard is written | - | VS Code writes the text in the event (nativeEditContext.ts, `ensureClipboardGetsEditorData`) | in the event the drawn letters, when they are of one paragraph; a write begun there too, given text and HTML when the service has answered |
+| The window left right after the key | - | Chromium asks for the focus when a write begins, not when it ends (clipboard_promise.cc `ValidatePreconditions`, `HandlePromiseWrite`) | all of it is there (measured: a write begun with the answer was refused, "Document is not focused", and the old clipboard stayed: so every copy of the service's did before) |
+| A cut that is refused | not asked | a read-only editor's Ctrl+X leaves the text on the clipboard (viewModelImpl.ts `_executeCursorEdit` makes no edit) | of one paragraph the drawn text is there, nothing is cut, the user is told |
+
+- A paragraph the editor does not model (a run that holds a field's code or a deletion's text itself): a part of it is copied as its drawn letters, without a look; before, with the look the browser gave.
+- A field in a header (a page number) is copied as its page shows it: the page tells what each shows (`DocxStorySelection.ShownFields`).
+- In a header several cells of a table are copied as paragraphs, as a paste there makes them.
+- The last paragraph of a copy over several, taken without its mark: a `p` of ours, a `span` of Word's. As before.
+- Not asked of LibreOffice: what it puts on the clipboard for a paragraph without its mark.
+- Work: the paragraph; in a table the rows the selection is in, once the document has changed (before that the table is read whole). A paste reads its paragraph's look once more.
+- Checks: harness `--cell-selection` (`RunCopiedPartOfParagraph`), `--header-edit` (`RunSelectionCopied`); vitest useFastDocViewNoteField, useFastDocViewEditor; live `notebook-text` (both views, a cut behind a letter still on its way, the window left before the answer, the times),
+  `notebook-notes` (a footnote), `header-footer` (a header, a footer, a second window).
+- Measured on the Linux rig, key to the whole clipboard, middle of five: a word 9.8 ms, 30,000 letters of one paragraph 12.4, those and the paragraph before 13.2. From the key until it is shown done, in the command-speed document: copy a word 15 ms before, 16.1 now;
+  cut a word by the keys 35.4 and 36.2, from the menu 50.9 and 37.7.
+
+### Copy, cut and paste key on key (2026-12-31)
+
+| | VS Code (read) | Ours |
+|---|---|---|
+| A copy behind keys that wait | the model's cursors, which every key before it has moved (clipboardUtils.ts `generateDataToCopy`) | the writing begun at the key, the selection taken in its turn (`takeInTurn`); a copy waits for the edits before it (`readInTurn`, `pendingReads`), and a Shift+arrow behind it goes at once. Letters typed behind it are drawn as soon as the service has been asked for it (`readsToAsk`), not answered: their edit goes after it in the owner's queue (useNotebookDocument.ts `enqueue`). Selected where only the drawn lines tell (Shift+End behind a letter the service puts in) and the user gone on elsewhere: not made, and told (`isLeftLost`) |
+| A paste behind a copy under way | the copy is held (copyPasteController.ts `CopyPasteController._currentCopyOperation`) and names itself on the clipboard in its event (`setCopyMetadata`); the paste waits for it only where the clipboard has that name (`mergeInDataFromCopy`: `metadata?.id && _currentCopyOperation?.handle === metadata.id`) | the same (`copyUnderWay`, `COPY_ID_TYPE`, fastDocViewClipboardWriting.ts): another program's copy made since is what is pasted. The paste takes its place among the keys at once and asks for the content in its turn (`pasteContent` takes a function), so it goes over what is selected then |
+| The menu's copy, cut and paste | execCommand('copy') for both (clipboard.ts `registerExecCommandImpl`), so they have the event too | the same (`inCopyEvent`). The menu's paste reads the clipboard, which does not show the name: it waits while the clipboard holds the letters the event put there. The same letters copied by another program in those milliseconds cannot be told apart |
+| What the event itself puts there | the text, always with its data (clipboardUtils.ts `ensureClipboardGetsEditorData`) | the name and the letters as they are drawn, over paragraphs too. A copy or cut that is then refused leaves them there, as any copy of VS Code's does. No letters to put there (a virtual selection, one that waits for its turn, the menu's without an event): nothing, so a copy refused or of nothing leaves the clipboard as it was (LibreOffice swdtflvr.cxx `SwTransferable::Copy`: `CopyToClipboard` only `if (nRet)`; an event answered with no data writes nothing, Chromium clipboard_commands.cc `DispatchClipboardEvent`, system_clipboard.cc `WriteDataObject`). A paste waits for such a copy till the user was elsewhere (the window's `blur`, a field's own copy): from then the clipboard is another's. Our choice, no app has the case: gone and back with nothing copied there, a paste in those milliseconds has the old clipboard. Pasted in another field (the find box) before the answer: the old clipboard, on master too |
+| Another copy here before ours is answered | the last one is on the clipboard: each is written in its event | the same for a field's own copy (the find box): ours is not written any more (`onCopied`), a cut still deletes. Not for the app's own writes with no event (utils/clipboard.ts `copyTextToClipboard`: a book's link, a file's path; the read-only document's copy, a picture of a PDF): a slower copy of all goes over them. Open |
+| The write begun at the key | - | it ends with what carries it, whichever way that is over: `letInputGo` (the one way out of the queue without being made), `run` and `readInTurn` (`over`), `EditTurn.over` of a drawn cut, the editor gone (`queuedWritings`). A close waits for a copy under way (`editsDone`, the note's `sendNow`) |
+| A cut | written, then deleted (clipboard.ts `registerExecCommandImpl`) | drawn at the key, over paragraphs and inside one (`cutInPage`, `cutLineInPage`); its one edit reads, writes the clipboard and then deletes, in its turn. Not copied: not cut, the letters back, told. |
+| A line drawn again | from the model's text at that moment (viewLine.ts `ViewLine.renderLine`: `viewportData.getViewLineRenderingData`) | Pages view: the copy typed into goes back into its page while its paragraph says what it shows (`typedCopy`, `adoptTypedCopy`) |
+
+The last row was a fault: a page was drawn from what was read before some letters. They were kept in the drawing only until they were in the file, or until the selection was moved, and the page came a frame or two before the
+paragraph was read again. It stood empty for that time, the selection fell to its start, and a Shift+arrow went on from there to the end of the paragraph before. On the Linux rig (an Enter, four letters, Shift+arrow, copy, Shift+arrow, copy):
+3 of 62 rounds wrong before, 0 of 74 after, and in none are the letters gone from the drawing.
+Word cut from the menu, continuous view, 50,000 paragraphs, same rig: 20.2 ms with the browser's own cut, 35.1 when it waited for the service, 20.5 drawn at the press; Pages view 38.9 and 38.0 (not measured again after the last step).
+A word copied in a cell reads its row, once for the text and the HTML (`SelectionCopy`, `PartOfTable`), before the document's first change too: 1 row, 215 characters, 0.2 ms in 20 and in 20,000 rows; before, the whole table twice (585 ms at 20,000, the reviewer's measurement).
+A clipboard write the browser never settles would hold what waits for it; not seen, and there is no time limit.
+Letters typed behind a copy whose answer takes 1.5 s, Linux rig, both views: drawn after 2 to 5 ms; about 1.5 s before `readsToAsk`.
+Checks: harness `--cell-selection` (`RunWordCopiedInBigTable`); live `notebook-text` "key on key" and "leaves the clipboard as it was" (both views); vitest notebookRefusedCut (each way a copy or cut can end), useFastDocViewClipboard, links, nested, waitingKeys (cuts among random keys), inFlight and useFastDocViewPagedEditing.
+
+### Page starts moved by the rows in content controls and the margins side by side (2026-12-31; PAGED_LAYOUT_VERSION 55)
+
+Four documents of the layout corpus (LibreOffice: a run of 24.2.7; test-data/libreoffice, ooxmlexport):
+
+| Document | Cause | Before | Now | LibreOffice |
+|---|---|---|---|---|
+| FDO78292.docx | rows and cells in controls | 1 page, 319 of 884 letters missing | 2 pages, all there | 1 page, all there (the open bug below) |
+| tdf102466.docx | a cell's margins over the table's, side by side | page 9 begins at block 198 | at 200 | at 200 ("Detalle de Requerimientos funcionales") |
+| tdf158349_SDTstreamStateStack.docx | controls, margins | 9 letters missing, page 2 begins two items early | all there, one item early | 3 pages, 4 here (compared without the control tags: 24.2 does not open the file) |
+| tdf160077_layoutInCellB.docx | controls in the footer | the footer's four labels missing | there, the body 7.6 pt less high | the labels there |
+
+**Open: a table wider than the text area is squeezed to it.** FDO78292.docx: columns of 478.8 pt in 468; two labels wrap ("Requester/Trainer:", "Location/Bldg./Room:"), 11 pt each, and the last lines go to a second page. LibreOffice keeps the
+478.8 pt (measured in its PDF; its source not read). Older than the change above: with the control tags taken out of the file the version before makes the same two pages. It moves pages in many documents: a piece of its own.
 
 ## Headings by the paragraph's own outline level (2026-12-30; .docx index version 39, .doc 20)
 

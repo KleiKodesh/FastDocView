@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using FastDocView.Docx;
 
@@ -44,6 +45,7 @@ public static class DocxHeaderFooterEditTest
         RunRangeEdges();
         RunRangesAsInTheBody();
         RunNextStyle();
+        RunSelectionCopied();
         RunCost();
         RunManySections();
         RunForWord();
@@ -607,6 +609,37 @@ public static class DocxHeaderFooterEditTest
         TestReport.Check(file.All(part => part.Key is Main or Foot || saved[part.Key] == part.Value) && saved.Count == file.Count, "every other part byte for byte, the first and even headers too");
         using (DocxWindowedDocument document = sample.Open())
             TestReport.Check(Texts(document, document.Sections[1].Headers.HeaderDefault) == "main new top|left cell|right cell|in a control", "read back, by the section after");
+    }
+
+    /// <summary>A selection in a header, a footer or a note for the clipboard: as one in the body (DocxCellSelectionTest), a field with what the page shows.</summary>
+    private static void RunSelectionCopied()
+    {
+        var sample = new Sample("selection-copied", false);
+        using (DocxWindowedDocument document = sample.Open())
+        {
+            document.ApplyParagraphEdit(3, new DocxEditHeaderFooter(Main, [new DocxNoteStep(0, new DocxParagraphFormatRange(5, 0, 7, new DocxRunFormat { BidiBold = true, SetsApart = true }))]));
+            (string text, string html) = document.HeaderFooterSelection(Main, new DocxStorySelection(0, 1, 0, 8));
+            string plain = System.Net.WebUtility.HtmlDecode(html);
+            TestReport.Check(text == "ain top" && Regex.IsMatch(plain, "<!--StartFragment--><span style=\"[^>]*>ain <span style=\"mso-bidi-font-weight:bold;\">to</span>p</span><!--EndFragment-->"), $"a part of a header's paragraph: its letters, both looks ({text}; {plain})");
+            (text, html) = document.HeaderFooterSelection(Main, new DocxStorySelection(0, 5, 2, 5));
+            TestReport.Check(text == "top\nleft cell\nright" && Regex.Matches(html, "<p ").Count == 3, $"over its cells: a paragraph for each ({text})");
+            (text, html) = document.HeaderFooterSelection(Foot, new DocxStorySelection(0, 0, 0, 10, ShownFields: [["37"]]));
+            TestReport.Check(text == "page 37 end" && html.Contains("page 37 end"), $"a page number as its page shows it ({text})");
+            TestReport.Check(document.HeaderFooterSelection(Foot, new DocxStorySelection(0, 5, 0, 6)).Text == "1" && document.HeaderFooterSelection(Foot, new DocxStorySelection(0, 6, 0, 10, ShownFields: [["37"]])).Text == " end", "none told: the file's; and one that is not selected");
+        }
+        string path = Path.Combine(TestReport.OutputDirectory, "package-save", "note-selection-copied.docx");
+        const string Note = "<w:r><w:footnoteRef/></w:r><w:r><w:t xml:space=\"preserve\"> alpha </w:t></w:r><w:r><w:rPr><w:sz w:val=\"30\"/><w:szCs w:val=\"40\"/></w:rPr><w:t>beta</w:t></w:r>";
+        DocxNoteEditTest.WritePackage(path, "<w:p><w:r><w:t>one</w:t></w:r><w:r><w:footnoteReference w:id=\"2\"/></w:r></w:p>", $"<w:footnote w:id=\"2\"><w:p>{Note}</w:p><w:p><w:r><w:t>second</w:t></w:r></w:p></w:footnote>");
+        using (DocxWindowedDocument document = DocxWindowedDocument.Open(path, new WordIndexPolicy { ForcedMode = WordIndexMode.InMemory }))
+        {
+            document.ScanAhead(int.MaxValue);
+            (string text, string html) = document.NoteSelection(0, 0, (WordDocumentNoteKind.Footnote, 2), new DocxStorySelection(0, 5, 0, 9));
+            TestReport.Check(text == "a be" && Regex.IsMatch(html, "a <span style=\"font-size:15pt;mso-bidi-font-size:20pt;\">be</span></span>"), $"a part of a note's paragraph ({text}; {html})");
+            TestReport.Check(document.NoteSelection(0, 0, (WordDocumentNoteKind.Footnote, 2), new DocxStorySelection(0, 7, 1, 3)).Text == "beta\nsec", "over a note's paragraphs");
+            bool isRefused = false;
+            try { document.NoteSelection(0, 0, (WordDocumentNoteKind.Endnote, 2), new DocxStorySelection(0, 0, 0, 1)); } catch (DocxEditRefusedException) { isRefused = true; }
+            TestReport.Check(isRefused, "another note is there by now: refused");
+        }
     }
 
     /// <summary>
