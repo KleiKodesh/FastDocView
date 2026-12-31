@@ -44,7 +44,7 @@ export type Decorate = (part: HTMLElement) => void
 /** What the decoration gives a width that goes by where its line stands. */
 const PLACED_BY_LINE = '[data-tabs], [data-ptab]'
 const tabbedBeside = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('.paged-beside')].filter(block => block.querySelector(PLACED_BY_LINE))
-/** Where a block's tabs stood in it when they were given their widths (placeInBlock). */
+/** Where a block's tabs stand in it (placeInBlock) with the widths they have, found again there: given them once more, none changed. */
 const tabsPlaced = new WeakMap<HTMLElement, string>()
 /** Where the block's tabs stand in it, and its paragraphs' pieces: with these the same, their widths are the same. Null: a tab whose width goes by the text after it too (tabs.ts: right, centred, decimal, placed on the page). */
 function placeInBlock(block: HTMLElement): string | null {
@@ -57,10 +57,10 @@ function placeInBlock(block: HTMLElement): string | null {
 /** Blocks whose tabs were left as they stood before the objects were placed: they are not on the page (fitFloats). */
 const tabsLeft = new WeakSet<HTMLElement>()
 export const hasTabsLeft = (block: HTMLElement) => tabsLeft.has(block)
-/** The host has just decorated this part of the flow, its tabs in their places as they are now: fitFloats places again only those that move. (Not a block kept from an earlier drawing: its tabs are as remembered then.) */
-export function rememberTabs(part: HTMLElement): void {
-  for (const block of part.matches('.paged-beside') ? part.querySelector(PLACED_BY_LINE) ? [part] : [] : tabbedBeside(part)) { const at = placeInBlock(block); if (at) tabsPlaced.set(block, at); else tabsPlaced.delete(block) }
-}
+/** The widths the block's tabs have, pt, NaN for a line's end put before one. */
+const tabWidths = (block: HTMLElement) => [...block.querySelectorAll<HTMLElement>('.tab-space, .tab-break')].map(tab => tab.matches('.tab-break') ? NaN : parseFloat(tab.style.paddingInlineEnd) || 0)
+/** (they are cut to a hundredth of a point) */
+const areSameWidths = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((width, i) => Object.is(width, b[i]) || Math.abs(width - b[i]!) < 0.03)
 
 /** The columns a block's lines stand in: the page's one, or those of its section. A place is a column counted through the pages. */
 interface Area { wrapper: HTMLElement | null; count: number; of: (rect: DOMRect, side?: 'left' | 'right') => number; top: number; height: number; /** Its height in whole layout units. */ room: number }
@@ -263,12 +263,13 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
         tabsLeft.delete(block)
         const at = placeInBlock(block)
         if (at !== null && tabsPlaced.get(block) === at) continue
-        const before = block.innerHTML
+        const before = tabWidths(block)
         decorate(block)
-        const now = placeInBlock(block)
-        if (now !== null) tabsPlaced.set(block, now); else tabsPlaced.delete(block)
         isWritten = true
-        if (block.innerHTML !== before) isPlaced = true
+        // (in a layout that goes by what stood, a tab may get another width than it would where it then stands: only one found again is right)
+        const isSame = areSameWidths(before, tabWidths(block))
+        if (isSame && at !== null) tabsPlaced.set(block, at); else tabsPlaced.delete(block)
+        if (!isSame) isPlaced = true
       }
       // (written again, though the same: laid out from nothing all the same, or Chromium goes by what stood)
       if (!isPlaced) { if (isWritten) forgetLayout(container); return }
@@ -297,9 +298,9 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
 function placeObjects(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null, floats: readonly HTMLElement[], settle: () => void, turnTo: (float: HTMLElement) => void): { cut: number | null; isWhole: boolean } {
   const top = container.getBoundingClientRect().top, bottom = top + height * columns.perPixel, again = new Set<HTMLElement>()
   for (let i = 0; i < floats.length; i++) {
+    turnTo(floats[i]!)
     // (those after the page's end are the next page's)
     if (end && isAfterStart(floats[i]!, end)) return { cut: null, isWhole: false }
-    turnTo(floats[i]!)
     const float = floats[i]!, block = float.closest<HTMLElement>('.paged-block')!, area = areaOf(container, block, height, columns), place = placeOfFloat(float, area)
     if (place === null || place === 0) continue
     const anchor = anchorRect(float, block)
