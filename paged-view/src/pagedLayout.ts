@@ -923,8 +923,14 @@ export class PagedLayout {
       if (taken > 0 && index >= first + 3 && this.weightBefore(index) - before + taken >= wanted) return index
       taken += Math.min(1, objectArea(html) / page) * this.weightPerPage
     }
-    for (let index = first + 3; taken > 0 && index < end; index++) if (this.weightBefore(index) - before + taken >= wanted) return index
-    return end
+    if (taken === 0) return end
+    // the first from `first` + 3 on that has the weight before it (it only grows)
+    let low = Math.min(first + 3, end), high = end
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (this.weightBefore(middle) - before + taken >= wanted) high = middle; else low = middle + 1
+    }
+    return low
   }
 
   /** What the last pass's layout took (ms). */

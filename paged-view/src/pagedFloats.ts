@@ -1,4 +1,4 @@
-import { PARAGRAPH_SELECTOR, placeMovedTabs, TABS_LATER } from './tabs'
+import { bareTabs, PARAGRAPH_SELECTOR, placeMovedTabs, TABS_LATER } from './tabs'
 import { BREAKING, endPagesInColumns, isObjectBesideText, isTextOffset, misplacesRows, type PageStart, textBeforeStart } from './pagedFlow'
 
 /**
@@ -43,16 +43,6 @@ export const wholeUnits = (length: number, units: number) => Math.floor(length *
 /** What the decoration gives a width that goes by where its line stands. */
 const PLACED_BY_LINE = '[data-tabs], [data-ptab]'
 const tabbedBeside = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('.paged-beside')].filter(block => block.querySelector(PLACED_BY_LINE))
-/** Where a block's tabs stand in it (placeInBlock) with the widths they have, found right there. */
-const tabsPlaced = new WeakMap<HTMLElement, string>()
-/** Where the block's tabs stand in it, and its paragraphs' pieces: with these the same, their widths are the same. Null: a tab whose width goes by the text after it too (tabs.ts: right, centred, decimal, placed on the page). */
-function placeInBlock(block: HTMLElement): string | null {
-  if (block.querySelector('[data-ptab]') || [...block.querySelectorAll<HTMLElement>('[data-tabs]')].some(one => /;[^;]* [rcd]\b/.test(one.dataset.tabs!))) return null
-  const pieces = [...block.getClientRects()].filter(rect => rect.height > 0), own = pieces[0]
-  if (!own) return null
-  const at = (left: number, top: number) => `${(left - own.left).toFixed(2)},${(top - own.top).toFixed(2)}`
-  return [...pieces.map(rect => `${at(rect.left, rect.top)} ${rect.width.toFixed(2)}`), ...[...block.querySelectorAll<HTMLElement>('.tab-space')].map(tab => { const { left, top } = tab.getBoundingClientRect(); return `${at(left, top)} ${tab.style.paddingInlineEnd}` })].join(' ')
-}
 /** Blocks whose tabs were left as they stood before the objects were placed: they are not on the page (fitFloats). */
 const tabsLeft = new WeakSet<HTMLElement>()
 export const hasTabsLeft = (block: HTMLElement) => tabsLeft.has(block)
@@ -258,6 +248,8 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   // (forgotten only once the styles are read without it, which neither of these may have done: a flow of columns fitted again, balanced after it was filled, kept an object where it had stood)
   void getComputedStyle(floats[0]!).display
   const tabbed = tabbedBeside(container), level = levelled(tabbed)
+  // (from nothing, also in a block the page kept, or one fitted before: a width counts as right within a hair, so the way there would show)
+  for (const block of tabbed) bareTabs(block)
   takeLayoutBack(container)
   let isFresh = true
   // (whether an object reaches past its block is read only while none did: the reading alone lays out all that changed)
@@ -277,17 +269,11 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   /** In columns none waits: their height goes by all that is in them. */
   const hasColumns = container.querySelector(':scope > .paged-columns') !== null
   const isWaiting = (block: HTMLElement) => last !== null && isAfter(block, last)
+  /** Every block asked again, also where its tabs stand as they were found right: one that begins a line, or whose word does, may stand there by its own width alone. */
   const placeTabsHere = () => {
-    const moved = tabbed.filter(block => {
-      if (isWaiting(block)) return false
-      tabsLeft.delete(block)
-      const at = placeInBlock(block)
-      return at === null || tabsPlaced.get(block) !== at
-    })
-    const placed = placeMovedTabs(moved, columns.perPixel * 4 / 3)
-    // (all of them are right in this one layout)
-    for (const block of moved) { const at = placeInBlock(block); if (at !== null) tabsPlaced.set(block, at); else tabsPlaced.delete(block) }
-    return placed
+    const here = tabbed.filter(block => !isWaiting(block))
+    for (const block of here) tabsLeft.delete(block)
+    return placeMovedTabs(here, columns.perPixel * 4 / 3)
   }
   let indents: Indents
   const settle = () => {
@@ -532,6 +518,11 @@ function headOf(block: HTMLElement, of: Area['of'], at: number): Element | null 
   for (let previous = before(head); previous?.classList.contains('paged-keep-next'); previous = before(head)) head = previous
   return before(head) ? head : block
 }
+/** The column a paragraph's text begins in (`begins`). Beside an object wider than the column it stands past the column's edge, across the next one: it is in the piece of its block that goes as far down. */
+function columnOfText(block: HTMLElement, begins: DOMRect, of: Area['of']): number {
+  const at = of(begins), y = (begins.top + begins.bottom) / 2, there = [...block.getClientRects()].filter(piece => piece.height > 0 && y > piece.top - 1 && y < piece.bottom + 1).map(piece => of(piece))
+  return there.length === 0 || there.includes(at) ? at : there[0]!
+}
 /** The block begins the next column. */
 function beginNext(head: Element): void {
   const end = head.ownerDocument.createElement('span')
@@ -572,7 +563,7 @@ function beginWithText(container: HTMLElement, floats: readonly HTMLElement[], h
     let head: Element | null = null
     for (const { at: i, begins: textBegins } of marks) {
       const block = blocks[i]!, { of } = areaOf(container, block, height, columns), at = of(begins(block))
-      if (of(textBegins()) <= at) continue
+      if (columnOfText(block, textBegins(), of) <= at) continue
       head = headOf(block, of, at)
       if (!head) continue
       from = i + 1
@@ -1342,7 +1333,7 @@ function lift(float: HTMLElement, area: Area, at: number, { perPixel, units }: F
   under.style.cssText = `float:${isRight ? 'right' : 'left'};width:${px(rest)};height:${leastHeight(units)};margin-bottom:${(least - 1) / units}px`
   float.after(under)
   settle()
-  const top = under.getBoundingClientRect(), bottom = (float.getBoundingClientRect().bottom - top.top) / perPixel + (isCut ? 0 : below), length = Math.floor(bottom * units)
+  const top = under.getBoundingClientRect(), bottom = (float.getBoundingClientRect().bottom - top.top) / perPixel + (isCut ? 0 : below), length = Math.round(bottom * units)      // (whole units, told a hair off)
   if (area.of(top) !== at || length < 2) { under.remove(); settle(); return }
   Object.assign(under.style, { height: px(length), marginBottom: `${Math.max(0, least - length) / units}px` })
   settle()
