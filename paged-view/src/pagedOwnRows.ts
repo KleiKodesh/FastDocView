@@ -1,6 +1,7 @@
 import { HELD_COLUMNS, spanJoints, type PageStart } from './pagedFlow'
 import { ownTable, rowsOf } from './pagedCutRow'
-import { canHoldColumns, columnWidths, holdColumns, isColumnsHeld, SAME, type TableColumns } from './pagedTableRows'
+import { canHoldColumns, columnWidths, holdColumns, isColumnsHeld, type TableColumns } from './pagedTableRows'
+import { stepsPerPixel, styleOf } from './pagedSteps'
 
 // A drawn page lays out only its own rows of a long table (NOTES.md, "Tables laid out page by page"). LibreOffice's page has a table frame with those rows alone (tabfrm.cxx SwTabFrame::Split). Here the others stay in
 // the block, for its text and its rows are read by everything that finds a place in it, and are not laid out: as the rows between a page's header rows and its first one (pagedFlow.ts repeatHeaderRows).
@@ -47,9 +48,9 @@ function keepSides(table: HTMLTableElement, shape: TableShape, perPixel: number)
   if (!sides) return
   const left = shape.left - sides.left, right = shape.right - sides.right
   if (Math.abs(left) < SAME_ON_SCREEN && Math.abs(right) < SAME_ON_SCREEN) return
-  const { marginLeft, marginRight } = getComputedStyle(table)
+  const { marginLeft, marginRight } = getComputedStyle(table), steps = stepsPerPixel(table)
   ownSides.set(table, { marginLeft: table.style.marginLeft, marginRight: table.style.marginRight, width: table.style.width })
-  Object.assign(table.style, { marginLeft: `${parseFloat(marginLeft) + left}px`, marginRight: `${parseFloat(marginRight) + right}px`, width: `${shape.width - left - right}px` })
+  Object.assign(table.style, { marginLeft: styleOf(parseFloat(marginLeft) + left, steps), marginRight: styleOf(parseFloat(marginRight) + right, steps), width: styleOf(shape.width - left - right, steps) })
 }
 /** What a table's own style said before keepSides. */
 const ownSides = new WeakMap<HTMLTableElement, { marginLeft: string; marginRight: string; width: string }>()
@@ -91,7 +92,7 @@ const holderOf = (block: HTMLElement) => block.querySelector<HTMLElement>(':scop
 function layOutAll(block: HTMLElement, y0: number): HTMLTableRowElement[] {
   const table = ownTable(block), was = laidOut.get(block)
   if (!table || !was) return []
-  if (was.first > 0) holderOf(block).style.marginTop = `${-y0}px`
+  if (was.first > 0) holderOf(block).style.marginTop = styleOf(-y0, stepsPerPixel(block))
   const sides = ownSides.get(table), rows = rowsOf(table)
   if (sides) { Object.assign(table.style, sides); ownSides.delete(table) }
   return layOut(block, rows, 0, rows.length)
@@ -123,14 +124,14 @@ export function layOutOwnRows(block: HTMLElement, shape: TableShape, start: Page
   if (!isColumnsHeld(table)) holdColumns(table, shape.widths, shape.width)
   const isAnew = layOut(block, rows, first, end)
   keepSides(table, shape, perPixel())
-  const holder = holderOf(block), above = first === 0 ? 0 : tops[first]! - tops[0]!
-  if (first > 0) holder.style.marginTop = `${above - y0}px`
+  const holder = holderOf(block), steps = stepsPerPixel(block), above = first === 0 ? 0 : tops[first]! - tops[0]!
+  if (first > 0) holder.style.marginTop = styleOf(above - y0, steps)
   return { isAnew, settle: perPixel => {
     const topOf = (element: Element) => element.getClientRects()[0]?.top, known = first + 1
     if (first > 0) {
       const at = topOf(rows[known]!), top = topOf(holder)
       const off = at === undefined || top === undefined ? 0 : tops[known]! - above - (at - top) / perPixel
-      if (Math.abs(off) > 0.001) holder.style.marginTop = `${above + off - y0}px`
+      if (Math.abs(off) * steps > 0.5) holder.style.marginTop = styleOf(above + off - y0, steps)
     }
     // (from the row a page goes on in, where its cells do not go on level, to the end of the cells over it, rows are lower than in the whole table)
     const cutFrom = start?.cut ? start.cut.row - Math.max(0, ...start.cut.cells.map(([up]) => up)) : count
@@ -155,7 +156,7 @@ export function layOutOwnRows(block: HTMLElement, shape: TableShape, start: Page
 export const scaleOf = (body: HTMLElement): number => body.getBoundingClientRect().height / parseFloat(getComputedStyle(body).height)
 
 /** How far a height read on the screen may be from the measured one: a page drawn small tells it coarser. */
-const SAME_ON_SCREEN = Math.max(SAME, 0.05)
+const SAME_ON_SCREEN = 0.05
 
 /**
  * Every long table on a drawn page (layOutOwnRows). `shapeOf`: of block `index`, if it is one. `anew`: rows laid out only now in blocks that stood here before; `settle` once the page is decorated.

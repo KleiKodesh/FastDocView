@@ -1,5 +1,6 @@
 import { keepRowsWhole } from './pagedCellFloats'
 import { BREAKING, endPagesInColumns, isTextOffset, textBeforeStart } from './pagedFlow'
+import { stepsPerPixel } from './pagedSteps'
 
 /**
  * Floating objects that do not fit where they are anchored. Every Chromium puts such an object into the next column alone and leaves its text beside it, so that page would
@@ -67,9 +68,9 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
       && !float.closest('td, th, .paged-cut-hidden') && !float.parentElement!.closest('.text-box, .word-shape, [style*="float:"]')
   })
   const top = floats.length > 0 ? container.getBoundingClientRect().top : 0, bottom = top + height * columns.perPixel
-  // where an object hangs over the page's foot: measured, by a layout unit (1/64 px) already, for so the browser moves it on where the page is drawn, with its heading and the lines beside it, and they were on no page. What the
+  // where an object hangs over the page's foot: measured, by one of the browser's steps (pagedSteps.ts) already, for so the browser moves it on where the page is drawn, with its heading and the lines beside it, and they were on no page. What the
   // measurer sends on the drawn page can send on too (its end is told); the other way round it cannot, so there a pixel is none (a scaled page's rounding)
-  const foot = isDrawn ? bottom + columns.perPixel : top + (Math.floor(height * 64) / 64 + 1 / 128) * columns.perPixel
+  const steps = stepsPerPixel(container), foot = isDrawn ? bottom + columns.perPixel : top + (Math.floor(height * steps) + 0.5) / steps * columns.perPixel
   const again = new Set<HTMLElement>()
   for (let i = 0; i < floats.length; i++) {
     const float = floats[i]!, block = float.closest<HTMLElement>('.paged-block')!, area = areaOf(container, block, height, columns), found = placeOfFloat(float, area)
@@ -537,7 +538,7 @@ function lift(float: HTMLElement, area: Area, at: number, perPixel: number, mayG
   const style = float.ownerDocument.defaultView!.getComputedStyle(float), above = parseFloat(style.marginTop) || 0, below = parseFloat(style.marginBottom) || 0
   const isRight = style.float === 'right' || style.float === 'inline-end', left = parseFloat(style.marginLeft) || 0, right = parseFloat(style.marginRight) || 0
   // (Chromium 131 cuts one higher than the page: its width is a piece's, its height all pieces')
-  const { width } = float.getClientRects()[0]!, wide = width / perPixel, own = float.getAttribute('style') ?? '', tall = outerHeight(float, perPixel)
+  const { width } = float.getClientRects()[0]!, wide = width / perPixel, own = float.getAttribute('style') ?? '', tall = outerHeight(float, perPixel), steps = stepsPerPixel(float)
   float.setAttribute(OWN_STYLE, own)
   /** Placed by the line it stands at, with `sides`: its margins at the sides. */
   let from = 0
@@ -549,8 +550,8 @@ function lift(float: HTMLElement, area: Area, at: number, perPixel: number, mayG
     const line = (from - area.top) / perPixel, room = area.height - (isUnderWords(float, area, at, from) ? Math.max(0, line) : 0), isCut = tall > room, shown = Math.min(tall, room)
     if (isCut) Object.assign(float.style, float.matches('img') ? { objectFit: 'cover', objectPosition: 'top' } : { overflow: 'clip' }, { height: `${room}px`, marginBottom: '0' })
     else { float.setAttribute('style', own); Object.assign(float.style, sides) }
-    // (up to a layout unit, 1/64 px, more: never a hair too low)
-    const down = above - Math.min(line + above, Math.max(0, Math.ceil((line + above + shown - area.height) * 64 + 1) / 64))
+    // (up to a step of the browser's more: never a hair too low)
+    const down = above - Math.min(line + above, Math.max(0, Math.ceil((line + above + shown - area.height) * steps + 1) / steps))
     // below its line by an offset, the room above it kept free under it: Chromium 147 moves one with a large margin on though it fits (at-char-image-copy.odt)
     Object.assign(float.style, down > 0 ? { position: 'relative', top: `${down}px`, marginTop: '0', marginBottom: `${(isCut ? 0 : below) + down}px` } : { marginTop: `${down}px` })
   }

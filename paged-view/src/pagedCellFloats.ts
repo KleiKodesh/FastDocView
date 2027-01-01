@@ -1,6 +1,7 @@
 import { ownRows } from './pagedCutRow'
 import { firstRect, isIn, letterRect, OUT_OF_FLOW, OWN_STYLE, SHOWN, takeDown, textOf, type FlowColumns } from './pagedFloats'
 import { misplacesRows } from './pagedFlow'
+import { stepsPerPixel } from './pagedSteps'
 
 // Floating objects in the cells of a table's rows, where a page ends in such a row (pagedFloats.ts fitFloats: those among the paragraphs).
 
@@ -103,7 +104,7 @@ function pinUnderLine(float: HTMLElement, container: HTMLElement, height: number
   float.setAttribute(OWN_STYLE, own)
   Object.assign(float.style, { position: 'relative', top: `${above}px`, marginTop: '0', marginBottom: '0' })
   const rect = firstRect(float), room = rect ? (bottom - rect.bottom) / columns.perPixel : -1
-  if (rect && columns.of(rect) === 0 && room >= -1 / 64) {
+  if (rect && columns.of(rect) === 0 && room * stepsPerPixel(float) >= -1.03) {
     // (its space ends with the page)
     float.style.marginBottom = `${above + Math.max(0, Math.min(below, room))}px`
     if (partsAt(float, columns) === null) return true
