@@ -1,0 +1,9 @@
+(the files of --smartart, made before in this run)
+---- the harness ended with exit code 0 after 0 s; the script:
+ANDROID_NDK_LATEST_HOME=C:\Android\android-sdk\ndk\30.0.16248370
+dll 
+CLOUD Aptos
+CLOUD Aptos Display
+CLOUD Aptos Narrow
+CLOUD Hadassah Friedlaender
+CLOUD Yu Mincho
