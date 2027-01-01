@@ -8647,6 +8647,7 @@ In .rtf (`\contextualspace`) and .odt (`style:contextual-spacing`) since 2027-01
 (`RtfCompactBlockTable.StyleOf`, `OdtCompactBlockTable.StyleNameOf`), asked only for a paragraph with the setting: nothing more is stored, so the indexes stay. In an .odt an edge of a `text:section` or an index between the two
 keeps them apart (`lcl_IdenticalStyles`: another section frame), and paragraphs of the same borders and indents stand in one box, as in the other formats. The last block known while the index is built is told provisional (.rtf),
 or one more is read (.odt).
+318 .rtf and .odt beside the code before: 9 have pages that begin elsewhere, no letter more lost or twice; list-formats-v1-a.rtf and -b.rtf 14 pages -> 10, as Word's .docx and .doc of them and LibreOffice.
 
 The Pages view (paged-view/src/pagedFlow.ts) needs no change: what it did for a negative space before (master: a `calc(...)` margin and one at a page's top; `spaceTakenBack` on wip/golden-read)
 finds none any more in these documents. Both versions were measured with the new HTML and give the same places.
