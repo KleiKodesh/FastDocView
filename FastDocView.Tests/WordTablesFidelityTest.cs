@@ -156,7 +156,7 @@ public static class WordTablesFidelityTest
         {
             List<string> blocks = Render(odt, "tables-extra-odt");
             string table = blocks.FirstOrDefault(block => block.Contains("exact-top")) ?? "";
-            TestReport.Check(table.Contains("<tr style=\"height:30pt\">") && table.Contains("max-height:30pt;overflow:hidden") && table.Contains("<tr style=\"height:50pt\">"),
+            TestReport.Check(table.Contains("<tr data-cant-split style=\"height:30pt\">") && table.Contains("max-height:30pt;overflow:hidden") && table.Contains("<tr style=\"height:50pt\">"),
                              ".odt: style:row-height (exact, clipped) and style:min-row-height");
         }
         else TestReport.Check(false, ".odt: LibreOffice converted tables-extra-v1.doc");
