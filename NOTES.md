@@ -9848,7 +9848,7 @@ The last row is not drawn on where text of the next page's row stands on the pag
 were shown before; the cover lay over that line (found by GitHub's job "checks (old, kept)"). To look at after the landing: whether such a start should count as cut, then its lines would stand under that text.
 **The random documents of scripts/row-spans tested nothing between 7c19a025 and this, and were green:** tc.py's patch no longer fitted keptPagesCheck.mjs and nothing said so. Now a patch that does not fit is "exit 97", a document without its counts
 "exit 98", and pages-long-checks.yml takes no line without "pages N lost N" for right. Proved by breaking each on purpose.
-Reds among them that 0e38f333 has as well: 131 columnsN 8 (128 words twice) and 20 (44 lost), word for word; 131 heights 11, where the layout differs from a fresh one at page 64 now and then (2 of 5 runs here on one code, and on GitHub with 0e38f333);
+Reds among them that 0e38f333 has as well: 131 columnsN 8 (128 words twice) and 20 (44 lost), word for word; 131 heights 11, where the layout differs from a fresh one at page 64 now and then (2 of 4 runs here; 0 of 4 with the source of 0e38f333, which GitHub had red there);
 147 columnsN 20, which only the look at a word's last letter shows: page 55, wg49 under the cell beside.
 **State, Friday 1 January 2027, 14:45, to go on after Shabbat:** the three points of the coordinator are mended here: the wide inner table, the random documents, the line w9w4 under the grown row. To do, in this order: what the reviewer and GitHub say of this
 commit; landing of wip/tables-5 (layout 81), then wip/hidden-letters; then the faults named above that master has too; then the style separator ("Design, agreed 2027-01-01"), step 1 alone at first.
