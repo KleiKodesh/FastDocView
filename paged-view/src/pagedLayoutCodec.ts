@@ -8,10 +8,12 @@ import type { CutCell, CutCells } from './pagedCutRow'
  * The page index as a few bytes, for the disk: what the layout needs to show the same pages again and nothing else -
  * page starts (block as a step from the page before, offset, y0), the page's text height only where footnotes shortened it,
  * its notes, and a small table of the distinct page geometries. About 6 bytes a page: a 10,000-page document is ~60 KB,
- * beside the lines index it belongs to. Lengths and positions are LEB128 varints; px values are kept to 1/64 px.
+ * beside the lines index it belongs to. Lengths and positions are LEB128 varints; px values are kept in whole
+ * steps of the browser's layout on the screen they were measured on (pagedSteps.ts).
  */
-const FORMAT_VERSION = 8   // 8: a page that begins its paragraph again (beginsAnew). 7: the cut of a table in such a cell (InnerCut). 6: the cells a page goes on with from places of their own (CutCells). 5: the row a page begins with though the browser has a piece of it on the page before (PageStart.handsOnRow). 4: a page that ends before a floating object's line (endsAtNextAt). 3: how far a page's last line reaches below its text height (lastLineGapAt). 2: a start where no text begins is a fraction (pagedFlow placeOffset)
-const PIXEL_STEPS = 64
+const FORMAT_VERSION = 9   // 9: the steps its lengths are in. 8: a page that begins its paragraph again (beginsAnew). 7: the cut of a table in such a cell (InnerCut). 6: the cells a page goes on with from places of their own (CutCells). 5: the row a page begins with though the browser has a piece of it on the page before (PageStart.handsOnRow). 4: a page that ends before a floating object's line (endsAtNextAt). 3: how far a page's last line reaches below its text height (lastLineGapAt). 2: a start where no text begins is a fraction (pagedFlow placeOffset)
+/** The steps of a layout measured in more than one: no view takes it (PagedLayout.restore). */
+const MIXED_STEPS = 64
 const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16, IS_PLACE = 32, HAS_LAST_LINE_GAP = 64, ENDS_AT_NEXT = 128, HANDS_ON_ROW = 256, HAS_CUT = 512, BEGINS_ANEW = 1024
 /** The steps a place's fraction is written in (pagedFlow placeOffset: a multiple of 2^-27). */
 const PLACE_FRACTION_STEPS = 2 ** 27
@@ -34,7 +36,9 @@ class Writer {
   }
   /** A length that may be below zero. */
   signed(value: number) { this.byte(value < 0 ? 1 : 0); this.pixels(Math.abs(value)) }
-  pixels(value: number) { this.varint(Math.round(value * PIXEL_STEPS)) }
+  /** In a pixel. */
+  steps = MIXED_STEPS
+  pixels(value: number) { this.varint(Math.round(value * this.steps)) }
   float(value: number) { this.ensure(8); new DataView(this.bytes.buffer).setFloat64(this.length, value, true); this.length += 8 }
   text(value: string) { const encoded = new TextEncoder().encode(value); this.varint(encoded.length); this.ensure(encoded.length); this.bytes.set(encoded, this.length); this.length += encoded.length }
   result() { return this.bytes.slice(0, this.length) }
@@ -45,7 +49,8 @@ class Reader {
   constructor(private readonly bytes: Uint8Array) {}
   byte() { if (this.position >= this.bytes.length) throw new Error('paged layout: truncated'); return this.bytes[this.position++]! }
   varint() { let value = 0, scale = 1; for (;;) { const next = this.byte(); value += (next & 127) * scale; if (next < 128) return value; scale *= 128 } }
-  pixels() { return this.varint() / PIXEL_STEPS }
+  steps = MIXED_STEPS
+  pixels() { return this.varint() / this.steps }
   signed() { return (this.byte() === 1 ? -1 : 1) * this.pixels() }
   float() { const value = new DataView(this.bytes.buffer, this.bytes.byteOffset).getFloat64(this.position, true); this.position += 8; return value }
   text() { const length = this.varint(); const value = new TextDecoder().decode(this.bytes.subarray(this.position, this.position + length)); this.position += length; return value }
@@ -102,7 +107,8 @@ function readStart(input: Reader, previousBlock: number, flags: number): PageSta
 export function encodePagedLayout(snapshot: PagedLayoutSnapshot): Uint8Array {
   const out = new Writer()
   out.byte(FORMAT_VERSION)
-  out.float(snapshot.weightPerPage); out.float(snapshot.measuredWeight); out.varint(snapshot.measuredPages)
+  out.float(snapshot.weightPerPage); out.float(snapshot.measuredWeight); out.varint(snapshot.measuredPages); out.float(snapshot.steps)
+  out.steps = snapshot.steps || MIXED_STEPS
   const geometries: PageGeometry[] = []
   const geometryIndex = new Map<string, number>()
   for (const region of snapshot.regions) {
@@ -131,7 +137,7 @@ export function encodePagedLayout(snapshot: PagedLayoutSnapshot): Uint8Array {
       const bodyHeight = pages.bodyHeightAt(i)
       const notes = pages.notesAt(i)
       const flags = startFlags(start)
-        | (Math.round(bodyHeight * PIXEL_STEPS) !== Math.round(geometry.bodyHeight * PIXEL_STEPS) ? HAS_OWN_BODY_HEIGHT : 0) | (notes.length ? HAS_NOTES : 0) | (pages.lastLineGapAt(i) > 0 ? HAS_LAST_LINE_GAP : 0) | (pages.endsAtNextAt(i) ? ENDS_AT_NEXT : 0)
+        | (Math.round(bodyHeight * out.steps) !== Math.round(geometry.bodyHeight * out.steps) ? HAS_OWN_BODY_HEIGHT : 0) | (notes.length ? HAS_NOTES : 0) | (pages.lastLineGapAt(i) > 0 ? HAS_LAST_LINE_GAP : 0) | (pages.endsAtNextAt(i) ? ENDS_AT_NEXT : 0)
       out.varint(geometryIndex.get(geometry.key)!)
       out.varint(flags)
       writeStart(out, start, previousBlock, flags)
@@ -160,7 +166,8 @@ export function encodePagedLayout(snapshot: PagedLayoutSnapshot): Uint8Array {
 export function decodePagedLayout(bytes: Uint8Array): PagedLayoutSnapshot {
   const input = new Reader(bytes)
   if (input.byte() !== FORMAT_VERSION) throw new Error('paged layout: another format version')
-  const weightPerPage = input.float(), measuredWeight = input.float(), measuredPages = input.varint()
+  const weightPerPage = input.float(), measuredWeight = input.float(), measuredPages = input.varint(), steps = input.float()
+  input.steps = steps || MIXED_STEPS
   const geometries: PageGeometry[] = []
   for (let n = input.varint(); n > 0; n--) {
     const key = input.text()
@@ -196,5 +203,5 @@ export function decodePagedLayout(bytes: Uint8Array): PagedLayoutSnapshot {
     if (input.byte() === 1) { const flags = input.varint(); next = readStart(input, 0, flags) }
     regions.push({ kind: 'run', run: { pages, next } })
   }
-  return { regions, weightPerPage, measuredWeight, measuredPages }
+  return { regions, weightPerPage, measuredWeight, measuredPages, steps }
 }
