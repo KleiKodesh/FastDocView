@@ -1505,7 +1505,7 @@ export class PagedMeasurer {
     this.readZoom(this.box)
     this.probe.style.setProperty('--paged-body-height', `${geometry.bodyHeight}px`)
     const holder = this.box.ownerDocument.createElement('div')
-    buildFlow(holder, [item], sections, blockStart(item.index))
+    buildFlow(holder, [this.withRowHeights(item, sections, geometry)], sections, blockStart(item.index))
     const block = holder.querySelector<HTMLElement>('.paged-block')!
     this.probe.style.width = `${innerWidth(sections[sectionIndexAt(sections, item.index)]!, geometry.bodyWidth, sectionIndexAt(sections, item.index) === sections.length - 1)}px`
     this.probe.replaceChildren(holder)

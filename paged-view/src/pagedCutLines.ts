@@ -1,6 +1,7 @@
 import { ownRows, ownTable, spanningCells } from './pagedCutRow'
 import { MEDIA } from './pagedFloats'
 import type { PageStart } from './pagedFlow'
+import { laidOutEnd } from './pagedOwnRows'
 import { stepsPerPixel } from './pagedSteps'
 
 // The lines that close a table where a page's end cuts it (NOTES.md, "The lines of a table a page's end cuts"). The browser draws a cell's own lines at its own ends alone.
@@ -12,6 +13,8 @@ export const CUT_LINES = 'paged-cut-lines'
 interface Page { top: number; right: number; bottom: number }
 const pageOf = ({ top, right, width, bottom }: DOMRect): Page => ({ top, right: right + width / 2, bottom })
 
+/** A table's rows, and the end of those the page lays out. */
+interface Rows { rows: readonly HTMLTableRowElement[]; laidOut: number }
 /** A row a page begins with, and whether the page before shows a part of it. */
 interface FirstRow { row: number; isCut: boolean }
 
@@ -21,10 +24,10 @@ const namedRow = ({ cut, handsOnRow }: PageStart, rows: readonly HTMLTableRowEle
   return row === undefined ? undefined : row < rows.length ? { row, isCut: cut !== undefined && cut.into >= 0.5 } : null
 }
 
-/** The last of the rows, which stand one after the other, that `isBefore` is true of; -1: none. Rows out of the page's drawing are before all others. */
-function lastRow(rows: readonly HTMLTableRowElement[], isBefore: (rect: DOMRect) => boolean): number {
+/** The last of the rows before `end`, which stand one after the other, that `isBefore` is true of; -1: none. Rows out of the page's drawing are before all others: those after them are from `end` on (pagedOwnRows.ts). */
+function lastRow(rows: readonly HTMLTableRowElement[], end: number, isBefore: (rect: DOMRect) => boolean): number {
   let low = 0
-  for (let high = rows.length; low < high;) { const middle = (low + high) >> 1, rect = rows[middle]!.getClientRects()[0]; if (!rect || isBefore(rect)) low = middle + 1; else high = middle }
+  for (let high = end; low < high;) { const middle = (low + high) >> 1, rect = rows[middle]!.getClientRects()[0]; if (!rect || isBefore(rect)) low = middle + 1; else high = middle }
   return low - 1
 }
 
@@ -32,20 +35,22 @@ function lastRow(rows: readonly HTMLTableRowElement[], isBefore: (rect: DOMRect)
  * The row this page begins with, by its place and not by the text the page begins with: that of a cell over several rows comes before the text of the rows beside it, and a row whose first cell is empty is cut with nothing of its
  * text before.
  */
-function rowAtHead(rows: readonly HTMLTableRowElement[], page: Page, perPixel: number): FirstRow | null {
-  const row = lastRow(rows, rect => rect.left < page.right && rect.top < page.top - perPixel), isCut = [...rows[row]?.getClientRects() ?? []].some(rect => rect.left < page.right && rect.bottom > page.top + perPixel)
+function rowAtHead({ rows, laidOut }: Rows, page: Page, perPixel: number): FirstRow | null {
+  const row = lastRow(rows, laidOut, rect => rect.left < page.right && rect.top < page.top - perPixel), isCut = [...rows[row]?.getClientRects() ?? []].some(rect => rect.left < page.right && rect.bottom > page.top + perPixel)
   return isCut ? { row, isCut } : row + 1 < rows.length ? { row: row + 1, isCut } : null
 }
 
 /** The row the next page begins with, as rowAtHead: after the last one with text here, or that one where it goes on. */
-function rowAtFoot(rows: readonly HTMLTableRowElement[], page: Page, perPixel: number): FirstRow | null {
+function rowAtFoot({ rows, laidOut }: Rows, page: Page, perPixel: number): FirstRow | null {
   const isHere = (rect: DOMRect) => rect.left < page.right && rect.top < page.bottom - perPixel
-  let row = lastRow(rows, isHere)
+  let row = lastRow(rows, laidOut, isHere)
   if (row >= 0 && ![...rows[row]!.cells].some(cell => footOf(cell, page, perPixel) > (cell.getClientRects()[0]?.top ?? Infinity))) row--
   if (row < 0) return null
   if ([...rows[row]!.getClientRects()].some(rect => !isHere(rect))) return { row, isCut: true }
   return row + 1 < rows.length ? { row: row + 1, isCut: false } : null
 }
+
+const rowsIn = (block: HTMLElement): Rows => { const rows = ownRows(block); return { rows, laidOut: laidOutEnd(block, rows.length) } }
 
 /** A cell's line as it is written, colours of both themes with it; null: none. */
 const lineOf = (cell: HTMLElement | undefined, side: 'borderTop' | 'borderBottom') => { const line = cell?.style[side] ?? ''; return line === '' || /\bnone\b/.test(line) ? null : line }
@@ -121,7 +126,7 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
   if (!(perPixel > 0)) return
   const page = pageOf(area), tableOf = (at: PageStart) => {
     const block = body.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${at.block}"]`), table = block && ownTable(block)
-    return table && table.parentElement!.closest('td, th') === null && block.querySelector(':scope > table, :scope > .paged-cut-rest table') ? { table, rows: ownRows(block) } : null
+    return table && table.parentElement!.closest('td, th') === null && block.querySelector(':scope > table, :scope > .paged-cut-rest table') ? { table, ...rowsIn(block) } : null
   }
   const isHere = (rect: DOMRect | undefined): rect is DOMRect => rect !== undefined && rect.height > 0 && rect.left < page.right && rect.right > area.left - area.width
   /** A cell's piece on this page. */
@@ -134,7 +139,7 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
     return line !== null && widthOf(line) > 1.5 ? line : null
   }
   const cellsOver = (row: HTMLTableRowElement, table: HTMLElement) => table.querySelector('[rowspan]') ? spanningCells(row) : []
-  const head = start.offset > 0 || start.y0 > 0 ? tableOf(start) : null, named = head && namedRow(start, head.rows), first = head && !start.repeatsHeader && (named === undefined ? rowAtHead(head.rows, page, perPixel) : named)
+  const head = start.offset > 0 || start.y0 > 0 ? tableOf(start) : null, named = head && namedRow(start, head.rows), first = head && !start.repeatsHeader && (named === undefined ? rowAtHead(head, page, perPixel) : named)
   if (head && first) {
     const row = head.rows[first.row]!, last = head.rows[head.rows.length - 1]!
     for (const cell of [...row.cells, ...cellsOver(row, head.table)]) {
@@ -146,7 +151,7 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
       if (line) lines.push([line, cell, piece, area.top, 1])
     }
   }
-  const foot = next && (next.offset > 0 || next.y0 > 0) ? head && next.block === start.block ? head : tableOf(next) : null, ends = foot && namedRow(next!, foot.rows), end = foot && (ends === undefined ? rowAtFoot(foot.rows, page, perPixel) : ends)
+  const foot = next && (next.offset > 0 || next.y0 > 0) ? head && next.block === start.block ? head : tableOf(next) : null, ends = foot && namedRow(next!, foot.rows), end = foot && (ends === undefined ? rowAtFoot(foot, page, perPixel) : ends)
   if (foot && end && (end.isCut || end.row > 0)) {
     const row = foot.rows[end.row]!, over = cellsOver(row, foot.table), cells = end.isCut ? [...row.cells] : [...foot.rows[end.row - 1]!.cells].filter(cell => !over.includes(cell))
     const here = end.isCut ? [...cells, ...over] : cells

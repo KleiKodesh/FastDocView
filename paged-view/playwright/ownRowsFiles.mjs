@@ -1,7 +1,7 @@
-/* Real files: every page that lays out only its own rows of a long table (pagedOwnRows.ts) drawn beside the same page with the whole table: each letter run and cell at the same place, no other there.
+/* Real files: every page that lays out only its own rows of a long table (pagedOwnRows.ts) drawn beside the same page with the whole table: each letter run, cell and line that closes the table at the same place, no other there.
  *   PAGED_VIEW_BROWSER=<chrome-headless-shell> node playwright/ownRowsFiles.mjs [--corpus <list>] [--shard i/n] [--only <part of a name>] [--walk]
  * --walk: the pages as the reader sees them, gone to one after another, forward and back, in one opening with own rows and one without.
- * Prints DIFF <file> page <n>: ...; exit 1 where there is one. The DevServer has to be built (Release). About 10 minutes for the 931 in two shards. */
+ * Prints DIFF <file> page <n>: ...; exit 1 where there is one, or a file (by its path in the repository) is not opened and compared. The DevServer has to be built (Release). About 10 minutes for the 931 in two shards. */
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { spawn } from 'node:child_process'
@@ -33,6 +33,8 @@ const compare = async isTold => {
     for (let node = walker.nextNode(); node; node = walker.nextNode(), n++) { range.selectNodeContents(node); tell(`text ${n}`, range.getClientRects(), !!node.parentElement.closest('.paged-repeated-header')) }
     n = 0
     for (const cell of page.querySelectorAll('td, th')) tell(`cell ${n++}`, cell.getClientRects(), !!cell.closest('.paged-repeated-header'))
+    n = 0
+    for (const line of element.querySelectorAll('.paged-cut-lines > div')) tell(`line ${n++} ${line.style.borderTop}`, [new DOMRect(line.getBoundingClientRect().left, Math.min(area.bottom - 1, Math.max(area.top, line.getBoundingClientRect().top)), line.getBoundingClientRect().width, 1)], true)
     const left = element.querySelectorAll('.paged-row-elsewhere').length
     const boxes = isTold ? [...page.querySelectorAll('tr')].flatMap((row, i) => [...row.getClientRects()].filter(r => r.height > 0 && r.left < area.right && r.right > area.left).map(r => `${i}:${row.className}:${(r.top - area.top).toFixed(2)}+${r.height.toFixed(2)}`)) : []
     element.remove()
@@ -77,6 +79,7 @@ const walk = async isWhole => {
       const r = range.getBoundingClientRect(), x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2
       if (r.width > 0 && x > area.left - 40 && x < area.right + 40 && y > area.top && y < area.bottom && document.elementFromPoint(x, y) === node.parentElement) words.push([word[0], r.left - area.left, r.top - area.top])
     }
+    for (const line of shown[0].querySelectorAll('.paged-cut-lines > div')) { const r = line.getBoundingClientRect(); words.push([`line ${line.style.borderTop} ${r.width.toFixed(0)}`, r.left - area.left, r.top - area.top]) }
     told.push(words)
   }
   delete view.shapeOf
@@ -84,7 +87,7 @@ const walk = async isWhole => {
 }
 
 const isWalk = argv.includes('--walk')
-let bad = 0, own = 0, isOver = false
+let bad = 0, own = 0, opened = 0, refused = 0, untold = 0, isOver = false
 try {
   await vite.listen()
   for (let tries = 0; tries < 100; tries++) { try { await fetch(devUrl); break } catch { await new Promise(resolve => setTimeout(resolve, 100)) } }
@@ -107,13 +110,14 @@ try {
         })
         told = { own: mine.own, pages: 2 * mine.count, wrong }
       } else told = await page.evaluate(compare, only !== '')
+      opened++
       own += told.own
       if (told.own > 0) console.log(`${told.wrong.length ? 'DIFF' : 'SAME'} ${file}: ${told.own} of ${told.pages} pages with rows left out${told.wrong.slice(0, 3).map(one => `\n  ${one}`).join('')}`)
       if (told.wrong.length) bad++
-    } catch (error) { console.log(`UNTOLD ${file}: ${String(error).split('\n')[0].slice(0, 140)}`); await page.close().catch(() => {}); page = await fresh() }
+    } catch (error) { const isRefused = /FastDocViewOpenFailed:(corrupt|encrypted|unsupported)/.test(String(error)) && fs.existsSync(path.join(repository, file)); if (isRefused) refused++; else untold++; console.log(`${isRefused ? 'REFUSED' : 'UNTOLD'} ${file}: ${String(error).split('\n')[0].slice(0, 140)}`); await page.close().catch(() => {}); page = await fresh() }
   }
   await browser.close()
   isOver = true
 } finally { server.kill(); await vite.close() }
-console.log(`${files.length} files, ${own} pages with rows left out, ${bad} files with a page drawn otherwise`)
-process.exit(bad || !isOver ? 1 : 0)
+console.log(`${files.length} files: ${opened} opened, ${refused} refused by the reader (broken files), ${untold} not told; ${own} pages with rows left out, ${bad} files with a page drawn otherwise`)
+process.exit(bad || untold || opened === 0 || !isOver ? 1 : 0)

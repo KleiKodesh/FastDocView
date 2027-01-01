@@ -1,7 +1,7 @@
 import { HELD_COLUMNS, HELD_STYLE, lastFreeRow, releaseColumns, repeatedHeader, spanJoints, textBeforeStart, type PageStart } from './pagedFlow'
 import { lowerCells, raiseCells } from './pagedCutRow'
 import { textNodes, type TextRun } from './pagedText'
-import { isSame, stepsPerPixel, styleOf } from './pagedSteps'
+import { isSame, onStep, stepsPerPixel, styleOf } from './pagedSteps'
 
 type RectOf = (element: Element) => DOMRect
 
@@ -12,13 +12,12 @@ const FOOTNOTES = '.note-reference[data-note-kind="footnote"]'
 /** The width of every column of the grid, from the sides of the cells of `rows`; a side no cell shows lies evenly between those beside it. Null: they tell none. */
 export function columnWidths(rows: Iterable<HTMLTableRowElement>, isRightToLeft: boolean, perPixel: number): number[] | null {
   const sides: number[] = [], taken: number[] = []
-  let steps = 0
   // (its first piece: a row cut by a column of the flow stands in both)
   const pieceOf = (element: Element) => { const rects = [...element.getClientRects()]; return rects.find(rect => rect.height > 0) ?? rects[0] }
+  let steps = 0
   for (const row of rows) {
     steps ||= stepsPerPixel(row)
-    let own: DOMRect | undefined
-    let column = 0
+    let own: DOMRect | undefined, column = 0
     for (const cell of row.cells) {
       while ((taken[column] ?? 0) > 0) column++
       const isKnown = sides[column] !== undefined && sides[column + cell.colSpan] !== undefined
@@ -37,7 +36,7 @@ export function columnWidths(rows: Iterable<HTMLTableRowElement>, isRightToLeft:
     known = k
   }
   // (in the browser's own steps: it cuts the rest off each width)
-  for (let k = 0; k < sides.length; k++) sides[k] = Math.round(sides[k]! * steps) / steps
+  for (let k = 0; k < sides.length; k++) sides[k] = onStep(sides[k]!, steps)
   const widths = sides.slice(1).map((side, k) => side - sides[k]!)
   return widths.every(width => width >= 0) ? widths : null
 }
@@ -80,7 +79,7 @@ export function alignColumns(block: HTMLElement, perPixel: () => number, known?:
   const scale = perPixel()
   if (style.tableLayout === 'fixed' || !(scale > 0)) return null
   for (const row of hidden) row.classList.remove('paged-row-shown-before')
-  const rows = header && hidden.length === 0 ? [...table.rows].slice(0, header.rows.length) : table.rows, width = (table.getClientRects()[0]?.width ?? 0) / scale
+  const rows = header && hidden.length === 0 ? [...table.rows].slice(0, header.rows.length) : table.rows, width = onStep((table.getClientRects()[0]?.width ?? 0) / scale, stepsPerPixel(table))
   const columns = width > 0 ? columnWidths(rows, style.direction === 'rtl', scale) : null
   for (const row of hidden) row.classList.add('paged-row-shown-before')
   if (!columns) return null

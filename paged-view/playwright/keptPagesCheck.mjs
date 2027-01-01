@@ -1512,18 +1512,19 @@ try {
   if (only.test('own rows of a long table')) {
     const told = await page.evaluate(async () => {
       const cell = (inner, more = '') => `<td${more} style="border:1px solid;padding:0 4px;font:12pt/1.15 Arial">${inner}</td>`, wrong = []
-      const table = (rows, { head = 0, span = 0, keep = 0, extra = '', thick = -1, style = 'width:100%', grid = false } = {}) => {
+      const table = (rows, { head = 0, span = 0, keep = 0, extra = '', thick = -1, style = 'width:100%', grid = false, short = false } = {}) => {
         let n = 0
         const wide = columns => grid ? ` colspan="${columns}"` : ''
         const words = count => Array.from({ length: count }, () => `w${(n++).toString(36)}`).join(' ')
         return { html: `<table style="border-collapse:collapse;${style}"><tbody>${grid ? `<tr>${cell('over all', ' colspan="63"')}</tr>` : ''}${Array.from({ length: rows }, (_, i) => `<tr${i < head ? ' data-header-row=""' : i % 7 === 3 ? ' data-cant-split=""' : ''}>${cell(`<p style="margin:0"${keep && i % keep === 1 ? ' data-keep-next=""' : ''}>${words(2 + i % 5)}</p>`, wide(10)).replace('1px solid', i === thick ? '8px solid' : '1px solid')}${
-          cell(words(8 + i % 40) + (i === rows >> 1 ? extra : ''), wide(36))}${span && i >= head && (i - head) % span !== 0 ? '' : cell(words(30), wide(17) + (span && i >= head ? ` rowspan="${Math.min(span, rows - i)}"` : ''))}</tr>`).join('')}</tbody></table>` }
+          cell(words(8 + i % 40) + (i === rows >> 1 ? extra : ''), wide(36))}${(span && i >= head && (i - head) % span !== 0) || (short && i % 50 !== 2) ? '' : cell(words(30), wide(17) + (span && i >= head ? ` rowspan="${Math.min(span, rows - i)}"` : ''))}</tr>`).join('')}</tbody></table>` }
       }
       const twoColumns = [plainSection, { ...plainSection, columnCount: 2, textWidthTwips: 4153, start: 'Continuous', firstBlockIndex: 1 }]
       const documents = { plain: [{}, [plainSection]], 'header rows': [{ head: 2 }, [plainSection]], 'cells over four rows': [{ span: 4 }, [plainSection]], 'header rows, cells over three, rows that keep': [{ head: 1, span: 3, keep: 9 }, [plainSection]],
-        'two columns': [{ span: 3 }, twoColumns], 'a thick border in one row': [{ thick: 100 }, [plainSection]], 'columns by its first row': [{ thick: 100, style: 'table-layout:fixed;width:613.3px', grid: true }, [plainSection]],
+        'two columns': [{ span: 3 }, twoColumns], 'a thick border in one row': [{ thick: 100 }, [plainSection]], 'a thick border in one row, rows that end before the last column': [{ thick: 100, short: true }, [plainSection]], 'columns by its first row': [{ thick: 100, style: 'table-layout:fixed;width:613.3px', grid: true }, [plainSection]],
         'columns by its first row, cells over 25 rows': [{ span: 25, style: 'table-layout:fixed;width:600px' }, [plainSection]] }
       for (const [name, [options, sections]] of Object.entries(documents)) {
+        let closed = 0
         const doc = await openText([{ words: 5 }, { words: 60 }, table(240, options), { words: 80 }], sections), { view } = doc, body = document.createElement('div')
         body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
         doc.viewport.box.append(body)
@@ -1536,6 +1537,10 @@ try {
             found.push([what, r.left - area.left, Math.max(0, r.top - area.top), r.width, Math.min(area.bottom, r.bottom) - Math.max(area.top, r.top)]) }
           for (let node = walker.nextNode(); node; node = walker.nextNode()) { range.selectNodeContents(node); tell(node.data.slice(0, 12), range.getClientRects(), !!node.parentElement.closest('.paged-repeated-header')) }
           for (const one of page.querySelectorAll('td')) tell('cell', one.getClientRects(), !!one.closest('.paged-repeated-header'))
+          // (the lines that close the table there, pagedCutLines.ts: half of one may stand over the page's edge)
+          const lines = [...element.querySelectorAll('.paged-cut-lines > div')].map(one => { const r = one.getBoundingClientRect(); return [`line ${one.style.borderTop}`, r.left - area.left, r.top - area.top, r.width, r.height] })
+          closed += lines.length
+          found.push(...lines)
           const told = { found, left: element.querySelectorAll('.paged-row-elsewhere').length, text: page.querySelector('.paged-block[data-block="2"]')?.textContent }
           element.remove()
           return told
@@ -1558,6 +1563,7 @@ try {
           }
           if (own < 5) wrong.push(`${name}${when}: ${own} pages with rows left out`)
         }
+        if (closed === 0 && sections.length === 1) wrong.push(`${name}: no line closes the table at a page's end`)
         doc.dispose()
       }
       return wrong
@@ -1586,7 +1592,8 @@ try {
         const own = await print(); view.shapeOf = () => undefined; const whole = await print(); delete view.shapeOf
         const count = new Map(); for (const one of own.seen.flat()) { const w = one.split(' ')[0]; count.set(w, (count.get(w) ?? 0) + 1) }
         const wanted = [...html.matchAll(/w[0-9a-z]+q/g)].map(m => m[0]), headWords = new Set([...html.split('</tr>').slice(0, head).join('').matchAll(/w[0-9a-z]+q/g)].map(m => m[0]))
-        const lost = wanted.filter(w => !count.has(w)).length, twice = wanted.filter(w => !headWords.has(w) && count.get(w) > 1).length, other = own.seen.filter((one, i) => one.join() !== whole.seen[i].join()).length
+        const lost = wanted.filter(w => !count.has(w)).length, twice = wanted.filter(w => !headWords.has(w) && count.get(w) > 1).length, // (told to a tenth: two of them a hair apart may be told as the tenths beside each other)
+          isSame = (a, b) => { const [one, other] = [a, b].map(told => told.split(' ')); return one[0] === other[0] && one.slice(1).every((value, k) => Math.abs(value - other[k + 1]) < 0.11) }, other = own.seen.filter((one, i) => one.length !== whole.seen[i].length || !one.every((told, k) => isSame(told, whole.seen[i][k]))).length
         if (own.hidden === 0 || lost || twice || other) out.push({ span, fixed, head, leftOut: own.hidden, lost, twice, other })
         doc.dispose()
       }
