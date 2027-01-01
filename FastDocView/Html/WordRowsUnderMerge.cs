@@ -10,14 +10,19 @@ namespace FastDocView.Html;
 /// </summary>
 internal sealed class WordRowsUnderMerge
 {
-    private readonly HashSet<int> _lastRows = [];
-    private int _row = -1, _furthest = -1;
+    /// <summary>On a row in which a merge begins or ends among the rows another one ties: there the browser gives the heights otherwise than to the last rows, and the pages reckon them (pagedRowHeights.ts).</summary>
+    private const string AcrossMark = " data-merge-across";
 
-    public void BeginRow() => _row++;
+    private readonly HashSet<int> _lastRows = [];
+    private int _row = -1, _furthest = -1, _furthestBefore = -1;
+    private bool _begins;
+
+    public void BeginRow() { _row++; _furthestBefore = _furthest; _begins = false; }
 
     public void Cell(int rowSpan)
     {
         if (rowSpan <= 1) return;
+        _begins = true;
         _lastRows.Add(_row + rowSpan - 1);
         _furthest = Math.Max(_furthest, _row + rowSpan - 1);
     }
@@ -29,5 +34,6 @@ internal sealed class WordRowsUnderMerge
         bool isLast = _lastRows.Contains(_row);
         if (!hasHeight && _furthest > _row && !isLast) html.Insert(rowOpen + "<tr".Length, " style=\"height:1px\"");
         else if (hasHeight && isLast) html.Insert(rowOpen + "<tr".Length, " data-merge-ends");
+        if ((_begins && _furthestBefore >= _row) || (isLast && _furthest > _row)) html.Insert(rowOpen + "<tr".Length, AcrossMark);
     }
 }

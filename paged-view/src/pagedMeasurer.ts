@@ -8,6 +8,7 @@ import { runPast, textNodes, type TextRun } from './pagedText'
 import { fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
 import { BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, lastFreeRow, movedRow, placeOffset, repeatHeader, rowKeeps, spanJoints, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart, LETTER } from './pagedFlow'
 import { SPLIT_ROW, ownRows, rowsOf, tablesOf, spanningCells, lowerCells, raiseCells, settleCutRow, type CutCell, type CutCells, type InnerCut } from './pagedCutRow'
+import { hasMergesAcross, measureRowHeights, type RowHeights } from './pagedRowHeights'
 
 /** The object paragraphs go round: its page's column in the pass, and its foot in the window's px. */
 interface ObjectBeside { column: number; bottom: number }
@@ -20,6 +21,9 @@ interface ObjectBeside { column: number; bottom: number }
  * holds over 5,000 such columns of the widest paper; a pass aims at 6 pages.)
  */
 const COLUMN_GAP = 2 * 22 * 96
+
+/** How many blocks' row heights are kept (PagedMeasurer.withRowHeights): more tables with one merge inside another than a few pages hold. */
+const MOST_ROW_HEIGHTS = 64
 
 
 /** A note's lines, as a page may cut it (PagedMeasurer.noteLines). */
@@ -233,6 +237,33 @@ export class PagedMeasurer {
     return first !== undefined && Math.max(0, this.columnAt(first, boxLeft, pitch)) === object!.column
   }
 
+  /** The row heights found last, by a block's html, with what they go by beside it. */
+  private readonly rowHeights = new Map<string, { key: string; heights: RowHeights }>()
+  /**
+   * `item` with the heights of its tables' rows where the browser would give them others (pagedRowHeights.ts). Every flow of a page takes its blocks through here, the drawn one too, so that they all have the same.
+   * `html`: the block's own, where the item's has search marks. Each block is laid out for it once.
+   */
+  withRowHeights<Item extends FlowItem>(item: Item, sections: PagedSection[], geometry: PageGeometry, html = item.html): Item {
+    if (item.kept || !hasMergesAcross(html)) return item
+    const at = sectionIndexAt(sections, item.index), width = innerWidth(sections[at]!, geometry.bodyWidth, at === sections.length - 1), key = this.decorationKey(width)
+    let known = this.rowHeights.get(html)
+    if (known?.key !== key) {
+      const holder = this.box.ownerDocument.createElement('div')
+      holder.style.width = `${width}px`
+      buildFlow(holder, [{ index: item.index, html }], sections, blockStart(item.index))
+      const block = holder.querySelector<HTMLElement>('.paged-block')!
+      holder.replaceChildren(block)
+      this.probe.append(holder)
+      this.decorate(holder)
+      known = { key, heights: measureRowHeights(block, this.cssZoom) }
+      holder.remove()
+    }
+    this.rowHeights.delete(html)
+    this.rowHeights.set(html, known)
+    if (this.rowHeights.size > MOST_ROW_HEIGHTS) this.rowHeights.delete(this.rowHeights.keys().next().value!)
+    return { ...item, rowHeights: known.heights }
+  }
+
   /** The probe emptied: what it held is laid out no more. */
   private clearProbe(): void { this.probed = null; this.probe.textContent = '' }
 
@@ -268,7 +299,7 @@ export class PagedMeasurer {
     box.style.height = `${bodyHeight}px`
     box.style.columnWidth = `${geometry.bodyWidth}px`
     for (const part of [box, this.probe]) part.style.setProperty('--paged-body-height', `${geometry.bodyHeight}px`)
-    const drawn = buildFlow(box, items, sections, start, previousHtml, isShort ? isStanding ? [standing] : [] : undefined, isShort ? this.decorationKey(geometry.bodyWidth) : '', isShort)
+    const drawn = buildFlow(box, items.map(item => this.withRowHeights(item, sections, geometry)), sections, start, previousHtml, isShort ? isStanding ? [standing] : [] : undefined, isShort ? this.decorationKey(geometry.bodyWidth) : '', isShort)
     if ((!isShort || drawn[0]?.index !== start.block) && (start.repeatsHeader || start.cut)) alignColumns(box.querySelector<HTMLElement>('.paged-block')!, () => this.cssZoom)
     if (isStanding && drawn[0] === standing) for (const part of [...box.children].slice(1)) this.decorate(part as HTMLElement)
     else { if (isStanding) this.clearProbe(); this.decorate(box) }
@@ -1364,7 +1395,7 @@ export class PagedMeasurer {
   /** The start of a page after all of the document, whose last block is `item`: a place past its text and height. `before`: the start of the page before, which may be such a page itself. */
   startAfter(item: FlowItem, sections: PagedSection[], geometry: PageGeometry, before: PageStart): PageStart {
     const holder = this.box.ownerDocument.createElement('div')
-    buildFlow(holder, [item], sections, blockStart(item.index))
+    buildFlow(holder, [this.withRowHeights(item, sections, geometry)], sections, blockStart(item.index))
     const clone = this.probeBlock(holder.querySelector<HTMLElement>('.paged-block')!, item.index, sections, geometry)
     const text = textNodes(clone).at(-1)?.end ?? 0, height = this.rectOf(clone).height
     this.clearProbe()
@@ -1378,7 +1409,7 @@ export class PagedMeasurer {
    */
   startBelow(item: FlowItem, sections: PagedSection[], geometry: PageGeometry, start: PageStart, height: number): { start: PageStart; next: PageStart | null } {
     const holder = this.box.ownerDocument.createElement('div')
-    buildFlow(holder, [item], sections, blockStart(item.index))
+    buildFlow(holder, [this.withRowHeights(item, sections, geometry)], sections, blockStart(item.index))
     const block = holder.querySelector<HTMLElement>('.paged-block')!, own = { ...start, y0: start.y0 > 0 || start.offset === 0 ? start.y0 : this.rowTopAt(start, block, sections, geometry) }
     delete own.repeatsHeader
     const clone = this.probeBlock(block, item.index, sections, geometry), texts = textNodes(clone), top = this.rectOf(clone).top, y0 = own.y0 + Math.max(1, height)
