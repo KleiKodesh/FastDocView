@@ -1,0 +1,11 @@
+================ CASE separator
+Word 16.0 build 16.0.17932, process 7336
+paragraphs 38
+CASE separator made
+================ CASE separator.doc
+CASE separator.doc made
+================ CASE separator.rtf
+CASE separator.rtf made
+================ CASE separator.odt
+CASE separator.odt made
+CASES made 4 of 4
