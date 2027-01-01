@@ -139,6 +139,22 @@ jobs:
       - name: Objects placed on the page
         if: ${{ !cancelled() && matrix.part == 0 }}
         run: cd paged-view && node playwright/objectPlacesCheck.mjs
+      # the paragraphs after an object go round it: their lines are LibreOffice's (beside-lines.json), and the caret, the arrows, a selection and a mark go by them
+      - name: Text beside an object of a paragraph before
+        if: ${{ !cancelled() && matrix.part == 0 }}
+        run: cd paged-view && node playwright/besideCheck.mjs
+      # the labels of footnotes and of their references, page by page
+      - name: Footnote numbers
+        if: ${{ !cancelled() && matrix.part == 0 }}
+        run: |
+          cd paged-view && notes=$(cd ../test-data/paged-notes && pwd)
+          node playwright/footnoteNumbersCheck.mjs $notes/two-refs-one-line-v1.docx '1,2/1,2|/2'
+          node playwright/footnoteNumbersCheck.mjs $notes/one-ref-v1.docx '1/1|/1'
+          node playwright/footnoteNumbersCheck.mjs $notes/fill-on-a-v1.docx '1,2,3/1,2,3|/'
+      # the marks of places in the HTML move nothing on a page
+      - name: Marks of places
+        if: ${{ !cancelled() && matrix.part == 0 }}
+        run: cd paged-view && node playwright/placeMarksCheck.mjs ../test-data/libreoffice/sw/qa/extras/ww8export/data/tdf129247.docx ../test-data/libreoffice/sw/qa/extras/ww8export/data/tdf118133.docx
       - name: Every word on one page, 32 documents
         run: cd paged-view && node playwright/breakWordsCheck.mjs --floats --whole --documents 32 --seed $((${{ inputs.float_seed || '101' }} + 32 * ${{ matrix.part }}))
       # beside an object a word goes below it whole, and no word marked for that is wider than its line (WordWholeWords)

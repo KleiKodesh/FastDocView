@@ -3,7 +3,9 @@
       let n = 0
       const words = k => Array.from({ length: k }, () => `w${(n++).toString(36)}`).join(' ')
       const cell = (inner, more = '') => `<td${more} style="vertical-align:top;border:1px solid;padding:0;font:16px/20px Arial">${inner}</td>`
-      const make = extra => { n = 0; const body = name === 'every' ? Array.from({ length: rows }, (_, i) => `<tr>${cell(words(3))}${cell(words(20 + (i === Math.floor(rows / 2) ? extra : 0)))}${i % 5 ? '' : cell(words(24), ' rowspan="5"')}</tr>`).join('') : name === 'rows'
+      // ('nest': every third row has a cell with a table, its cells of other line heights)
+      const inner = size => `<table style="border-collapse:collapse;width:100%"><tr>${cell(words(size))}${cell(`<p style="margin:0;line-height:27px">${words(size)}</p>`)}</tr></table>`
+      const make = extra => { n = 0; const body = name === 'nest' ? Array.from({ length: rows }, (_, i) => `<tr>${cell(i % 3 ? words(9) : inner(150))}${cell(words(20 + (i === Math.floor(rows / 2) ? extra : 0)))}</tr>`).join('') : name === 'every' ? Array.from({ length: rows }, (_, i) => `<tr>${cell(words(3))}${cell(words(20 + (i === Math.floor(rows / 2) ? extra : 0)))}${i % 5 ? '' : cell(words(24), ' rowspan="5"')}</tr>`).join('') : name === 'rows'
         ? Array.from({ length: rows }, (_, i) => i % 40 === 5 ? `<tr>${cell(words(3))}${cell(words(20))}${cell(words(60), ' rowspan="3"')}</tr>` : `<tr>${cell(words(3))}${cell(words(20 + (i === Math.floor(rows / 2) ? extra : 0)))}${i % 40 === 6 || i % 40 === 7 ? '' : cell(words(2))}</tr>`).join('')
         : `<tr>${cell(words(rows * 90 + extra))}${cell(`<p style="margin:0;line-height:27px">${words(rows * 60)}</p>`)}${cell(words(9))}</tr><tr>${cell('x')}${cell('x')}${cell('x')}</tr>`
         return { table: 1, html: `<table style="border-collapse:collapse;width:100%"><tbody>${body}</tbody></table>` } }
@@ -18,6 +20,8 @@
       P.getClientRects = function () { rects++; who(); return a.call(this) }; P.getBoundingClientRect = function () { rects++; who(); return b.call(this) }
       const out = []
       for (const extra of [12, 24]) { passes = rects = 0; const began = performance.now(); await doc.edit(1, 1, [make(extra)]); await settled(doc.view); out.push(`passes ${passes} rects ${rects} ms ${Math.round(performance.now() - began)}`) }
+      // (a word more in the paragraph before the table)
+      for (const count of [6, 7]) { passes = rects = 0; const began = performance.now(); await doc.edit(0, 0, [{ words: count }]); await settled(doc.view); out.push(`before it: passes ${passes} rects ${rects} ms ${Math.round(performance.now() - began)}`) }
       P.getClientRects = a; P.getBoundingClientRect = b; measurer.measure = measure
       const cuts = doc.view.layout.regions[0].run.pages
       doc.dispose()

@@ -1,5 +1,6 @@
 import type { PageGeometry } from './pagedGeometry'
-import type { CutCells, NoteCarry, PageStart } from './pagedFlow'
+import type { NoteCarry, PageStart } from './pagedFlow'
+import type { CutCells } from './pagedCutRow'
 
 /**
  * A footnote shown on a page: the block holding its reference, which footnote of that block it is, and the part shown
@@ -23,6 +24,7 @@ interface PageExtras {
   cut?: CutCells
   /** The row it begins with, a piece of which the browser put on the page before. */
   handsOnRow?: number
+  beginsAnew?: true
   /** The footnotes going on from the page before. */
   carry?: NoteCarry[]
   /** Empty pages before the page. */
@@ -107,6 +109,8 @@ export class PagedPageList {
   /** The text's height on page i: the page body less its footnotes (CSS px). */
   /** How far the box of page i's last line reaches below its text height: the line's gap, over the notes' area (PagedLayout.withLastLineGap). */
   lastLineGapAt(i: number): number { return this.extrasAt(i)?.lastLineGap ?? 0 }
+  /** The page begins its paragraph again (PageStart.beginsAnew). */
+  beginsAnewAt(i: number): boolean { return this.extrasAt(i)?.beginsAnew === true }
   /** Page i ends before the next page's first line though it has room for it: a floating object of that line does not fit (pagedFloats.ts). */
   endsAtNextAt(i: number): boolean { return this.extrasAt(i)?.endsAtNext === true }
   bodyHeightAt(i: number): number { return this.extrasAt(i)?.bodyHeight ?? this.geometryAt(i).bodyHeight }
@@ -117,6 +121,7 @@ export class PagedPageList {
   startAt(i: number): PageStart {
     const start: PageStart = { block: this.blockAt(i), offset: this.offsetAt(i), y0: this.y0At(i) }
     if (this.repeatsHeaderAt(i)) start.repeatsHeader = true
+    if (this.beginsAnewAt(i)) start.beginsAnew = true
     const cut = this.extrasAt(i)?.cut
     if (cut) start.cut = cut
     const row = this.extrasAt(i)?.handsOnRow
@@ -298,9 +303,10 @@ function shifted<T extends { block: number }, L extends readonly T[]>(notes: L |
 }
 
 function extrasOf(start: PageStart, bodyHeight: number | undefined, notes: readonly PagedPageNote[], lastLineGap: number, endsAtNext: boolean): PageExtras | undefined {
-  if (lastLineGap <= 0 && !endsAtNext && !start.repeatsHeader && !start.cut && start.handsOnRow === undefined && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
+  if (lastLineGap <= 0 && !endsAtNext && !start.repeatsHeader && !start.cut && !start.beginsAnew && start.handsOnRow === undefined && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
   const extras: PageExtras = {}
   if (start.repeatsHeader) extras.repeatsHeader = true
+  if (start.beginsAnew) extras.beginsAnew = true
   if (start.handsOnRow !== undefined) extras.handsOnRow = start.handsOnRow
   if (start.cut) extras.cut = start.cut
   if (start.carry?.length) extras.carry = start.carry

@@ -6033,6 +6033,69 @@ objects no difference.
 
 Check: `playwright/objectPlacesCheck.mjs` (their places; the caret at a break with an object, by the browser's own keys, not the app's editor), `--object-places`. Not asked: real Word, for the top over the space before.
 
+## Text beside an object of a paragraph before (2026-12-31; Pages view, PAGED_LAYOUT_VERSION 72, codec version 8)
+
+An object higher than its paragraph pushed the next one down to its foot: every block was a formatting context of its own. LibreOffice: every line of the page goes round every object of it (txtfly.cxx
+`SwTextFly::InitAnchoredObjList`; its room off the line, itrform2.cxx `SwTextFormatter::CalcFlyWidth`). Now the plain paragraphs after it stand beside it, by the browser's own floats (`.paged-beside`: a block in the page's own context).
+
+**Limits, decided by the HTML alone before anything is laid out (pagedReach.ts), so that the measurer and every drawn page say the same.** Outside them all is as before: the paragraph begins below the object.
+- the object: the only one of its paragraph that text goes round, its size told, no higher than its page's text (what the notes leave) and leaving room beside it (more than MINLAY, 23 twips: `CalcFlyWidth`); a section of one column;
+- the paragraphs after it: text from side to side. The first with a tab, an indent, a number, a border, a shading, an object, a break, and a table, end the reach (`.paged-reach-ends`, clear: both), and so does a section.
+At the most height / 8 px paragraphs are marked: nothing walks on to the document's end.
+
+How a page goes on:
+- a page that begins inside a paragraph which began beside an object of a paragraph before begins it anew at its letter (`PageStart.beginsAnew`, `goOnFrom`), as LibreOffice's follow is formatted by its own page (frmform.cxx
+  `SwTextFrame::SplitFrame`). Pulled up by the height of its lines before, laid out without the object, it would show other lines. Exactly then: the object stands in the column where the paragraph begins (`beginsBeside`), whichever pass
+  finds it there. Such a paragraph has nothing but text, so its first line is the page's;
+- an object whose foot, with the space under it, passes the page's: Chromium moves it on with nothing, or leaves it hanging there, by what it had laid out before. `fitFloats` takes it as not fitting in both (`hangs`);
+- the spaces before and after such a paragraph are its block's (`keepSpaceOnBlock`): inside, they would fold into one another. A box between the blocks to part them kept the browser from ending a page before the object;
+- a page that went nowhere ("[paged] endless", a line or two on no page; also before this): an object higher than its page in the last line of its paragraph, one line above it at the page's head. The page ends before the object's line,
+  orphan control took the line above along, and the next page began as this one. The line stays now, though a line stands alone after it (`breakLine`, `.paged-line-alone`; LibreOffice widorp.cxx `WidowsAndOrphans::FindWidows`,
+  "Master cannot give lines to follow");
+- the paragraph begun anew stands on the page as the flow it was measured in had it: the page's first letter is pulled up by what stands above it there (`goOnTop`; a line break that ended the line on the page before; an empty line that begins
+  the page stays), and a run whose letters all stood on the page before is no box in the first line (its empty box made the line as high as its larger letters). Without these the page's last lines were on no page;
+- `lift` laid an object over the text where it stayed on the page at no height, as if another object took its width. Often none does: the text under it has no room and the lines above are too few to stay (orphan control), so the paragraph goes
+  to the next page. Now it goes, with its object. Before this too: of 156 pages with a wide picture near the foot 15 had 10 to 23 words under it, with the text beside 90 to 103.
+  LibreOffice 24.2.7, eight .docx of the smallest case (300 words of 12 pt; line spacing 2: 6 words, a picture 555 x 450 or 472 px at the right, 20 or 49 px down, 33 words; two paragraphs more): with orphan control the paragraph begins page 2
+  and the picture with it, 21 lines on page 1; without it one line stays on page 1, its picture under it (the line stands in the room above the picture, which CSS keeps free). The first is what is built;
+- a word too long for the gap goes below, whole (portxt.cxx `SwTextPortion::Format_`): where every word surely fits the page's width (`hasShortWords`); the object's own paragraph by WordWholeWords.cs.
+
+An edit: the paragraphs beside an object, and its own, are always laid out, never stand as a kept height (`shortenFlow`, `BlockHeight.isBeside`). LibreOffice formats again the text that overlaps the old or the new place (frmtool.cxx
+`Notify_Background`). A pass does not end with an object's paragraph: what follows decides where it stands. An edit under a heading left alone on its page goes one page further back (`isKeptApart`).
+
+Checks:
+- `playwright/besideCheck.mjs`: 32 documents (test-data/paged-float/beside) line by line beside LibreOffice 24.2.7; 16 the same, 16 with a named reason (beside-lines.json; 13 of them the limits above); clicks, arrows, selections, copied text and
+  marks on their pages and those of test-data/paged-float;
+- `playwright/keptPagesCheck.mjs --only 'text beside objects'`: random documents, ten random edits in each: every word on one page and on no object, the same pages whatever a pass holds, the pages of the document opened anew;
+  with several objects, unlike paragraphs or columns no paragraph goes round.
+  Ran here with seeds 11-50 beside the state before (ae5da133), Chromium 147 and 131: 160 documents in which text goes round, no fault that is not there without it; 120 outside the limits, every page begins at the same letter.
+
+Time (Chromium 147, one machine alone, three runs of each in turn, medians; without / with text beside): 300 paragraphs, an object of 200 x 220 px in every twelfth.
+| | tabs in every third paragraph | plain text throughout |
+|---|---|---|
+| a letter, key to paint, ms | 14.0, 11.4, 12.0 / 15.3, 12.0, 13.0 | 10.7, 9.8, 9.8 / 11.6, 9.9, 12.0 |
+| its longest frame | 16.9, 16.8, 16.9 / 16.9, 16.9, 16.9 | 16.8, 16.8, 16.8 / 16.8, 16.8, 16.9 |
+| an Enter | 15.0, 13.6, 12.9 / 12.6, 12.1, 13.0 | 13.0, 14.3, 13.1 / 13.9, 13.9, 17.2 |
+| the first page | 50, 43, 48 / 49, 47, 50 | 32, 40, 42 / 45, 46, 55 |
+| the whole layout | 265, 274, 266 / 266, 266, 267 | 278, 280, 277 / 278, 283, 286 |
+
+Open:
+- the paragraphs outside the limits. A design for all of them is on branch wip/text-beside-2 (tabs, indents, borders, columns, tables): there a key took twice as long, for an object's place was found by trials;
+- a last table row 930.5 px down on a page of 930.53 is on no page (keptPagesCheck 'among tables' seed 127): the rule of tables at a page's foot, met here because the text above stands higher now;
+- as before this, a picture alone at the foot of a page, all the text of its paragraph on the next: the same eight .docx. The readers put such an object at the beginning of its paragraph (WordParagraphFloats), it fits on page 1, and its text, that
+  has no room under it, goes on without it (`fitFloats` looks only for objects that stand after their line). LibreOffice: the object goes with the line of its anchor, both on page 2. So the rule above is met by our own HTML and by objects
+  that stay in their line, not by these files;
+- as before this: a paragraph that goes on into a continuous section of another width; words on an object ('text beside objects' photos 29: 8, sizes 13: 1); Chromium 131 alone, sizes 22: 235 words
+  on no page. All three are the same without the text beside.
+
+## A fault of older Chromium: Arabic runs without a space between them (2026-12-31; nothing built)
+
+`<p dir=rtl><span>الرجل</span>الآ</p>`: a run that ends in lam, and directly after it one that begins with alef, lam, alef (or alef-madda). The page's process dies when the first letter of the second run is asked for its place (`Range`
+rectangles, a collapsed range too), selected, marked by a highlight, or gets the caret; no code of ours is needed. With a space between them, or both in one run: nothing. No Hebrew pair tried does it (points, cantillation, alef and lamed).
+On Windows with its own fonts, 7 fonts by 12 pairs (run 53040671528, branch wip/arabic-run-crash, not landed): Chromium 147 and 131 die in 25 of 84 (Calibri also at a second run of alef, lam, alef maksura), WebView2 158.0.4370.61 and Edge 159 in none:
+mended in the browser by then, the cause not looked up. So no way round is built.
+test-data/libreoffice/sw/qa/extras/ooxmlimport/data/tdf87533_bidi.docx has such a pair: it is laid out and drawn, but a check that asks each letter's place kills the tab in the older ones.
+
 ## An .odt text box as wide as its text (2026-12-28)
 
 `fo:min-width` was the box's width: tdf135035.odt, 0.041 cm, a letter a line, and 26 of 75 letters below the page. LibreOffice (fly.cxx `SwFlyFrame::Format`, `lcl_CalcAutoWidth`) takes the widest paragraph, at least the
@@ -7511,7 +7574,8 @@ How far an edit reaches, case by case (what is exact stays so only with the same
 - a border group: `SwBorderAttrs::JoinedWithPrev`, `CalcJoinedWithNext` compare one frame each way. A paragraph whose border changes by it has another HTML and is read again;
 - a list: a number that changes is another HTML (`PagedEditReach.renumbered`), read again wherever it is; its width can move a line, so its height goes;
 - an initial (drop cap): inside its own block, its lines are the block's;
-- an object that hangs past its paragraph: a block here holds its floats (`display: flow-root`), so nothing reaches the next one; one the text runs through takes no room.
+- an object that hangs past its paragraph: the plain paragraphs after it stand beside it ("Text beside an object of a paragraph before"); they and the object's own are laid out, never kept (`shortenFlow`). After any other block, or
+  before any other, a block holds its floats (`display: flow-root`) and nothing reaches the next one. One the text runs through takes no room.
 
 Never a kept height: a block cut by a page or last on it (Chromium cuts the space after there), one with a page or column break or a footnote, one that runs on in its paragraph, a block of a section with several
 columns, a section's first block, a picture still loading. With no height known every block is laid out: the first layout of a document is the same way as before, not another one.
@@ -8839,7 +8903,7 @@ had not moved (`misplacesRows`).
 - 131 alone leaves an empty page after a table of one row of just that height (a page less half a border).
 Checks: `headerRowPagesCheck`, `keptPagesCheck`, `pageEdgesCheck`, `rowsAfterEditCheck`; the corpus beside another tree in any browser: `layoutBeside.mjs`.
 
-### Each cell goes on from its own place (`PageStart.cut`, 2026-12-31, layout version 69)
+### Each cell goes on from its own place (`PageStart.cut`, 2026-12-31, layout version 69; the inner cut 71)
 
 A page that goes on in a row had one top for all its cells. Where the lines of the cells do not stand level, or a cell over several rows (w:vMerge) ends lower than the row beside it, lines were on two pages or on none.
 
@@ -8875,7 +8939,16 @@ A page that goes on in a row had one top for all its cells. Where the lines of t
 - A keeping row higher than what header rows leave of the page: split under them, as LibreOffice 24.2.7 does (asked). One that may not split goes without them (`bOmitHeadline`). As the newer source reads, the keeping one would too, on `Split`'s second try; no such version was run.
 - In columns 131 tells a row it moved whole at its old place and draws it at the new one. Which rows it moved is told from the marks (`isTold`, `isTiedWhole`, `isSliver`): a keeping row goes along, unless it stands at its column's top.
 - Header rows that go over the page's foot leave no room for the row under them: the page is laid out again without them. That is read from the header rows themselves, as 131 tells the row beside them (`isOverFoot` in `measure`).
-- A page that begins where the cells of a table in a cell go on from different places begins at the highest and gets a layout of its own (`isUnlevelInside`): it holds less than the flow it was found in.
+- A table in a cell is cut as the one around it (2026-12-31, layout version 71): `InnerCut`, in the cell that holds it, with the row of it the page goes on in and each cell's own place; in one another as deep as they go. LibreOffice does the same:
+  each table in a cell is a `SwTabFrame` of its own, laid out by the same `MakeAll` and cut by the same `Split` (tabfrm.cxx 24.2.7.2). `cellsGoingOn` finds it, `raiseCells` and `settleCellsOver` draw it, the inner table before the row around it.
+  Before, the page began at the highest of all the cells and showed of the others what the page before had. Such a page gets a layout of its own, as beside a cell over rows.
+  One that stands on the page whole is not cut, also where its first row has no height (all its cells go on into the next). Where its cells go on level, but the rows under the one cut stand elsewhere in the flow than drawn (what is left of that row is not as high there), the page gets a
+  layout of its own too (`begunInside`). A row of it that begins at the page's top with the row around it is no row that goes on (`repeatHeaderOverCut`): one that may not split was split there.
+  In columns two more: the page whose first column the browser leaves empty, a row of the inner table moved on whole, gets a layout of its own (it is drawn from that row on, `asideTop`); and an inner row that may not be split is named by the cut also where its cells go on level, and where the page's own columns cut it (`isSplitHere`), so that it may be cut there
+  (`SetForceRowSplitAllowed`: a row higher than the page is split whatever it says).
+  Open: its header rows are not made again on the next page, as before. LibreOffice 24.2.7.2 does so. Read: `Split` makes `GetRowsToRepeat` rows for every follow table, with no exception for one in a cell (tabfrm.cxx 1082, 1306); only where they do not fit at the table's own beginning none are repeated any more
+  (`SetRowsToRepeat(0)`), in columns the next row is kept. Run, .docx to PDF, 119 inner rows: the inner header stands on each of the 3 pages, under the outer table's own header rows where there are any, also one of 30 lines. (With both, the first inner row stood again on pages 2 and 3: a slip we would not follow.)
+  Word: to be asked with the next questions. Not built.
 - A drawn page has to end where it was measured to end (2026-12-31). Its scale goes by the height the browser gave the body, not by the page's own (0.99998 over a pull of 8,905 px: 0.14 px, and a row did not fit any more); the heights rows are held at
   are put on the browser's steps of 1/64 px, or a page filled again lost one each time; in columns `fitPage` looks where the page's end came to, as `fitFloats` does.
 - What is drawn only: no code that writes a file is changed (read in the diff; saving was not run).
@@ -8894,22 +8967,31 @@ A page that goes on in a row had one top for all its cells. Where the lines of t
   | header rows with a table in a cell (`keptPagesCheck --only "header cells"`) | 147: 6 of 8 wrong, up to 973 lost | 147: none of 24; 131: 1 of 20 |
 
 **Open bugs, to be mended next.** `tc` = `scripts/row-spans/tc.sh`, with edits `STILL=0`, tables in cells `NEST=1`; `rev` = `COLS=1 KINDS=spanheightkeephead FROM=n TO=n scripts/row-spans/rev.sh <engine> <port> <tag>`, `PAINTED=1` by the picture. In brackets the code before.
-1. forcepoint-3.rtf (line 403 of layout-corpus.txt; `layoutGolden.mjs` with `--letters`), both: 497 / 113 letters (490 / 33). A table in a cell is cut; one inner cell has a tall line that goes on whole, the others go on some 46 px further down, and the page has one place for them
-   all: up to three of their lines are on both pages, and a text box of 8 letters goes past the last column. LibreOffice cuts the inner table by the same `Split` as the outer one, each of its cells going on from its own place; here `PageStart.cut` knows only the cells of the block's own rows. A design to be shown before code.
+1. Tables in cells of uneven line heights (kinds of `rev.sh` with `deep`; in two columns with `slim` too, or the words run off the column's side). In brackets the code before the inner cut.
+   147, one column, `deep,spandeep,headspandeep` 1-45: none of 135 wrong (1-14: 33 of 42, up to 140 words twice, 6 documents with pages the layout had to end by itself); `spanheightdeep,keepspandeep,valigndeep,cantdeep` 1-20: 1 of 80, `keepspandeep` 11, a page the layout ends by itself, no word lost
+   (the same before). Its row begins with an empty line, then an inner row that may not be split and goes on to the next page whole: the first letter of the row names both pages (`PageStart.offset`), the second one lower (y0 1966.7, 1985.1), and `movesOn` takes them for one. A name of its own for the first, a
+   place, would change what pages are called in other documents and every search over them: not done.
+   147, two columns (with the tables of layout version 70 merged in), `deepslim,spandeepslim` 1-45, `deepslim` 100-190: 3 of 181 (`deepslim,spandeepslim,spanheightdeepslim` 1-20 before: 39 of 60): `deepslim` 26 0 / 3 and 161 0 / 6, a row of an inner table that may not be split, with a cell over it from rows of no height, higher than a column;
+   `spandeepslim` 36 1 / 0, not looked into.
+   Mended there: `deepslim` 117, 143, 166, 185 (161 / 0, 174 / 0, 114 / 0, 191 / 0): a row of an inner table that may not be split and is higher than a column, moved whole to a page's top (`isSplitHere`). Smaller documents made for it did not show it: these seeds are its check.
+   131, one column, 1-14: 9 of 42 (36). By the page's picture four of them have words wrong: `headspandeep` 10 430 / 0, 11 111 / 7, 6 20 / 50, `spandeep` 8 0 / 6; the first three under header rows of a third of the page and more. In the others the browser tells a row it moved whole at its old place; the picture misses single words of 7 and 8 pt there and in 147.
+   Mended: forcepoint-3.rtf (line 403 of layout-corpus.txt), both: 489 / 33 letters (497 / 113, and 490 / 33 before the landing).
 2. 131, `rev 131` 4034: 60 / 0 by the picture (23 / 58). It breaks a paragraph where it tells the row and paints the row a column further on; the rest is on no page of ours.
 3. 131, `rev 131` by the picture: 4021 21 / 0 (118 lost): the first paragraph of a row that keeps, in a cell over several rows, moves whole and the rows do not grow with it. 4194: 3 / 0 (0 / 414), three words painted to a third or less. 4010 (0 / 261), 4146 (0 / 1), 4209 (0 / 52), 4140 (13 / 273), 4243 (192 / 397), 4482 (22 / 140): 1 / 0 each.
    147 4001, 4002, 4003, 4033, 4036, 4049 (131: 4001, 4002, 4003, 4049): 1 / 0. Seen in some of them: a cell over several rows that crosses a column's end gets no height for the few pixels left at its foot, and its last line touches the next row's. Not traced one by one.
 4. `rev` 4212, both: 0 / 2 by the picture (154 / 396, and pages the layout had to end by itself); 131 4471: 0 / 8 (0 / 127). Cause not known.
 5. 131, `NEST=1 tc 131 columns` 8: 0 / 128 (198 / 206), a table in a cell drawn on two pages; 20: 44 / 0 (860 / 205), words of blocks 31 and 48; 24: 0 / 178 (415 / 124). Causes of 20 and 24 not known.
 6. 131, `tc 131 heights 20`, still and with edits: 1 / 0 (5 / 0): a cell's last line is drawn over by the next row's cell. `keptPagesCheck --only "header cells" --rounds 1 --seed 4`, 131: 1 / 0 (557 / 25).
-7. Older, the same before: `PASSES=1,2,3,4,5,8 tc 131 heights 11`, both: page 64 begins at block 78 or 79, a paragraph with a footnote, by how many pages a pass takes. `keptPagesCheck --only among.tables --rounds 1 --seed 30`, both: 6 words lost. `pageEdgesCheck`, both: forcepoint-xstor-1.odt, a row of page 27 not painted where it is told.
+7. Older, the same before: `PASSES=1,2,3,4,5,8 tc 131 heights 11`, both: page 64 begins at block 78 or 79, a paragraph with a footnote, by how many pages a pass takes. `keptPagesCheck --only among.tables --rounds 1 --seed 30`, both: 6 words lost, not of tables: a floating picture 800 px high on a page whose text is 799.86 px high; the second line beside it is measured on that page and drawn on the next (the same kind as seed 11 of `beside objects`, which the check names as known). `pageEdgesCheck`, both: forcepoint-xstor-1.odt, a row of page 27 not painted where it is told.
    fdo74605 (line 616): cause unknown.
    Cells set in the middle or at the foot (`KINDS=...valign`): 131, `spanheadvalign` 2043 17 / 0 (13 / 133), 2039 other page starts with one page a pass, no word lost (0 / 61); 147, `spankeepheadvalign` 2145 0 / 4 (0 / 5), two columns, `spanheightvalign` 2202 13 / 0 (13 / 27), 2234 0 / 3 (0 / 39).
 8. 131, one column, `KINDS=spankeephead FROM=5017 TO=5017 scripts/row-spans/rev.sh 131 <port> <tag>`: 16 / 0 (13 / 0): header rows leave 189 px of the page. `KINDS=spanheight` 5526: 0 / 3, 5544: 0 / 4 (both the same before). Not looked into.
 9. Speed, the code before too: a letter in a table of 2,000 rows takes 1.2 to 2.3 s, and it grows with the table, against our rule that a small change costs a small change. A letter after 24 words put into the middle row, and 24 words near the top, 0.3 s more than before. First piece after the landing: read
    what grows (the rows made ready again, or the whole table laid out), then a design.
-10. A block that begins with a table in a cell of a row: `rowStarts` gives the first text to the inner row, by reading; not tried.
+10. Work: `paged-row-stays` is written on every row above the page's that is in the page, on a page whose own row the browser put on the next one. In a table laid out whole under header rows that leave little room, that can be all rows above, page after page. By reading; not measured.
 
+- The same with tables in cells, `nest` of counts-block.txt, before the inner cut and with it (147, 2026-12-31; two letters in the table, two in the paragraph before it; passes / rectangles read). 30 rows, 14 pages: 7 / 576, 11 / 764, 11 / 764, 14 / 890 -> 6 / 624, 8 / 864, 8 / 864, 8 / 864.
+  120 rows, 60 pages: 40 / 4,426, 49 / 4,219, 48 / 4,213, 51 / 4,342 -> 19 / 3,773, 26 / 4,683, 25 / 4,677, 25 / 4,677. Without tables in cells the same work as before.
 - Work of an edit, beside the code before (147, 2026-12-31, on a machine busy with other checks: the times are rough), two edits each, passes / rectangles read / ms. It grows with the table, before too: to be mended with the tables laid out page by page.
   - a row of 21 pages: 4 / 389 / 155 and 3 / 385 / 129 (4 / 160 / 120 and 3 / 156 / 105).
   - a cell over five rows at every page's end, 250 rows: 5 / 635 / 293 and 3 / 594 / 161 (4 / 454 / 160 and 3 / 433 / 141); 1,000 rows: 9 / 3,904 / 1,435 and 5 / 2,304 / 717 (9 / 3,002 / 1,188 and 5 / 1,693 / 848).
