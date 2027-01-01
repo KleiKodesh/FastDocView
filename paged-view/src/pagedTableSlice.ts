@@ -1,5 +1,5 @@
 import { placeOffset, textBeforeStart, isTextOffset, TABLE_PART, type PageStart } from './pagedFlow'
-import { holdColumns, SAME } from './pagedTableRows'
+import { holdColumns, pxOf, SAME } from './pagedTableRows'
 import type { TableShape } from './pagedOwnRows'
 
 // The measurer is given a long table as a shorter one: its header rows and the rows near the pages looked for, with the columns of the whole table (NOTES.md, "Tables laid out page by page"). As in LibreOffice, whose
@@ -135,7 +135,7 @@ function head(places: RowPlaces, slice: TableSlice, document: Document, sides?: 
   holdColumns(table, shape.widths, shape.width)
   const { lastFree } = shape
   table.setAttribute(TABLE_PART, `${shape.joints.length - 1} ${lastFree >= shape.headers && lastFree < slice.from ? shape.headers - 1 : lastFree < 0 ? -1 : slice.placeOf(lastFree)} ${lastFree < 0 ? 1 : 0}`)
-  if (sides) Object.assign(table.style, { width: `${shape.width - sides.left - sides.right}px`, marginLeft: `${sides.marginLeft + sides.left}px`, marginRight: `${sides.marginRight + sides.right}px` })
+  if (sides) Object.assign(table.style, { width: pxOf(shape.width - sides.left - sides.right), marginLeft: pxOf(sides.marginLeft + sides.left), marginRight: pxOf(sides.marginRight + sides.right) })
   return opening(holder)
 }
 /** What of `holder`'s table stands before its closing tags. */

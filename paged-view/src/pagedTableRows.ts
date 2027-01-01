@@ -7,6 +7,15 @@ export const SAME = 0.016
 /** `value` px in whole units of the browser's. */
 const inUnits = (value: number) => Math.round(value * 64) / 64
 
+/**
+ * `value` px, whole units of the browser's, as a style's text. The browser writes a style out again with six digits (180.203125px is 180.203px) and cuts a width down to its units: read from html it was one less. So rounded up,
+ * by less than a unit, to what is written out as it stands.
+ */
+export const pxOf = (value: number): string => {
+  const digits = Math.max(0, 5 - Math.floor(Math.log10(Math.max(1, Math.abs(value))))), by = 10 ** digits
+  return `${(Math.ceil(value * by - 1e-6) / by).toFixed(digits)}px`
+}
+
 /** The widths of a table's columns and its own, px, and what they go by beside its text (PagedMeasurer.columnsKey). */
 export interface TableColumns { key: string; widths: readonly number[]; width: number }
 
@@ -55,11 +64,11 @@ export function canHoldColumns(laidOut: HTMLTableElement, block: HTMLElement): b
 export function holdColumns(table: HTMLTableElement, columns: readonly number[], width: number): void {
   const group = table.ownerDocument.createElement('colgroup')
   group.className = HELD_COLUMNS
-  for (const wide of columns) { const column = group.appendChild(group.ownerDocument.createElement('col')); column.style.width = `${wide}px` }
+  for (const wide of columns) { const column = group.appendChild(group.ownerDocument.createElement('col')); column.style.width = pxOf(wide) }
   table.caption ? table.caption.after(group) : table.prepend(group)
   table.setAttribute(HELD_STYLE, table.getAttribute('style') ?? '')
   table.style.tableLayout = 'auto'
-  table.style.width = `${width}px`
+  table.style.width = pxOf(width)
 }
 
 /**
