@@ -156,6 +156,17 @@ public sealed class WordParagraphFormatting
         DropsSpaceAfter = isSameStyleBelow;
     }
 
+    /// <summary>
+    /// Contextual spacing between this paragraph and the one right above it in the same cell, text box, note, header or footer, both known: what of their spaces goes (<see cref="ResolveContextualSpacing"/>).
+    /// True: the one above loses its space after.
+    /// </summary>
+    public bool ResolveContextualSpacingWith(WordParagraphFormatting above, bool usesLargerSpacing)
+    {
+        if (StyleKey is null || above.StyleKey != StyleKey) return false;
+        DropsSpaceBefore = IsContextualSpacing && (usesLargerSpacing || above.IsContextualSpacing);
+        return above.IsContextualSpacing;
+    }
+
     /// <summary>The space after of the paragraph above, where it stands over this one's own space before (<see cref="AddSpaceOf"/>).</summary>
     public int SpaceAddedAboveTwips;
 

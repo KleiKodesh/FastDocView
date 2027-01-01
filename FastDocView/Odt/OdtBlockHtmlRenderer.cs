@@ -72,6 +72,11 @@ public sealed partial class OdtBlockHtmlRenderer
     public bool UsesLargerParagraphSpacing { get; set; }
     private WordParagraphFormatting? _paragraphAbove;           // the paragraph drawn right above in the same cell, text box or note
     private bool _isInContainer;                                // in one of them
+    /// <summary>
+    /// Where the paragraph being drawn holds the space after of the one above over its own space before (<see cref="WordParagraphFormatting.AddSpaceOf"/>), points: that own one. An object placed from the paragraph stands from
+    /// where the space of the one above ends, not from the text (LibreOffice flowfrm.cxx SwFlowFrame::GetUpperSpaceAmountConsideredForPrevFrame).
+    /// </summary>
+    private double _spaceUnderAbovePt;
 
     /// <summary>A header or footer about to be rendered block by block: its paragraphs stand in one box, as those of a cell.</summary>
     public void BeginStory() => (_isInContainer, _paragraphAbove) = (true, null);
@@ -209,6 +214,17 @@ public sealed partial class OdtBlockHtmlRenderer
         html.Append("</").Append(tag).Append('>');
     }
 
+    /// <summary>The paragraph right below `paragraph` in its cell, text box, note or story; those of a list are paragraphs of it. Null: a table or the end.</summary>
+    private static XElement? ParagraphBelow(XElement paragraph)
+    {
+        XElement? at = paragraph;
+        XElement? next;
+        while ((next = at.ElementsAfterSelf().FirstOrDefault()) is null)
+            if ((at = at.Parent) is null || (at.Name != TextNs + "list" && at.Name != TextNs + "list-item")) return null;
+        while (next is not null && (next.Name == TextNs + "list" || next.Name == TextNs + "list-item")) next = next.Elements().FirstOrDefault();
+        return next is not null && (next.Name == TextNs + "p" || next.Name == TextNs + "h") ? next : null;
+    }
+
     private void RenderParagraph(XElement paragraph, StringBuilder html, bool isTopLevel)
     {
         if (Fields?.IsParagraphHidden(paragraph) == true) return;          // text:hidden-paragraph with a true condition: not printed
@@ -247,9 +263,13 @@ public sealed partial class OdtBlockHtmlRenderer
         }
         if (_isInContainer)
         {
+            if (_paragraphAbove is not null) formatting.ResolveContextualSpacingWith(_paragraphAbove, UsesLargerParagraphSpacing);
+            formatting.DropsSpaceAfter = formatting.IsContextualSpacing && ParagraphBelow(paragraph) is { } below && _styles.ResolveParagraph((string?)below.Attribute(TextNs + "style-name")).Formatting.StyleKey == formatting.StyleKey;
             formatting.AddSpaceOf(_paragraphAbove, UsesLargerParagraphSpacing);
             _paragraphAbove = formatting;
         }
+        double outerSpaceUnderAbove = _spaceUnderAbovePt;
+        _spaceUnderAbovePt = formatting.SpaceAddedAboveTwips > 0 ? formatting.SpaceBeforeTwips / 20.0 : 0;
         string css = formatting.ToCss() + (_textBoxDepth > 0 ? "display:block;" : "");
         if (isTopLevel && _listLevel >= 0 && layout is null)
         {
@@ -298,6 +318,7 @@ public sealed partial class OdtBlockHtmlRenderer
         _dropCapFormat = outerDropCapFormat;
         (_dropCapTarget, _dropCapInsertAt, _dropCapCaptured) = outerDropCapCapture;
         _isParagraphRightToLeft = outerIsRightToLeft;
+        _spaceUnderAbovePt = outerSpaceUnderAbove;
         (_paragraphTextOffsets, _paragraphTextIsComplex) = outerScript;
         // proportional line spacing: a multiple of the largest single line of the text's faces (the paragraph's own when none)
         formatting.SetAutoLineHeight(html, tagStart, _paragraphLineEm > 0 ? _paragraphLineEm
@@ -952,6 +973,7 @@ public sealed partial class OdtBlockHtmlRenderer
         if (wrap != WordPictureWrap.Inline && Property(OdtStyleCascade.Style, "vertical-pos") == "from-top"
             && Property(OdtStyleCascade.Style, "vertical-rel") is null or "paragraph" or "paragraph-content" or "char" or "line")
             top += Math.Max(0, y);
+        bool isOfParagraph = Property(OdtStyleCascade.Style, "vertical-pos") is null or "from-top" or "top" && Property(OdtStyleCascade.Style, "vertical-rel") is null or "paragraph" or "paragraph-content";
         // on the page, for the paged view, in DrawingML's names (ODF 1.3 part 3 20.290, 20.398; xmloff txtprhdl.cxx pXML_HoriRel_Enum, pXML_VertRel_Enum); "paragraph-content" is taken as the paragraph
         string? down = Property(OdtStyleCascade.Style, "vertical-pos");
         string? acrossArea = Property(OdtStyleCascade.Style, "horizontal-rel") switch
@@ -969,6 +991,7 @@ public sealed partial class OdtBlockHtmlRenderer
         bool isOnPage = acrossArea is "page" or "margin" && downArea is "page" or "margin" && acrossAlign is null && downAlign is null && down != "below";
         WordPictureTextSides sides = wrapValue switch { "left" => WordPictureTextSides.LeftOnly, "right" => WordPictureTextSides.RightOnly, _ => WordPictureTextSides.Both };
         return new WordPictureLayout(width, height, wrap, side, top, Gap("right"), Gap("bottom"), Gap("left"), offset, sides,
+                                     RaisedPt: isOfParagraph ? _spaceUnderAbovePt : 0,
                                      ColumnWidthPt: ColumnWidthPt, ColumnLeftPt: ColumnLeftPt,
                                      // ODF 1.3 part 3 20.290 style:horizontal-rel: paragraph / page text area = the column; page / its start margin = the page edge; its end margin = the right margin area
                                      OffsetOrigin: Property(OdtStyleCascade.Style, "horizontal-rel") switch

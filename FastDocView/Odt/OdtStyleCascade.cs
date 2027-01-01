@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using FastDocView.DocxHtml;
 using FastDocView.Html;
@@ -46,7 +47,7 @@ public sealed class OdtStyleCascade
     [
         "fo:text-align", "style:writing-mode", "fo:margin", "fo:margin-left", "fo:margin-right", "fo:margin-top", "fo:margin-bottom",
         "fo:text-indent", "fo:line-height", "style:line-height-at-least", "fo:background-color", "fo:border", "fo:border-top",
-        "fo:border-bottom", "fo:border-left", "fo:border-right", "fo:padding", "fo:break-before", "style:tab-stop-distance",
+        "fo:border-bottom", "fo:border-left", "fo:border-right", "fo:padding", "fo:break-before", "style:tab-stop-distance", "style:contextual-spacing",
         // pagination (PaginationOf): read for the paged view's attributes
         "fo:break-after", "fo:keep-with-next", "fo:keep-together", "fo:widows", "fo:orphans",
     ];
@@ -350,6 +351,8 @@ public sealed class OdtStyleCascade
         WordParagraphFormatting formatting = raw.ToFormatting();
         foreach (XElement style in chain) ApplyTextProperties(formatting.RunFormatting, style.Element(Style + "text-properties"), formatting.IsRightToLeft);
         formatting.RunFormatting.IsRightToLeft = formatting.IsRightToLeft;
+        // the style contextual spacing goes by is the named one: an automatic style (LibreOffice's P12, MP3 in a header) stands for its parent
+        formatting.StyleKey = chain.Count > 0 && styleName is not null && Regex.IsMatch(styleName, "^M?P[0-9]+$") ? (string?)chain[^1].Attribute(Style + "parent-style-name") ?? "Standard" : styleName ?? "Standard";
         var resolved = new OdtParagraphStyle(formatting, listStyleName);
         _resolvedParagraphs[key] = resolved;
         return resolved;
@@ -615,7 +618,7 @@ public sealed class OdtStyleCascade
     private sealed class RawParagraph
     {
         public string? Align;
-        public bool IsRightToLeft;
+        public bool IsRightToLeft, IsContextualSpacing;
         public int? MarginLeft, MarginRight, MarginTop, MarginBottom, TextIndent;
         public int LineHeight; public bool IsLineHeightAuto = true; public bool IsLineHeightExact;
         public string? Background;
@@ -646,6 +649,7 @@ public sealed class OdtStyleCascade
             formatting.FirstLineIndentTwips = TextIndent ?? 0;
             formatting.SpaceBeforeTwips = MarginTop ?? 0;
             formatting.SpaceAfterTwips = MarginBottom ?? 0;
+            formatting.IsContextualSpacing = IsContextualSpacing;
             formatting.LineSpacingTwipsOrAuto = LineHeight;
             formatting.IsLineSpacingAuto = IsLineHeightAuto;
             formatting.IsLineSpacingExact = IsLineHeightExact;
@@ -674,6 +678,7 @@ public sealed class OdtStyleCascade
         raw.MarginRight = Twips(properties.Attribute(Fo + "margin-right")) ?? raw.MarginRight;
         raw.MarginTop = Twips(properties.Attribute(Fo + "margin-top")) ?? raw.MarginTop;
         raw.MarginBottom = Twips(properties.Attribute(Fo + "margin-bottom")) ?? raw.MarginBottom;
+        if ((string?)properties.Attribute(Style + "contextual-spacing") is { } contextual) raw.IsContextualSpacing = contextual == "true";
         raw.TextIndent = Twips(properties.Attribute(Fo + "text-indent")) ?? raw.TextIndent;
         if ((string?)properties.Attribute(Fo + "line-height") is { } lineHeight)
         {

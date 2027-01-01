@@ -616,8 +616,10 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             if (isOneBox) last.Formatting.IsBorderJoinedBelow = formatting.IsBorderJoinedAbove = true;
             if (isOneList && last.Formatting.IsSpaceAfterAuto) last.Formatting.SpaceAfterTwips = 0;
             if (isOneList && formatting.IsSpaceBeforeAuto) formatting.SpaceBeforeTwips = 0;
+            bool dropsAbove = formatting.ResolveContextualSpacingWith(last.Formatting, UsesLargerParagraphSpacing);
+            if (dropsAbove) last.Formatting.DropsSpaceAfter = true;
             formatting.AddSpaceOf(last.Formatting, UsesLargerParagraphSpacing);
-            if (isOneBox || isOneList || formatting.SpaceAddedAboveTwips > 0)
+            if (isOneBox || isOneList || dropsAbove || formatting.DropsSpaceBefore || formatting.SpaceAddedAboveTwips > 0)
             {
                 var previous = new StringBuilder();
                 AppendParagraphTag(previous, last.Tag, last.Formatting, last.IsTextBox);
@@ -735,6 +737,8 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             SpaceAfterTwips = WordParagraphFormatting.WordRtfSpace(state.SpaceAfter),
             IsSpaceBeforeAuto = (state.Keep & RtfParagraphKeep.AutoSpaceBefore) != 0,
             IsSpaceAfterAuto = (state.Keep & RtfParagraphKeep.AutoSpaceAfter) != 0,
+            IsContextualSpacing = (state.Keep & RtfParagraphKeep.ContextualSpacing) != 0,
+            StyleKey = state.Style.ToString(System.Globalization.CultureInfo.InvariantCulture),
             NumberingId = state.ListOverride,
             // \cbpat fill + \cfpat pattern colour at \shading hundredths of a percent, mixed as the .docx pPr w:shd
             ShadingHex = WordShadingColor.Mix(_tables.ColorHex(state.ParagraphPatternColor), _tables.ColorHex(state.ParagraphBackgroundColor), state.ParagraphShading / 10),
