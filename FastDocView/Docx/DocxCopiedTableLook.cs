@@ -32,7 +32,7 @@ internal sealed class DocxCopiedTableLook
         if (Parsed(Own("tblPr", table.PropertiesStart, table.PropertiesEnd)) is { } own) layers.Add(own);
         XElement? Last(string name) => layers.Select(layer => layer.Element(W + name)).LastOrDefault(element => element is not null);
         _isRightToLeft = Last("bidiVisual") is { } bidi && DocxStyleCascade.IsOn(bidi.Attribute(W + "val"));
-        _borders = Formatting.ReadBorders(Last("tblBorders"), styles.Theme);
+        _borders = Formatting.TableBorders(layers, styles.Theme);
         // (none said: 0.08 inch at the sides, as Word has a table then; run, scripts/word-paste-ours-check.ps1)
         _margins = MarginsOf(Last("tblCellMar"), [0, 108, 0, 108]);
         (_alignment, _indent) = (Last("jc"), Last("tblInd"));

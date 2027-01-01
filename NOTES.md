@@ -9753,7 +9753,36 @@ has lines 13.5 pt high for our 11.5. Check: paged-view/playwright/cellEndsCheck.
 (`WordDocumentHtmlStylesheet`) says so for all formats and both views; with a letter in it, it no longer holds. 1 twip, not 0: of a paragraph without height the app has no place for the caret (`caretBox`) and a letter waited for the
 service. The caret in it changes nothing, as in Word (LibreOffice gives it its line then); a letter gives it its line and its spaces. **A difference**: the letter deleted, it is low again at once; in Word it keeps its line, in LibreOffice while
 the caret is there. Of 929 documents 15 have one: 9 move, no letter lost or twice, tdf158349_SDTstreamStateStack.docx 3 pages for 4. Checks: cellEndsCheck.mjs, and the app's live scenario `nested-end`.
-Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from line to line in both).
+Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from line to line in Word and LibreOffice). Ours did so in a .doc alone, now in all formats (PAGED_LAYOUT_VERSION 78; the others LibreOffice's copies of the .docx): a story's
+paragraphs are drawn one after the other as the body's blocks are, but stand in one box as a cell's, so the renderer goes on with the paragraph above (`DocxBlockHtmlRenderer` `_isStory`, `OdtBlockHtmlRenderer.BeginStory`, `RtfBlockHtmlRenderer` `JoinPrevious`,
+which draws the borders two of them share as one box there too). Not between a frame and the text. 209 .rtf and .odt with headers and the 7 .docx with the setting: no page begins elsewhere. Check: `--auto-space`.
+**Contextual spacing in .rtf and .odt** (`\contextualspace`, `style:contextual-spacing`) was not read at all, and with the spaces added up the paragraphs of such a list in a header stood 41.5 pt apart for 11.5. Now it is in a cell, a text
+box, a note and a header or footer (`WordParagraphFormatting.ResolveContextualSpacingWith`; header-contextual-v1 in four formats, as LibreOffice to 0.1 pt), .rtf index 41, .odt index 34. **Open: between two paragraphs of the body
+of an .rtf or .odt** (each a block, drawn without the other). An .odt's style is the named one: LibreOffice's automatic names (P12, MP3) stand for their parent.
+An object of an .odt placed from a paragraph whose space holds that of the one above too stands where the space after of that one ends (flowfrm.cxx `GetUpperSpaceAmountConsideredForPrevFrame`; header-frame-v1.odt).
+Open: .docx and .rtf do not add the spaces up over a frame between two paragraphs of a header (31.5 pt for 41.5), and in a .doc that frame is 10 pt too low; a hidden paragraph takes room; an .odt does not join borders.
+
+**The lines of a .docx table** (layout version 78): a cell without a line of its own takes the table's outer one at the table's side alone, the inside one between two cells, and none where the table names none there (LibreOffice
+DomainMapperTableHandler.cxx lcl_computeCellBorders; a copied table had it so already, `DocxCopiedTableLook`). Ours took the inside one at every side, and the outer one where there is no inside one: a table with a thick frame alone was
+drawn with a thick grid, one with a thick frame and thin lines without its frame. Each side is the last one's of the table's style and its own properties that names it, not all sides from the last that names any. The line under a cell
+merged down is its last cell's (endTableGetCellProperties, "Only consider the bottom border setting from the last merged cell"). 308 .docx, before and after: 5 have a page that begins a little elsewhere, none another number of pages, no letter lost or twice more.
+A table in a cell and a right-to-left one (cut-lines-nested, -rtl) as in Word 16 and LibreOffice. Check: `--borders-cells`, test-data/paged-tables/cut-lines-*.docx.
+
+**The lines of a table a page's end cuts** (`pagedCutLines.ts`, drawn over the finished page, so no layout version): LibreOffice and Word close each page's part of it, at the foot and at the next page's head, a row cut, a cell over
+several rows and a page that ends between two rows alike; the browser draws a cell's own lines at its own ends alone, and ours had open sides. Each cell by its own line above or below, as LibreOffice (paintfrm.cxx
+SwTabFramePainter::Insert); where it has neither, by the table's first line or its last (InsertMasterBottomBorder, InsertFollowTopBorder). The foot of a cut row is that of its last line of text with the cell's margin, and the cells'
+sides end there (`clip-path` of the page's body), not at the page's foot.
+Asked of Word 16 (scripts/word-cut-tables-probe.ps1, cut-lines-*.docx):
+- A table with a frame alone over three pages: LibreOffice leaves the middle one open above and below, Word closes every page. Ours as Word.
+- A thick frame with dotted inside lines: **a difference from Word**, which closes the cut with the table's outer line; LibreOffice and ours with the cell's own, dotted. (A line the cell names itself Word takes too.)
+- It asked besides: rows a page under merged cells side by side (merged-beside-*.docx) are ours, all four; tdf158349_SDTstreamStateStack.docx has 3 pages, as ours since layout 74; a letter typed in the empty paragraph after a table in a
+  cell and deleted: saved as a plain empty paragraph, which has no room again when that file is opened. Ours has none at once, so the file is the same.
+Work: a letter in 1,000 rows, both pages that are drawn again: 1.3 to 1.8 ms (2.2 to 5 while the row was looked for in the table's whole text). A page's own rows are read once more when it is drawn; a letter in 250 and 1,000 tied rows, and in 250 plain ones, as before. Not done: a table in a cell that is itself cut, a section of text columns, and a .doc or .rtf table with
+a frame alone that ends between two rows (each row is a table of its own there). Check: cutLinesCheck.mjs, in 131, 147 and 159.
+Two faults found by keptPagesCheck "row spans, tied rows" in Chromium 131 (seeds 73, 83 and 117 of 1 to 160), in master since layout 73: a page with footnotes that ends between tied rows only with the gap of its last line (`withLastLineGap`)
+was not ended at their foot, in any browser; and a row whose last line ends within a pixel of the page's foot is painted on the next page whole by such a browser, though told here (`holdCutRow`): where the line's foot and half the cell's own line under it reach below the page's. The drawn page is
+higher by what is lacking (0.09 px in seed 73) and no more: with half a pixel for all, another cell's next line fitted too and stood on two pages (rowspan-break-v1.docx).
+The row cut is found by its place on the page (`rowAtFoot`, `rowAtHead`, a binary search), not by the text the next page begins with: that of a cell over several rows comes before the text of the rows beside it, and a row whose first cell is empty is cut with none of its text before. With the row the text names, the clip at the foot hid that row's lines (131, "row spans, rows with heights": 20 random documents).
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 
@@ -9854,9 +9883,17 @@ Found beside it, a search over an .rtf read with small steps had to begin in the
 **The last row takes the height a merged cell needs over its rows** (all formats; PAGED_LAYOUT_VERSION 72), as in Word 16 and in LibreOffice (tabfrm.cxx lcl_CalcMinRowHeight, row span -1): the same in all 11 cases of
 merged-heights-v1.docx (scripts/word-merged-heights-probe.ps1). The browser shares it among the rows that name no height, else among all. `WordRowsUnderMerge` gives each row such a cell goes on under, and none ends in, a height of
 1 px, which is a least one: Chromium 131, 147 and 159 then give all to the last. Check: mergedHeightsCheck.mjs. Of 85 documents with merged cells no letter lost or twice more, in 131 and 159.
-Open, the browser still shares it: where the last row states a height (10 of 25 documents in which a merged cell is the higher one: rows of 12, 12 and the rest are 21, 21 and the rest), and where another merge begins or ends
-among the rows (the browser gives to a row that begins one first). Tried and not taken for the first: a percentage or min-height on the row (no least height then), a cell of no width drawn by `tr::after` with the height as its
-padding (right in all three browsers, but its column takes a share of a table without stated columns).
+A last row that states a height (10 of 25 documents in which a merged cell is the higher one: rows of 12, 12 and the rest were 21, 21 and the rest) is marked `data-merge-ends`, and the stylesheet gives its cells `height: 1%`: the
+browser resolves it against nothing, no longer counts the row among those that name a height (Blink table_layout_utils.cc DistributeExcessBlockSizeToRows, is_row_constrained), and keeps the stated one as a least height. In
+131, 147 and 159, in the flow view too; PAGED_LAYOUT_VERSION 78.
+**Merged cells side by side that begin or end in different rows**: what a cell needs over its rows the browser gives to a row that begins another merge, or shares between the last rows of both (steps 2 and 3 there), and no CSS
+turns it off. A page then ended above a row that had room on it, white below. `WordRowsUnderMerge` marks such a row `data-merge-across`, and `pagedRowHeights.ts` finds the heights as LibreOffice does (lcl_CalcMinRowHeight:
+the cell less the rows above), the block laid out once with nothing in the merged cells and once for each set of them that share no row. `PagedMeasurer.withRowHeights` keeps them by the block's html and width, and every flow of
+a page takes them, the drawn one too; on a page that goes on in such rows `settleCellsOver` reckons them again for what is left, with nothing in any merged cell of the rows on it, also one that goes on past the
+last row of the cells over the page's first (merged-beside-goes-past: a two-line row was 224 px high, three pages for two). 144 random documents (one to three columns of merged cells, 6 to 18 rows): rows on another page than
+LibreOffice's in 25 before, in none now; in 6 one to four lines of a merged cell, or of a row that may be split, are on the other page at a foot. 85 documents with merged cells: every page begins where it did, no letter lost or twice
+more. Time of all pages, 159, local: 300 rows of one such chain 0.60 s and 0.73, 1,000 rows 1.9 and 2.3; groups of 8 rows, 1,000 rows 1.5 and 1.7; a table without such merges is not looked at.
+Check: tiedRowsCheck.mjs (merged-beside-*.docx). The flow view has the browser's heights there. A last row of an exact height grows here; Word and LibreOffice cut the cell's text at it.
 **Tied rows that may not be split** (`\trkeep`, `w:cantSplit`, sprmTFCantSplit, an exact height; all formats): a page ends between two of them, as in LibreOffice (tabfrm.cxx SwTabFrame::Split), and only the cell over them is cut. They
 went to the next page all together: "whole" stood on the row the merged cell begins in, and that cell is the row's. Now that row's own cells are kept whole, not the row (pagedFlow.ts PAGED_FLOW_CSS; not where the page
 goes on in it or it stays). 40 paragraphs and 30 such rows: 15 + 15, LibreOffice the same (0 + 30 before); the other cases in tiedRowsCheck.mjs, alike in Chromium 131, 147 and 159. A page that begins in such a group lays the
@@ -9874,10 +9911,8 @@ Open, in master too: a page kept after an edit that goes on in a row under a mer
 The page that ends at such a foot is laid out for its new height in the box as it stands (`PagedMeasurer.measureLower`): no HTML, header rows or probe made again. Only where the flow was of that one page (its table stands ready for
 the next); one of several pages is laid out as that page alone, or every later page would be of several again (250 rows in groups of 8: 180 ms, and 325). A letter until all pages are settled, 159, local: 250 rows of one group 325 ms before
 pages ended at a foot, about 490 with the page built again, now 370 to 420; 1,000 rows 8.2 s and now 5.7 (open: every page lays all rows of the group out).
-Open: a row that goes on whole and begins a second merged cell beside the first: of the reviewer's documents with two merged cells side by side 42 had rows on another page than LibreOffice, now 55; one page is left white below 7 lines.
 A page that ends at such a foot is half a pixel higher than the rows (`FOOT_SLACK`): the drawn rows may stand a hair lower than the measured ones, and the last one went on to a page that began after it (36 words on no page in one random document of 368).
 Time, before and after the cell ended with its rows (159, local, median of 5): 250 groups of 8 rows, 75 pages, all pages 1.01 s and 1.14; 400 rows of one group, 15 pages, 0.90 s and 1.64, first page 107 and 140 ms; 7 pages of rows without a merged cell the same.
-Open: at a page's foot the cell over the rows has no line below it; LibreOffice draws one.
 A row that begins further in under a merged cell: Word draws the cell as a step ("case-in"), ours and LibreOffice's are two cells.
 
 ## An object that is a hair too low for its page (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 75)

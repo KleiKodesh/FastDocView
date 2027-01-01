@@ -28,9 +28,35 @@ public static class BordersAndCellDirectionFidelityTest
         string groups = Path.Combine(Folder, "borders-cell-groups-v1.rtf");
         if (File.Exists(groups)) CheckRtfGroupsInCellsAndTextBoxes(groups);
         else TestReport.Check(false, "test-data/borders-cell-direction/borders-cell-groups-v1.rtf present");
+        CheckTableSides();
         string spans = Path.Combine(Folder, "drop-cap-spans-v1.fodt");
         if (File.Exists(spans)) CheckDropCapSpans(spans);
         else TestReport.Check(false, "test-data/borders-cell-direction/drop-cap-spans-v1.fodt present");
+    }
+
+    /// <summary>
+    /// A .docx cell takes the table's outer line at the table's side alone and the inside one between two cells, none where the table has none (LibreOffice DomainMapperTableHandler.cxx lcl_computeCellBorders), and a cell merged
+    /// down the line below its last cell: test-data/paged-tables/cut-lines-*.docx.
+    /// </summary>
+    private static void CheckTableSides()
+    {
+        string folder = Path.GetFullPath(Path.Combine(Folder, "..", "paged-tables"));
+        string[] Sides(string name, string text)
+        {
+            string html = string.Join("\n", Render(Path.Combine(folder, $"cut-lines-{name}-v1.docx"), "sides-" + name));
+            string style = Regex.Matches(html, "<td[^>]*style=\"([^\"]*)\"[^>]*>(.*?)</td>", RegexOptions.Singleline).First(cell => WordFieldsFidelityTest.Strip(cell.Groups[2].Value).Trim().StartsWith(text, StringComparison.Ordinal)).Groups[1].Value;
+            return [.. new[] { "top", "bottom", "inline-start", "inline-end" }.Select(side => Regex.Match(style, $"border-{side}:([0-9.]+pt [a-z]+)").Groups[1].Value)];
+        }
+        foreach ((string name, string text, string[] wanted) in new (string, string, string[])[]
+        {
+            ("outer", "a0", ["2.25pt solid", "", "2.25pt solid", ""]), ("outer", "short0", ["", "", "", "2.25pt solid"]), ("outer", "d0", ["", "2.25pt solid", "", "2.25pt solid"]),
+            ("inside", "a0", ["2.25pt solid", "0.5pt dotted", "2.25pt solid", "0.5pt dotted"]), ("inside", "short0", ["0.5pt dotted", "0.5pt dotted", "0.5pt dotted", "2.25pt solid"]),
+            ("merged", "M0", ["1.5pt solid", "1.5pt solid", "0.5pt solid", "0.5pt solid"]), ("none", "a0", ["", "", "", ""]),
+        })
+        {
+            string[] found = Sides(name, text);
+            TestReport.Check(found.SequenceEqual(wanted), $"cut-lines-{name}-v1.docx, cell \"{text}\": above, below, before, after [{string.Join(" | ", found)}]");
+        }
     }
 
     private static List<string> Render(string path, string name)

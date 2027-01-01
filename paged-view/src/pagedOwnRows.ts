@@ -75,6 +75,9 @@ function layOut(block: HTMLElement, rows: readonly HTMLTableRowElement[], first:
   return come
 }
 
+/** The end of the rows `block` has laid out, of its table's `count`. */
+export const laidOutEnd = (block: HTMLElement, count: number): number => laidOut.get(block)?.end ?? count
+
 /** What a table stands in on its page: under header rows made again, or the block itself. */
 const holderOf = (block: HTMLElement) => block.querySelector<HTMLElement>(':scope > .paged-cut-rest > *') ?? block
 
