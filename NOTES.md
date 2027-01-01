@@ -6080,11 +6080,98 @@ Time (Chromium 147, one machine alone, three runs of each in turn, medians; with
 Open:
 - the paragraphs outside the limits. A design for all of them is on branch wip/text-beside-2 (tabs, indents, borders, columns, tables): there a key took twice as long, for an object's place was found by trials;
 - a last table row 930.5 px down on a page of 930.53 is on no page (keptPagesCheck 'among tables' seed 127): the rule of tables at a page's foot, met here because the text above stands higher now;
-- as before this, a picture alone at the foot of a page, all the text of its paragraph on the next: the same eight .docx. The readers put such an object at the beginning of its paragraph (WordParagraphFloats), it fits on page 1, and its text, that
-  has no room under it, goes on without it (`fitFloats` looks only for objects that stand after their line). LibreOffice: the object goes with the line of its anchor, both on page 2. So the rule above is met by our own HTML and by objects
-  that stay in their line, not by these files;
-- as before this: a paragraph that goes on into a continuous section of another width; words on an object ('text beside objects' photos 29: 8, sizes 13: 1); Chromium 131 alone, sizes 22: 235 words
-  on no page. All three are the same without the text beside.
+- as before this: a paragraph that goes on into a continuous section of another width.
+
+## An object goes to the next page with its own line (2026-12-31; Pages view, PAGED_LAYOUT_VERSION 77)
+
+A picture stood alone at the foot of a page, and all the text of its paragraph on the next: the readers put it at the beginning of its paragraph (WordParagraphFloats), there it fits, and the text finds no room beside or under it.
+LibreOffice (objectformattertxtfrm.cxx): `SwObjectFormatterTextFrame::CheckMovedFwdCondition` sees the anchor's line on a later page than the object was formatted for; `DoFormatObj` has the paragraph move forward to that page
+(`SwLayouter::InsertMovedFwdFrame`), and the object goes with it; only where something stands before it on the page (`GetIndPrev`), so not on and on. `fitFloats` does the same: the page ends before the object's line. Asked where the
+object stands as the browser put it, and again once `lift` has raised it to the page's foot. In one column; in several as before.
+
+Eight .docx (300 words of 12 pt; line spacing 2: 6 words, a picture 555 x 450 or 472 px at the right, 20 or 49 px down, 33 words), LibreOffice 24.2.7 with orphan control: 21 lines on page 1, page 2 begins with the picture's paragraph, the picture
+at 87-424, 108-446, 87-440, 108-462 pt; here 87-425, 109-446, 87-441, 109-463 (Chromium 147 and 131). **Named difference:** without orphan control LibreOffice leaves one line on page 1, in the room above the picture; CSS keeps that room free
+of text (as in "A floating object that does not fit under its text"), so here the page breaks as with it.
+
+A paragraph that holds nothing but such an object is one empty line, and was cut in two at a page's foot, for only a paragraph without anything was known as empty (`isEmptyParagraph`): the next page began inside the line, and all on it stood
+lower than measured; up to 66 words were on no page (keptPagesCheck `reach` seed 20).
+
+Check: keptPagesCheck 'text beside objects': no object on a page without a word of its paragraph while words stand above it, in every document; `raised` (every other picture first in its paragraph, written as the .docx reader does): 26 of 50
+wrong before, now none.
+
+## An object in a row that may split goes with its paragraph, or its row (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 77)
+
+A picture with text beside it in a table's cell, no room for it above the page's foot: the browser leaves the text of the row on this page, puts the picture on the next and the text beside it, so the words of all the row's cells stood on
+both. In ordinary documents: 24 to 48 of 288 words in 9 of 10 short tables.
+LibreOffice: the object's paragraph moves forward with it (objectformattertxtfrm.cxx `SwObjectFormatterTextFrame::CheckMovedFwdCondition`). tabfrm.cxx `lcl_RecalcSplitLine`: a row is not split where its objects do not fit in the part that
+stays (`DoesObjsFit`) or a cell of it keeps nothing there; `SwTabFrame::Split` then parts the table between its rows. `keepRowsWhole` does so: where the object and its line come to two pages, the paragraph goes on (`.paged-cell-goes-on`, a forced
+break in the cell; the other cells stay) if letters of its cell stand before it on this page, else the row goes whole (`.paged-row-whole`).
+- Only the row the page's end cuts is looked at, found by halves, and again after each such move, for another row may stand there then. A later page of the pass that ends in such a row begins a pass of its own, so a page goes by its start
+  alone. Marking every such row of a pass in one go lost words: a mark moved the rows after it, and the pages had been told from where they stood before (18 words in a table of 30 rows).
+- Those passes lay out one page each, the table standing and only the rows near the page in it (`isOneByOne`, `rowCutAhead`): a letter in 200 rows with a picture each, next frame 269 to 303 ms, before this section 266 to 299 (540 to 560 with the
+  whole table in each pass); 50 rows 64 to 67, before 67 to 70; opening the 200 rows 1.6 s, before 1.7 (Chromium 147, one machine alone).
+- Asked again where an object above was raised or moved after it (`fitFloats`, isMoved): the page that ended in a row was told before that and was there no more, so the row's words were on no page (64 words in 7 of the reviewer's 80 documents;
+  of 100 with large objects and tables by turns 4 wrong, now none, d38c888b 7).
+- Chromium 147 counts the space above a floated picture twice when it asks whether it fits (a bare page: rows of 190 px, 84 of them picture and 105 space above it: one that ends at 761 of 864 px is split, 131 leaves it whole). Such a picture,
+  below its line by an offset, is held where it fits (`pinUnderLine`).
+- Rows tied by a cell over several of them, where the browser tells rows at a wrong place (Chromium 131, `misplacesRows`): each cell's first paragraph goes on instead of the row, whose empty top stays; marked whole, its words were on no page.
+
+41 .docx beside LibreOffice 24.2.7 (12 rows with a picture first in its cell or after a paragraph, rows higher than a page, rows that may not split, inline pictures): 632 words twice before, now none, none lost, Chromium 147 and 131. Page ends:
+26 as LibreOffice's; the others:
+- a paragraph before the picture's in the cell: in some LibreOffice moves the whole row though that paragraph would fit (`DoesObjsFit` is asked for the row before the paragraph has moved), in others it leaves lines of the picture's paragraph on
+  the page without the picture. Here the paragraph before stays and the picture's goes, always;
+- rows higher than a page, and inline pictures: a line more or less, as before.
+Not done: a cell over several rows, and a table in columns (as before). The line at the page's end of a cut row is not drawn, as before.
+
+Check: keptPagesCheck 'text beside objects', kind `cells`: random tables, ten edits in each: 38 of 40 wrong before, now none. Kind `cells, more` (two pictures, pictures below their line or higher than half a page, in two cells of a row, rows that stay
+whole, cells over several rows): 39 of 40 wrong before, now none of 60, Chromium 147 and 131.
+340 .docx more (200 random, 140 of the reviewer's in ten kinds, header rows and footnotes too): words twice 4,517 before in the 140, now none in any; none lost.
+
+## Several objects that find no room beside each other (2026-12-31; Pages view, PAGED_LAYOUT_VERSION 77)
+
+- Under a heading at the page's head, both kept together: the page should end before the objects' line, and the browser found no place to end it, since the heading is kept with the line and nothing stands before it. The line stayed, the page
+  ended inside the pictures, and the text beside them was on no page. `breakLine` has the paragraph begin the next page there (`.paged-goes-over`); the headings stay alone. LibreOffice flowfrm.cxx `SwFlowFrame::IsKeepFwdMoveAllowed`:
+  paragraphs kept together from the page's head on are not moved.
+- A page that ends before an object's line, with another object before that line which has a distance above it: the measurer raised that one (`lift`) and then sent the line on; the page was drawn the other way round, line first, and the browser
+  took the lines before it along (9 of 46 heights of one paragraph: two words on no page). `fitPage` goes the measurer's way now, and sets the end itself only where it does not come out at the same letter (`endsBefore`).
+
+Check: keptPagesCheck 'text beside objects', "objects that find no room beside each other" (the reviewer's album 5040 and edge 25, made small).
+
+## The words of an object's own line, and the space under it (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 77)
+
+- An object nearly as high as the page, anchored behind words of the page's first line, that leave it no width there: it stands under that line and does not fit, and `lift` raised it over the words (7 and 8 of them). It stays under them and
+  is cut at the page's foot by what is missing, as one higher than the page is (`isUnderWords`). LibreOffice has the words of that line go round it; here an object changes nothing in the line before it.
+  Such an object as a .docx (2027-01-01, 20 documents asked in real Word, run 53055943806, `word-object-places-probe.ps1`): a picture of 692 pt in a text area of 698 (72 to 770), 287 px wide, wrapped square, placed by its line; paragraphs of
+  a line before its own; its anchor in its paragraph's second line. LibreOffice 24.2.7 has the picture where Word has it in mode 14, also in mode 15:
+
+  | paragraphs before | Word, mode 14 | Word, mode 15 | ours, both modes |
+  |---|---|---|---|
+  | 0 | 92 to 784, 1 page | 72 to 764 on page 2, one line on page 1 | as mode 15 |
+  | 4 | 149 to 841, 1 page (raised to the paper's edge, above its line) | 72 to 764 on page 3, one line on page 2 | as mode 15 |
+  | 33 | 92 to 784 on page 2, 2 pages | 72 to 764 on page 3, one line on page 2 | as mode 15 |
+
+  Mode 15 is as Word has it, line by line at each page's first and last, in 9 of the 10 cases asked (the others: anchor in the first line, placed by the paragraph, 300 px high at the page's foot). The tenth, 1000 px high: Word has one line on the
+  object's page and three on the next; ours eight beside it, and an empty page after it. So the cut at the foot came up in no .docx asked, only in the check's own HTML.
+  Mode 14 (12 and none too, by the section "Where Word and LibreOffice put an object that does not fit"): Word and LibreOffice raise it to the paper's edge, the lines above going round it; ours sends it on. Not built. LibreOffice's newer source
+  keeps it in the text body in mode 15 (`ImplAdjustVertRelPos`, bCompat15, a418e2d4; not run).
+- An object that fits its page, but not with the space under it: Chromium 131 took the rest of that space (11.5 px) to the next page and began a page with it; that page showed nothing where it was measured and was drawn wrong: 235 words on no
+  page, 111 twice. The space ends with the page now (`keepSpaceOnPage`), and the pages are those of 147.
+- That space cut short, `lift` read the object as fitting and gave it its whole space back: the rest of it began an empty page (Chromium 131, sizes 47). It goes by the object's own style.
+- Only of an object on one page with its line: cut short before it was decided whether the object stays, the space let it seem to fit under its line where the pages were measured, not where they are drawn (Chromium 131: 26 words and two
+  objects on no page; two paragraphs show it, the check 'an object that goes on with its line has its whole space under it').
+- The check counted a word broken in two, one part above an object and one under it, as lying on it: it goes by the parts now.
+
+Check: keptPagesCheck 'text beside objects': photos 29, reach-short 21, sizes 13, 22, 41 and 47, all faults it had left in seeds 11-50.
+
+## An object higher than its page: one page, and none behind it (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 77)
+
+- "[paged] endless", 7 words on no page: a picture 965 px high on a page of 930, in its line text of 7 to 16 pt, in the line before letters of 31 pt. The page that begins with the object's line has those letters hanging over its top, so the line
+  before counted as shown above it, and the object's line was sent on, page after page. A letter's line is told by its middle now (`isShownAbove`, `isShownBefore`), as in `lineOf`.
+- An empty page at the end of a .docx: its last block is the closing section mark (w:sectPr), nothing in it and 0 px high, and a picture higher than the page pushed it to a page of its own (Chromium 147; 131 cuts the picture). Blocks with nothing in
+  them behind the document's last text begin no page, unless they begin a section or break before themselves.
+  Real Word (the 1000 px picture of the table above, mode 15): one line beside the picture and three on the next page; ours has all eight beside it. Not looked into.
+
+Check: keptPagesCheck 'an object higher than its page ends it once, with no page behind it'.
 
 ## A fault of older Chromium: Arabic runs without a space between them (2026-12-31; nothing built)
 
@@ -9656,7 +9743,7 @@ has lines 13.5 pt high for our 11.5. Check: paged-view/playwright/cellEndsCheck.
 (`WordDocumentHtmlStylesheet`) says so for all formats and both views; with a letter in it, it no longer holds. 1 twip, not 0: of a paragraph without height the app has no place for the caret (`caretBox`) and a letter waited for the
 service. The caret in it changes nothing, as in Word (LibreOffice gives it its line then); a letter gives it its line and its spaces. **A difference**: the letter deleted, it is low again at once; in Word it keeps its line, in LibreOffice while
 the caret is there. Of 929 documents 15 have one: 9 move, no letter lost or twice, tdf158349_SDTstreamStateStack.docx 3 pages for 4. Checks: cellEndsCheck.mjs, and the app's live scenario `nested-end`.
-Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from line to line in Word and LibreOffice). Ours did so in a .doc alone, now in all formats (PAGED_LAYOUT_VERSION 76; the others LibreOffice's copies of the .docx): a story's
+Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from line to line in Word and LibreOffice). Ours did so in a .doc alone, now in all formats (PAGED_LAYOUT_VERSION 78; the others LibreOffice's copies of the .docx): a story's
 paragraphs are drawn one after the other as the body's blocks are, but stand in one box as a cell's, so the renderer goes on with the paragraph above (`DocxBlockHtmlRenderer` `_isStory`, `OdtBlockHtmlRenderer.BeginStory`, `RtfBlockHtmlRenderer` `JoinPrevious`,
 which draws the borders two of them share as one box there too). Not between a frame and the text. 209 .rtf and .odt with headers and the 7 .docx with the setting: no page begins elsewhere. Check: `--auto-space`.
 **Contextual spacing in .rtf and .odt** (`\contextualspace`, `style:contextual-spacing`) was not read at all, and with the spaces added up the paragraphs of such a list in a header stood 41.5 pt apart for 11.5. Now it is in a cell, a text
@@ -9665,7 +9752,7 @@ of an .rtf or .odt** (each a block, drawn without the other). An .odt's style is
 An object of an .odt placed from a paragraph whose space holds that of the one above too stands where the space after of that one ends (flowfrm.cxx `GetUpperSpaceAmountConsideredForPrevFrame`; header-frame-v1.odt).
 Open: .docx and .rtf do not add the spaces up over a frame between two paragraphs of a header (31.5 pt for 41.5), and in a .doc that frame is 10 pt too low; a hidden paragraph takes room; an .odt does not join borders.
 
-**The lines of a .docx table** (layout version 76): a cell without a line of its own takes the table's outer one at the table's side alone, the inside one between two cells, and none where the table names none there (LibreOffice
+**The lines of a .docx table** (layout version 78): a cell without a line of its own takes the table's outer one at the table's side alone, the inside one between two cells, and none where the table names none there (LibreOffice
 DomainMapperTableHandler.cxx lcl_computeCellBorders; a copied table had it so already, `DocxCopiedTableLook`). Ours took the inside one at every side, and the outer one where there is no inside one: a table with a thick frame alone was
 drawn with a thick grid, one with a thick frame and thin lines without its frame. Each side is the last one's of the table's style and its own properties that names it, not all sides from the last that names any. The line under a cell
 merged down is its last cell's (endTableGetCellProperties, "Only consider the bottom border setting from the last merged cell"). 308 .docx, before and after: 5 have a page that begins a little elsewhere, none another number of pages, no letter lost or twice more.
@@ -9758,7 +9845,7 @@ merged-heights-v1.docx (scripts/word-merged-heights-probe.ps1). The browser shar
 1 px, which is a least one: Chromium 131, 147 and 159 then give all to the last. Check: mergedHeightsCheck.mjs. Of 85 documents with merged cells no letter lost or twice more, in 131 and 159.
 A last row that states a height (10 of 25 documents in which a merged cell is the higher one: rows of 12, 12 and the rest were 21, 21 and the rest) is marked `data-merge-ends`, and the stylesheet gives its cells `height: 1%`: the
 browser resolves it against nothing, no longer counts the row among those that name a height (Blink table_layout_utils.cc DistributeExcessBlockSizeToRows, is_row_constrained), and keeps the stated one as a least height. In
-131, 147 and 159, in the flow view too; PAGED_LAYOUT_VERSION 76.
+131, 147 and 159, in the flow view too; PAGED_LAYOUT_VERSION 78.
 **Merged cells side by side that begin or end in different rows**: what a cell needs over its rows the browser gives to a row that begins another merge, or shares between the last rows of both (steps 2 and 3 there), and no CSS
 turns it off. A page then ended above a row that had room on it, white below. `WordRowsUnderMerge` marks such a row `data-merge-across`, and `pagedRowHeights.ts` finds the heights as LibreOffice does (lcl_CalcMinRowHeight:
 the cell less the rows above), the block laid out once with nothing in the merged cells and once for each set of them that share no row. `PagedMeasurer.withRowHeights` keeps them by the block's html and width, and every flow of
