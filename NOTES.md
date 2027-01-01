@@ -9959,7 +9959,9 @@ A row that begins further in under a merged cell: Word draws the cell as a step 
 A page that goes on among such rows measures them (`settleCellsOver`), and that lays the table out some four times, from its first row on: a letter in 250 rows with two columns of cells merged over 8, one beginning 4 later, 812 ms. Known heights in place
 of it (each row with nothing in the merged cells, and what each cell needs: 579 to 618 ms) were tried and taken back: a row or a cell over a page's end is 2 to 20 px higher than in one piece, and a cell with less in it than its rows are high tells
 only the rows. Pages without end, and words on two. Check: keptPagesCheck "row spans, staggered rows". **Known, in master too** (147, seeds 1 to 20; 8 and
-16): in a section of two text columns the last words of a merged cell, after a table in it, are on no page, three in all: the page that should hold them is not made. In 131 nearly every seed has words the check does not find (master the same counts,
+16): in a section of two text columns the last words of a merged cell, after a table in it, are on no page, three in all: the page that should hold them is not made. Seen on seed 8, page
+73 (block 62, rows 9 and 10): the rows end at 894 px of the 931, the merged cell's text goes on to the column's end and its last line has no room. The rows are as high as the cell needs in one piece (`measureRowHeights`); cut between the two columns it
+needs 2 to 20 px more, and that is measured again only where a page begins among its rows (`settleCellsOver`), not between two columns of one page. The table ends with its rows, so nothing asks for a page more. In 131 nearly every seed has words the check does not find (master the same counts,
 not looked at). So that check runs only when it is named. (A first count, 135, 786 and 479 words, was the check's fault: words of a table wider than its column of text stand to the right of it, and are seen.)
 
 ## An object that is a hair too low for its page (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 75)
