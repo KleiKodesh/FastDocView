@@ -89,4 +89,7 @@ jobs:
           { for s in $(seq 1 56); do echo "0 0 columns $s"; echo "0 0 heights $s"; done; for s in $(seq 1 24); do echo "1 0 columns $s"; echo "1 0 heights $s"; echo "1 1 columns $s"; done; } |
             awk -v n=$SLICES -v i=${{ matrix.slice }} 'NR % n == i' |
             V=$v xargs -P4 -L1 bash -c 'export STILL=$0; [ $1 = 1 ] && export NEST=1; bash scripts/row-spans/tc.sh $V $2 $3' 2>&1 | tee "$RUNNER_TEMP/random.txt"
-          echo "$(grep -c ' exit ' "$RUNNER_TEMP/random.txt") documents"; echo "NOT RIGHT:"; ! grep ' exit ' "$RUNNER_TEMP/random.txt" | grep -v ' exit 0 '
+          echo "$(grep -c ' exit ' "$RUNNER_TEMP/random.txt") documents"; echo "NOT RIGHT:"; grep ' exit ' "$RUNNER_TEMP/random.txt" | grep -v ' exit 0 ' > "$RUNNER_TEMP/wrong.txt" || true; cat "$RUNNER_TEMP/wrong.txt"
+          # (what the check said of each, but for its traces)
+          while read -r name v seed _; do echo "== $name $v $seed"; { grep -vE '^(TRACE|PASS)' "$ROWSPANS_WORK/tco/B-$name-$v-$seed.txt" || true; } | cut -c1-2000; done < "$RUNNER_TEMP/wrong.txt"
+          [ ! -s "$RUNNER_TEMP/wrong.txt" ]
