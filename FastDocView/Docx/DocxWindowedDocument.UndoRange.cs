@@ -108,7 +108,7 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>
-    /// The block that draws the text of <paramref name="block"/>: it itself, or the one after it when it is a drop cap's frame or its mark is a tracked deletion, a chain
+    /// The block that draws the text of <paramref name="block"/>: it itself, or the one after it when it is a drop cap's frame, its mark is a tracked deletion or it is hidden whole, a chain
     /// of them the one after the last. LibreOffice does: a chain is one frame, which listens to all its paragraphs (redlnitr.cxx <c>CheckParaRedlineMerge</c>,
     /// StartListening for each node), so a letter in any of them is told to it (txtfrm.cxx <c>SwTextFrame::SwClientNotify</c>, sw::InsertText); a drop cap is letters of
     /// the paragraph itself from the import on (writerfilter DomainMapper_Impl.cxx <c>finishParagraph</c>).
@@ -130,7 +130,7 @@ public sealed partial class DocxWindowedDocument
     internal sealed class ChangedBlockRanges(DocxWindowedDocument? document)
     {
         private List<int>? _pairs = [];
-        private bool? _hasDropCapStyle;
+        private bool? _hasStyleDrawnInNext;
 
         /// <param name="bytes">The block's bytes: a paragraph that draws in the next one is known by them, one that surely does not is not parsed.</param>
         public void Add(int block, ReadOnlySpan<byte> bytes)
@@ -155,11 +155,14 @@ public sealed partial class DocxWindowedDocument
 
         private bool MayDrawInNext(ReadOnlySpan<byte> bytes) =>
             bytes.IndexOf("pPr"u8) >= 0 && (bytes.IndexOf("framePr"u8) >= 0 || bytes.IndexOf(":del"u8) >= 0 || bytes.IndexOf("<del"u8) >= 0 || bytes.IndexOf("moveFrom"u8) >= 0
-                                            || bytes.IndexOf("pStyle"u8) >= 0 && (_hasDropCapStyle ??= document!.HasDropCapStyles()));
+                                            || IsInProperties(bytes, "vanish"u8) || IsInProperties(bytes, "rStyle"u8) || bytes.IndexOf("pStyle"u8) >= 0 && (_hasStyleDrawnInNext ??= document!.HasStylesDrawnInNext()));
+
+        /// <summary>Whether the name stands before the end of a paragraph's properties: the mark's may hide it, a run's alone do not.</summary>
+        private static bool IsInProperties(ReadOnlySpan<byte> bytes, ReadOnlySpan<byte> name) => bytes.IndexOf(name) is >= 0 and var at && bytes.Slice(at).IndexOf("pPr>"u8) >= 0;
     }
 
-    /// <summary>Whether any paragraph style is a drop cap's.</summary>
-    private bool HasDropCapStyles() => _styles.ParagraphStyles().Select(style => style.Id).ToList().Any(id => _styles.HasDropCapStyle(id));
+    /// <summary>Whether any paragraph style is a drop cap's, or hides its text.</summary>
+    private bool HasStylesDrawnInNext() => _styles.ParagraphStyles().Select(style => style.Id).ToList().Any(id => _styles.HasDropCapStyle(id) || _styles.HasHiddenStyle(id));
 
     private string? OpenFieldsAfter(int block) => block + 1 < _blocks.BlockCount ? _index!.OpenFieldStackAt(block + 1) : null;
 
@@ -246,10 +249,11 @@ public sealed partial class DocxWindowedDocument
     }
 
     /// <summary>Letters in one block: it alone, unless another one draws them (<see cref="DrawnToLocked"/>).</summary>
-    private void TellLettersLocked(int block, string? edited = null)
+    /// <param name="before">What it was, when letters may show a paragraph that was hidden whole: the next one drew it.</param>
+    private void TellLettersLocked(int block, string? edited = null, string? before = null)
     {
         if (_told is not { } told) return;
-        int last = DrawnToLocked(block, edited);
+        int last = before is null ? DrawnToLocked(block, edited) : Math.Max(DrawnToLocked(block, edited), DrawnToLocked(block, before));
         DocxBlocksChange.Add(told, new DocxBlocksChange(block, last, last) { Cells = DocxCellsMoved.None });
     }
 
@@ -271,8 +275,9 @@ public sealed partial class DocxWindowedDocument
         _undoRedoChange = null;
         if (next is not { } block) return null;
         string? textBefore = CaretTextLocked(block), before = ParagraphXmlLocked(block);
+        int last = DrawnToLocked(block, before);
         apply();
-        int last = DrawnToLocked(block);
+        last = Math.Max(last, DrawnToLocked(block));
         _undoRedoChange = new DocxBlocksChange(block, last, last) { Cells = DocxCellsMoved.None };
         (_undoRedoCaret, _undoRedoSelectedFrom) = (EndOfChange(block, textBefore, CaretTextLocked(block)), null);
         _undoRedoText = before is not null && ParagraphXmlLocked(block) is { } after ? DocxStepText.Of(block, before, after, _undoRedoCaret) : DocxStepText.Unknown;
@@ -501,12 +506,13 @@ public sealed partial class DocxWindowedDocument
     /// <summary>
     /// What the drawing of the paragraphs beside this one may ask of it: its paragraph properties without those that stay its own
     /// (<see cref="OwnParagraphProperties"/>) - borders join by border and indents, frames by w:framePr, automatic spacing by the list, contextual spacing by
-    /// the style. DrawsInNext: its text is drawn in the paragraph after it (its mark a tracked deletion, or it is a drop cap's frame).
+    /// the style. DrawsInNext: its text is drawn in the paragraph after it (its mark a tracked deletion, or it is a drop cap's frame), or it is hidden whole, and the one after it stands beside the one before.
     /// </summary>
     private (string Facts, bool DrawsInNext) BesideFactsOf(string paragraph, string? styleId)
     {
         List<DocxEditXmlTag> tags = DocxEditXmlTags.Read(paragraph);
-        if (tags.Count < 2 || tags[0].LocalName != "p" || tags[1] is not { LocalName: "pPr", Kind: DocxEditXmlTagKind.Open }) return ("", false);
+        bool mayBeHidden = _styles.HasHiddenStyle(styleId);
+        if (tags.Count < 2 || tags[0].LocalName != "p" || tags[1] is not { LocalName: "pPr", Kind: DocxEditXmlTagKind.Open }) return IsHiddenWhole() ? ("hidden", true) : ("", false);
         var facts = new System.Text.StringBuilder();
         bool isFrame = _styles.HasDropCapStyle(styleId), isMarkDeleted = false;
         int close = DocxEditXmlTags.CloseOf(tags, 1);
@@ -514,13 +520,22 @@ public sealed partial class DocxWindowedDocument
         {
             string name = tags[i].LocalName;
             int end = tags[i].Kind == DocxEditXmlTagKind.Open ? DocxEditXmlTags.CloseOf(tags, i) : i;
-            if (name == "rPr") isMarkDeleted = tags.Skip(i + 1).Take(end - i).Any(tag => tag.LocalName is "del" or "moveFrom");
+            if (name == "rPr")
+            {
+                isMarkDeleted = tags.Skip(i + 1).Take(end - i).Any(tag => tag.LocalName is "del" or "moveFrom");
+                mayBeHidden |= tags.Skip(i + 1).Take(end - i).Any(tag => tag.LocalName is "vanish" or "rStyle");
+            }
             else if (Array.IndexOf(OwnParagraphProperties, name) < 0) facts.Append(paragraph, tags[i].Start, tags[end].End - tags[i].Start);
             isFrame |= name == "framePr";
             i = end;
         }
         if (isMarkDeleted) facts.Append("deleted");
-        return (facts.ToString(), isFrame || isMarkDeleted);
+        bool isHidden = IsHiddenWhole();
+        if (isHidden) facts.Append("hidden");
+        return (facts.ToString(), isFrame || isMarkDeleted || isHidden);
+
+        // (as the drawing tells it; a mark that nothing may hide is not read for it)
+        bool IsHiddenWhole() => mayBeHidden && _renderer.JoinsNextParagraph(_blockReader.Parsed(paragraph));
     }
 
     /// <summary>Paragraph properties no paragraph beside it draws by. LibreOffice: RES_PARATR_TABSTOP repaints the paragraph alone, w:jc and

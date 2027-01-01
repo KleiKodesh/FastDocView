@@ -86,7 +86,7 @@ public sealed class DocxBlockHtmlRenderer
     public string Render(XElement block, IReadOnlyList<DocxBlockListLabel>? listLabels = null, DocxBlockNeighbours neighbours = default)
     {
         var html = new StringBuilder(1024);
-        if (block.Name == W + "p" && neighbours.Next is not null && (HasDeletedParagraphMark(block) || IsDropCapJoiningNext(block, neighbours.Next)))
+        if (block.Name == W + "p" && neighbours.Next is not null && (JoinsNextParagraph(block) || IsDropCapJoiningNext(block, neighbours.Next)))
             return "";                                           // its text is drawn at the start of the next block (MergedBefore / drop cap there)
         _blockNeighbours = neighbours;
         SetListLabels(block, listLabels);
@@ -104,9 +104,9 @@ public sealed class DocxBlockHtmlRenderer
         _instructionNoteStarts.Clear();
         for (int i = 0; i < _fields.Depth; i++) _instructionNoteStarts.Push(_fields.Fields[i].IsSeparated ? int.MaxValue : 0);
         // (the body's blocks are put apart by the pages and the flow view, a story's stand in one box)
-        if (!_isStory) _paragraphAbove = null;
+        if (!_isStory) _paragraphAbove = default;
         Run(RenderBlock(block, html));
-        if (!_isStory) _paragraphAbove = null;
+        if (!_isStory) _paragraphAbove = default;
         _blockNeighbours = default;
         _activeLinkOpenTag = null;
         _listLabels.Clear();
@@ -138,7 +138,7 @@ public sealed class DocxBlockHtmlRenderer
         _currentHyperlinkTargets = kind == WordDocumentNoteKind.Footnote ? _footnoteHyperlinkTargets : _endnoteHyperlinkTargets;
         _currentPicturePart = kind;
         _fields = NewFieldStack(counts: false);
-        _paragraphAbove = null;
+        _paragraphAbove = default;
         Run(RenderBlocks(note.Elements(), html));
         _activeLinkOpenTag = null;
         _currentNoteLabel = null;
@@ -186,7 +186,7 @@ public sealed class DocxBlockHtmlRenderer
     /// <param name="outside">A content control: the blocks around it, which its first and last paragraph stand beside.</param>
     private IEnumerable<RenderStep> RenderBlocks(IEnumerable<XElement> blocks, StringBuilder html, bool startsContainer = false, bool endsContainer = false, Func<int, XElement?>? outside = null)
     {
-        if (startsContainer) _paragraphAbove = null;                 // each cell and each text box, of several in one paragraph too, begins anew
+        if (startsContainer) _paragraphAbove = default;                 // each cell and each text box, of several in one paragraph too, begins anew
         List<XElement> siblings = blocks.ToList();
         var merged = new List<XElement>();
         for (int i = 0; i < siblings.Count; i++)
@@ -194,7 +194,12 @@ public sealed class DocxBlockHtmlRenderer
             int at = i;
             XElement block = siblings[i];
             XElement? next = i + 1 < siblings.Count && siblings[i + 1].Name == W + "p" ? siblings[i + 1] : null;
-            if (block.Name == W + "p" && next is not null && HasDeletedParagraphMark(block)) { merged.Add(block); continue; }
+            if (block.Name == W + "p" && next is not null && JoinsNextParagraph(block))
+            {
+                merged.Add(block);
+                if (IsHiddenWhole(block)) yield return new(RenderHiddenParagraph(block, html));
+                continue;
+            }
             if (block.Name == W + "p" && next is not null && IsDropCapJoiningNext(block, next)) continue;   // drawn by the next paragraph
             DocxBlockNeighbours outer = _blockNeighbours;
             int firstOfGroup = i - merged.Count;                       // the group starts at the first joined paragraph
@@ -207,6 +212,14 @@ public sealed class DocxBlockHtmlRenderer
             yield return new(RenderBlock(block, html));
             _blockNeighbours = outer;
         }
+    }
+
+    /// <summary>A paragraph hidden whole: a place without a line, no room and no caret, that holds its text for the edits, which count by the text of the block.</summary>
+    private IEnumerable<RenderStep> RenderHiddenParagraph(XElement paragraph, StringBuilder html)
+    {
+        html.Append("<p class=\"hidden-paragraph\" style=\"display:none;\">");
+        yield return new(RenderInlineChildren(paragraph, html, HiddenBase(paragraph)));
+        html.Append("</p>");
     }
 
     /// <summary>The block that is drawn next to sibling <paramref name="from"/>, above (-1) or below (1) it: markup without content (a bookmark, a proofing mark) is none.</summary>
@@ -242,7 +255,7 @@ public sealed class DocxBlockHtmlRenderer
     }
 
     private DocxBlockNeighbours _blockNeighbours;      // the paragraphs around the paragraph being rendered
-    private WordParagraphFormatting? _paragraphAbove;    // the paragraph drawn right above in the same cell, text box, note or block
+    private WordParagraphsAbove _paragraphAbove;    // the paragraph drawn right above in the same cell, text box, note or block
     private int _cellDepth;                              // > 0 inside a table cell
     private bool _isTrimmingTrailingSpaces;              // the current paragraph drops its trailing spaces (table cell, compatibility mode 11-14)
 
@@ -271,13 +284,30 @@ public sealed class DocxBlockHtmlRenderer
     }
 
     /// <summary>
-    /// A paragraph whose mark is a tracked deletion or move-away (pPr/rPr/w:del or w:moveFrom): in Word's final view its
-    /// text joins the paragraph after it, which keeps its own paragraph properties (Open-Xml-PowerTools
-    /// AcceptDeletedAndMoveFromParagraphMarks: the merged paragraph takes the last paragraph's pPr).
+    /// A paragraph that gives the next one its text: its mark is a tracked deletion or move-away (pPr/rPr/w:del or w:moveFrom) - in Word's final view its text joins the paragraph after it, which keeps its own paragraph
+    /// properties (Open-Xml-PowerTools AcceptDeletedAndMoveFromParagraphMarks: the merged paragraph takes the last paragraph's pPr) - or it is hidden whole (<see cref="IsHiddenWhole"/>).
     /// </summary>
-    public static bool HasDeletedParagraphMark(XElement paragraph)
-        => paragraph.Element(W + "pPr")?.Element(W + "rPr") is { } markProperties
-           && (markProperties.Element(W + "del") is not null || markProperties.Element(W + "moveFrom") is not null);
+    public bool JoinsNextParagraph(XElement paragraph)
+        => paragraph.Element(W + "pPr")?.Element(W + "rPr") is { } markProperties && (markProperties.Element(W + "del") is not null || markProperties.Element(W + "moveFrom") is not null) || IsHiddenWhole(paragraph);
+
+    /// <summary>
+    /// A paragraph whose mark and text are hidden (w:vanish, their own or a style's, as Word's "z-Top of Form"): nothing is left of it, no line and no space (Word 16: scripts/word-hidden-paragraphs-probe.ps1); one whose mark is
+    /// not hidden keeps its line. One of shown text with a hidden mark (a style separator) has its own line here (NOTES.md "Hidden paragraphs").
+    /// </summary>
+    private bool IsHiddenWhole(XElement paragraph)
+    {
+        WordRunFormatting style = HiddenBase(paragraph);
+        bool IsHidden(XElement? properties)
+            => properties?.Element(W + "vanish") is { } vanish ? DocxStyleCascade.IsOn(vanish.Attribute(W + "val"))
+               : (properties?.Element(W + "rStyle") is null ? style : _styles.ResolveRun(style, properties)).Toggles.IsOn(WordToggleProperty.Vanish);
+        if (!IsHidden(paragraph.Element(W + "pPr")?.Element(W + "rPr"))) return false;
+        foreach (XElement part in paragraph.Descendants())
+            if (part.Name.LocalName == "oMath" || part.Name == W + "r" && IsRenderedRun(part, paragraph) && !IsHidden(part.Element(W + "rPr")) && part.Elements().Any(child => child.Name.LocalName is not ("rPr" or "lastRenderedPageBreak" or "delText")))
+                return false;
+        return true;
+    }
+    /// <summary>What the runs of a paragraph hidden whole go by: its own style, not that of the paragraph its text joins.</summary>
+    private WordRunFormatting HiddenBase(XElement paragraph) => _styles.ResolveParagraphStyle((string?)paragraph.Element(W + "pPr")?.Element(W + "pStyle")?.Attribute(W + "val")).RunFormatting;
 
     /// <summary>The drop-cap formatting of a framed initial paragraph (w:framePr dropCap, direct or from its style), or null.</summary>
     private WordParagraphFormatting? DropCapOf(XElement? paragraph)
@@ -329,7 +359,7 @@ public sealed class DocxBlockHtmlRenderer
         {
             foreach (XElement element in elements)
                 if (element.Name == W + "sdt") Collect(element.Element(W + "sdtContent")?.Elements() ?? []);
-                else if (element.Name == W + "tbl" || element.Name == W + "p" && !HasDeletedParagraphMark(element)) drawn.Add(element);   // (that one is drawn in the next)
+                else if (element.Name == W + "tbl" || element.Name == W + "p" && !JoinsNextParagraph(element)) drawn.Add(element);   // (that one is drawn in the next)
         }
         Collect(blocks);
         foreach ((int first, int last, string open) in WordParagraphFrame.OfStory(drawn.ConvertAll(block => (block.Name == W + "p" ? StoryFormatting(block) : null, block.Descendants(W + "t").Any())),
@@ -348,7 +378,16 @@ public sealed class DocxBlockHtmlRenderer
         if (block.Name == W + "p")
         {
             if (_storyFrames?.TryGetValue(block, out string? open) == true) html.Append(open);
+            // (right before a table too nothing is left of a hidden one: the same probe. The last one of a cell or of the body stays)
+            bool mayBeGone = _blockNeighbours.Next is null && _blockNeighbours.Beside?.Invoke(1)?.Name == W + "tbl" && JoinsNextParagraph(block);
+            int start = html.Length;
             yield return new(RenderParagraph(block, html));
+            if (mayBeGone)
+            {
+                string drawn = html.ToString(start, html.Length - start);
+                int inside = drawn.IndexOf('>') + 1, end = drawn.LastIndexOf("</", StringComparison.Ordinal);
+                if (end >= inside && !WordDrawnHtml.DrawsSomething(drawn.Substring(inside, end - inside))) html.Length = start;
+            }
             if (_frameEnds.Contains(block)) html.Append(WordParagraphFrame.Close);
         }
         else if (block.Name == W + "tbl") yield return new(RenderTable(block, html));
@@ -392,8 +431,10 @@ public sealed class DocxBlockHtmlRenderer
         }
         if (formatting.IsContextualSpacing)
             ResolveContextualSpacing(formatting, neighbours);
-        formatting.AddSpaceOf(Equals(_paragraphAbove?.Frame, formatting.Frame) ? _paragraphAbove : null, !_styles.Compatibility.DoesNotUseHtmlParagraphAutoSpacing);
-        _paragraphAbove = null;                                      // (a text box in it begins anew)
+        bool hasFrames = _isStory && _cellDepth == 0 && _textBoxDepth == 0;
+        WordParagraphsAbove paragraphsAbove = _paragraphAbove;
+        formatting.AddSpaceOf(paragraphsAbove.Of(formatting, hasFrames), !_styles.Compatibility.DoesNotUseHtmlParagraphAutoSpacing);
+        _paragraphAbove = default;                                      // (a text box in it begins anew)
         formatting.IsHyphenated = _styles.Compatibility.IsAutoHyphenation && !formatting.IsAutoHyphenationSuppressed;
         XElement? dropCapParagraph = formatting.DropCapLines == 0 && DropCapOf(neighbours.Previous) is not null ? neighbours.Previous : null;
         int headingLevel = formatting.OutlineLevel is >= 0 and <= 8 ? formatting.OutlineLevel + 1 : _styles.HeadingLevelOf(styleId);
@@ -434,7 +475,9 @@ public sealed class DocxBlockHtmlRenderer
         double outerLineEm = _paragraphLineEm;                     // a paragraph inside this one (a text box) keeps its own
         _paragraphLineEm = 0;
         RunLinePlan outerRunLines = _runLines;
-        _runLines = PlanRunLines([.. neighbours.MergedBefore ?? [], paragraph], formatting);
+        // (of one hidden whole nothing stands here: what this block draws is its own text, and is typed in)
+        List<XElement> joinedBefore = neighbours.MergedBefore?.Where(joined => !IsHiddenWhole(joined)).ToList() ?? [];
+        _runLines = PlanRunLines([.. joinedBefore, paragraph], formatting);
         string outerRightToLeftLook = _rightToLeftLook;
         _rightToLeftLook = formatting.IsRightToLeft && _textBoxDepth == 0 ? ClearedLook(RightToLeftAlone, null, formatting.RunFormatting) : "";
         if (_rightToLeftLook.Length > 0) attributes = (attributes is null ? "" : attributes + " ") + ClearedAttribute(_rightToLeftLook).TrimStart();
@@ -486,13 +529,13 @@ public sealed class DocxBlockHtmlRenderer
             WordDropCapHtml.Close(html);
         }
         int contentStart = html.Length;
-        foreach (XElement joined in neighbours.MergedBefore ?? [])          // paragraphs whose deleted marks joined them to this one
+        foreach (XElement joined in joinedBefore)                           // paragraphs whose deleted marks joined them to this one
             yield return new(RenderInlineChildren(joined, html, formatting.RunFormatting));
         WordRunFormatting? outerBreakRun = _lastBreakRun;
         yield return new(RenderInlineChildren(paragraph, html, formatting.RunFormatting));
         if (WordLastLineHtml.EndsWithBreak(html, contentStart, out int lineAt)) AppendLastLine(html, lineAt, formatting.RunFormatting, pPr?.Element(W + "rPr"));
         _lastBreakRun = outerBreakRun;
-        if (WordEmptyRunHtml.PlacesAtEnd(html) <= contentStart && _textBoxDepth == 0 && neighbours.MergedBefore is null && !HasVisibleContent(paragraph)) AppendTypedLook(html, paragraph, formatting.RunFormatting, pPr?.Element(W + "rPr"));
+        if (WordEmptyRunHtml.PlacesAtEnd(html) <= contentStart && _textBoxDepth == 0 && joinedBefore.Count == 0 && !HasVisibleContent(paragraph)) AppendTypedLook(html, paragraph, formatting.RunFormatting, pPr?.Element(W + "rPr"));
         if (_justifiedBreak is not null) html.Append("</span>");      // after-justified-lines (or justified-lines when the break was not reached)
         _justifiedBreak = outerJustifiedBreak;
         _isInsideRun = wasInsideRun;
@@ -506,7 +549,7 @@ public sealed class DocxBlockHtmlRenderer
         _runLines = outerRunLines;
         _rightToLeftLook = outerRightToLeftLook;
         html.Append("</").Append(tag).Append('>');
-        _paragraphAbove = formatting;
+        _paragraphAbove = paragraphsAbove.Then(formatting, hasFrames);
 
         // A w:sectPr inside pPr ends a section: in a flow view that is a rule, not a new page.
         if (pPr?.Element(W + "sectPr") is not null && _textBoxDepth == 0) html.Append("<hr class=\"section-break\">");
@@ -651,7 +694,7 @@ public sealed class DocxBlockHtmlRenderer
     {
         if (thing.Attribute(Docx.DocxRangeContent.DrawnAttribute) is not { } marked) return;
         string drawn = html.ToString(from, html.Length - from);
-        bool isDrawn = (DrawnPlaces is not null || marked.Value == Docx.DocxRangeContent.DrawnKept) && !_openInline.Exists(around => around.open.Contains(HiddenCss)) && DrawsSomething(drawn);
+        bool isDrawn = (DrawnPlaces is not null || marked.Value == Docx.DocxRangeContent.DrawnKept) && !_openInline.Exists(around => around.open.Contains(WordDrawnHtml.HiddenCss)) && WordDrawnHtml.DrawsSomething(drawn);
         if (isDrawn) DrawnPlaces++;
         // (not whole: its letters, which are none of the paragraph's as an edit counts it, keep the page from typing there)
         if (!Docx.DocxNoteFields.IsWholeElements(drawn, out bool isOne)) return;
@@ -660,38 +703,6 @@ public sealed class DocxBlockHtmlRenderer
         if (!isOne || drawn.IndexOf(' ', 0, tagEnd) < 0) { html.Insert(from, $"<{PlaceElement}{(isKept ? " kept" : "")}>").Append($"</{PlaceElement}>"); return; }
         html.Insert(from + tagEnd, " " + PlaceAttribute + (isKept ? "=\"kept\"" : ""));
     }
-    /// <summary>
-    /// Whether anything of whole elements is seen: all is, but a hidden run's element, and one that only holds others (<see cref="HoldsOnly"/>) and has no letter in it - an empty control, a bookmark. An empty
-    /// text box, a line, a page break are seen without a letter. The page tells the same (notebookDomText.ts drawnIn).
-    /// </summary>
-    private static bool DrawsSomething(string html)
-    {
-        int depth = 0, hiddenAt = -1;
-        for (int at = 0; at < html.Length;)
-        {
-            if (html[at] != '<')
-            {
-                if (hiddenAt < 0) return true;
-                at = html.IndexOf('<', at);
-                if (at < 0) return false;
-            }
-            Match tag = DrawnTag.Match(html, at);
-            at += tag.Length;
-            if (tag.Groups["shut"].Success) { if (--depth == hiddenAt) hiddenAt = -1; continue; }
-            if (hiddenAt < 0 && tag.Value.IndexOf(HiddenCss, StringComparison.Ordinal) >= 0) hiddenAt = depth;
-            string name = tag.Groups["name"].Value;
-            if (hiddenAt < 0 && !HoldsOnly(name, tag.Value)) return true;
-            if (!tag.Groups["empty"].Success && name is not ("br" or "img" or "wbr" or "input" or "hr")) depth++;
-            else if (hiddenAt == depth) hiddenAt = -1;
-        }
-        return false;
-    }
-    /// <summary>An element that shows nothing by itself: a run's, a link's, a field's, a place's, a bookmark's.</summary>
-    private static bool HoldsOnly(string name, string tag) => name is "a" or PlaceElement or "wbr" || name == "span" && (tag.IndexOf(" class=\"", StringComparison.Ordinal) < 0 || HoldingClass.IsMatch(tag));
-    private static readonly Regex HoldingClass = new("\\sclass=\"(?:(?:bookmark|mark-line|(?:after-)?justified-lines|range-field|field-[\\w-]+)(?: |(?=\")))+\"", RegexOptions.CultureInvariant);
-    /// <summary>In the style of a hidden run (<see cref="WordRunFormatting.IsHidden"/>).</summary>
-    private const string HiddenCss = "display:none";
-    private static readonly Regex DrawnTag = new("\\G<(?<shut>/)?(?<name>[A-Za-z][\\w-]*)[^>]*?(?<empty>/)?>", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// In a paragraph that draws nothing, the element of the run its first letter goes into (DocxParagraphEditor.RunAt: the first one; without one the letter has the mark's look): a host that
@@ -2121,7 +2132,8 @@ public sealed class DocxBlockHtmlRenderer
                 int lastRow = rowSpan == 1 ? rowIndex : LastMergedRow(rows, rowIndex, rowSpan);
                 DocxTableFormatting.CellEdges edges = new(IsTop: rowIndex == firstDrawnRow, IsBottom: lastRow == lastDrawnRow, IsStart: column == gridBefore, IsEnd: ReferenceEquals(cell, cells[cells.Count - 1]));
                 string cellCss = DocxTableFormatting.CellCss(tcPr, tableBorders, edges, _styles.Theme, _styles.TableStyleCellProperties(tableStyleId, conditions),
-                                                             rowSpan == 1 ? null : () => LastMergedCellBottom(rows[lastRow], column))
+                                                             rowSpan == 1 ? null : () => LastMergedCellBottom(rows[lastRow], column, (index, count) =>
+                                                                 CellConditions(RowConditions(lastRow, rows.Count, rows[lastRow].Element(W + "trPr"), look, rowBandSize), index, count, look, columnBandSize)))
                                + cellPadding + DocxTableFormatting.CellMarginCss(tcPr?.Element(W + "tcMar"), isRightToLeft)
                                + (tcPr?.Element(W + "noWrap") is { } noWrap && DocxStyleCascade.IsOn(noWrap.Attribute(W + "val")) ? "white-space:nowrap;" : "");
                 if (cellCss.Length > 0) html.Append(" style=\"").Append(cellCss).Append('"');
@@ -2135,7 +2147,7 @@ public sealed class DocxBlockHtmlRenderer
                 if (FieldContext is not null) FieldContext.Table = new DocxFieldTable(rows, rowIndex, cells.IndexOf(cell));
                 _cellDepth++;
                 yield return new(RenderBlocks(cell.Elements(), html, startsContainer: true, endsContainer: true));
-                _paragraphAbove = null;
+                _paragraphAbove = default;
                 _cellDepth--;
                 if (FieldContext is not null) FieldContext.Table = outerTable;
                 if (isClipped) html.Append("</div>");
@@ -2311,15 +2323,22 @@ public sealed class DocxBlockHtmlRenderer
         return last;
     }
 
-    /// <summary>The line a merged cell's last cell has below it, in the row it ends in (LibreOffice DomainMapperTableHandler.cxx endTableGetCellProperties: "Only consider the bottom border setting from the last merged cell").</summary>
-    private string? LastMergedCellBottom(XElement row, int targetColumn)
+    /// <summary>
+    /// The line under a merged cell is its last cell's, in the row it ends in: that one's own ("nil": none), else what the table's style gives a cell there - a last row, a band (Word 16: merged-bottom-style-v1.docx). LibreOffice
+    /// DomainMapperTableHandler.cxx endTableGetCellProperties ("Only consider the bottom border setting from the last merged cell") reads the cell's own alone, and the style's line is missing there.
+    /// </summary>
+    private string? LastMergedCellBottom(XElement row, int targetColumn, Func<int, int, DocxTableConditions> conditionsAt)
     {
-        int column = GridSkip(row.Element(W + "trPr"), "gridBefore");
-        foreach (XElement cell in In(row, "tc"))
+        int gridBefore = GridSkip(row.Element(W + "trPr"), "gridBefore"), column = gridBefore, index = gridBefore > 0 ? 1 : 0;
+        List<XElement> cells = In(row, "tc").ToList();
+        int count = cells.Count + index + (GridSkip(row.Element(W + "trPr"), "gridAfter") > 0 ? 1 : 0);
+        foreach (XElement cell in cells)
         {
             XElement? tcPr = cell.Element(W + "tcPr");
-            if (column == targetColumn) return DocxTableFormatting.ReadBorders(tcPr?.Element(W + "tcBorders"), _styles.Theme).Bottom;
+            if (column == targetColumn)
+                return DocxTableFormatting.CellBorders(tcPr, _styles.Theme, _styles.TableStyleCellProperties(_tableStyleId, conditionsAt(index, count))).Bottom;
             column += DocxStyleCascade.TwipsAttribute(tcPr?.Element(W + "gridSpan"), "val") ?? 1;
+            index++;
         }
         return null;
     }

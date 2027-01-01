@@ -1,9 +1,7 @@
 import { HELD_COLUMNS, HELD_STYLE, lastFreeRow, releaseColumns, repeatedHeader, spanJoints, textBeforeStart, type PageStart } from './pagedFlow'
 import { lowerCells, raiseCells } from './pagedCutRow'
 import { textNodes, type TextRun } from './pagedText'
-
-/** How far (px) a width or height laid out again may be read off the first one: the browser's own unit, 1/64 (one row of a column was read so, its other rows the same). */
-export const SAME = 0.016
+import { isSame, stepsPerPixel, styleOf } from './pagedSteps'
 
 type RectOf = (element: Element) => DOMRect
 
@@ -14,9 +12,11 @@ const FOOTNOTES = '.note-reference[data-note-kind="footnote"]'
 /** The width of every column of the grid, from the sides of the cells of `rows`; a side no cell shows lies evenly between those beside it. Null: they tell none. */
 export function columnWidths(rows: Iterable<HTMLTableRowElement>, isRightToLeft: boolean, perPixel: number): number[] | null {
   const sides: number[] = [], taken: number[] = []
+  let steps = 0
   // (its first piece: a row cut by a column of the flow stands in both)
   const pieceOf = (element: Element) => { const rects = [...element.getClientRects()]; return rects.find(rect => rect.height > 0) ?? rects[0] }
   for (const row of rows) {
+    steps ||= stepsPerPixel(row)
     let own: DOMRect | undefined
     let column = 0
     for (const cell of row.cells) {
@@ -36,8 +36,8 @@ export function columnWidths(rows: Iterable<HTMLTableRowElement>, isRightToLeft:
     for (let between = known + 1; between < k; between++) sides[between] = sides[known]! + (sides[k]! - sides[known]!) * (between - known) / (k - known)
     known = k
   }
-  // (in the browser's own unit: it cuts the rest off each width)
-  for (let k = 0; k < sides.length; k++) sides[k] = Math.round(sides[k]! * 64) / 64
+  // (in the browser's own steps: it cuts the rest off each width)
+  for (let k = 0; k < sides.length; k++) sides[k] = Math.round(sides[k]! * steps) / steps
   const widths = sides.slice(1).map((side, k) => side - sides[k]!)
   return widths.every(width => width >= 0) ? widths : null
 }
@@ -54,13 +54,13 @@ export function canHoldColumns(laidOut: HTMLTableElement, block: HTMLElement): b
  * several columns in the first row shown shares its width among them once more, rounded up, and a table of 63 columns came out half a pixel wider.
  */
 export function holdColumns(table: HTMLTableElement, columns: readonly number[], width: number): void {
-  const group = table.ownerDocument.createElement('colgroup')
+  const group = table.ownerDocument.createElement('colgroup'), steps = stepsPerPixel(table)
   group.className = HELD_COLUMNS
-  for (const wide of columns) { const column = group.appendChild(group.ownerDocument.createElement('col')); column.style.width = `${wide}px` }
+  for (const wide of columns) { const column = group.appendChild(group.ownerDocument.createElement('col')); column.style.width = styleOf(wide, steps) }
   table.caption ? table.caption.after(group) : table.prepend(group)
   table.setAttribute(HELD_STYLE, table.getAttribute('style') ?? '')
   table.style.tableLayout = 'auto'
-  table.style.width = `${width}px`
+  table.style.width = styleOf(width, steps)
 }
 
 /**
@@ -233,7 +233,7 @@ export class PagedTableRows {
 
   /** Leaves in the rows from the page that begins at `start` to `reach` further, and draws them as that page does. False: they are not as in the whole table, which stands whole again. */
   show(start: PageStart, reach: number, rectOf: RectOf): boolean {
-    const count = this.rows.length, before = (row: number) => { while (row > 0 && !this.isJoint[row]) row--; return row }
+    const count = this.rows.length, steps = stepsPerPixel(this.block), before = (row: number) => { while (row > 0 && !this.isJoint[row]) row--; return row }
     const isRow = start.repeatsHeader === true && start.y0 === 0, isOver = start.repeatsHeader === true && !isRow
     let from = 0, first = 0, y0 = start.y0
     if (isRow) {
@@ -258,18 +258,18 @@ export class PagedTableRows {
     this.standOver(isOver)
     // the row a page goes on in is one that splits (pagedFlow.ts repeatHeaderOverCut); not one that begins at the page's top, where only a cell over it goes on
     this.goesOn?.classList.remove('paged-row-goes-on')
-    this.goesOn = isOver && this.tops[Math.max(0, from - 1)]! < y0 - SAME ? this.rows[Math.max(0, from - 1)]! : null
+    this.goesOn = isOver && this.tops[Math.max(0, from - 1)]! < y0 - 1.03 / steps ? this.rows[Math.max(0, from - 1)]! : null
     this.goesOn?.classList.add('paged-row-goes-on')
     this.put(isRow ? this.headers : 0, first, end)
     const holder = isOver ? this.over!.shifted : this.block, known = Math.min(first + 1, count - 1)
     let above = first === 0 ? 0 : this.tops[first]! - this.tops[0]!
     if (isRow) { holder.style.marginTop = ''; this.leftOutAbove = y0 - (this.tops[this.headers]! - this.tops[0]!) }
     else {
-      holder.style.marginTop = `${above - y0}px`
+      holder.style.marginTop = styleOf(above - y0, steps)
       // (of its first piece: the pieces in the next columns begin at their top)
       const topOf = (element: Element) => element.getClientRects()[0]!.top / this.perPixel
       const off = first > 0 ? this.tops[known]! - above - (topOf(this.rows[known]!) - topOf(holder)) : 0
-      if (off !== 0) holder.style.marginTop = `${(above += off) - y0}px`
+      if (Math.abs(off) * steps > 0.5) holder.style.marginTop = styleOf((above += off) - y0, steps)
       this.leftOutAbove = isOver ? y0 - rectOf(this.over!.header).height : above
     }
     raiseCells(this.table, start.cut, this.rows)
@@ -282,8 +282,8 @@ export class PagedTableRows {
       if (this.isCompared[i] || (i >= cutFrom && i < cutEnd)) continue
       const row = this.rows[i]!, isOne = (part: Element) => part.getClientRects().length === 1
       let isWhole = isOne(row)
-      if ((!isWhole || Math.abs(rectOf(row).height - this.heights[i]!) < SAME)
-        && [...row.cells].every((cell, k) => { const isWholeCell = isOne(cell); isWhole &&= isWholeCell; return !isWholeCell || Math.abs(rectOf(cell).width - this.cells[i]![k]!) < SAME })) {
+      if ((!isWhole || isSame(rectOf(row).height, this.heights[i]!, steps))
+        && [...row.cells].every((cell, k) => { const isWholeCell = isOne(cell); isWhole &&= isWholeCell; return !isWholeCell || isSame(rectOf(cell).width, this.cells[i]![k]!, steps) })) {
         if (isWhole) this.isCompared[i] = 1
         continue
       }

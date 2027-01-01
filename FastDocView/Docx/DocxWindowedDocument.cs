@@ -453,7 +453,7 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
         for (int blockIndex = firstBlockIndex; blockIndex < firstBlockIndex + count && elements.TryGetValue(blockIndex, out XElement? element); blockIndex++)
         {
             int groupStart = blockIndex;
-            while (ParagraphAt(groupStart - 1) is { } joined && DocxBlockHtmlRenderer.HasDeletedParagraphMark(joined)) groupStart--;
+            while (ParagraphAt(groupStart - 1) is { } joined && _renderer.JoinsNextParagraph(joined)) groupStart--;
             XElement[]? mergedBefore = groupStart < blockIndex && element.Name == DocxStyleCascade.W + "p"
                 ? Enumerable.Range(groupStart, blockIndex - groupStart).Select(index => elements[index]).ToArray() : null;
             var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(blockIndex + 1), mergedBefore, IsFirstInContainer: groupStart == 0);
@@ -1202,14 +1202,14 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                     if (labeller.Resolve(styleId, numId, level) is { } label) labels.Add(new DocxBlockListLabel(paragraph, label));
                 }
                 int groupStart = index, drawnBlock = index;
-                while (ParagraphAt(groupStart - 1) is { } joined && DocxBlockHtmlRenderer.HasDeletedParagraphMark(joined)) groupStart--;
+                while (ParagraphAt(groupStart - 1) is { } joined && renderer.JoinsNextParagraph(joined)) groupStart--;
                 XElement[]? mergedBefore = groupStart < index && block.Name == w + "p" ? blocks.Skip(groupStart).Take(index - groupStart).ToArray() : null;
                 var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(index + 1), mergedBefore, IsFirstInContainer: groupStart == 0,
                                                          Beside: direction => DocxBlockHtmlRenderer.BlockBeside(blocks, direction < 0 ? groupStart : drawnBlock, direction, null));
-                html.Append(WordParagraphFloats.Hoist(renderer.Render(block, labels, neighbours)));
+                html.Append(renderer.Render(block, labels, neighbours));
             }
             // (the whole story is one formatting context: an object of one paragraph stands beside the next one's text too)
-            return (WordWholeWords.Mark(WordPictureLines.Mark(html.ToString()), width, _styles.ResolveParagraphStyle(null).RunFormatting), context?.UsedIncompleteIndex == true);
+            return (WordParagraphFloats.Finish(html.ToString(), width, _styles.ResolveParagraphStyle(null).RunFormatting, isStory: true), context?.UsedIncompleteIndex == true);
         }
         finally
         {

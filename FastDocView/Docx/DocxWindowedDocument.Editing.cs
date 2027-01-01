@@ -2832,7 +2832,7 @@ public sealed partial class DocxWindowedDocument
         else live.ReplaceInside(start, end, start + same, end - sameEnd, made.AsSpan(same, made.Length - same - sameEnd).ToArray(), blockIndex, continuesUndoStep);
         live.MarkLastBlocks(1, 1);
         ShiftLiveIndexLocked(live, blockIndex, start, end, Encoding.UTF8.GetBytes(edited), oldTextLength);
-        TellLettersLocked(blockIndex, edited);
+        TellLettersLocked(blockIndex, edited, current);
     }
 
     /// <summary>

@@ -3,6 +3,8 @@ using System.IO.Compression;
 using System.Text;
 using System.Xml.Linq;
 using FastDocView.Docx;
+using FastDocView.Odt;
+using FastDocView.Rtf;
 
 namespace FastDocView.Tests;
 
@@ -112,26 +114,46 @@ public static class ContextualSpacingCostTest
                     body.Append(i % 13 == 12 && section.Length == 0 ? $"<w:sdt><w:sdtPr/><w:sdtContent>{paragraph}</w:sdtContent></w:sdt>" : paragraph);
                 }
             }, setting);
-            WordIndexPolicy Policy(string cache) => new() { ForcedMode = WordIndexMode.Sidecar, IndexesOnDemand = true, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "contextual-spacing", cache + Guid.NewGuid().ToString("N")) };
-            using DocxWindowedDocument whole = DocxWindowedDocument.Open(path, Policy("whole"));
-            whole.ScanAhead(int.MaxValue);
-            string[] final = whole.RenderBlocks(0, whole.BlockCount).Select(block => block.Html).ToArray();
-            foreach (int window in new[] { 1, 7, 40 })
-            {
-                using DocxWindowedDocument building = DocxWindowedDocument.Open(path, Policy("building"));
-                int first = 0, provisional = 0, unlike = 0, windows = 0;
-                string? wrong = null;
-                for (; !building.IsIndexComplete && first < final.Length; first += window, windows++)
-                    foreach (WordDocumentBlockHtml block in building.RenderBlocks(first, window))
-                    {
-                        if (building.IsIndexComplete) break;
-                        if (block.IsProvisional) provisional++;
-                        if (block.Html == final[block.BlockIndex]) continue;
-                        unlike++;
-                        if (!block.IsProvisional) wrong ??= $"block {block.BlockIndex}: {block.Html} not {final[block.BlockIndex]}";
-                    }
-                TestReport.Check(wrong is null && windows > 10 && provisional < first / 20, $"windows of {window}{(setting.Length > 0 ? ", spaces added up" : "")}: {first} blocks drawn before the index was complete, {provisional} told provisional, {unlike} of them drawn otherwise {wrong}");
-            }
+            CompareWhileBuilt($".docx{(setting.Length > 0 ? ", spaces added up" : "")}", path, (file, policy) => DocxWindowedDocument.Open(file, policy));
+        }
+        // the neighbours' styles of an .rtf and .odt come from their spans' rescans; the last block known goes by one not known yet
+        static string Words(int i) => $"paragraph {i} " + new string('x', i * 7 % 90);
+        string rtf = Path.Combine(TestReport.OutputDirectory, "contextual-building.rtf"), odt = Path.Combine(TestReport.OutputDirectory, "contextual-building.fodt");
+        var text = new StringBuilder(@"{\rtf1\ansi{\fonttbl{\f0 Arial;}}{\stylesheet{\s0 Normal;}{\s1\sb200\sa200\contextualspace List;}}");
+        for (int i = 0; i < 12_000; i++) text.Append(@"\pard\plain\s").Append(i % 5 == 4 ? 0 : 1).Append(@"\sb200\sa200").Append(i % 7 == 6 ? "" : @"\contextualspace").Append(' ').Append(Words(i)).Append(i % 11 == 10 ? i % 3 == 0 ? @"\sect\sectd" : @"\sect\sectd\sbknone" : @"\par").Append('\n');
+        File.WriteAllText(rtf, text.Append('}').ToString());
+        CompareWhileBuilt(".rtf", rtf, (file, policy) => RtfWindowedDocument.Open(file, policy));
+        text.Clear().Append("<?xml version=\"1.0\"?><office:document xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" office:version=\"1.3\" office:mimetype=\"application/vnd.oasis.opendocument.text\"><office:styles>"
+                            + string.Concat(new[] { ("List", true), ("Other", false) }.Select(one => $"<style:style style:name=\"{one.Item1}\" style:family=\"paragraph\"><style:paragraph-properties fo:margin-top=\"10pt\" fo:margin-bottom=\"10pt\" style:contextual-spacing=\"{(one.Item2 ? "true" : "false")}\" fo:border=\"1pt solid #000000\"/></style:style>"))
+                            + "</office:styles><office:body><office:text>");
+        for (int i = 0; i < 12_000; i++)
+            text.Append(i % 11 == 0 ? "<text:section text:name=\"s\">" : "").Append("<text:p text:style-name=\"").Append(i % 5 == 4 ? "Other" : "List").Append("\">").Append(Words(i)).Append("</text:p>").Append(i % 11 == 5 || (i == 11_999 && i % 11 < 5) ? "</text:section>" : "").Append('\n');
+        File.WriteAllText(odt, text.Append("</office:text></office:body></office:document>").ToString());
+        CompareWhileBuilt(".odt", odt, (file, policy) => OdtWindowedDocument.Open(file, isFlat: true, policy));
+    }
+
+    /// <summary>Blocks drawn in small windows while the index is built are those of the finished index, or say that they are not settled.</summary>
+    private static void CompareWhileBuilt(string name, string path, Func<string, WordIndexPolicy, IWordWindowedDocument> open)
+    {
+        WordIndexPolicy Policy(string cache) => new() { ForcedMode = WordIndexMode.Sidecar, IndexesOnDemand = true, CacheDirectory = Path.Combine(TestReport.OutputDirectory, "contextual-spacing", cache + Guid.NewGuid().ToString("N")) };
+        using IWordWindowedDocument whole = open(path, Policy("whole"));
+        whole.ScanAhead(int.MaxValue);
+        string[] final = whole.RenderBlocks(0, whole.BlockCount).Select(block => block.Html).ToArray();
+        foreach (int window in new[] { 1, 7, 40 })
+        {
+            using IWordWindowedDocument building = open(path, Policy("building"));
+            int first = 0, provisional = 0, unlike = 0, windows = 0;
+            string? wrong = null;
+            for (; !building.IsIndexComplete && first < final.Length; first += window, windows++)
+                foreach (WordDocumentBlockHtml block in building.RenderBlocks(first, window))
+                {
+                    if (building.IsIndexComplete) break;
+                    if (block.IsProvisional) provisional++;
+                    if (block.Html == final[block.BlockIndex]) continue;
+                    unlike++;
+                    if (!block.IsProvisional) wrong ??= $"block {block.BlockIndex}: {block.Html} not {final[block.BlockIndex]}";
+                }
+            TestReport.Check(wrong is null && windows > 10 && provisional < first / 20, $"{name}, windows of {window}: {first} blocks drawn before the index was complete, {provisional} told provisional, {unlike} of them drawn otherwise {wrong}");
         }
     }
 

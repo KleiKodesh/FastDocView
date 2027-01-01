@@ -242,6 +242,10 @@ internal sealed class OdtIncrementalIndexBuilder : IOdtBlockTable
 
     public int ListLevelOf(int blockIndex) => _scanner.BlockListLevels[blockIndex] == 255 ? -1 : _scanner.BlockListLevels[blockIndex];
 
+    public string? StyleNameOf(int blockIndex) => _scanner.BlockStyleIds[blockIndex] is >= 0 and var id ? _scanner.StyleNames[id] : null;
+
+    public bool IsBeforeSectionEdge(int blockIndex) => _scanner.BlocksBeforeSectionEdge.BinarySearch(blockIndex) >= 0;
+
     public OdtFieldState FieldStateOf(int blockIndex) => _scanner.BlockFieldStates[blockIndex];
 
     /// <summary>

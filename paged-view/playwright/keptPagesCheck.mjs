@@ -427,11 +427,12 @@ try {
   // `row spans, tied rows`: rows that may not be split under cells over 2 to 8 of them, with up to 300 words: pages end between such rows, at the last one's foot
   // `header cells with tables`: the same with a table in a cell of the header rows, which every page's copy of them holds too; every second document has a section of two columns
   const flowUrl = `/@fs${new URL('../src/pagedFlow.ts', import.meta.url).pathname}`
-  for (const what of ['beside objects', 'beside objects, among tables', 'rows of every kind', 'rows with heights', 'row spans, tables in columns', 'row spans, rows with heights', 'row spans, tied rows', 'header cells with tables']) if (only.test(what)) {
-    const hasTables = what !== 'beside objects', hasHeadTables = what === 'header cells with tables', hasEveryRow = /^row/.test(what) || hasHeadTables, hasSpans = what.startsWith('row spans') || hasHeadTables, hasHeights = what.endsWith('rows with heights'), hasTied = what.endsWith('tied rows')
+  // (`staggered rows` only by its name, --only "staggered", until what master has is mended: in 147 seeds 8, 12, 16 and 20 of 1 to 20 lose words and 10, 18 and 19 draw a page otherwise after an edit, NOTES.md "Rows tied by a cell merged down")
+  for (const what of ['beside objects', 'beside objects, among tables', 'rows of every kind', 'rows with heights', 'row spans, tables in columns', 'row spans, rows with heights', 'row spans, tied rows', 'row spans, staggered rows', 'header cells with tables']) if (only.test(what) && (what !== 'row spans, staggered rows' || /staggered/.test(only.source))) {
+    const hasTables = what !== 'beside objects', hasHeadTables = what === 'header cells with tables', hasEveryRow = /^row/.test(what) || hasHeadTables, hasSpans = what.startsWith('row spans') || hasHeadTables, hasHeights = what.endsWith('rows with heights'), hasTied = what.endsWith('tied rows'), isStaggered = what.endsWith('staggered rows')
     const bad = [], sum = { edits: 0, pages: 0, made: 0, kept: 0, checked: 0, different: 0, beside: 0, anew: 0, letters: 0, halves: 0, clicked: 0, saved: 0, grids: 0 }
     for (let round = 0; round < 2 * rounds; round++) {
-      const result = await page.evaluate(async ([seed, hasTables, hasEveryRow, hasSpans, hasHeights, hasTied, hasHeadTables, flowUrl]) => {
+      const result = await page.evaluate(async ([seed, hasTables, hasEveryRow, hasSpans, hasHeights, hasTied, hasHeadTables, isStaggered, flowUrl]) => {
         const next = random(seed), of = (...all) => all[Math.floor(next() * all.length)], hasColumns = hasEveryRow ? hasSpans && !hasTied && seed % (hasHeadTables ? 2 : 4) === 0 : !hasTables && seed % 5 === 0
         let word = 0
         const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)} `).join('')
@@ -461,7 +462,22 @@ try {
           })
           return { table: 1, html: `<table style="border-collapse:collapse;width:100%"><tbody>${rows.join('')}</tbody></table>`, ...(note ? { note } : {}) }
         }
+        // cells merged down that begin and end in different rows (pagedRowHeights.ts), long and short beside high and low rows, and in a table in a cell
+        const staggered = (most, isInner = false) => {
+          const count = 3 + Math.floor(next() * most), cell = (inner, more = '') => `<td${more} style="border:1px solid;padding:0;font:12pt/1.15 Arial">${inner}</td>`, left = [0, 0]
+          const rows = Array.from({ length: count }, (_, i) => {
+            const merged = left.map((one, k) => {
+              if (one > 0) { left[k]--; return '' }
+              if (i > count - 2 || next() < 0.4) return cell(words(of(1, 3)))
+              left[k] = Math.min(count - 1 - i, 1 + Math.floor(next() * 6))
+              return cell(!isInner && next() < 0.12 ? staggered(6, true) + words(of(0, 2)) : words(of(2, 8, 30, 90, 200)), ` rowspan="${left[k] + 1}"`)
+            })
+            return `<tr data-merge-across=""${next() < 0.25 ? ' data-cant-split=""' : ''}>${cell(words(of(1, 4)))}${cell(words(of(1, 6, 30, 80, isInner ? 40 : 250)))}${merged.join('')}</tr>`
+          })
+          return `<table style="border-collapse:collapse;width:100%"><tbody>${rows.join('')}</tbody></table>`
+        }
         const some = () => {
+          if (isStaggered && next() < 0.2) return { table: 1, html: staggered(20) }
           if (hasTables && next() < (hasEveryRow ? 0.2 : 0.13)) return hasEveryRow ? everyTable() : table()
           const style = `margin:${of(0, 0, 3, 6.4, 12)}pt ${of('0', '0', '0', '0 0')}`.replace(/0 0$/, '0') + ` ${of(0, 0, 8, 10.1)}pt;font:12pt/1.15 Arial;orphans:2;widows:2;text-align:${of('left', 'justify')}`
           const count = 1 + Math.floor(next() * next() * 90), kind = next(), p = (attributes, inner, more = '') => ({ html: `<p ${attributes} style="${style};${more}">${inner}</p>` })
@@ -506,10 +522,11 @@ try {
             await new Promise(resolve => setTimeout(resolve, 0))
             pages++; beside += shown.querySelectorAll('.paged-beside').length
             const told = element => element.innerHTML.replaceAll(' title=""', '').replaceAll(' style=""', ''), [now, wanted] = [shown, fresh].map(told)
-            // (the same but for the rounding of a width measured at another place of the page: two of the browser's steps of 1/64 px; the lines that close a cut table (pagedCutLines.ts) stand by sums of them, a tenth)
-            const numbers = /\d+(?:\.\d+)?(?=px)/g, others = [...wanted.matchAll(numbers)], lines = now.indexOf('paged-cut-lines'), isOfLine = at => (lines >= 0 && at > lines) || now.slice(Math.max(0, at - 45), at).includes('clip-path')
-            if (now.replace(numbers, '') === wanted.replace(numbers, '') && [...now.matchAll(numbers)].every((one, i) => Math.abs(one[0] - others[i][0]) < (isOfLine(one.index) ? 0.1 : 0.04))) continue
-            const at = [...now].findIndex((letter, i) => letter !== wanted[i])
+            // (the same but for the rounding of a width measured at another place of the page: two of the browser's steps of 1/64 px; the lines that close a cut table (pagedCutLines.ts) stand by sums of them, a tenth, and this check's own tabs are written in whole tenths, decorate above)
+            const numbers = /\d+(?:\.\d+)?(?=px)/g, others = [...wanted.matchAll(numbers)], lines = now.indexOf('paged-cut-lines'), isOfLine = at => (lines >= 0 && at > lines) || /clip-path|padding-inline-end: $/.test(now.slice(Math.max(0, at - 45), at))
+            const isSameBut = now.replace(numbers, '') === wanted.replace(numbers, ''), off = isSameBut ? [...now.matchAll(numbers)].find((one, i) => !(Math.abs(one[0] - others[i][0]) < (isOfLine(one.index) ? 0.11 : 0.04))) : undefined
+            if (isSameBut && !off) continue
+            const at = off?.index ?? [...now].findIndex((letter, i) => letter !== wanted[i])
             wrong.push({ step, log: log.at(-1), page: entry, at, now: now.slice(Math.max(0, at - 150), at + 150), fresh: wanted.slice(Math.max(0, at - 150), at + 150) })
           }
           holder.remove()
@@ -615,7 +632,7 @@ try {
         saved = cuts.filter(Boolean).length
         const state = view.state().keptChecks, { made, kept } = view.blocksDrawn, difference = await compare(doc, options)
         return { edits: log.length, pages, made, kept, beside, anew, letters: wanted.length, halves, clicked, saved, grids, isTold, missed, ...state, lost, difference, wrong, log }
-      }, [firstSeed + round, hasTables, hasEveryRow, hasSpans, hasHeights, hasTied, hasHeadTables, flowUrl])
+      }, [firstSeed + round, hasTables, hasEveryRow, hasSpans, hasHeights, hasTied, hasHeadTables, isStaggered, flowUrl])
       for (const key of Object.keys(sum)) sum[key] += result[key]
       // (a known one, not of tables: the text beside and below a picture 800 px high that a page's end cut off is above the next page's top)
       // (known, in Chromium 131 only, by the page's picture: a cell's last line hangs under the next row, whose cell is drawn over it, or a row's first line stands under the copy of the header rows. Just as many words; the code before
@@ -1360,6 +1377,9 @@ try {
         cases[`a row of ${height}${whole} after another`] = [[table(`<tr>${cell('b', 3, 20)}</tr>`, row)], 4]
         cases[`a row of ${height}${whole} under header rows`] = [[table(`<tr data-header-row="">${cell('b', 3, 20)}</tr>`, row, `<tr>${cell('c', 3, 20)}</tr>`)], 5]
       }
+      // (on a screen at 125 % the table was pulled up by a hair less than the steps of the browser's layout it stands on, pagedSteps.ts: a row kept whole and higher than the page stood a step under its top, and went on without end)
+      for (let rows = 1; rows <= 24; rows++) for (const header of ['', `<tr data-header-row="">${cell('b', 1, 18.4)}</tr>`]) cases[`a row higher than the page, kept whole, after ${rows}${header && ' and header rows'}`] = [[
+        table(header, ...Array.from({ length: rows }, (_, i) => `<tr>${cell(String.fromCharCode(99 + i % 20), 1 + i % 3, 18.4).replaceAll(/([a-z])(\d+)x/g, `$1${i}0$2x`)}</tr>`), `<tr data-cant-split="">${cell('a', 60, 18.4)}</tr>`, `<tr>${cell('y', 2, 18.4)}</tr>`)], 5]
       const lined = (name, count) => `<p style="margin:0;font:16px/20px Arial">${Array.from({ length: count }, (_, i) => `${name}${i}x`).join('<br>')}</p>`, empty = '<p style="margin:0;font:16px/20px Arial;min-height:20px"></p>'
       const small = '<img style="width:40px;height:30px" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==">'
       const cells = (name, first, second, more = '') => `<tr${more}>${[first, second].map(inner => `<td style="vertical-align:top;border:1px solid;padding:0 7px;font:16px/20px Arial">${inner}</td>`).join('')}</tr>`
