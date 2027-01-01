@@ -1,0 +1,81 @@
+================ CASE Backspace at the start of beta
+Word 16.0 build 16.0.17932, process 8412
+CASE Backspace at the start of beta try 1 FAILED: The requested member of the collection does not exist. line 19
+Word 16.0 build 16.0.17932, process 8596
+CASE Backspace at the start of beta try 2 FAILED: The requested member of the collection does not exist. line 19
+Word 16.0 build 16.0.17932, process 4136
+CASE Backspace at the start of beta try 3 FAILED: The requested member of the collection does not exist. line 19
+================ CASE Delete at the end of alfa
+Word 16.0 build 16.0.17932, process 2004
+TOLD Delete at the end of alfa: ~alfa{hidone} | hidtwo | {beta}  THEN Q: ~alfaQ{hidone} | hidtwo | {beta}
+TOLD Delete at the end of alfa, undone: alfa | ~{hidone} | hidtwo | {beta}
+CASE Delete at the end of alfa made
+================ CASE right from the end of alfa
+TOLD right from the end of alfa: alfa | ~{hidone} | hidtwo | {beta}  THEN Q: alfa | ~Q{hidone} | hidtwo | {beta}
+CASE right from the end of alfa made
+================ CASE left from the start of beta
+CASE left from the start of beta try 1 FAILED: The requested member of the collection does not exist. line 19
+Word 16.0 build 16.0.17932, process 3260
+CASE left from the start of beta try 2 FAILED: The requested member of the collection does not exist. line 19
+Word 16.0 build 16.0.17932, process 4956
+CASE left from the start of beta try 3 FAILED: The requested member of the collection does not exist. line 19
+================ CASE down from alfa
+Word 16.0 build 16.0.17932, process 2108
+TOLD down from alfa: alfa | ~{hidone} | hidtwo | {beta}  THEN Q: alfa | ~{hidone} | hiQdtwo | {beta}
+CASE down from alfa made
+================ CASE up from beta
+CASE up from beta try 1 FAILED: The requested member of the collection does not exist. line 19
+Word 16.0 build 16.0.17932, process 6776
+CASE up from beta try 2 FAILED: The requested member of the collection does not exist. line 19
+Word 16.0 build 16.0.17932, process 8460
+CASE up from beta try 3 FAILED: The requested member of the collection does not exist. line 19
+================ CASE a letter at the start of beta
+Word 16.0 build 16.0.17932, process 1256
+CASE a letter at the start of beta try 1 FAILED: The requested member of the collection does not exist. line 19
+Word 16.0 build 16.0.17932, process 8520
+CASE a letter at the start of beta try 2 FAILED: The requested member of the collection does not exist. line 19
+Word 16.0 build 16.0.17932, process 8476
+CASE a letter at the start of beta try 3 FAILED: The requested member of the collection does not exist. line 19
+================ CASE a letter at the end of alfa
+Word 16.0 build 16.0.17932, process 2736
+TOLD a letter at the end of alfa: alfa | ~{hidone} | hidtwo | {beta}  THEN Q: alfaQ | ~{hidone} | hidtwo | {beta}
+CASE a letter at the end of alfa made
+================ CASE Enter at the start of beta
+CASE Enter at the start of beta try 1 FAILED: The requested member of the collection does not exist. line 19
+Word 16.0 build 16.0.17932, process 4304
+CASE Enter at the start of beta try 2 FAILED: The requested member of the collection does not exist. line 19
+Word 16.0 build 16.0.17932, process 5724
+CASE Enter at the start of beta try 3 FAILED: The requested member of the collection does not exist. line 19
+================ CASE Backspace twice at the start of beta
+Word 16.0 build 16.0.17932, process 3036
+CASE Backspace twice at the start of beta try 1 FAILED: The requested member of the collection does not exist. line 19
+Word 16.0 build 16.0.17932, process 7264
+CASE Backspace twice at the start of beta try 2 FAILED: The requested member of the collection does not exist. line 19
+Word 16.0 build 16.0.17932, process 5736
+CASE Backspace twice at the start of beta try 3 FAILED: The requested member of the collection does not exist. line 19
+================ CASE Delete twice at the end of alfa
+Word 16.0 build 16.0.17932, process 6372
+TOLD Delete twice at the end of alfa: ~alfa{hidone} |  | idtwo | {beta}  THEN Q: ~alfa{hidone} | Q | idtwo | {beta}
+CASE Delete twice at the end of alfa made
+================ CASE a letter over them, from alfa to beta
+CASE a letter over them, from alfa to beta try 1 FAILED: The requested member of the collection does not exist. line 23
+Word 16.0 build 16.0.17932, process 7912
+CASE a letter over them, from alfa to beta try 2 FAILED: The requested member of the collection does not exist. line 23
+Word 16.0 build 16.0.17932, process 2168
+CASE a letter over them, from alfa to beta try 3 FAILED: The requested member of the collection does not exist. line 23
+================ CASE SHOWN Backspace at the start of beta
+Word 16.0 build 16.0.17932, process 7708
+TOLD SHOWN Backspace at the start of beta: alfa | ~{hidone} | hidtwo{beta}  THEN Q: alfa | ~{hidone} | hidtwoQ{beta}
+TOLD SHOWN Backspace at the start of beta, undone: alfa | ~{hidone} | hidtwo | {beta}
+CASE SHOWN Backspace at the start of beta made
+================ CASE SHOWN Delete at the end of alfa
+TOLD SHOWN Delete at the end of alfa: ~alfa{hidone} | ~{hidtwo} | beta  THEN Q: ~alfaQ{hidone} | ~{hidtwo} | beta
+TOLD SHOWN Delete at the end of alfa, undone: alfa | ~{hidone} | ~{hidtwo} | beta
+CASE SHOWN Delete at the end of alfa made
+CASES made 7 of 14
+Exception: D:\a\_temp\word-open\work\20270101-085104-word-hidden-paragraph-keys-probe-30668\scripts\word-probe-cases.ps1:118
+Line |
+ 118 |  … ed.Count) { throw "Not made: $($script:casesAsked.Count - $script:cas …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | Not made: 7 (Backspace at the start of beta, left from the start of beta, up from beta, a letter at the start of
+     | beta, Enter at the start of beta, Backspace twice at the start of beta, a letter over them, from alfa to beta)
