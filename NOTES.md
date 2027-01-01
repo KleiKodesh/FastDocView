@@ -6241,7 +6241,8 @@ the 400 two lose words (51, 160) and two have them under an object (99, 241), be
 
 Check: keptPagesCheck 'objects that leave their paragraph no room stand on one page each'.
 
-**State of the objects in the Pages view, 2027-01-01, and what is left** (branches: wip/picture-rows-key, then wip/merged-cell-objects, then wip/object-page-starts-2, landed in this order):
+**State of the objects in the Pages view, 2027-01-01, and what is left** (wip/objects-83, on wip/table-pages 4b39c2ec: own rows land first as layout 82, wip/tables-5 before them, then this; wip/merged-cell-objects is not in it, and is joined after. Next step: merge what has landed, the page checks
+again, then the piece agreed below):
 - next, agreed: a page inside a high row with objects, each cell beginning with its own paragraph (section "An object in a row that may split goes with its row");
 - old faults with their seeds: tables of scripts/row-spans/long-pictures.sh (wip/table-pages) 23 and 33: an endless page; random documents of words, 2 to 4 large objects, words: 1049, 1168 words under an object, in every Chromium, and 1204 36 words on
   no page (159, 147); in 131 also 1276, and 51, 99, 160, 241 of the 400;
