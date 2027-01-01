@@ -1,12 +1,12 @@
-import { spanJoints, type PageStart } from './pagedFlow'
+import { lastFreeRow, spanJoints, type PageStart } from './pagedFlow'
 import { ownTable, rowsOf } from './pagedCutRow'
 import { canHoldColumns, columnWidths, holdColumns, rowTexts, isColumnsHeld, SAME, type TableColumns } from './pagedTableRows'
 
 // A drawn page lays out only its own rows of a long table (NOTES.md, "Tables laid out page by page"). LibreOffice's page has a table frame with those rows alone (tabfrm.cxx SwTabFrame::Split). Here the others stay in
 // the block, for its text and its rows are read by everything that finds a place in it, and are not laid out: as the rows between a page's header rows and its first one (pagedFlow.ts repeatHeaderRows).
 
-/** A table laid out whole, as its pages need it: its columns, each row's top below the block's, last the end of the last one, and the rows a part may begin at (spanJoints). `left`, `right`: how far its cells begin and end from the table's own sides. `headers`: its leading header rows. `texts`: how many characters stand before each row, last the block's. `isRefused`: its rows alone came out otherwise. */
-export interface TableShape extends TableColumns { tops: Float64Array; joints: Uint8Array; left: number; right: number; headers: number; texts: Float64Array; isRefused?: boolean }
+/** A table laid out whole, as its pages need it: its columns, each row's top below the block's, last the end of the last one, and the rows a part may begin at (spanJoints). `left`, `right`: how far its cells begin and end from the table's own sides. `headers`: its leading header rows. `lastFree`: pagedFlow.ts lastFreeRow. `texts`: how many characters stand before each row, last the block's. `isRefused`: its rows alone came out otherwise. */
+export interface TableShape extends TableColumns { tops: Float64Array; joints: Uint8Array; left: number; right: number; headers: number; lastFree: number; texts: Float64Array; isRefused?: boolean }
 
 /** Of `whole`, a block laid out whole, if it is a table higher than `least`; its columns held it comes out the same with some rows left out. */
 export function shapeOf(whole: HTMLElement, rectOf: (element: Element) => DOMRect, perPixel: number, key: string, least: number): TableShape | null {
@@ -22,7 +22,7 @@ export function shapeOf(whole: HTMLElement, rectOf: (element: Element) => DOMRec
   const { width } = rectOf(table), cells = widths.reduce((sum, wide) => sum + wide, 0), left = style.direction === 'rtl' ? width - sides.right - cells : sides.left
   const top = rectOf(whole).top, tops = new Float64Array(rows.length + 1)
   rows.forEach((row, i) => { const rect = rectOf(row); tops[i] = rect.top - top; tops[i + 1] = rect.bottom - top })
-  return { key, widths, width, tops, joints: spanJoints(rows), left, right: width - left - cells, headers, texts }
+  return { key, widths, width, tops, joints: spanJoints(rows), left, right: width - left - cells, headers, lastFree: lastFreeRow(rows), texts }
 }
 
 /** How far from the sides of a table of `columns` columns the cells of `row` begin and end, in the first piece of both; no cell above reaches into it. Null: they do not stand in every column. */

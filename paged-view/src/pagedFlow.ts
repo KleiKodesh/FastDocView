@@ -681,9 +681,18 @@ const REACHES_OVER = '.word-shape, [style*="rotate("], [style*="top:-"], [style*
  */
 export const rowKeeps = (row: HTMLTableRowElement): boolean => [...row.cells].find(cell => !cell.classList.contains('grid-gap'))?.firstElementChild?.hasAttribute('data-keep-next') === true
 
+/** What a table given as some of its rows (pagedTableSlice.ts) says of the whole one. */
+export const TABLE_PART = 'data-paged-part'
+/** `count`: its rows. `lastFree`: lastFreeRow, as a place among those here, before or after them too; `keeps`: there is none. Null: `table` is whole. */
+export function tablePart(table: Element | null): { count: number; lastFree: number; keeps: boolean } | null {
+  const told = table?.getAttribute(TABLE_PART)?.split(' ').map(Number)
+  return told ? { count: told[0]!, lastFree: told[1]!, keeps: told[2] === 1 } : null
+}
+
 /** Whether all rows of a table keep: then the table does, with what follows it (tabfrm.cxx SwTabFrame::MakeAll, bEmulateTableKeep), and its rows may be cut as if none did (bAllowSplitOfRow). */
-function keepsWhole(table: HTMLTableElement): boolean {
-  const { rows } = table
+export function keepsWhole(table: HTMLTableElement): boolean {
+  const { rows } = table, part = tablePart(table)
+  if (part) return part.keeps
   let kept = 0
   for (let i = rows.length - 1; i >= 0; i--) if (!rows[i]!.hasAttribute('data-header-row')) { if (!rowKeeps(rows[i]!)) return false; kept++ }
   return kept > 0

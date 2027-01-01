@@ -1,4 +1,4 @@
-import { placeOffset, textBeforeStart, isTextOffset, type PageStart } from './pagedFlow'
+import { placeOffset, textBeforeStart, isTextOffset, TABLE_PART, type PageStart } from './pagedFlow'
 import { holdColumns, SAME } from './pagedTableRows'
 import type { TableShape } from './pagedOwnRows'
 
@@ -55,7 +55,7 @@ export class TableSlice {
   /** The table's html with these rows; `sides`: what its own table then needs, more, for its cells to stand between the sides they have in the whole one (keepSides in pagedOwnRows.ts). */
   make(places: RowPlaces, document: Document, sides?: SliceSides): void {
     const { html, starts } = places, { headers } = this.shape, at = (row: number) => starts[row] ?? places.end
-    this.html = head(places, this.shape, document, sides) + html.slice(at(0), at(headers)) + html.slice(at(this.from), at(this.end)) + html.slice(places.end)
+    this.html = head(places, this, document, sides) + html.slice(at(0), at(headers)) + html.slice(at(this.from), at(this.end)) + html.slice(places.end)
     if (this.rows > 0 && html.includes(FOOTNOTE)) { this.headerNotes = notesIn(html.slice(0, at(headers))); this.notes = notesIn(html.slice(at(headers), at(this.from))) }
   }
 
@@ -101,7 +101,7 @@ function rowAt({ headers, texts, joints }: TableShape, start: PageStart): number
 
 /** The rows of `shape`'s table for the pages from `start` (null: before the table) to `reach` px further. Null: the page's row is not told. */
 export function sliceFor(index: number, shape: TableShape, start: PageStart | null, reach: number): TableSlice | null {
-  const { headers, tops, joints } = shape, count = joints.length - 1, before = (row: number) => { while (row > 0 && !joints[row]) row--; return row }
+  const { headers, tops, texts, joints } = shape, count = joints.length - 1, before = (row: number) => { while (row > 0 && !joints[row]) row--; return row }
   let from = 0, top = tops[0]!
   if (start?.repeatsHeader && start.y0 === 0) {
     const row = rowAt(shape, start)
@@ -116,6 +116,9 @@ export function sliceFor(index: number, shape: TableShape, start: PageStart | nu
     from = before(Math.max(0, before(Math.max(0, from - 1)) - 1))
   } else if (start && start.offset > 0) return null
   from = Math.max(headers, before(from))
+  // (with text above the page, where the table has any: an offset of 0 is the table's beginning, no letter's)
+  const text = start ? textBeforeStart(start.offset) : 0
+  while (texts[headers] === 0 && from > headers && text > 0 && texts[from]! >= text) from = Math.max(headers, before(from - 1))
   let end = Math.min(count, from + 1)
   while (end < count && (tops[end]! <= top + reach || !joints[end])) end++
   return new TableSlice(index, shape, from, end)
@@ -125,11 +128,13 @@ export function sliceFor(index: number, shape: TableShape, start: PageStart | nu
 export interface SliceSides { left: number; right: number; marginLeft: number; marginRight: number }
 
 /** The table's html up to its first row, its columns held. */
-function head(places: RowPlaces, shape: TableShape, document: Document, sides?: SliceSides): string {
-  const holder = document.createElement('template'), { html, starts } = places
+function head(places: RowPlaces, slice: TableSlice, document: Document, sides?: SliceSides): string {
+  const holder = document.createElement('template'), { html, starts } = places, { shape } = slice
   holder.innerHTML = html.slice(0, starts[0]) + html.slice(places.end)
   const table = holder.content.querySelector('table')!
   holdColumns(table, shape.widths, shape.width)
+  const { lastFree } = shape
+  table.setAttribute(TABLE_PART, `${shape.joints.length - 1} ${lastFree >= shape.headers && lastFree < slice.from ? shape.headers - 1 : lastFree < 0 ? -1 : slice.placeOf(lastFree)} ${lastFree < 0 ? 1 : 0}`)
   if (sides) Object.assign(table.style, { width: `${shape.width - sides.left - sides.right}px`, marginLeft: `${sides.marginLeft + sides.left}px`, marginRight: `${sides.marginRight + sides.right}px` })
   return opening(holder)
 }
@@ -144,4 +149,4 @@ export function placesOf(html: string, rows: number): RowPlaces | null {
 }
 
 /** What is kept for a table that is always laid out whole: with a height of its own, spaces between its cells, or not so long. */
-export const refusedShape = (key: string): TableShape => ({ key, widths: [], width: 0, tops: new Float64Array(1), joints: new Uint8Array(1), left: 0, right: 0, headers: 0, texts: new Float64Array(1), isRefused: true })
+export const refusedShape = (key: string): TableShape => ({ key, widths: [], width: 0, tops: new Float64Array(1), joints: new Uint8Array(1), left: 0, right: 0, headers: 0, lastFree: 0, texts: new Float64Array(1), isRefused: true })

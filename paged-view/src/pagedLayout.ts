@@ -637,9 +637,7 @@ export class PagedLayout {
     for (let tries = 1; ; tries++) {
       const flow = tries > MAX_KEPT_TRIES || !isCurrent ? items : this.shortened(geometry, start, items, height, real)
       const pass = (isCurrent ? this.layOutSlices(geometry, start, flow, height, previousHtml, learn, pages) : null) ?? this.measurer.measure(geometry, this.sections, start, flow, isEnd, height, previousHtml, learn, pages)
-      const isSliced = this.slices?.pass === pass, columns = isCurrent && !isSliced && this.measurer.tableColumns
-      if (columns) this.cache.keepColumns(start.block, columns)
-      if (isCurrent && !isSliced) for (const [index, shape] of this.measurer.tableShapes) this.cache.keepShape(index, shape)
+      if (isCurrent && this.slices?.pass !== pass) for (const [index, shape] of this.measurer.tableShapes) this.cache.keepShape(index, shape)
       this.counted(pass, kind)
       this.wasShortened = flow !== items
       this.keptCounts.passes++
