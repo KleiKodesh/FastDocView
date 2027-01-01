@@ -1,0 +1,825 @@
+[07:07:08] SmartArt without a drawing part: laid out from data + layout, matched to Word's drawing
+   PASS  arabic-block-list: font sizes as Word's
+   PASS  arabic-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  arabic-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  arabic-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  arabic-block-list without its drawing part: search finds "U+0627U+0644U+0645U+0633U+062AU+0634U+0641U+064AU+0627U+062A" 1 time(s) (1)
+   PASS  arabic-block-list without its drawing part: search finds "U+0627U+0644U+0645U+062DU+0627U+0636U+0631U+0627U+062A" 1 time(s) (1)
+   PASS  arabic-block-list without its drawing part: search finds "U+0648U+0627U+0644U+0627U+0633U+062AU+0642U+0644U+0627U+0644" 1 time(s) (1)
+   PASS  arabic-words-block-list: font sizes as Word's
+   PASS  arabic-words-block-list: 4 of 4 shapes laid out, worst edge 0.0 pt
+   PASS  arabic-words-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  arabic-words-block-list without its drawing part: 8 shape paths drawn in the frame
+   PASS  arabic-words-block-list without its drawing part: search finds "U+0627U+0644U+0633U+0644U+0627U+0645 U+0639U+0644U+064AU+0643U+0645" 1 time(s) (1)
+   PASS  arabic-words-block-list without its drawing part: search finds "U+0645U+0631U+062DU+0628U+0627" 1 time(s) (1)
+   PASS  arabic-words-block-list without its drawing part: search finds "U+0643U+062AU+0627U+0628" 1 time(s) (1)
+   PASS  bahnschrift-kern-block-list: font sizes as Word's
+   PASS  bahnschrift-kern-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  bahnschrift-kern-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  bahnschrift-kern-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  bahnschrift-kern-block-list without its drawing part: search finds "AVAVAVAVAVAV" 1 time(s) (1)
+   PASS  bahnschrift-kern-block-list without its drawing part: search finds "ToToToToToTo" 1 time(s) (1)
+   PASS  bahnschrift-kern-block-list without its drawing part: search finds "PAPAPAPAPA" 1 time(s) (1)
+   PASS  block-list: font sizes as Word's
+   PASS  block-list: 5 of 5 shapes laid out, worst edge 0.0 pt
+   PASS  block-list: every edge within 2.5 EMU of Word's (1)
+   PASS  block-list without its drawing part: 10 shape paths drawn in the frame
+   PASS  block-list without its drawing part: search finds "Alpha" 1 time(s) (1)
+   PASS  block-list without its drawing part: search finds "Beta" 1 time(s) (1)
+   PASS  block-list without its drawing part: search finds "Gamma" 1 time(s) (1)
+   PASS  bold-block-list: font sizes as Word's
+   PASS  bold-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  bold-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  bold-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  bold-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  bold-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  bold-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  bold-hebrew-block-list: font sizes as Word's
+   PASS  bold-hebrew-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  bold-hebrew-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  bold-hebrew-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  bold-hebrew-block-list without its drawing part: search finds "U+05D4U+05EAU+05E9U+05D5U+05D1U+05D5U+05EAU+05D9U+05D4U+05DD" 1 time(s) (1)
+   PASS  bold-hebrew-block-list without its drawing part: search finds "U+05D5U+05DBU+05E9U+05D4U+05EAU+05E4U+05DCU+05DCU+05D5" 1 time(s) (1)
+   PASS  bold-hebrew-block-list without its drawing part: search finds "U+05D4U+05DEU+05E9U+05E0U+05D9U+05D5U+05EAU+05D9U+05D4U+05DD" 1 time(s) (1)
+   PASS  bold-italic-block-list: font sizes as Word's
+   PASS  bold-italic-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  bold-italic-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  bold-italic-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  bold-italic-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  bold-italic-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  bold-italic-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  chevron: font sizes as Word's
+   PASS  chevron: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  chevron: every edge within 2.5 EMU of Word's (1)
+   PASS  chevron without its drawing part: 6 shape paths drawn in the frame
+   PASS  chevron without its drawing part: search finds "Step A" 1 time(s) (1)
+   PASS  chevron without its drawing part: search finds "Step B" 1 time(s) (1)
+   PASS  chevron without its drawing part: search finds "Step C" 1 time(s) (1)
+   PASS  chinese-block-list: font sizes as Word's
+   PASS  chinese-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  chinese-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  chinese-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  chinese-block-list without its drawing part: search finds "U+4E2DU+6587" 1 time(s) (1)
+   PASS  chinese-block-list without its drawing part: search finds "U+5317U+4EACU+5E02" 1 time(s) (1)
+   PASS  chinese-block-list without its drawing part: search finds "U+6C49U+5B57U+6587U+672C" 1 time(s) (1)
+   PASS  cycle-3-nodes: font sizes as Word's
+   PASS  cycle-3-nodes: 6 of 6 shapes laid out, worst edge 0.1 pt
+   INFO  cycle-3-nodes: 6 of 6 shapes laid out, worst edge 0.1 pt (not yet matched: )
+   PASS  cycle-3-nodes without its drawing part: 9 shape paths drawn in the frame
+   PASS  cycle-3-nodes without its drawing part: search finds "N0" 1 time(s) (1)
+   PASS  cycle-3-nodes without its drawing part: search finds "N1" 1 time(s) (1)
+   PASS  cycle-3-nodes without its drawing part: search finds "N2" 1 time(s) (1)
+   PASS  cycle-7-nodes: font sizes as Word's
+   PASS  cycle-7-nodes: 14 of 14 shapes laid out, worst edge 0.1 pt
+   INFO  cycle-7-nodes: 14 of 14 shapes laid out, worst edge 0.1 pt (not yet matched: )
+   PASS  cycle-7-nodes without its drawing part: 21 shape paths drawn in the frame
+   PASS  cycle-7-nodes without its drawing part: search finds "N0" 1 time(s) (1)
+   PASS  cycle-7-nodes without its drawing part: search finds "N1" 1 time(s) (1)
+   PASS  cycle-7-nodes without its drawing part: search finds "N2" 1 time(s) (1)
+   PASS  cycle-8-nodes: font sizes as Word's
+   PASS  cycle-8-nodes: 16 of 16 shapes laid out, worst edge 0.4 pt
+   INFO  cycle-8-nodes: 16 of 16 shapes laid out, worst edge 0.4 pt (not yet matched: )
+   PASS  cycle-8-nodes without its drawing part: 24 shape paths drawn in the frame
+   PASS  cycle-8-nodes without its drawing part: search finds "N0" 1 time(s) (1)
+   PASS  cycle-8-nodes without its drawing part: search finds "N1" 1 time(s) (1)
+   PASS  cycle-8-nodes without its drawing part: search finds "N2" 1 time(s) (1)
+   PASS  cycle: font sizes as Word's
+   PASS  cycle: 10 of 10 shapes laid out, worst edge 0.0 pt
+   INFO  cycle: 10 of 10 shapes laid out, worst edge 0.0 pt (not yet matched: )
+   PASS  cycle without its drawing part: 15 shape paths drawn in the frame
+   PASS  cycle without its drawing part: search finds "One" 1 time(s) (1)
+   PASS  cycle without its drawing part: search finds "Two" 1 time(s) (1)
+   PASS  cycle without its drawing part: search finds "Three" 1 time(s) (1)
+   PASS  cycle-wide-frame: font sizes as Word's
+   PASS  cycle-wide-frame: 10 of 10 shapes laid out, worst edge 0.1 pt
+   INFO  cycle-wide-frame: 10 of 10 shapes laid out, worst edge 0.1 pt (not yet matched: )
+   PASS  cycle-wide-frame without its drawing part: 15 shape paths drawn in the frame
+   PASS  cycle-wide-frame without its drawing part: search finds "N0" 1 time(s) (1)
+   PASS  cycle-wide-frame without its drawing part: search finds "N1" 1 time(s) (1)
+   PASS  cycle-wide-frame without its drawing part: search finds "N2" 1 time(s) (1)
+   PASS  devanagari-block-list: font sizes as Word's
+   PASS  devanagari-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  devanagari-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  devanagari-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  devanagari-block-list without its drawing part: search finds "U+0905U+0928U+094DU+0924U+0930U+094DU+0930U+093EU+0937U+094DU+091FU+094DU+0930U+0940U+092FU+0915U+0930U+0923" 1 time(s) (1)
+   PASS  devanagari-block-list without its drawing part: search finds "U+0927U+0930U+094DU+092EU+0936U+093EU+0938U+094DU+0924U+094DU+0930U+093FU+092FU+094BU+0902" 1 time(s) (1)
+   PASS  devanagari-block-list without its drawing part: search finds "U+0938U+0930U+094DU+0935U+0936U+094DU+0930U+0947U+0937U+094DU+0920U+0924U+092E" 1 time(s) (1)
+   PASS  gabriola-block-list: font sizes as Word's
+   PASS  gabriola-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  gabriola-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  gabriola-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  gabriola-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  gabriola-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  gabriola-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  gabriola-bold-block-list: font sizes as Word's
+   PASS  gabriola-bold-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  gabriola-bold-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  gabriola-bold-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  gabriola-bold-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  gabriola-bold-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  gabriola-bold-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  gabriola-italic-block-list: font sizes as Word's
+   PASS  gabriola-italic-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  gabriola-italic-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  gabriola-italic-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  gabriola-italic-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  gabriola-italic-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  gabriola-italic-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  hadassah-hebrew-block-list: font sizes as Word's
+   PASS  hadassah-hebrew-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  hadassah-hebrew-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  hadassah-hebrew-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  hadassah-hebrew-block-list without its drawing part: search finds "U+05D2U+05D9U+05D2U+05D9U+05D2U+05D9U+05D2U+05D9U+05D2U+05D9U+05D2U+05D9" 1 time(s) (1)
+   PASS  hadassah-hebrew-block-list without its drawing part: search finds "U+05D2U+05D6U+05D2U+05D6U+05D2U+05D6U+05D2U+05D6U+05D2U+05D6" 1 time(s) (1)
+   PASS  hadassah-hebrew-block-list without its drawing part: search finds "U+05D9U+05E0U+05D9U+05E0U+05D9U+05E0U+05D9U+05E0U+05D9U+05E0U+05D9U+05E0" 1 time(s) (1)
+   PASS  hebrew-block-list: font sizes as Word's
+   PASS  hebrew-block-list: 5 of 5 shapes laid out, worst edge 0.0 pt
+   PASS  hebrew-block-list: every edge within 2.5 EMU of Word's (1)
+   PASS  hebrew-block-list without its drawing part: 10 shape paths drawn in the frame
+   PASS  hebrew-block-list without its drawing part: search finds "U+05EAU+05D5U+05E8U+05D4" 1 time(s) (1)
+   PASS  hebrew-block-list without its drawing part: search finds "U+05DEU+05E9U+05E0U+05D4" 2 time(s) (2)
+   PASS  hebrew-block-list without its drawing part: search finds "U+05EAU+05DCU+05DEU+05D5U+05D3" 1 time(s) (1)
+   PASS  hebrew-david-block-list: font sizes as Word's
+   PASS  hebrew-david-block-list: 5 of 5 shapes laid out, worst edge 0.0 pt
+   PASS  hebrew-david-block-list: every edge within 2.5 EMU of Word's (1)
+   PASS  hebrew-david-block-list without its drawing part: 10 shape paths drawn in the frame
+   PASS  hebrew-david-block-list without its drawing part: search finds "U+05EAU+05D5U+05E8U+05D4" 1 time(s) (1)
+   PASS  hebrew-david-block-list without its drawing part: search finds "U+05DEU+05E9U+05E0U+05D4" 2 time(s) (2)
+   PASS  hebrew-david-block-list without its drawing part: search finds "U+05EAU+05DCU+05DEU+05D5U+05D3" 1 time(s) (1)
+   PASS  hebrew-horizontal-list: font sizes as Word's
+   PASS  hebrew-horizontal-list: 10 of 10 shapes laid out, worst edge 0.0 pt
+   PASS  hebrew-horizontal-list: every edge within 2.5 EMU of Word's (2)
+   PASS  hebrew-horizontal-list without its drawing part: 20 shape paths drawn in the frame
+   PASS  hebrew-horizontal-list without its drawing part: search finds "U+05EAU+05D5U+05E8U+05D4" 1 time(s) (1)
+   PASS  hebrew-horizontal-list without its drawing part: search finds "U+05DEU+05E9U+05E0U+05D4" 1 time(s) (1)
+   PASS  hebrew-horizontal-list without its drawing part: search finds "U+05EAU+05DCU+05DEU+05D5U+05D3" 1 time(s) (1)
+   PASS  hebrew-niqqud-block-list: font sizes as Word's
+   PASS  hebrew-niqqud-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  hebrew-niqqud-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  hebrew-niqqud-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  hebrew-niqqud-block-list without its drawing part: search finds "U+05D1U+05BCU+05B0U+05E8U+05B5U+05D0U+05E9U+05C1U+05B4U+05D9U+05EA U+05D1U+05BCU+05B8U+05E8U+05B8U+05D0" 1 time(s) (1)
+   PASS  hebrew-niqqud-block-list without its drawing part: search finds "U+05D0U+05B1U+05DCU+05B9U+05D4U+05B4U+05D9U+05DD" 1 time(s) (1)
+   PASS  hebrew-niqqud-block-list without its drawing part: search finds "U+05D4U+05B7U+05E9U+05C1U+05BCU+05B8U+05DEU+05B7U+05D9U+05B4U+05DD U+05D5U+05B0U+05D0U+05B5U+05EA U+05D4U+05B8U+05D0U+05B8U+05E8U+05B6U+05E5" 1 time(s) (1)
+   PASS  hebrew-process: font sizes as Word's
+   PASS  hebrew-process: 5 of 5 shapes laid out, worst edge 0.0 pt
+   PASS  hebrew-process: every edge within 2.5 EMU of Word's (2)
+   PASS  hebrew-process without its drawing part: 8 shape paths drawn in the frame
+   PASS  hebrew-process without its drawing part: search finds "U+05EAU+05D5U+05E8U+05D4" 1 time(s) (1)
+   PASS  hebrew-process without its drawing part: search finds "U+05DEU+05E9U+05E0U+05D4 U+05EAU+05DCU+05DEU+05D5U+05D3" 1 time(s) (1)
+   PASS  hebrew-process without its drawing part: search finds "U+05D4U+05DCU+05DBU+05D4" 1 time(s) (1)
+   PASS  hebrew-vertical-list: font sizes as Word's
+   PASS  hebrew-vertical-list: 3 of 3 shapes laid out, worst edge 0.9 pt
+   INFO  hebrew-vertical-list: 3 of 3 shapes laid out, worst edge 0.9 pt (not yet matched: )
+   PASS  hebrew-vertical-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  hebrew-vertical-list without its drawing part: search finds "U+05E9U+05D5U+05DCU+05D7U+05DF U+05E2U+05E8U+05D5U+05DA U+05D4U+05DCU+05DBU+05D4" 1 time(s) (1)
+   PASS  hebrew-vertical-list without its drawing part: search finds "U+05DEU+05E9U+05E0U+05D4 U+05D1U+05E8U+05D5U+05E8U+05D4" 1 time(s) (1)
+   PASS  hebrew-vertical-list without its drawing part: search finds "U+05D0U+05D2U+05D3U+05D4" 1 time(s) (1)
+   PASS  hierarchy: font sizes as Word's
+   PASS  hierarchy: 8 of 8 shapes laid out, worst edge 0.0 pt
+   INFO  hierarchy: 8 of 8 shapes laid out, worst edge 0.0 pt (not yet matched: )
+   PASS  hierarchy without its drawing part: 14 shape paths drawn in the frame
+   PASS  hierarchy without its drawing part: search finds "Root" 1 time(s) (1)
+   PASS  hierarchy without its drawing part: search finds "Branch A" 1 time(s) (1)
+   PASS  hierarchy without its drawing part: search finds "Branch B" 1 time(s) (1)
+   PASS  horizontal-list: font sizes as Word's
+   PASS  horizontal-list: 10 of 10 shapes laid out, worst edge 0.0 pt
+   PASS  horizontal-list: every edge within 2.5 EMU of Word's (2)
+   PASS  horizontal-list without its drawing part: 20 shape paths drawn in the frame
+   PASS  horizontal-list without its drawing part: search finds "North" 1 time(s) (1)
+   PASS  horizontal-list without its drawing part: search finds "n1" 1 time(s) (1)
+   PASS  horizontal-list without its drawing part: search finds "n2" 1 time(s) (1)
+   PASS  impact-block-list: font sizes as Word's
+   PASS  impact-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  impact-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  impact-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  impact-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  impact-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  impact-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  impact-bold-block-list: font sizes as Word's
+   PASS  impact-bold-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  impact-bold-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  impact-bold-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  impact-bold-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  impact-bold-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  impact-bold-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  italic-block-list: font sizes as Word's
+   PASS  italic-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  italic-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  italic-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  italic-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  italic-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  italic-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  japanese-block-list: font sizes as Word's
+   PASS  japanese-block-list: 4 of 4 shapes laid out, worst edge 0.0 pt
+   PASS  japanese-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  japanese-block-list without its drawing part: 8 shape paths drawn in the frame
+   PASS  japanese-block-list without its drawing part: search finds "U+65E5U+672CU+8A9E" 1 time(s) (1)
+   PASS  japanese-block-list without its drawing part: search finds "U+3072U+3089U+304CU+306A" 1 time(s) (1)
+   PASS  japanese-block-list without its drawing part: search finds "U+30ABU+30BFU+30ABU+30CA U+6F22U+5B57" 1 time(s) (1)
+   PASS  kannada-block-list: font sizes as Word's
+   PASS  kannada-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  kannada-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  kannada-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  kannada-block-list without its drawing part: search finds "U+0C95U+0CA8U+0CCDU+0CA8U+0CA1U+0CB8U+0C82U+0CB8U+0CCDU+0C95U+0CC3U+0CA4U+0CBF" 1 time(s) (1)
+   PASS  kannada-block-list without its drawing part: search finds "U+0CAAU+0CCDU+0CB0U+0CAAU+0C82U+0C9AU+0CAAU+0CCDU+0CB0U+0CB8U+0CBFU+0CA6U+0CCDU+0CA7" 1 time(s) (1)
+   PASS  kannada-block-list without its drawing part: search finds "U+0CB5U+0CBFU+0CA6U+0CCDU+0CAFU+0CBEU+0CB0U+0CCDU+0CA5U+0CBFU+0C97U+0CB3U+0CC1" 1 time(s) (1)
+   PASS  korean-ea-block-list: font sizes as Word's
+   PASS  korean-ea-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  korean-ea-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  korean-ea-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  korean-ea-block-list without its drawing part: search finds "U+D55CU+AD6DU+C5B4" 1 time(s) (1)
+   PASS  korean-ea-block-list without its drawing part: search finds "U+C11CU+C6B8" 1 time(s) (1)
+   PASS  korean-ea-block-list without its drawing part: search finds "U+C548U+B155U+D558U+C138U+C694" 1 time(s) (1)
+   PASS  malgun-lines-block-list: font sizes as Word's
+   PASS  malgun-lines-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  malgun-lines-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  malgun-lines-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  malgun-lines-block-list without its drawing part: search finds "U+B300U+D55CU+BBFCU+AD6D U+C11CU+C6B8U+D2B9U+BCC4U+C2DC U+C885U+B85CU+AD6C" 1 time(s) (1)
+   PASS  malgun-lines-block-list without its drawing part: search finds "U+B300U+D55CU+BBFCU+AD6D" 2 time(s) (2)
+   PASS  malgun-lines-block-list without its drawing part: search finds "U+C11CU+C6B8U+D2B9U+BCC4U+C2DC U+C885U+B85CU+AD6C" 2 time(s) (2)
+   PASS  mixed-block-list: font sizes as Word's
+   PASS  mixed-block-list: 4 of 4 shapes laid out, worst edge 0.0 pt
+   PASS  mixed-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  mixed-block-list without its drawing part: 8 shape paths drawn in the frame
+   PASS  mixed-block-list without its drawing part: search finds "Rashi U+05E8U+05E9U+05F4U+05D9" 1 time(s) (1)
+   PASS  mixed-block-list without its drawing part: search finds "Tosafot U+05EAU+05D5U+05E1U+05E4U+05D5U+05EA" 1 time(s) (1)
+   PASS  mixed-block-list without its drawing part: search finds "U+05EAU+05DCU+05DEU+05D5U+05D3 Bavli" 1 time(s) (1)
+   PASS  msgothic-lines-block-list: font sizes as Word's
+   PASS  msgothic-lines-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  msgothic-lines-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  msgothic-lines-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  msgothic-lines-block-list without its drawing part: search finds "U+65E5U+672CU+8A9EU+306EU+6587U+7AE0U+3092U+66F8U+304FU+7DF4U+7FD2" 1 time(s) (1)
+   PASS  msgothic-lines-block-list without its drawing part: search finds "U+65E5U+672CU+8A9EU+306EU+6587U+7AE0" 2 time(s) (2)
+   PASS  msgothic-lines-block-list without its drawing part: search finds "U+306EU+6587U+7AE0U+3092U+66F8U+304FU+7DF4U+7FD2" 2 time(s) (2)
+   PASS  org-chart: font sizes as Word's
+   PASS  org-chart: 7 of 7 shapes laid out, worst edge 3.6 pt
+   INFO  org-chart: 7 of 7 shapes laid out, worst edge 3.6 pt (not yet matched: )
+   PASS  org-chart without its drawing part: 11 shape paths drawn in the frame
+   PASS  org-chart without its drawing part: search finds "Head" 1 time(s) (1)
+   PASS  org-chart without its drawing part: search finds "Left" 1 time(s) (1)
+   PASS  org-chart without its drawing part: search finds "Middle" 1 time(s) (1)
+   PASS  process: font sizes as Word's
+   PASS  process: 5 of 5 shapes laid out, worst edge 0.0 pt
+   PASS  process: every edge within 2.5 EMU of Word's (2)
+   PASS  process without its drawing part: 8 shape paths drawn in the frame
+   PASS  process without its drawing part: search finds "Plan" 1 time(s) (1)
+   PASS  process without its drawing part: search finds "Build" 1 time(s) (1)
+   PASS  process without its drawing part: search finds "Test" 1 time(s) (1)
+   PASS  pyramid-4-levels: font sizes as Word's
+   PASS  pyramid-4-levels: 4 of 4 shapes laid out, worst edge 0.0 pt
+   PASS  pyramid-4-levels: every edge within 2.5 EMU of Word's (2)
+   PASS  pyramid-4-levels without its drawing part: 8 shape paths drawn in the frame
+   PASS  pyramid-4-levels without its drawing part: search finds "Apex" 1 time(s) (1)
+   PASS  pyramid-4-levels without its drawing part: search finds "Second level" 1 time(s) (1)
+   PASS  pyramid-4-levels without its drawing part: search finds "Third" 1 time(s) (1)
+   PASS  pyramid: font sizes as Word's
+   PASS  pyramid: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  pyramid: every edge within 2.5 EMU of Word's (2)
+   PASS  pyramid without its drawing part: 6 shape paths drawn in the frame
+   PASS  pyramid without its drawing part: search finds "Top" 1 time(s) (1)
+   PASS  pyramid without its drawing part: search finds "Middle" 1 time(s) (1)
+   PASS  pyramid without its drawing part: search finds "Base" 1 time(s) (1)
+   PASS  simsun-lines-block-list: font sizes as Word's
+   PASS  simsun-lines-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  simsun-lines-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  simsun-lines-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  simsun-lines-block-list without its drawing part: search finds "U+4E2DU+534EU+4EBAU+6C11U+5171U+548CU+56FDU+5317U+4EACU+5E02U+4E1CU+57CEU+533A" 1 time(s) (1)
+   PASS  simsun-lines-block-list without its drawing part: search finds "U+4E2DU+534EU+4EBAU+6C11U+5171" 2 time(s) (2)
+   PASS  simsun-lines-block-list without its drawing part: search finds "U+5171U+548CU+56FDU+5317U+4EACU+5E02U+4E1CU+57CEU+533A" 2 time(s) (2)
+   PASS  snake-frame-1: font sizes as Word's
+   PASS  snake-frame-1: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  snake-frame-1: every edge within 2.5 EMU of Word's (1)
+   PASS  snake-frame-2: font sizes as Word's
+   PASS  snake-frame-2: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  snake-frame-2: every edge within 2.5 EMU of Word's (1)
+   PASS  snake-frame-3: font sizes as Word's
+   PASS  snake-frame-3: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  snake-frame-3: every edge within 2.5 EMU of Word's (1)
+   PASS  snake-frame-4: font sizes as Word's
+   PASS  snake-frame-4: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  snake-frame-4: every edge within 2.5 EMU of Word's (2)
+   PASS  snake-frame-5: font sizes as Word's
+   PASS  snake-frame-5: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  snake-frame-5: every edge within 2.5 EMU of Word's (2)
+   PASS  snake-frame-6: font sizes as Word's
+   PASS  snake-frame-6: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  snake-frame-6: every edge within 2.5 EMU of Word's (1)
+   PASS  stacked-list: font sizes as Word's
+   PASS  stacked-list: 8 of 8 shapes laid out, worst edge 0.0 pt
+   PASS  stacked-list: every edge within 2.5 EMU of Word's (1)
+   PASS  stacked-list without its drawing part: 16 shape paths drawn in the frame
+   PASS  stacked-list without its drawing part: search finds "Red" 1 time(s) (1)
+   PASS  stacked-list without its drawing part: search finds "r1" 1 time(s) (1)
+   PASS  stacked-list without its drawing part: search finds "Blue" 1 time(s) (1)
+   PASS  sylfaen-block-list: font sizes as Word's
+   PASS  sylfaen-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  sylfaen-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  sylfaen-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  sylfaen-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  sylfaen-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  sylfaen-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  sylfaen-bold-block-list: font sizes as Word's
+   PASS  sylfaen-bold-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  sylfaen-bold-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  sylfaen-bold-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  sylfaen-bold-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  sylfaen-bold-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  sylfaen-bold-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  telugu-block-list: font sizes as Word's
+   PASS  telugu-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  telugu-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  telugu-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  telugu-block-list without its drawing part: search finds "U+0C15U+0C4DU+0C37U+0C4DU+0C30U+0C2EU+0C3EU+0C32U+0C15U+0C4DU+0C37U+0C4DU+0C2EU+0C3F" 1 time(s) (1)
+   PASS  telugu-block-list without its drawing part: search finds "U+0C38U+0C4DU+0C24U+0C4DU+0C30U+0C40U+0C38U+0C02U+0C18U+0C2EU+0C41U+0C32U+0C24U+0C4B" 1 time(s) (1)
+   PASS  telugu-block-list without its drawing part: search finds "U+0C2AU+0C4DU+0C30U+0C2AU+0C02U+0C1AU+0C35U+0C3FU+0C26U+0C4DU+0C2FU+0C3EU+0C32U+0C2FU+0C02" 1 time(s) (1)
+   PASS  times-block-list: font sizes as Word's
+   PASS  times-block-list: 5 of 5 shapes laid out, worst edge 0.0 pt
+   PASS  times-block-list: every edge within 2.5 EMU of Word's (1)
+   PASS  times-block-list without its drawing part: 10 shape paths drawn in the frame
+   PASS  times-block-list without its drawing part: search finds "Alpha" 1 time(s) (1)
+   PASS  times-block-list without its drawing part: search finds "Beta Wave" 1 time(s) (1)
+   PASS  times-block-list without its drawing part: search finds "Gamma" 1 time(s) (1)
+   PASS  vertical-list: font sizes as Word's
+   PASS  vertical-list: 3 of 3 shapes laid out, worst edge 0.3 pt
+   INFO  vertical-list: 3 of 3 shapes laid out, worst edge 0.3 pt (not yet matched: )
+   PASS  vertical-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  vertical-list without its drawing part: search finds "First" 1 time(s) (1)
+   PASS  vertical-list without its drawing part: search finds "Second" 1 time(s) (1)
+   PASS  vertical-list without its drawing part: search finds "Third" 1 time(s) (1)
+   PASS  yugothic-lines-block-list: font sizes as Word's
+   PASS  yugothic-lines-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  yugothic-lines-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  yugothic-lines-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  yugothic-lines-block-list without its drawing part: search finds "U+65E5U+672CU+8A9EU+306EU+6587U+7AE0U+3092U+66F8U+304FU+7DF4U+7FD2" 1 time(s) (1)
+   PASS  yugothic-lines-block-list without its drawing part: search finds "U+65E5U+672CU+8A9EU+306EU+6587U+7AE0" 2 time(s) (2)
+   PASS  yugothic-lines-block-list without its drawing part: search finds "U+306EU+6587U+7AE0U+3092U+66F8U+304FU+7DF4U+7FD2" 2 time(s) (2)
+[07:07:09] SmartArt data: deep parOf chain, cycle and diamond (maxDepth / depth without recursion)
+   PASS  deep chain: maxDepth 200000 (want 200000)
+   PASS  deep chain: depth of the last point 200000 (want 200000)
+   PASS  cycle: maxDepth 3 (3), depth 2 (2), no hang
+   PASS  diamond: maxDepth 3 (3), leaf 0 (0)
+[07:07:10] Font metrics from the installed font files (WordFontMetrics)
+   PASS  Calibri ASCII advances as the generated table (worst 0.00005 em)
+   PASS  Calibri kern pairs as the generated table (worst 0.00000 em)
+   PASS  Arial Hebrew letters as the generated table (worst 0.00005 em)
+   PASS  niqqud (U+05B8, U+05BC) are non-spacing marks
+[07:07:10] Shaping: reverse chaining substitution and the Indic shaping engine (advance totals as HarfBuzz)
+   SKIP  mong 182E 1823 1829 182D 1823 182F: HarfBuzz total - Mongolian Baiti different version (revision 0x587AE, recorded with 0x58A3D)
+   SKIP  mong 182E 1823 1829 182D 1823 182F 1824 1828: HarfBuzz total - Mongolian Baiti different version (revision 0x587AE, recorded with 0x58A3D)
+   PASS  Nirmala UI deva 0915 093F 0938 094D 0924 093E 0928: 6191 units, HarfBuzz 6191
+   PASS  Nirmala UI deva 0927 0930 094D 092E: 2677 units, HarfBuzz 2677
+   PASS  Nirmala UI deva 0915 0930 094D 0924 0943: 3021 units, HarfBuzz 3021
+   PASS  Nirmala UI deva 0939 093F 0928 094D 0926 0940: 4172 units, HarfBuzz 4172
+   PASS  Nirmala UI deva 0926 094D 0935 093E 0930: 2808 units, HarfBuzz 2808
+   PASS  Nirmala UI deva 0936 094D 0930 0940: 1862 units, HarfBuzz 1862
+   PASS  Nirmala UI deva 0930 094D 0915 093F: 2300 units, HarfBuzz 2300
+   PASS  Nirmala UI deva 0915 094D 0937 093F: 2001 units, HarfBuzz 2001
+   PASS  Nirmala UI deva 0938 094D 0924 094D 0930 093F: 2707 units, HarfBuzz 2707
+   PASS  Nirmala UI beng 0995 09CB: 3155 units, HarfBuzz 3155
+   PASS  Nirmala UI beng 09B0 09CD 0995: 1799 units, HarfBuzz 1799
+   PASS  Nirmala UI beng 0995 09CD 09B7 09BF: 2570 units, HarfBuzz 2570
+   PASS  Nirmala UI beng 09AC 09BE 0982 09B2 09BE: 4705 units, HarfBuzz 4705
+   PASS  Nirmala UI beng 09B0 09CD 09AC 09C7: 2088 units, HarfBuzz 2088
+   PASS  Nirmala UI guru 0A2A 0A70 0A1C 0A3E 0A2C 0A40: 4997 units, HarfBuzz 4997
+   PASS  Nirmala UI gujr 0A97 0AC1 0A9C 0AB0 0ABE 0AA4 0AC0: 6768 units, HarfBuzz 6768
+   PASS  Nirmala UI gujr 0AA7 0AB0 0ACD 0AAE: 2739 units, HarfBuzz 2739
+   PASS  Nirmala UI orya 0B13 0B21 0B3C 0B3F 0B06: 4467 units, HarfBuzz 4467
+   PASS  Nirmala UI orya 0B15 0B4D 0B37 0B47: 2606 units, HarfBuzz 2606
+   PASS  Nirmala UI taml 0B95 0BCA: 5087 units, HarfBuzz 5087
+   PASS  Nirmala UI taml 0BA4 0BAE 0BBF 0BB4 0BCD: 6080 units, HarfBuzz 6080
+   PASS  Nirmala UI telu 0C24 0C46 0C32 0C41 0C17 0C41: 6548 units, HarfBuzz 6548
+   PASS  Nirmala UI telu 0C15 0C4D 0C37 0C4D 0C30: 2471 units, HarfBuzz 2471
+   PASS  Nirmala UI knda 0C95 0CA8 0CCD 0CA8 0CA1: 5879 units, HarfBuzz 5879
+   PASS  Nirmala UI knda 0C95 0CCA: 3160 units, HarfBuzz 3160
+   PASS  Nirmala UI knda 0CB0 0CCD 0C95: 2940 units, HarfBuzz 2940
+   PASS  Nirmala UI mlym 0D2E 0D32 0D2F 0D3E 0D33 0D02: 10163 units, HarfBuzz 10163
+   PASS  Nirmala UI mlym 0D15 0D4A: 5255 units, HarfBuzz 5255
+   PASS  Nirmala UI mlym 0D15 0D4D 0D37: 4037 units, HarfBuzz 4037
+   PASS  without the Indic shaper 25 Indic totals differ
+[07:07:10] SmartArt font measuring: each step is needed for Word's size
+   PASS  italic-block-list: without the italic face the size differs from Word's (A9C59FFB 2200 word 2100; 321E89BD 2200 word 2100; 383E8BC9 2200 word 2100)
+   PASS  bold-hebrew-block-list: without the bold face the size differs from Word's (1F0B1D53 3200 word 3100; 025FD038 3200 word 3100; A0DD0D11 3200 word 3100)
+   PASS  bahnschrift-kern-block-list: without GPOS pair kerning the size differs from Word's (E9AC3AC1 2300 word 2400; 3FE865B4 2300 word 2400; 498AEF1A 2300 word 2400)
+   PASS  hadassah-hebrew-block-list: without Hebrew kerning the size differs from Word's (C9D2C508 4000 word 4300; B5B88522 4000 word 4300; 04DF18CA 4000 word 4300)
+   PASS  arabic-block-list: without GSUB shaping the size differs from Word's (7685BB1D 2900 word 4200; 038A2A13 2900 word 4200; 852EC58C 2900 word 4200)
+   PASS  japanese-block-list: without the East Asian font slot the size differs from Word's (8F462605 3800 word 3000; 0C891211 3800 word 3000; FC37EF06 3800 word 3000)
+   PASS  malgun-lines-block-list: without the East Asian font slot the size differs from Word's (ECD1B907 2600 word 2100; 1460502D 2600 word 2100; 6E56B9EA 2600 word 2100)
+   PASS  Calibri bold is its own font file (CALIBRIB.TTF)
+[07:07:11] SmartArt without a drawing part: laid out from data + layout, matched to Word's drawing
+   PASS  arabic-block-list: font sizes as Word's
+   PASS  arabic-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  arabic-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  arabic-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  arabic-block-list without its drawing part: search finds "U+0627U+0644U+0645U+0633U+062AU+0634U+0641U+064AU+0627U+062A" 1 time(s) (1)
+   PASS  arabic-block-list without its drawing part: search finds "U+0627U+0644U+0645U+062DU+0627U+0636U+0631U+0627U+062A" 1 time(s) (1)
+   PASS  arabic-block-list without its drawing part: search finds "U+0648U+0627U+0644U+0627U+0633U+062AU+0642U+0644U+0627U+0644" 1 time(s) (1)
+   PASS  arabic-words-block-list: font sizes as Word's
+   PASS  arabic-words-block-list: 4 of 4 shapes laid out, worst edge 0.0 pt
+   PASS  arabic-words-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  arabic-words-block-list without its drawing part: 8 shape paths drawn in the frame
+   PASS  arabic-words-block-list without its drawing part: search finds "U+0627U+0644U+0633U+0644U+0627U+0645 U+0639U+0644U+064AU+0643U+0645" 1 time(s) (1)
+   PASS  arabic-words-block-list without its drawing part: search finds "U+0645U+0631U+062DU+0628U+0627" 1 time(s) (1)
+   PASS  arabic-words-block-list without its drawing part: search finds "U+0643U+062AU+0627U+0628" 1 time(s) (1)
+   PASS  bahnschrift-kern-block-list: font sizes as Word's
+   PASS  bahnschrift-kern-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  bahnschrift-kern-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  bahnschrift-kern-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  bahnschrift-kern-block-list without its drawing part: search finds "AVAVAVAVAVAV" 1 time(s) (1)
+   PASS  bahnschrift-kern-block-list without its drawing part: search finds "ToToToToToTo" 1 time(s) (1)
+   PASS  bahnschrift-kern-block-list without its drawing part: search finds "PAPAPAPAPA" 1 time(s) (1)
+   PASS  block-list: font sizes as Word's
+   PASS  block-list: 5 of 5 shapes laid out, worst edge 0.0 pt
+   PASS  block-list: every edge within 2.5 EMU of Word's (1)
+   PASS  block-list without its drawing part: 10 shape paths drawn in the frame
+   PASS  block-list without its drawing part: search finds "Alpha" 1 time(s) (1)
+   PASS  block-list without its drawing part: search finds "Beta" 1 time(s) (1)
+   PASS  block-list without its drawing part: search finds "Gamma" 1 time(s) (1)
+   PASS  bold-block-list: font sizes as Word's
+   PASS  bold-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  bold-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  bold-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  bold-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  bold-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  bold-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  bold-hebrew-block-list: font sizes as Word's
+   PASS  bold-hebrew-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  bold-hebrew-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  bold-hebrew-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  bold-hebrew-block-list without its drawing part: search finds "U+05D4U+05EAU+05E9U+05D5U+05D1U+05D5U+05EAU+05D9U+05D4U+05DD" 1 time(s) (1)
+   PASS  bold-hebrew-block-list without its drawing part: search finds "U+05D5U+05DBU+05E9U+05D4U+05EAU+05E4U+05DCU+05DCU+05D5" 1 time(s) (1)
+   PASS  bold-hebrew-block-list without its drawing part: search finds "U+05D4U+05DEU+05E9U+05E0U+05D9U+05D5U+05EAU+05D9U+05D4U+05DD" 1 time(s) (1)
+   PASS  bold-italic-block-list: font sizes as Word's
+   PASS  bold-italic-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  bold-italic-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  bold-italic-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  bold-italic-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  bold-italic-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  bold-italic-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  chevron: font sizes as Word's
+   PASS  chevron: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  chevron: every edge within 2.5 EMU of Word's (1)
+   PASS  chevron without its drawing part: 6 shape paths drawn in the frame
+   PASS  chevron without its drawing part: search finds "Step A" 1 time(s) (1)
+   PASS  chevron without its drawing part: search finds "Step B" 1 time(s) (1)
+   PASS  chevron without its drawing part: search finds "Step C" 1 time(s) (1)
+   PASS  chinese-block-list: font sizes as Word's
+   PASS  chinese-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  chinese-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  chinese-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  chinese-block-list without its drawing part: search finds "U+4E2DU+6587" 1 time(s) (1)
+   PASS  chinese-block-list without its drawing part: search finds "U+5317U+4EACU+5E02" 1 time(s) (1)
+   PASS  chinese-block-list without its drawing part: search finds "U+6C49U+5B57U+6587U+672C" 1 time(s) (1)
+   PASS  cycle-3-nodes: font sizes as Word's
+   PASS  cycle-3-nodes: 6 of 6 shapes laid out, worst edge 0.1 pt
+   INFO  cycle-3-nodes: 6 of 6 shapes laid out, worst edge 0.1 pt (not yet matched: )
+   PASS  cycle-3-nodes without its drawing part: 9 shape paths drawn in the frame
+   PASS  cycle-3-nodes without its drawing part: search finds "N0" 1 time(s) (1)
+   PASS  cycle-3-nodes without its drawing part: search finds "N1" 1 time(s) (1)
+   PASS  cycle-3-nodes without its drawing part: search finds "N2" 1 time(s) (1)
+   PASS  cycle-7-nodes: font sizes as Word's
+   PASS  cycle-7-nodes: 14 of 14 shapes laid out, worst edge 0.1 pt
+   INFO  cycle-7-nodes: 14 of 14 shapes laid out, worst edge 0.1 pt (not yet matched: )
+   PASS  cycle-7-nodes without its drawing part: 21 shape paths drawn in the frame
+   PASS  cycle-7-nodes without its drawing part: search finds "N0" 1 time(s) (1)
+   PASS  cycle-7-nodes without its drawing part: search finds "N1" 1 time(s) (1)
+   PASS  cycle-7-nodes without its drawing part: search finds "N2" 1 time(s) (1)
+   PASS  cycle-8-nodes: font sizes as Word's
+   PASS  cycle-8-nodes: 16 of 16 shapes laid out, worst edge 0.4 pt
+   INFO  cycle-8-nodes: 16 of 16 shapes laid out, worst edge 0.4 pt (not yet matched: )
+   PASS  cycle-8-nodes without its drawing part: 24 shape paths drawn in the frame
+   PASS  cycle-8-nodes without its drawing part: search finds "N0" 1 time(s) (1)
+   PASS  cycle-8-nodes without its drawing part: search finds "N1" 1 time(s) (1)
+   PASS  cycle-8-nodes without its drawing part: search finds "N2" 1 time(s) (1)
+   PASS  cycle: font sizes as Word's
+   PASS  cycle: 10 of 10 shapes laid out, worst edge 0.0 pt
+   INFO  cycle: 10 of 10 shapes laid out, worst edge 0.0 pt (not yet matched: )
+   PASS  cycle without its drawing part: 15 shape paths drawn in the frame
+   PASS  cycle without its drawing part: search finds "One" 1 time(s) (1)
+   PASS  cycle without its drawing part: search finds "Two" 1 time(s) (1)
+   PASS  cycle without its drawing part: search finds "Three" 1 time(s) (1)
+   PASS  cycle-wide-frame: font sizes as Word's
+   PASS  cycle-wide-frame: 10 of 10 shapes laid out, worst edge 0.1 pt
+   INFO  cycle-wide-frame: 10 of 10 shapes laid out, worst edge 0.1 pt (not yet matched: )
+   PASS  cycle-wide-frame without its drawing part: 15 shape paths drawn in the frame
+   PASS  cycle-wide-frame without its drawing part: search finds "N0" 1 time(s) (1)
+   PASS  cycle-wide-frame without its drawing part: search finds "N1" 1 time(s) (1)
+   PASS  cycle-wide-frame without its drawing part: search finds "N2" 1 time(s) (1)
+   PASS  devanagari-block-list: font sizes as Word's
+   PASS  devanagari-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  devanagari-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  devanagari-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  devanagari-block-list without its drawing part: search finds "U+0905U+0928U+094DU+0924U+0930U+094DU+0930U+093EU+0937U+094DU+091FU+094DU+0930U+0940U+092FU+0915U+0930U+0923" 1 time(s) (1)
+   PASS  devanagari-block-list without its drawing part: search finds "U+0927U+0930U+094DU+092EU+0936U+093EU+0938U+094DU+0924U+094DU+0930U+093FU+092FU+094BU+0902" 1 time(s) (1)
+   PASS  devanagari-block-list without its drawing part: search finds "U+0938U+0930U+094DU+0935U+0936U+094DU+0930U+0947U+0937U+094DU+0920U+0924U+092E" 1 time(s) (1)
+   PASS  gabriola-block-list: font sizes as Word's
+   PASS  gabriola-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  gabriola-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  gabriola-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  gabriola-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  gabriola-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  gabriola-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  gabriola-bold-block-list: font sizes as Word's
+   PASS  gabriola-bold-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  gabriola-bold-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  gabriola-bold-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  gabriola-bold-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  gabriola-bold-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  gabriola-bold-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  gabriola-italic-block-list: font sizes as Word's
+   PASS  gabriola-italic-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  gabriola-italic-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  gabriola-italic-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  gabriola-italic-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  gabriola-italic-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  gabriola-italic-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  hadassah-hebrew-block-list: font sizes as Word's
+   PASS  hadassah-hebrew-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  hadassah-hebrew-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  hadassah-hebrew-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  hadassah-hebrew-block-list without its drawing part: search finds "U+05D2U+05D9U+05D2U+05D9U+05D2U+05D9U+05D2U+05D9U+05D2U+05D9U+05D2U+05D9" 1 time(s) (1)
+   PASS  hadassah-hebrew-block-list without its drawing part: search finds "U+05D2U+05D6U+05D2U+05D6U+05D2U+05D6U+05D2U+05D6U+05D2U+05D6" 1 time(s) (1)
+   PASS  hadassah-hebrew-block-list without its drawing part: search finds "U+05D9U+05E0U+05D9U+05E0U+05D9U+05E0U+05D9U+05E0U+05D9U+05E0U+05D9U+05E0" 1 time(s) (1)
+   PASS  hebrew-block-list: font sizes as Word's
+   PASS  hebrew-block-list: 5 of 5 shapes laid out, worst edge 0.0 pt
+   PASS  hebrew-block-list: every edge within 2.5 EMU of Word's (1)
+   PASS  hebrew-block-list without its drawing part: 10 shape paths drawn in the frame
+   PASS  hebrew-block-list without its drawing part: search finds "U+05EAU+05D5U+05E8U+05D4" 1 time(s) (1)
+   PASS  hebrew-block-list without its drawing part: search finds "U+05DEU+05E9U+05E0U+05D4" 2 time(s) (2)
+   PASS  hebrew-block-list without its drawing part: search finds "U+05EAU+05DCU+05DEU+05D5U+05D3" 1 time(s) (1)
+   PASS  hebrew-david-block-list: font sizes as Word's
+   PASS  hebrew-david-block-list: 5 of 5 shapes laid out, worst edge 0.0 pt
+   PASS  hebrew-david-block-list: every edge within 2.5 EMU of Word's (1)
+   PASS  hebrew-david-block-list without its drawing part: 10 shape paths drawn in the frame
+   PASS  hebrew-david-block-list without its drawing part: search finds "U+05EAU+05D5U+05E8U+05D4" 1 time(s) (1)
+   PASS  hebrew-david-block-list without its drawing part: search finds "U+05DEU+05E9U+05E0U+05D4" 2 time(s) (2)
+   PASS  hebrew-david-block-list without its drawing part: search finds "U+05EAU+05DCU+05DEU+05D5U+05D3" 1 time(s) (1)
+   PASS  hebrew-horizontal-list: font sizes as Word's
+   PASS  hebrew-horizontal-list: 10 of 10 shapes laid out, worst edge 0.0 pt
+   PASS  hebrew-horizontal-list: every edge within 2.5 EMU of Word's (2)
+   PASS  hebrew-horizontal-list without its drawing part: 20 shape paths drawn in the frame
+   PASS  hebrew-horizontal-list without its drawing part: search finds "U+05EAU+05D5U+05E8U+05D4" 1 time(s) (1)
+   PASS  hebrew-horizontal-list without its drawing part: search finds "U+05DEU+05E9U+05E0U+05D4" 1 time(s) (1)
+   PASS  hebrew-horizontal-list without its drawing part: search finds "U+05EAU+05DCU+05DEU+05D5U+05D3" 1 time(s) (1)
+   PASS  hebrew-niqqud-block-list: font sizes as Word's
+   PASS  hebrew-niqqud-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  hebrew-niqqud-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  hebrew-niqqud-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  hebrew-niqqud-block-list without its drawing part: search finds "U+05D1U+05BCU+05B0U+05E8U+05B5U+05D0U+05E9U+05C1U+05B4U+05D9U+05EA U+05D1U+05BCU+05B8U+05E8U+05B8U+05D0" 1 time(s) (1)
+   PASS  hebrew-niqqud-block-list without its drawing part: search finds "U+05D0U+05B1U+05DCU+05B9U+05D4U+05B4U+05D9U+05DD" 1 time(s) (1)
+   PASS  hebrew-niqqud-block-list without its drawing part: search finds "U+05D4U+05B7U+05E9U+05C1U+05BCU+05B8U+05DEU+05B7U+05D9U+05B4U+05DD U+05D5U+05B0U+05D0U+05B5U+05EA U+05D4U+05B8U+05D0U+05B8U+05E8U+05B6U+05E5" 1 time(s) (1)
+   PASS  hebrew-process: font sizes as Word's
+   PASS  hebrew-process: 5 of 5 shapes laid out, worst edge 0.0 pt
+   PASS  hebrew-process: every edge within 2.5 EMU of Word's (2)
+   PASS  hebrew-process without its drawing part: 8 shape paths drawn in the frame
+   PASS  hebrew-process without its drawing part: search finds "U+05EAU+05D5U+05E8U+05D4" 1 time(s) (1)
+   PASS  hebrew-process without its drawing part: search finds "U+05DEU+05E9U+05E0U+05D4 U+05EAU+05DCU+05DEU+05D5U+05D3" 1 time(s) (1)
+   PASS  hebrew-process without its drawing part: search finds "U+05D4U+05DCU+05DBU+05D4" 1 time(s) (1)
+   PASS  hebrew-vertical-list: font sizes as Word's
+   PASS  hebrew-vertical-list: 3 of 3 shapes laid out, worst edge 0.9 pt
+   INFO  hebrew-vertical-list: 3 of 3 shapes laid out, worst edge 0.9 pt (not yet matched: )
+   PASS  hebrew-vertical-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  hebrew-vertical-list without its drawing part: search finds "U+05E9U+05D5U+05DCU+05D7U+05DF U+05E2U+05E8U+05D5U+05DA U+05D4U+05DCU+05DBU+05D4" 1 time(s) (1)
+   PASS  hebrew-vertical-list without its drawing part: search finds "U+05DEU+05E9U+05E0U+05D4 U+05D1U+05E8U+05D5U+05E8U+05D4" 1 time(s) (1)
+   PASS  hebrew-vertical-list without its drawing part: search finds "U+05D0U+05D2U+05D3U+05D4" 1 time(s) (1)
+   PASS  hierarchy: font sizes as Word's
+   PASS  hierarchy: 8 of 8 shapes laid out, worst edge 0.0 pt
+   INFO  hierarchy: 8 of 8 shapes laid out, worst edge 0.0 pt (not yet matched: )
+   PASS  hierarchy without its drawing part: 14 shape paths drawn in the frame
+   PASS  hierarchy without its drawing part: search finds "Root" 1 time(s) (1)
+   PASS  hierarchy without its drawing part: search finds "Branch A" 1 time(s) (1)
+   PASS  hierarchy without its drawing part: search finds "Branch B" 1 time(s) (1)
+   PASS  horizontal-list: font sizes as Word's
+   PASS  horizontal-list: 10 of 10 shapes laid out, worst edge 0.0 pt
+   PASS  horizontal-list: every edge within 2.5 EMU of Word's (2)
+   PASS  horizontal-list without its drawing part: 20 shape paths drawn in the frame
+   PASS  horizontal-list without its drawing part: search finds "North" 1 time(s) (1)
+   PASS  horizontal-list without its drawing part: search finds "n1" 1 time(s) (1)
+   PASS  horizontal-list without its drawing part: search finds "n2" 1 time(s) (1)
+   PASS  impact-block-list: font sizes as Word's
+   PASS  impact-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  impact-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  impact-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  impact-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  impact-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  impact-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  impact-bold-block-list: font sizes as Word's
+   PASS  impact-bold-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  impact-bold-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  impact-bold-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  impact-bold-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  impact-bold-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  impact-bold-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  italic-block-list: font sizes as Word's
+   PASS  italic-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  italic-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  italic-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  italic-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  italic-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  italic-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  japanese-block-list: font sizes as Word's
+   PASS  japanese-block-list: 4 of 4 shapes laid out, worst edge 0.0 pt
+   PASS  japanese-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  japanese-block-list without its drawing part: 8 shape paths drawn in the frame
+   PASS  japanese-block-list without its drawing part: search finds "U+65E5U+672CU+8A9E" 1 time(s) (1)
+   PASS  japanese-block-list without its drawing part: search finds "U+3072U+3089U+304CU+306A" 1 time(s) (1)
+   PASS  japanese-block-list without its drawing part: search finds "U+30ABU+30BFU+30ABU+30CA U+6F22U+5B57" 1 time(s) (1)
+   PASS  kannada-block-list: font sizes as Word's
+   PASS  kannada-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  kannada-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  kannada-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  kannada-block-list without its drawing part: search finds "U+0C95U+0CA8U+0CCDU+0CA8U+0CA1U+0CB8U+0C82U+0CB8U+0CCDU+0C95U+0CC3U+0CA4U+0CBF" 1 time(s) (1)
+   PASS  kannada-block-list without its drawing part: search finds "U+0CAAU+0CCDU+0CB0U+0CAAU+0C82U+0C9AU+0CAAU+0CCDU+0CB0U+0CB8U+0CBFU+0CA6U+0CCDU+0CA7" 1 time(s) (1)
+   PASS  kannada-block-list without its drawing part: search finds "U+0CB5U+0CBFU+0CA6U+0CCDU+0CAFU+0CBEU+0CB0U+0CCDU+0CA5U+0CBFU+0C97U+0CB3U+0CC1" 1 time(s) (1)
+   PASS  korean-ea-block-list: font sizes as Word's
+   PASS  korean-ea-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  korean-ea-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  korean-ea-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  korean-ea-block-list without its drawing part: search finds "U+D55CU+AD6DU+C5B4" 1 time(s) (1)
+   PASS  korean-ea-block-list without its drawing part: search finds "U+C11CU+C6B8" 1 time(s) (1)
+   PASS  korean-ea-block-list without its drawing part: search finds "U+C548U+B155U+D558U+C138U+C694" 1 time(s) (1)
+   PASS  malgun-lines-block-list: font sizes as Word's
+   PASS  malgun-lines-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  malgun-lines-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  malgun-lines-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  malgun-lines-block-list without its drawing part: search finds "U+B300U+D55CU+BBFCU+AD6D U+C11CU+C6B8U+D2B9U+BCC4U+C2DC U+C885U+B85CU+AD6C" 1 time(s) (1)
+   PASS  malgun-lines-block-list without its drawing part: search finds "U+B300U+D55CU+BBFCU+AD6D" 2 time(s) (2)
+   PASS  malgun-lines-block-list without its drawing part: search finds "U+C11CU+C6B8U+D2B9U+BCC4U+C2DC U+C885U+B85CU+AD6C" 2 time(s) (2)
+   PASS  mixed-block-list: font sizes as Word's
+   PASS  mixed-block-list: 4 of 4 shapes laid out, worst edge 0.0 pt
+   PASS  mixed-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  mixed-block-list without its drawing part: 8 shape paths drawn in the frame
+   PASS  mixed-block-list without its drawing part: search finds "Rashi U+05E8U+05E9U+05F4U+05D9" 1 time(s) (1)
+   PASS  mixed-block-list without its drawing part: search finds "Tosafot U+05EAU+05D5U+05E1U+05E4U+05D5U+05EA" 1 time(s) (1)
+   PASS  mixed-block-list without its drawing part: search finds "U+05EAU+05DCU+05DEU+05D5U+05D3 Bavli" 1 time(s) (1)
+   PASS  msgothic-lines-block-list: font sizes as Word's
+   PASS  msgothic-lines-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  msgothic-lines-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  msgothic-lines-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  msgothic-lines-block-list without its drawing part: search finds "U+65E5U+672CU+8A9EU+306EU+6587U+7AE0U+3092U+66F8U+304FU+7DF4U+7FD2" 1 time(s) (1)
+   PASS  msgothic-lines-block-list without its drawing part: search finds "U+65E5U+672CU+8A9EU+306EU+6587U+7AE0" 2 time(s) (2)
+   PASS  msgothic-lines-block-list without its drawing part: search finds "U+306EU+6587U+7AE0U+3092U+66F8U+304FU+7DF4U+7FD2" 2 time(s) (2)
+   PASS  org-chart: font sizes as Word's
+   PASS  org-chart: 7 of 7 shapes laid out, worst edge 3.6 pt
+   INFO  org-chart: 7 of 7 shapes laid out, worst edge 3.6 pt (not yet matched: )
+   PASS  org-chart without its drawing part: 11 shape paths drawn in the frame
+   PASS  org-chart without its drawing part: search finds "Head" 1 time(s) (1)
+   PASS  org-chart without its drawing part: search finds "Left" 1 time(s) (1)
+   PASS  org-chart without its drawing part: search finds "Middle" 1 time(s) (1)
+   PASS  process: font sizes as Word's
+   PASS  process: 5 of 5 shapes laid out, worst edge 0.0 pt
+   PASS  process: every edge within 2.5 EMU of Word's (2)
+   PASS  process without its drawing part: 8 shape paths drawn in the frame
+   PASS  process without its drawing part: search finds "Plan" 1 time(s) (1)
+   PASS  process without its drawing part: search finds "Build" 1 time(s) (1)
+   PASS  process without its drawing part: search finds "Test" 1 time(s) (1)
+   PASS  pyramid-4-levels: font sizes as Word's
+   PASS  pyramid-4-levels: 4 of 4 shapes laid out, worst edge 0.0 pt
+   PASS  pyramid-4-levels: every edge within 2.5 EMU of Word's (2)
+   PASS  pyramid-4-levels without its drawing part: 8 shape paths drawn in the frame
+   PASS  pyramid-4-levels without its drawing part: search finds "Apex" 1 time(s) (1)
+   PASS  pyramid-4-levels without its drawing part: search finds "Second level" 1 time(s) (1)
+   PASS  pyramid-4-levels without its drawing part: search finds "Third" 1 time(s) (1)
+   PASS  pyramid: font sizes as Word's
+   PASS  pyramid: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  pyramid: every edge within 2.5 EMU of Word's (2)
+   PASS  pyramid without its drawing part: 6 shape paths drawn in the frame
+   PASS  pyramid without its drawing part: search finds "Top" 1 time(s) (1)
+   PASS  pyramid without its drawing part: search finds "Middle" 1 time(s) (1)
+   PASS  pyramid without its drawing part: search finds "Base" 1 time(s) (1)
+   PASS  simsun-lines-block-list: font sizes as Word's
+   PASS  simsun-lines-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  simsun-lines-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  simsun-lines-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  simsun-lines-block-list without its drawing part: search finds "U+4E2DU+534EU+4EBAU+6C11U+5171U+548CU+56FDU+5317U+4EACU+5E02U+4E1CU+57CEU+533A" 1 time(s) (1)
+   PASS  simsun-lines-block-list without its drawing part: search finds "U+4E2DU+534EU+4EBAU+6C11U+5171" 2 time(s) (2)
+   PASS  simsun-lines-block-list without its drawing part: search finds "U+5171U+548CU+56FDU+5317U+4EACU+5E02U+4E1CU+57CEU+533A" 2 time(s) (2)
+   PASS  snake-frame-1: font sizes as Word's
+   PASS  snake-frame-1: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  snake-frame-1: every edge within 2.5 EMU of Word's (1)
+   PASS  snake-frame-2: font sizes as Word's
+   PASS  snake-frame-2: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  snake-frame-2: every edge within 2.5 EMU of Word's (1)
+   PASS  snake-frame-3: font sizes as Word's
+   PASS  snake-frame-3: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  snake-frame-3: every edge within 2.5 EMU of Word's (1)
+   PASS  snake-frame-4: font sizes as Word's
+   PASS  snake-frame-4: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  snake-frame-4: every edge within 2.5 EMU of Word's (2)
+   PASS  snake-frame-5: font sizes as Word's
+   PASS  snake-frame-5: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  snake-frame-5: every edge within 2.5 EMU of Word's (2)
+   PASS  snake-frame-6: font sizes as Word's
+   PASS  snake-frame-6: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  snake-frame-6: every edge within 2.5 EMU of Word's (1)
+   PASS  stacked-list: font sizes as Word's
+   PASS  stacked-list: 8 of 8 shapes laid out, worst edge 0.0 pt
+   PASS  stacked-list: every edge within 2.5 EMU of Word's (1)
+   PASS  stacked-list without its drawing part: 16 shape paths drawn in the frame
+   PASS  stacked-list without its drawing part: search finds "Red" 1 time(s) (1)
+   PASS  stacked-list without its drawing part: search finds "r1" 1 time(s) (1)
+   PASS  stacked-list without its drawing part: search finds "Blue" 1 time(s) (1)
+   PASS  sylfaen-block-list: font sizes as Word's
+   PASS  sylfaen-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  sylfaen-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  sylfaen-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  sylfaen-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  sylfaen-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  sylfaen-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  sylfaen-bold-block-list: font sizes as Word's
+   PASS  sylfaen-bold-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  sylfaen-bold-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  sylfaen-bold-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  sylfaen-bold-block-list without its drawing part: search finds "Extraordinary" 1 time(s) (1)
+   PASS  sylfaen-bold-block-list without its drawing part: search finds "Internationalization" 1 time(s) (1)
+   PASS  sylfaen-bold-block-list without its drawing part: search finds "Characteristically" 1 time(s) (1)
+   PASS  telugu-block-list: font sizes as Word's
+   PASS  telugu-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  telugu-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  telugu-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  telugu-block-list without its drawing part: search finds "U+0C15U+0C4DU+0C37U+0C4DU+0C30U+0C2EU+0C3EU+0C32U+0C15U+0C4DU+0C37U+0C4DU+0C2EU+0C3F" 1 time(s) (1)
+   PASS  telugu-block-list without its drawing part: search finds "U+0C38U+0C4DU+0C24U+0C4DU+0C30U+0C40U+0C38U+0C02U+0C18U+0C2EU+0C41U+0C32U+0C24U+0C4B" 1 time(s) (1)
+   PASS  telugu-block-list without its drawing part: search finds "U+0C2AU+0C4DU+0C30U+0C2AU+0C02U+0C1AU+0C35U+0C3FU+0C26U+0C4DU+0C2FU+0C3EU+0C32U+0C2FU+0C02" 1 time(s) (1)
+   PASS  times-block-list: font sizes as Word's
+   PASS  times-block-list: 5 of 5 shapes laid out, worst edge 0.0 pt
+   PASS  times-block-list: every edge within 2.5 EMU of Word's (1)
+   PASS  times-block-list without its drawing part: 10 shape paths drawn in the frame
+   PASS  times-block-list without its drawing part: search finds "Alpha" 1 time(s) (1)
+   PASS  times-block-list without its drawing part: search finds "Beta Wave" 1 time(s) (1)
+   PASS  times-block-list without its drawing part: search finds "Gamma" 1 time(s) (1)
+   PASS  vertical-list: font sizes as Word's
+   PASS  vertical-list: 3 of 3 shapes laid out, worst edge 0.3 pt
+   INFO  vertical-list: 3 of 3 shapes laid out, worst edge 0.3 pt (not yet matched: )
+   PASS  vertical-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  vertical-list without its drawing part: search finds "First" 1 time(s) (1)
+   PASS  vertical-list without its drawing part: search finds "Second" 1 time(s) (1)
+   PASS  vertical-list without its drawing part: search finds "Third" 1 time(s) (1)
+   PASS  yugothic-lines-block-list: font sizes as Word's
+   PASS  yugothic-lines-block-list: 3 of 3 shapes laid out, worst edge 0.0 pt
+   PASS  yugothic-lines-block-list: every edge within 2.5 EMU of Word's (2)
+   PASS  yugothic-lines-block-list without its drawing part: 6 shape paths drawn in the frame
+   PASS  yugothic-lines-block-list without its drawing part: search finds "U+65E5U+672CU+8A9EU+306EU+6587U+7AE0U+3092U+66F8U+304FU+7DF4U+7FD2" 1 time(s) (1)
+   PASS  yugothic-lines-block-list without its drawing part: search finds "U+65E5U+672CU+8A9EU+306EU+6587U+7AE0" 2 time(s) (2)
+   PASS  yugothic-lines-block-list without its drawing part: search finds "U+306EU+6587U+7AE0U+3092U+66F8U+304FU+7DF4U+7FD2" 2 time(s) (2)
+[07:07:11] SmartArt data: deep parOf chain, cycle and diamond (maxDepth / depth without recursion)
+   PASS  deep chain: maxDepth 200000 (want 200000)
+   PASS  deep chain: depth of the last point 200000 (want 200000)
+   PASS  cycle: maxDepth 3 (3), depth 2 (2), no hang
+   PASS  diamond: maxDepth 3 (3), leaf 0 (0)
+[07:07:12] Font metrics from the installed font files (WordFontMetrics)
+   PASS  Calibri ASCII advances as the generated table (worst 0.00005 em)
+   PASS  Calibri kern pairs as the generated table (worst 0.00000 em)
+   PASS  Arial Hebrew letters as the generated table (worst 0.00005 em)
+   PASS  niqqud (U+05B8, U+05BC) are non-spacing marks
+[07:07:12] Shaping: reverse chaining substitution and the Indic shaping engine (advance totals as HarfBuzz)
+   SKIP  mong 182E 1823 1829 182D 1823 182F: HarfBuzz total - Mongolian Baiti different version (revision 0x587AE, recorded with 0x58A3D)
+   SKIP  mong 182E 1823 1829 182D 1823 182F 1824 1828: HarfBuzz total - Mongolian Baiti different version (revision 0x587AE, recorded with 0x58A3D)
+   PASS  Nirmala UI deva 0915 093F 0938 094D 0924 093E 0928: 6191 units, HarfBuzz 6191
+   PASS  Nirmala UI deva 0927 0930 094D 092E: 2677 units, HarfBuzz 2677
+   PASS  Nirmala UI deva 0915 0930 094D 0924 0943: 3021 units, HarfBuzz 3021
+   PASS  Nirmala UI deva 0939 093F 0928 094D 0926 0940: 4172 units, HarfBuzz 4172
+   PASS  Nirmala UI deva 0926 094D 0935 093E 0930: 2808 units, HarfBuzz 2808
+   PASS  Nirmala UI deva 0936 094D 0930 0940: 1862 units, HarfBuzz 1862
+   PASS  Nirmala UI deva 0930 094D 0915 093F: 2300 units, HarfBuzz 2300
+   PASS  Nirmala UI deva 0915 094D 0937 093F: 2001 units, HarfBuzz 2001
+   PASS  Nirmala UI deva 0938 094D 0924 094D 0930 093F: 2707 units, HarfBuzz 2707
+   PASS  Nirmala UI beng 0995 09CB: 3155 units, HarfBuzz 3155
+   PASS  Nirmala UI beng 09B0 09CD 0995: 1799 units, HarfBuzz 1799
+   PASS  Nirmala UI beng 0995 09CD 09B7 09BF: 2570 units, HarfBuzz 2570
+   PASS  Nirmala UI beng 09AC 09BE 0982 09B2 09BE: 4705 units, HarfBuzz 4705
+   PASS  Nirmala UI beng 09B0 09CD 09AC 09C7: 2088 units, HarfBuzz 2088
+   PASS  Nirmala UI guru 0A2A 0A70 0A1C 0A3E 0A2C 0A40: 4997 units, HarfBuzz 4997
+   PASS  Nirmala UI gujr 0A97 0AC1 0A9C 0AB0 0ABE 0AA4 0AC0: 6768 units, HarfBuzz 6768
+   PASS  Nirmala UI gujr 0AA7 0AB0 0ACD 0AAE: 2739 units, HarfBuzz 2739
+   PASS  Nirmala UI orya 0B13 0B21 0B3C 0B3F 0B06: 4467 units, HarfBuzz 4467
+   PASS  Nirmala UI orya 0B15 0B4D 0B37 0B47: 2606 units, HarfBuzz 2606
+   PASS  Nirmala UI taml 0B95 0BCA: 5087 units, HarfBuzz 5087
+   PASS  Nirmala UI taml 0BA4 0BAE 0BBF 0BB4 0BCD: 6080 units, HarfBuzz 6080
+   PASS  Nirmala UI telu 0C24 0C46 0C32 0C41 0C17 0C41: 6548 units, HarfBuzz 6548
+   PASS  Nirmala UI telu 0C15 0C4D 0C37 0C4D 0C30: 2471 units, HarfBuzz 2471
+   PASS  Nirmala UI knda 0C95 0CA8 0CCD 0CA8 0CA1: 5879 units, HarfBuzz 5879
+   PASS  Nirmala UI knda 0C95 0CCA: 3160 units, HarfBuzz 3160
+   PASS  Nirmala UI knda 0CB0 0CCD 0C95: 2940 units, HarfBuzz 2940
+   PASS  Nirmala UI mlym 0D2E 0D32 0D2F 0D3E 0D33 0D02: 10163 units, HarfBuzz 10163
+   PASS  Nirmala UI mlym 0D15 0D4A: 5255 units, HarfBuzz 5255
+   PASS  Nirmala UI mlym 0D15 0D4D 0D37: 4037 units, HarfBuzz 4037
+   PASS  without the Indic shaper 25 Indic totals differ
+[07:07:12] SmartArt font measuring: each step is needed for Word's size
+   PASS  italic-block-list: without the italic face the size differs from Word's (A9C59FFB 2200 word 2100; 321E89BD 2200 word 2100; 383E8BC9 2200 word 2100)
+   PASS  bold-hebrew-block-list: without the bold face the size differs from Word's (1F0B1D53 3200 word 3100; 025FD038 3200 word 3100; A0DD0D11 3200 word 3100)
+   PASS  bahnschrift-kern-block-list: without GPOS pair kerning the size differs from Word's (E9AC3AC1 2300 word 2400; 3FE865B4 2300 word 2400; 498AEF1A 2300 word 2400)
+   PASS  hadassah-hebrew-block-list: without Hebrew kerning the size differs from Word's (C9D2C508 4000 word 4300; B5B88522 4000 word 4300; 04DF18CA 4000 word 4300)
+   PASS  arabic-block-list: without GSUB shaping the size differs from Word's (7685BB1D 2900 word 4200; 038A2A13 2900 word 4200; 852EC58C 2900 word 4200)
+   PASS  japanese-block-list: without the East Asian font slot the size differs from Word's (8F462605 3800 word 3000; 0C891211 3800 word 3000; FC37EF06 3800 word 3000)
+   PASS  malgun-lines-block-list: without the East Asian font slot the size differs from Word's (ECD1B907 2600 word 2100; 1460502D 2600 word 2100; 6E56B9EA 2600 word 2100)
+   PASS  Calibri bold is its own font file (CALIBRIB.TTF)
+   PASS  every journal replay applied all its records (0 stopped at a record)
+
+ALL PASSED
+---- the harness ended with exit code 0 after 5.4 s; the script:
+ANDROID_NDK_LATEST_HOME=C:\Android\android-sdk\ndk\30.0.16248370
+dll 
+CLOUD Aptos
+CLOUD Aptos Display
+CLOUD Aptos Narrow
+CLOUD Hadassah Friedlaender
+CLOUD Yu Mincho

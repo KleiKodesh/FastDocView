@@ -1,0 +1,16 @@
+{
+  "id": "20270101-070701-hrun-8879",
+  "script": "scripts/hrun.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 6.3,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/53101086147",
+  "at": "2027-01-01T07:07:07Z",
+  "args": [],
+  "commit": "f6a461e3ed430259276c3cb9e17e75c3b829a227",
+  "harnessSeconds": 5.4,
+  "harnessExit": 0,
+  "scriptSeconds": 0.5,
+  "files": [],
+  "leftOut": []
+}
