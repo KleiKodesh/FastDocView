@@ -267,6 +267,8 @@ public sealed partial class OdtBlockHtmlRenderer
         WordParagraphFormatting? outerAbove = _paragraphAbove;
         bool outerHidesText = _hidesText;
         _hidesText = false;
+        (bool IsHidden, bool ShowsText) outerStyle = (_isHiddenByStyle, _showsText);
+        (_isHiddenByStyle, _showsText) = (formatting.RunFormatting.IsHidden, false);
         _spaceUnderAbovePt = 0;
         if (_isInContainer)
         {
@@ -352,8 +354,9 @@ public sealed partial class OdtBlockHtmlRenderer
         formatting.SetAutoLineHeight(html, tagStart, _paragraphLineEm > 0 ? _paragraphLineEm
                                                      : WordParagraphFormatting.SingleLineHeightEmOf(formatting.RunFormatting.EffectiveFontName));
         _paragraphLineEm = outerLineEm;
-        bool isGone = _hidesText && !WordDrawnHtml.DrawsSomething(html.ToString(contentStart, html.Length - contentStart));
+        bool isGone = _isHiddenByStyle ? !_showsText : _hidesText && !WordDrawnHtml.DrawsSomething(html.ToString(contentStart, html.Length - contentStart));
         _hidesText = outerHidesText;
+        (_isHiddenByStyle, _showsText) = outerStyle;
         html.Append("</").Append(tag).Append('>');
         // a paragraph of hidden text alone is not there, without a line and without its spaces (LibreOffice txtfrm.cxx SwTextFrame::IsHiddenNow; an .odt does not say whether its mark is hidden)
         if (isGone) { html.Length = tagStart; _paragraphAbove = outerAbove; }
@@ -496,6 +499,13 @@ public sealed partial class OdtBlockHtmlRenderer
     private void AppendScriptPieces(StringBuilder html, string value, WordRunFormatting current, int paragraphOffset)
     {
         if (value.Length == 0) return;
+        // (the paragraph's own tag does not hide it: text shown again in it would be hidden too)
+        if (_isHiddenByStyle && current.IsHidden)
+        {
+            NoteFace(value, current);
+            html.Append("<span style=\"display:none;\">").Append(WordEastAsianText.Encode(value, current)).Append("</span>");
+            return;
+        }
         if (paragraphOffset >= 0 && _paragraphTextIsComplex is { } complex && paragraphOffset + value.Length <= complex.Length)
         {
             // the paragraph-wide split (ClassifyParagraphScript): a piece may start or end inside this text node
@@ -541,6 +551,9 @@ public sealed partial class OdtBlockHtmlRenderer
     /// <summary>Some of the paragraph being written is hidden text.</summary>
     private bool _hidesText;
 
+    /// <summary>The paragraph being written has a style that hides its text; some of it is shown all the same.</summary>
+    private bool _isHiddenByStyle, _showsText;
+
     /// <summary>A piece of shown text in <paramref name="run"/>'s face: its single line may set the paragraph's (LibreOffice draws a
     /// line as high as its fonts' ascent + descent, hhea: its PDF of line-height-fonts-v1.odt spaces Liberation Serif / Sans 1.150 em,
     /// Carlito 1.22, DejaVu Sans 1.165).</summary>
@@ -548,7 +561,10 @@ public sealed partial class OdtBlockHtmlRenderer
     {
         if (run.IsHidden) _hidesText = true;
         else if (!string.IsNullOrWhiteSpace(text))
+        {
+            _showsText = true;
             _paragraphLineEm = Math.Max(_paragraphLineEm, WordParagraphFormatting.SingleLineHeightEmOf(run.EffectiveFontName));
+        }
     }
 
     private Dictionary<XText, int>? _paragraphTextOffsets;     // each text node of the current paragraph -> its offset in the paragraph text
