@@ -6154,9 +6154,10 @@ Check: keptPagesCheck 'text beside objects', "objects that find no room beside e
   keeps it in the text body in mode 15 (`ImplAdjustVertRelPos`, bCompat15, a418e2d4; not run).
 - An object that fits its page, but not with the space under it: Chromium 131 took the rest of that space (11.5 px) to the next page and began a page with it; that page showed nothing where it was measured and was drawn wrong: 235 words on no
   page, 111 twice. The space ends with the page now (`keepSpaceOnPage`), and the pages are those of 147.
+- That space cut short, `lift` read the object as fitting and gave it its whole space back: the rest of it began an empty page (Chromium 131, sizes 47). It goes by the object's own style.
 - The check counted a word broken in two, one part above an object and one under it, as lying on it: it goes by the parts now.
 
-Check: keptPagesCheck 'text beside objects': photos 29, reach-short 21, sizes 13, 22 and 41, all faults it had left in seeds 11-50.
+Check: keptPagesCheck 'text beside objects': photos 29, reach-short 21, sizes 13, 22, 41 and 47, all faults it had left in seeds 11-50.
 
 ## A fault of older Chromium: Arabic runs without a space between them (2026-12-31; nothing built)
 

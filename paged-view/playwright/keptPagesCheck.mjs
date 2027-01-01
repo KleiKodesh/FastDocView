@@ -847,7 +847,7 @@ try {
     for (const kind of [...INSIDE, 'cells', 'cells, more', 'several', 'not plain', 'columns']) {
       const sum = { words: 0, pages: 0, beside: 0, anew: 0 }, bad = []
       // (and those that were wrong)
-      for (const seed of [...Array.from({ length: rounds }, (_, i) => firstSeed + i), ...({ photos: [29], sizes: [13, 22, 41], reach: [20], 'reach-short': [21] }[kind] ?? [])]) {
+      for (const seed of [...Array.from({ length: rounds }, (_, i) => firstSeed + i), ...({ photos: [29], sizes: [13, 22, 41, 47], reach: [20], 'reach-short': [21] }[kind] ?? [])]) {
         const result = await page.evaluate(([seed, kind]) => besideCase(seed, kind), [seed, kind])
         for (const key of Object.keys(sum)) sum[key] += result[key]
         if (result.bad.length > 0) bad.push({ seed, bad: result.bad })

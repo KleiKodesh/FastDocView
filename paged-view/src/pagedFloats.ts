@@ -619,10 +619,12 @@ function isUnderWords(float: HTMLElement, area: Area, at: number, top: number): 
  * instead. False: it has to, for the object stays on the page at no height, and none of those takes its width.
  */
 function lift(float: HTMLElement, area: Area, at: number, perPixel: number, mayGo: readonly HTMLElement[] | null = null): boolean {
+  // (by its own style, not with the space under it cut short, keepSpaceOnPage: read as fitting and then given back, the rest of that space began an empty page)
+  if (float.hasAttribute(OWN_STYLE)) takeDown(float)
   const style = float.ownerDocument.defaultView!.getComputedStyle(float), above = parseFloat(style.marginTop) || 0, below = parseFloat(style.marginBottom) || 0
   const isRight = style.float === 'right' || style.float === 'inline-end', left = parseFloat(style.marginLeft) || 0, right = parseFloat(style.marginRight) || 0
   // (Chromium 131 cuts one higher than the page: its width is a piece's, its height all pieces')
-  const { width } = float.getClientRects()[0]!, wide = width / perPixel, own = float.getAttribute(OWN_STYLE) ?? float.getAttribute('style') ?? '', tall = outerHeight(float, perPixel)
+  const { width } = float.getClientRects()[0]!, wide = width / perPixel, own = float.getAttribute('style') ?? '', tall = outerHeight(float, perPixel)
   float.setAttribute(OWN_STYLE, own)
   /** Placed by the line it stands at, with `sides`: its margins at the sides. */
   let from = 0
