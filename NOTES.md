@@ -9947,7 +9947,8 @@ A row higher than a page that may not be split, asked of Word 16 (scripts/word-h
 - A low row, the last under a merged cell with more text than a page, higher than a page by what is left of that cell alone (high-rows-tied-long, tied-rows-long-text): LibreOffice splits it: it stands under the one before and the cell goes on
   beside and below it. Ours too (`PagedMeasurer.splitRows`, found once the rows are laid out, the pass made again; `splitRowGoingOn` for the drawn page). **A difference from Word**, which begins that row on the next page and leaves the page white
   below the rows before it: 8 lines of the cell on the first page, 56 and 26 on the next two; LibreOffice and ours 36 and 54. Without it 42 of the reviewer's 98 plain documents had rows on another page than LibreOffice, 2 with it.
-Open, in master too: a page kept after an edit that goes on in a row under a merged cell held the row 9 px higher than a page drawn anew does (keptPagesCheck "row spans, tied rows" seed 45, now and then); no text lost.
+A page kept after an edit that goes on in a row under a merged cell held the row up to 9 px higher than a page drawn anew does: with the same start its rows still had the heights the page's last filling gave them, and were measured with those. They
+are released first now (`buildFlow`: `raiseCells`, as for another start), and a row split for the next page (`paged-row-split`) is measured unsplit, as on a new page. Check: staggered rows 10, 18, 19; tied rows 45.
 The page that ends at such a foot is laid out for its new height in the box as it stands (`PagedMeasurer.measureLower`): no HTML, header rows or probe made again. Only where the flow was of that one page (its table stands ready for
 the next); one of several pages is laid out as that page alone, or every later page would be of several again (250 rows in groups of 8: 180 ms, and 325). A letter until all pages are settled, 159, local: 250 rows of one group 325 ms before
 pages ended at a foot, about 490 with the page built again, now 370 to 420; 1,000 rows 8.2 s and now 5.7 (open: every page lays all rows of the group out).
@@ -9956,8 +9957,9 @@ Time, before and after the cell ended with its rows (159, local, median of 5): 2
 A row that begins further in under a merged cell: Word draws the cell as a step ("case-in"), ours and LibreOffice's are two cells.
 A page that goes on among such rows measures them (`settleCellsOver`), and that lays the table out some four times, from its first row on: a letter in 250 rows with two columns of cells merged over 8, one beginning 4 later, 812 ms. Known heights in place
 of it (each row with nothing in the merged cells, and what each cell needs: 579 to 618 ms) were tried and taken back: a row or a cell over a page's end is 2 to 20 px higher than in one piece, and a cell with less in it than its rows are high tells
-only the rows. Pages without end, and words on two. Check: keptPagesCheck "row spans, staggered rows". **Known, in master too** (147, seeds 1 to 20):
-8, 12, 16 and 20 lose words (2, 135, 786, 479), 10, 18 and 19 draw a page otherwise after an edit; not mended, so that check runs only when it is named.
+only the rows. Pages without end, and words on two. Check: keptPagesCheck "row spans, staggered rows". **Known, in master too** (147, seeds 1 to 20; 8 and
+16): in a section of two text columns the last words of a merged cell, after a table in it, are on no page, three in all: the page that should hold them is not made. In 131 nearly every seed has words the check does not find (master the same counts,
+not looked at). So that check runs only when it is named. (A first count, 135, 786 and 479 words, was the check's fault: words of a table wider than its column of text stand to the right of it, and are seen.)
 
 ## An object that is a hair too low for its page (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 75)
 

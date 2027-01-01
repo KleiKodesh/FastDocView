@@ -432,7 +432,7 @@ try {
   // `row spans, tied rows`: rows that may not be split under cells over 2 to 8 of them, with up to 300 words: pages end between such rows, at the last one's foot
   // `header cells with tables`: the same with a table in a cell of the header rows, which every page's copy of them holds too; every second document has a section of two columns
   const flowUrl = `/@fs${new URL('../src/pagedFlow.ts', import.meta.url).pathname}`
-  // (`staggered rows` only by its name, --only "staggered", until what master has is mended: in 147 seeds 8, 12, 16 and 20 of 1 to 20 lose words and 10, 18 and 19 draw a page otherwise after an edit, NOTES.md "Rows tied by a cell merged down")
+  // (`staggered rows` only by its name, --only "staggered", until what master has is mended: in 147 seeds 8 and 16 of 1 to 20 have three words on no page, in 131 nearly all have some, NOTES.md "Rows tied by a cell merged down")
   for (const what of ['beside objects', 'beside objects, among tables', 'rows of every kind', 'rows with heights', 'row spans, tables in columns', 'row spans, rows with heights', 'row spans, tied rows', 'row spans, staggered rows', 'header cells with tables']) if (only.test(what) && (what !== 'row spans, staggered rows' || /staggered/.test(only.source))) {
     const hasTables = what !== 'beside objects', hasHeadTables = what === 'header cells with tables', hasEveryRow = /^row/.test(what) || hasHeadTables, hasSpans = what.startsWith('row spans') || hasHeadTables, hasHeights = what.endsWith('rows with heights'), hasTied = what.endsWith('tied rows'), isStaggered = what.endsWith('staggered rows')
     const bad = [], sum = { edits: 0, pages: 0, made: 0, kept: 0, checked: 0, different: 0, beside: 0, anew: 0, letters: 0, halves: 0, clicked: 0, saved: 0, grids: 0 }
@@ -526,7 +526,8 @@ try {
             await fresh.filled
             await new Promise(resolve => setTimeout(resolve, 0))
             pages++; beside += shown.querySelectorAll('.paged-beside').length
-            const told = element => element.innerHTML.replaceAll(' title=""', '').replaceAll(' style=""', ''), [now, wanted] = [shown, fresh].map(told)
+            const inOrder = html => html.replace(/<([\w-]+)((?: [\w:-]+(?:="[^"]*")?)+)>/g, (_, name, all) => `<${name} ${all.match(/[\w:-]+(?:="[^"]*")?/g).sort().join(' ')}>`)
+            const told = element => inOrder(element.innerHTML.replaceAll(' title=""', '').replaceAll(' style=""', '')), [now, wanted] = [shown, fresh].map(told)
             // (the same but for the rounding of a width measured at another place of the page: two of the browser's steps of 1/64 px; the lines that close a cut table (pagedCutLines.ts) stand by sums of them, a tenth, and this check's own tabs are written in whole tenths, decorate above)
             const numbers = /\d+(?:\.\d+)?(?=px)/g, others = [...wanted.matchAll(numbers)], lines = now.indexOf('paged-cut-lines'), isOfLine = at => (lines >= 0 && at > lines) || /clip-path|padding-inline-end: $/.test(now.slice(Math.max(0, at - 45), at))
             const isSameBut = now.replace(numbers, '') === wanted.replace(numbers, ''), off = isSameBut ? [...now.matchAll(numbers)].find((one, i) => !(Math.abs(one[0] - others[i][0]) < (isOfLine(one.index) ? 0.11 : 0.04))) : undefined
@@ -607,7 +608,8 @@ try {
             const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
             // (under header rows made again the rows of the page before are cut off: by the part of their box on this page)
             const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left <= rect.left + 1 && one.right > rect.left)
-            const isHere = painted && node.parentElement.closest('tr') ? painted.get(node)?.get(match.index)?.size > 1 : rect.width > 0 && rect.left < area.right && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom && rect.bottom < clip + 1
+            // (a table wider than its column of text stands out of the page's text, to the right, and is seen there; the next page's column begins much further off)
+            const isHere = painted && node.parentElement.closest('tr') ? painted.get(node)?.get(match.index)?.size > 1 : rect.width > 0 && rect.left < area.right + area.width / 2 && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom && rect.bottom < clip + 1
             if (isHere) {
               const one = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
               // (a line the page before showed, cut by this page's top. Counted apart)
@@ -1691,7 +1693,10 @@ try {
             pages++
             const told = element => element.innerHTML.replaceAll(' title=""', ''), [now, wanted] = [shown, fresh].map(told)
             if (now === wanted) continue
-            const at = [...now].findIndex((letter, i) => letter !== wanted[i])
+            // (where: the first difference that counts, not the first rounding)
+            const places = [...now.matchAll(numbers)], far = places.findIndex((one, i) => !others[i] || Math.abs(one[0] - others[i][0]) >= (isOfLine(one.index) ? 0.1 : 0.04))
+            const [bareNow, bareWanted] = [now, wanted].map(text => text.replace(numbers, match => '0'.repeat(match.length)))
+            const at = now.replace(numbers, '') === wanted.replace(numbers, '') ? places[far]?.index ?? 0 : Math.max(0, [...bareNow].findIndex((letter, i) => letter !== bareWanted[i]))
             wrong.push({ step, log: log.at(-1), page: entry, at, now: now.slice(Math.max(0, at - 150), at + 150), fresh: wanted.slice(Math.max(0, at - 150), at + 150) })
           }
           beside.remove()

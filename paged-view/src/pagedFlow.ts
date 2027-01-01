@@ -386,6 +386,8 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
         rest = old.element.nextSibling
         if (old.element.dataset.block !== String(item.index)) old.element.dataset.block = String(item.index)
         if (isPulled) { old.element.style.marginTop = start.repeatsHeader ? '' : styleOf(-start.y0, stepsPerPixel(old.element)); old.under = under!; if (!leavesStart) raiseCells(old.element, start.cut) }      // (its rows as the page has them: pagedTableRows.ts)
+        // (drawn for the same start: its rows have the heights the page's last filling gave them, and would be measured with those, settleCutRow)
+        else if (!leavesStart && item.index === start.block && start.cut) raiseCells(old.element, start.cut)
         takeBack(old.takesBack)
         shareLineWith(item.html)
         standsAbove(item.html, old.element.firstElementChild as HTMLElement)

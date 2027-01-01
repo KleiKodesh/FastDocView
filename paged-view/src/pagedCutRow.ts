@@ -94,7 +94,7 @@ const STAYS = 'paged-row-stays', HELD_ROW = 'data-paged-own-height'
 export const NOTHING_LEFT = 1e5
 /** Takes back what raiseCells did in `root`. */
 export function lowerCells(root: ParentNode): void {
-  for (const row of root.querySelectorAll('.paged-row-cut')) row.classList.remove('paged-row-cut')
+  for (const row of root.querySelectorAll('.paged-row-cut')) { row.classList.remove('paged-row-cut'); if (row.className === '') row.removeAttribute('class') }
   for (const row of root.querySelectorAll(`.${STAYS}`)) { row.classList.remove(STAYS); if (row.className === '') row.removeAttribute('class') }
   release(root.querySelectorAll(`.${GOES_ON_INSIDE}`))
   for (const cell of root.querySelectorAll<HTMLElement>(`.${RAISED}`)) {

@@ -2276,6 +2276,8 @@ export class PagedView {
         for (const part of anew) this.decorate(part)
         this.decorateFilled(element, refilled.filter(field => !anew.some(part => part.contains(field))))
       }
+      // (a page filled again measures its rows as a new one does: without the split its last filling made for the next page)
+      splitRowGoingOn(body, null)
       // (the scale by the height the browser gave the body, rounded as its rectangle is: by the page's own height it is off by some 1/60,000, and a row far down its table stood 0.14 px lower than measured)
       if (page.start.cut) { const area = body.getBoundingClientRect(); settleCutRow(body.querySelector<HTMLElement>('.paged-block')!, page.start.cut, area.top, area.height / parseFloat(getComputedStyle(body).height)) }
       splitRowGoingOn(body, next)
