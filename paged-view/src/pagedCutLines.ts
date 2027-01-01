@@ -89,7 +89,9 @@ function tableFoot(table: HTMLElement, rows: readonly HTMLTableRowElement[], pag
 /** How far down the page a table in a cell reaches, with the line that closes it. */
 function footOfTable(table: HTMLElement, page: Page, perPixel: number): number {
   const foot = tableFoot(table, rowsOf(table), page, perPixel)
-  return foot ? foot.bottom + foot.widest * perPixel * (foot.end.isCut ? 1 : 0.5) : pieceIn(table, page)?.bottom ?? -Infinity
+  if (!foot) return pieceIn(table, page)?.bottom ?? -Infinity
+  // (a cell that goes on over the row that ends here may have text lower than that row)
+  return Math.max(foot.bottom + foot.widest * perPixel * (foot.end.isCut ? 1 : 0.5), ...foot.end.isCut ? [] : foot.cells.map(cell => footOf(cell, page, perPixel)))
 }
 
 /**
@@ -111,12 +113,15 @@ function footOf(cell: HTMLTableCellElement, page: Page, perPixel: number, isFree
     if (at < low || isHere(placeOf(paragraphs[at]!))) low = middle + 1; else high = at
   }
   // (a cell of bare text, as another program's page has it, is one paragraph)
-  const last = paragraphs.length === 0 ? cell : paragraphs[placed(low - 1, 0)]
+  // (bare text after the last paragraph or table, in such a page too)
+  const bare = paragraphs.length > 0 && cell.lastChild?.nodeType === Node.TEXT_NODE && (cell.lastChild as Text).data.trim() !== '' ? cell.lastChild : null
+  if (bare) range.selectNodeContents(bare)
+  const last = paragraphs.length === 0 || (bare && isHere([...range.getClientRects()].find(line => line.height > 0))) ? cell : paragraphs[placed(low - 1, 0)]
   if (!last) return -Infinity
   if (last.tagName === 'TABLE') { const foot = footOfTable(last, page, perPixel); return foot + Math.min(margin, Math.max(0, page.bottom - foot)) }
   let foot = -Infinity
   const texts = cell.ownerDocument.createTreeWalker(last, NodeFilter.SHOW_TEXT)
-  for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+  for (let node = last === cell && bare ? bare : texts.nextNode(); node; node = node === bare ? null : texts.nextNode()) {
     range.selectNodeContents(node)
     const rect = [...range.getClientRects()].filter(one => one.height > 0 && isHere(one)).at(-1)
     if (!rect) continue
