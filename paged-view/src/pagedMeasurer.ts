@@ -1203,8 +1203,8 @@ export class PagedMeasurer {
       let offset = from
       // (a whole row: its first letter with a box. Chromium 131 tells the letters of a turned drawing that reach over the column's top at the foot of the one before)
       if (isWholeRow || (movedOn && part === movedOn.row)) while (offset < to && !this.characterRect(texts, offset)) offset++
-      // (a cell over a row handed on goes on from where it stands; what the pass's first page hides of its own block was shown before, and its letters tell the place of the next one seen)
-      else offset = search(rows.length === 0 && index === this.passStart?.block ? Math.max(from, textBeforeStart(this.passStart.offset)) : from, to, movedOn ? standsIn : inColumn)
+      // (a cell over a row handed on goes on from where it stands; what the pass's first page hides of its own block was shown before, and its letters tell the place of the next one seen. Of one pulled up instead all are there, and from the page's first letter on by halves a block in columns was told to go on where it begins)
+      else offset = search(rows.length === 0 && index === this.passStart?.block && block.querySelector('.paged-goes-on') ? Math.max(from, textBeforeStart(this.passStart.offset)) : from, to, movedOn ? standsIn : inColumn)
       if (offset >= to) continue
       const fragmentRect = this.characterRect(texts, offset)
       if (!fragmentRect) continue
