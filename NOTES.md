@@ -9656,7 +9656,9 @@ has lines 13.5 pt high for our 11.5. Check: paged-view/playwright/cellEndsCheck.
 (`WordDocumentHtmlStylesheet`) says so for all formats and both views; with a letter in it, it no longer holds. 1 twip, not 0: of a paragraph without height the app has no place for the caret (`caretBox`) and a letter waited for the
 service. The caret in it changes nothing, as in Word (LibreOffice gives it its line then); a letter gives it its line and its spaces. **A difference**: the letter deleted, it is low again at once; in Word it keeps its line, in LibreOffice while
 the caret is there. Of 929 documents 15 have one: 9 move, no letter lost or twice, tdf158349_SDTstreamStateStack.docx 3 pages for 4. Checks: cellEndsCheck.mjs, and the app's live scenario `nested-end`.
-Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from line to line in both).
+Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from line to line in Word and LibreOffice). Ours did so in a .doc alone, now in all formats (PAGED_LAYOUT_VERSION 76; the others LibreOffice's copies of the .docx): a story's
+paragraphs are drawn one after the other as the body's blocks are, but stand in one box as a cell's, so the renderer goes on with the paragraph above (`DocxBlockHtmlRenderer` `_isStory`, `OdtBlockHtmlRenderer.BeginStory`, `RtfBlockHtmlRenderer` `JoinPrevious`,
+which draws the borders two of them share as one box there too). Not between a frame and the text. 209 .rtf and .odt with headers and the 7 .docx with the setting: no page begins elsewhere. Check: `--auto-space`.
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 

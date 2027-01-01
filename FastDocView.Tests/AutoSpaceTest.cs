@@ -14,6 +14,8 @@ public static class AutoSpaceTest
         // Word's own .doc and .rtf of the first
         foreach (string name in (string[])["auto-space-v1.docx", "auto-space-v1-word.doc", "auto-space-v1-word.rtf"]) Check(name);
         CheckBoxes("space-add-boxes-v1.docx", ["shapeone", "shapetwo", "groupone", "grouptwo", "cellone", "celltwo"]);
+        // (a header's paragraphs, each a block of its own there, stand in one box too: 27.5 pt from line to line in Word 16 and LibreOffice)
+        foreach (string format in (string[])["docx", "doc", "rtf", "odt"]) CheckBoxes($"../paged-tables/header-spaces-v1.{format}", ["head"]);
         CheckBoxes("space-add-boxes-v1.odt", ["boxone", "boxtwo", "cellbox", "note"]);
         // a document that adds two spaces up: the lower of two paragraphs in a cell holds both (Word 16 and LibreOffice: 21.5 pt from line to line), the first of a cell its own, one below a nested table its own
         foreach (string name in (string[])["auto-space-off-v1.docx", "auto-space-off-v1-word.doc", "auto-space-off-v1-word.rtf"])
@@ -43,7 +45,8 @@ public static class AutoSpaceTest
     {
         string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-spacing", name));
         using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-auto-space") });
-        return string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html + string.Concat(block.Notes.Select(note => note.Html))));
+        string header = document is IWordDocumentWithHeadersFooters stories ? string.Concat(Enumerable.Range(1, 6).Select(id => stories.RenderHeaderFooter(id)?.Html)) : "";
+        return header + string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html + string.Concat(block.Notes.Select(note => note.Html))));
     }
 
     private static string StyleOf(string html, string text) => Regex.Match(html, "<p[^>]*style=\"([^\"]*)\"[^>]*>(?:<(?!p[ >])[^>]*>|[0-9]+\\.)*" + text + "<").Groups[1].Value;

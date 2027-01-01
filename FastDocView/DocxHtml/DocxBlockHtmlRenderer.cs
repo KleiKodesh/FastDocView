@@ -103,9 +103,10 @@ public sealed class DocxBlockHtmlRenderer
         _instructionNoteReferences.Clear();
         _instructionNoteStarts.Clear();
         for (int i = 0; i < _fields.Depth; i++) _instructionNoteStarts.Push(_fields.Fields[i].IsSeparated ? int.MaxValue : 0);
-        _paragraphAbove = null;
+        // (the body's blocks are put apart by the pages and the flow view, a story's stand in one box)
+        if (!_isStory) _paragraphAbove = null;
         Run(RenderBlock(block, html));
-        _paragraphAbove = null;
+        if (!_isStory) _paragraphAbove = null;
         _blockNeighbours = default;
         _activeLinkOpenTag = null;
         _listLabels.Clear();
@@ -310,6 +311,7 @@ public sealed class DocxBlockHtmlRenderer
         return _styles.ResolveParagraph((string?)pPr?.Element(W + "pStyle")?.Attribute(W + "val"), pPr, _tableStyleId, _tableConditions).BorderGroupKey;
     }
 
+    private bool _isStory;
     private Dictionary<XElement, string>? _storyFrames;    // a header's or footer's: the first paragraph of each frame, and what opens it
     private readonly HashSet<XElement> _frameEnds = [];
 
@@ -319,6 +321,7 @@ public sealed class DocxBlockHtmlRenderer
     /// </summary>
     public void FindStoryFrames(IEnumerable<XElement> blocks)
     {
+        _isStory = true;
         _storyFrames = null;
         _frameEnds.Clear();
         List<XElement> drawn = [];
@@ -389,7 +392,7 @@ public sealed class DocxBlockHtmlRenderer
         }
         if (formatting.IsContextualSpacing)
             ResolveContextualSpacing(formatting, neighbours);
-        formatting.AddSpaceOf(_paragraphAbove, !_styles.Compatibility.DoesNotUseHtmlParagraphAutoSpacing);
+        formatting.AddSpaceOf(Equals(_paragraphAbove?.Frame, formatting.Frame) ? _paragraphAbove : null, !_styles.Compatibility.DoesNotUseHtmlParagraphAutoSpacing);
         _paragraphAbove = null;                                      // (a text box in it begins anew)
         formatting.IsHyphenated = _styles.Compatibility.IsAutoHyphenation && !formatting.IsAutoHyphenationSuppressed;
         XElement? dropCapParagraph = formatting.DropCapLines == 0 && DropCapOf(neighbours.Previous) is not null ? neighbours.Previous : null;

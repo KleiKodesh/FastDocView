@@ -534,7 +534,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             html.Append(_flow.Inline);
         }
         html.Append("</").Append(tag).Append('>');
-        if (isTopLevel) _storyParagraphs?.Add((_flow.Output.Length, _flow.Output.Length + html.Length, formatting, System.Text.RegularExpressions.Regex.IsMatch(_flow.Inline.ToString(), "(^|>)[^<]")));
+        bool hasStoryText = isTopLevel && _storyParagraphs is not null && System.Text.RegularExpressions.Regex.IsMatch(_flow.Inline.ToString(), "(^|>)[^<]");
         if (isSectionEnd && isTopLevel) html.Append("<hr class=\"section-break\">");
         _flow.Inline.Clear();
         _flow.LineBoxes.Clear();
@@ -552,7 +552,17 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         }
         else
         {
+            // (a header's paragraphs stand in one box too; the body's are blocks, put apart by the pages and the flow view. Two frames, or one and the text, are not one under the other)
             if (!isTopLevel) JoinPrevious(_flow.Output, html, tagStart, tagLength, tag, formatting, tagLineEm);
+            else if (_storyParagraphs is { Count: var above })
+            {
+                int length = _flow.Output.Length;
+                if (_lastWritten is { } last && !Equals(last.Formatting.Frame, formatting.Frame)) _lastWritten = null;
+                JoinPrevious(_flow.Output, html, tagStart, tagLength, tag, formatting, tagLineEm);
+                // (the tag of the one before written again: that one ends where it did, and so much further)
+                if (above > 0 && _flow.Output.Length != length) _storyParagraphs[above - 1] = _storyParagraphs[above - 1] with { End = _storyParagraphs[above - 1].End + _flow.Output.Length - length };
+                _storyParagraphs.Add((_flow.Output.Length, _flow.Output.Length + html.Length, formatting, hasStoryText));
+            }
             _flow.Output.Append(html);
         }
     }

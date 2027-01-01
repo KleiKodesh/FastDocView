@@ -73,6 +73,9 @@ public sealed partial class OdtBlockHtmlRenderer
     private WordParagraphFormatting? _paragraphAbove;           // the paragraph drawn right above in the same cell, text box or note
     private bool _isInContainer;                                // in one of them
 
+    /// <summary>A header or footer about to be rendered block by block: its paragraphs stand in one box, as those of a cell.</summary>
+    public void BeginStory() => (_isInContainer, _paragraphAbove) = (true, null);
+
     /// <summary>settings.xml DoNotCaptureDrawObjsOnPage (<see cref="OdtPackage.ReadSettingFlags"/>): an object the text runs through may stand past the page's edge.</summary>
     public bool LeavesObjectsOffPage { get; set; }
 

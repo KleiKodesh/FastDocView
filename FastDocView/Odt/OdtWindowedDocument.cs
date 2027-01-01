@@ -1174,6 +1174,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         renderer.ColumnLeftPt = section.ColumnLeftTwips >= 0 ? section.ColumnLeftTwips / 20.0 : -1;
         renderer.PageBox = Html.WordPageBox.Of(section);
         renderer.CurrentBlockIndex = -1;
+        renderer.BeginStory();
         var html = new System.Text.StringBuilder();
         foreach (XElement child in story.Elements())
         {
