@@ -630,7 +630,7 @@ try {
   }
   // documents of plain paragraphs after an object, which go round it over the ends of pages (pagedReach.ts): every word on one page and on no object, the same pages whatever a pass holds, and after random edits the
   // pages of the document opened anew. `outside`: with several objects, tabs, indents, numbers or borders only, or in columns, no paragraph goes round another's object
-  if (only.test('text beside objects')) {
+  if (only.test('text beside objects') || only.test('a long table at a zoom')) {
     await page.evaluate(() => {
       const PICTURE = `<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10'/%3E%3C/svg%3E"`
       const SIZES = { letters: [80, 330, 60, 330], photos: [250, 560, 300, 925], offsets: [40, 260, 20, 220], sizes: [30, 580, 5, 925] }, NARROW = { columns: [40, 230, 60, 330] }
@@ -751,6 +751,9 @@ try {
         const { view } = doc, body = document.createElement('div'), seen = new Map(), covered = [], alone = []
         body.style.cssText = 'position:fixed;left:0;top:0;z-index:99999'
         document.body.append(body)
+        // (within the zoom the pages were measured at: the app's, a CSS zoom)
+        const drawn = body.appendChild(document.createElement('div'))
+        drawn.style.zoom = document.getElementById('pages').style.zoom
         const isPainted = range => {
           body.style.top = `${parseFloat(body.style.top || '0') + 300 - range.getBoundingClientRect().top}px`
           const at = range.getBoundingClientRect(), found = document.caretRangeFromPoint(at.left + at.width / 2, at.top + at.height / 2)
@@ -759,7 +762,7 @@ try {
         /** The words of a page, each with its place and whether an object lies on it; `isAll`: painted there or not. */
         const wordsOn = async (entry, isAll, tell) => {
           body.style.top = '0px'
-          const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
+          const element = view.buildPage(entry, () => true, () => {}, true, one => drawn.append(one))
           await element.filled
           const box = element.querySelector('.paged-page-body'), range = document.createRange(), walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
           const objects = [...box.querySelectorAll('.word-picture, .word-shape')]
@@ -828,6 +831,8 @@ try {
       }
     })
     // an object higher than its page in its paragraph's last line: the line above it is the page's only one, and stays though a line stands alone after it (pagedFloats.ts breakLine)
+  }
+  if (only.test('text beside objects')) {
     tell('a line above an object higher than its page stays alone', await page.evaluate(async () => {
       const words = (from, n) => Array.from({ length: n }, (_, i) => `w${(1000 + from + i).toString(36)}q `).join(''), p = inner => ({ html: `<p style="margin:12pt 0 0;font:12pt/1.15 Arial;orphans:2;widows:2;text-align:justify">${inner}</p>` })
       // (words of the object's own line under it, where the line was full before it: older than this, not asked)
@@ -1916,6 +1921,75 @@ try {
       return { kept, before: before.length, after: after.length, old: after.filter(one => one !== '1').length }
     })
     tell(`drawn pages, late face: ${JSON.stringify(seen)}`, seen.kept > 5 && seen.after > 10 && seen.old === 0 ? null : seen)
+  }
+  // the measurer is given a long table as its header rows and the rows near the page (pagedTableSlice.ts): the page starts are those of a layout given the whole table, as opened, after edits in, above and behind it, and after
+  // what changes the table with no edit telling, the zoom and a face that comes late: never with a shape from before it
+  if (only.test('a long table as some of its rows')) {
+    for (const seed of Array.from({ length: 8 }, (_, i) => i + 1)) {
+      const seen = await page.evaluate(async seed => {
+        const next = random(seed * 7919), int = (a, b) => a + Math.floor(next() * (b - a + 1)), of = (...all) => all[int(0, all.length - 1)], host = document.getElementById('pages'), wrong = []
+        let n = 0
+        const words = k => Array.from({ length: k }, () => `w${(n++).toString(36)}`).join(' '), rows = int(90, 260), head = of(0, 1, 2), span = of(0, 0, 3, 7), keep = of(0, 0, 9), columns = int(2, 4), fixed = next() < 0.3, isShort = next() < 0.3
+        const cell = (inner, more = '') => `<td${more} style="vertical-align:top;border:1px solid;padding:0 5px;font:16px/1.25 LateTable, Arial">${inner}</td>`
+        const row = i => { const isHead = i < head; let out = `<tr${isHead ? ' data-header-row=""' : next() < 0.2 ? ' data-cant-split=""' : ''}>`
+          for (let c = 0; c < columns; c++) out += c === 0 && span && !isHead ? (i - head) % span === 0 ? cell(words(int(1, 50)), ` rowspan="${Math.min(span, rows - i)}"`) : ''
+            : isShort && c === columns - 1 && !isHead && i % 9 !== 0 ? '' : cell(`<p style="margin:0"${keep && i % keep === 1 ? ' data-keep-next=""' : ''}>${words(isHead ? 2 : 1 + Math.floor(next() * next() * 90))}</p>`)
+          return out + '</tr>' }
+        const all = Array.from({ length: rows }, (_, i) => row(i)), table = () => ({ table: all.length, html: `<table style="border-collapse:collapse;${fixed ? 'table-layout:fixed;' : ''}width:100%"><tbody>${all.join('')}</tbody></table>` })
+        const sections = [plainSection], doc = await openText([{ words: int(1, 300) }, table(), { words: 60 }], sections), { view } = doc
+        let given = 0, pages = 0
+        const was = view.layout.sliceOf
+        view.layout.sliceOf = function (...told) { const slice = was.apply(this, told); if (slice) given++; return slice }
+        const startsNow = async one => { await settled(one.view); return one.view.layout.regions.flatMap(({ run }) => Array.from({ length: run.pages.length }, (_, i) => run.pages.startAt(i))).map(({ block, offset, y0, repeatsHeader, handsOnRow, cut }) => [block, offset, y0, repeatsHeader ? 1 : 0, handsOnRow ?? -1, cut?.row ?? -1, cut?.into ?? 0]) }
+        const look = async what => {
+          const now = await startsNow(doc), fresh = await openText(doc.blocks.slice(), sections, { prepare: one => { one.layout.sliceOf = () => null } }), whole = await startsNow(fresh)
+          fresh.dispose()
+          pages += now.length
+          const at = whole.findIndex((start, i) => start.some((value, k) => !(Math.abs(value - (now[i]?.[k] ?? NaN)) < 0.05)))
+          if (at >= 0 || now.length !== whole.length) wrong.push(`${what}, page ${at + 1} of ${whole.length}: ${now[at]} is ${whole[at]}`)
+        }
+        await look('opened')
+        for (let step = 0; step < 6; step++) {
+          const at = int(head, all.length - 1), kind = span ? of('a longer row', 'above', 'behind') : of('a longer row', 'above', 'behind', 'rows put in', 'a row taken out')
+          if (kind === 'a longer row') all[at] = all[at].replace(/w[0-9a-z]+(?=[^w]*<[/]td>)/, found => `${found} ${words(int(1, 30))}`)
+          if (kind === 'rows put in') all.splice(at, 0, row(at + 1), row(at + 2))
+          if (kind === 'a row taken out') all.splice(at, 1)
+          if (kind === 'above') await doc.edit(0, 0, [{ words: int(1, 500) }])
+          else if (kind === 'behind') await doc.edit(2, 2, [{ words: int(1, 90) }, { words: 3 }])
+          else await doc.edit(1, 1, [table()])
+          await look(`${kind} (${at})`)
+        }
+        const face = new FontFace('LateTable', ['Courier New', 'Liberation Mono', 'DejaVu Sans Mono'].map(name => `local("${name}")`).join(', '))
+        document.fonts.add(face)
+        await face.load()
+        await doc.edit(0, 0, [{ words: 7 }]); await look('a late face')
+        for (const zoom of ['1.25', '0.9', '']) { host.style.zoom = zoom; await doc.edit(0, 0, [{ words: 8 + Number(zoom) * 9 }]); await look(`zoom ${zoom || 1}`) }
+        doc.dispose()
+        document.fonts.delete(face)
+        return { what: `rows ${rows} head ${head} span ${span} keep ${keep} columns ${columns}${fixed ? ' fixed' : ''}${isShort ? ' short rows' : ''}`, given, pages, wrong }
+      }, seed)
+      tell(`a long table as some of its rows, ${seed}: ${seen.what}, ${seen.pages} pages, given so ${seen.given} times`, seen.wrong.length === 0 && seen.given > 5 ? null : seen.wrong.slice(0, 4))
+    }
+  }
+  // a long table whose cells end at different heights, at the app's zoom (a CSS zoom around the pages): every word on one page (below 100% whole pages were missing, until 2027-01-01)
+  if (only.test('a long table at a zoom')) {
+    const told = await page.evaluate(async () => {
+      const wrong = [], host = document.getElementById('pages'), cell = (inner, more = '') => `<td${more} style="vertical-align:top;border:1px solid;padding:0;width:200px;font:16px/20px Arial">${inner}</td>`
+      for (const seed of [5, 6, 7]) for (const zoom of ['', '0.5', '0.75', '0.9', '1.1', '1.25', '1.5']) {
+        host.style.zoom = zoom
+        let n = 0
+        const next = random(seed), words = k => Array.from({ length: k }, () => `w${(n++).toString(36)}q`).join(' '), p = k => ({ html: `<p style="margin:0;font:16px/20px Arial">${words(k)}</p>` }), some = k => cell(words(1 + Math.floor(next() * next() * k)))
+        const table = { table: 60, html: `<table style="border-collapse:collapse;table-layout:fixed;width:600px"><tbody>${Array.from({ length: 60 }, (_, i) => `<tr>${some(400)}${some(400)}${i % 3 === 0 ? cell(words(1 + Math.floor(next() * 300)), ' rowspan="3"') : ''}</tr>`).join('')}</tbody></table>` }
+        const doc = await openText([p(5), table, p(20)], [plainSection])
+        await settled(doc.view)
+        const { fault } = await wordFaults(doc)
+        if (fault) wrong.push(`seed ${seed}, zoom ${zoom || 1}: ${JSON.stringify(fault)}`)
+        doc.dispose()
+      }
+      host.style.zoom = ''
+      return wrong
+    })
+    tell('a long table at a zoom, cells that end at different heights: every word on one page', told.length === 0 ? null : told.slice(0, 4))
   }
   // what changes a height with no edit telling: a face that comes late, a picture that says no size, the zoom - never a height from before it beside one from after
   if (only.test('kept heights, late')) {

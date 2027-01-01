@@ -949,9 +949,9 @@ export class PagedMeasurer {
       if (!whole?.firstChild || !isDown(whole)) return 0
       const range = whole.ownerDocument.createRange(), { style } = whole, own = style.verticalAlign
       range.selectNodeContents(whole)
-      const { top } = range.getBoundingClientRect()
+      const { top } = this.rectOf(range)
       style.verticalAlign = 'top'
-      const down = top - range.getBoundingClientRect().top
+      const down = top - this.rectOf(range).top
       style.verticalAlign = own
       return down
     }
@@ -965,7 +965,7 @@ export class PagedMeasurer {
     let isLevel = true
     for (const { cell, top, inner } of places) {
       const up = at - rowOf(cell)
-      const end = top ?? topOf(() => { const whole = probed(cell); if (!whole?.firstChild) return null; const range = whole.ownerDocument.createRange(); range.selectNodeContents(whole); const rect = range.getBoundingClientRect(); return rect.height > 0 ? new DOMRect(rect.left, rect.bottom, 0, 0) : null }) ?? 0
+      const end = top ?? topOf(() => { const whole = probed(cell); if (!whole?.firstChild) return null; const range = whole.ownerDocument.createRange(); range.selectNodeContents(whole); const rect = this.rectOf(range); return rect.height > 0 ? new DOMRect(rect.left, rect.bottom, 0, 0) : null }) ?? 0
       const cellTop = topOf(() => { const whole = probed(cell); return whole ? this.rectOf(whole) : null }) ?? 0
       const isOwn = inner !== undefined || (top === null ? end > y0 + 0.5 : Math.abs(top - y0) > 0.5)
       if (isOwn) isLevel = false
