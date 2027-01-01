@@ -190,6 +190,10 @@ export const PAGED_FLOW_CSS = `
 /* nor in columns (the same function: no split in multi-column sections) */
 .paged-columns .text-box:not(.paged-object-too-low) { break-inside: avoid; }
 .paged-block :is(tr, tbody, thead, tfoot).paged-row-shown-before { display: none; }
+/* holdColumns (pagedTableRows.ts): its columns say how wide they are */
+table[data-paged-held-style] > * > tr > :is(td, th) { width: auto !important; max-width: 0 !important; }
+/* rows of a long table that stand on pages far from this one (pagedOwnRows.ts) */
+.paged-block tr.paged-row-elsewhere { display: none; }
 .paged-block .paged-goes-on-inside.paged-goes-on-inside.paged-goes-on-inside { break-inside: auto; }
 .paged-block .paged-ended-above.paged-ended-above.paged-ended-above { break-after: auto; }
 .paged-block tr.paged-row-cut { break-inside: auto; break-before: avoid; }
@@ -768,7 +772,8 @@ export function openAboveRow(body: HTMLElement, block: HTMLElement, paperTop: nu
   const table = block.firstElementChild
   if (table?.tagName !== 'TABLE') return
   for (const marked of [...table.querySelectorAll('.paged-row-above')]) marked.classList.remove('paged-row-above', 'paged-row-above-last')
-  const rows = (table as HTMLTableElement).rows, top = body.getBoundingClientRect().top, rectOf = (i: number) => rows[i]!.getBoundingClientRect()
+  // (those of other pages have no place here: pagedOwnRows.ts)
+  const rows = [...(table as HTMLTableElement).rows].filter(row => !row.classList.contains('paged-row-elsewhere')), top = body.getBoundingClientRect().top, rectOf = (i: number) => rows[i]!.getBoundingClientRect()
   // (only what the pages before showed stands above the text's top)
   let first = 0
   for (let end = rows.length; first < end;) { const middle = (first + end) >> 1; if (rectOf(middle).bottom <= top + 0.5 * perPixel) first = middle + 1; else end = middle }
@@ -876,7 +881,7 @@ export function objectKept(object: HTMLElement): HTMLTemplateElement {
   return kept
 }
 /** The classes a page puts on the elements inside a block. */
-const PAGE_CLASSES = ['paged-row-whole', 'paged-cell-goes-on', 'paged-goes-on-inside', 'paged-ended-above', 'paged-row-handed-on', 'paged-row-split', 'paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-cut', 'paged-row-hangs', 'paged-row-goes-on', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
+const PAGE_CLASSES = ['paged-row-whole', 'paged-cell-goes-on', 'paged-goes-on-inside', 'paged-ended-above', 'paged-row-handed-on', 'paged-row-split', 'paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-elsewhere', 'paged-row-cut', 'paged-row-hangs', 'paged-row-goes-on', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
 
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */
 function isEmptyInline(node: Node): boolean {

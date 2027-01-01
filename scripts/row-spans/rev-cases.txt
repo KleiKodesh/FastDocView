@@ -54,6 +54,43 @@
       return { blocks: Array.from({ length: count }, some), sections: [{ ...plainSection }], some }
     }
     const OPT = { source: { stylesheet: '.word-document p { min-height: 1lh; } .word-document td { vertical-align: top; }' } }
+    /** OWN=1: every page drawn with only its own rows of a long table laid out (pagedOwnRows.ts), beside the same page with the whole table: each word and cell on it at the same place, and no other there. */
+    window.ownFault = async (blocks, sections) => {
+      const doc = await openText(blocks, sections, OPT), { view } = doc, body = document.createElement('div'), wrong = []
+      await settled(view)
+      body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
+      doc.viewport.box.append(body)
+      const read = async entry => {
+        const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
+        await element.filled
+        const page = element.querySelector('.paged-page-body'), area = page.getBoundingClientRect(), range = document.createRange(), found = [], walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT)
+        const isHere = r => r.width > 0 && r.height > 0 && r.left < area.right + 40 && r.right > area.left - 40 && r.bottom > area.top + 0.5 && r.top < area.bottom - 0.5
+        const rests = [...page.querySelector('.paged-cut-rest')?.getClientRects() ?? []]
+        // (under header rows made again the rows of the page before are cut off)
+        const isCutOff = r => rests.some(rest => rest.left < r.right && rest.right > r.left && r.bottom <= rest.top + 0.5)
+        const tell = (name, rects, isHead) => { for (const r of rects) if (isHere(r) && (isHead || !isCutOff(r))) found.push([name, r.left - area.left, Math.max(0, r.top - area.top), r.width, Math.min(area.bottom, r.bottom) - Math.max(area.top, r.top)]) }
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/[wh][0-9a-z]+q?/g)) { range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length); tell(match[0], range.getClientRects(), !!node.parentElement.closest('.paged-repeated-header')) }
+        for (const cell of page.querySelectorAll('td, th')) tell(`cell ${(cell.textContent ?? '').trim().slice(0, 7)}`, cell.getClientRects(), !!cell.closest('.paged-repeated-header'))
+        const left = element.querySelectorAll('.paged-row-elsewhere').length
+        element.remove()
+        return { found: found.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1] || a[2] - b[2]), left }
+      }
+      let pages = 0, own = 0
+      for (let entry = 0; entry < view.strip.length; entry++) if (view.strip.isPage(entry)) {
+        pages++
+        const mine = await read(entry)
+        if (mine.left === 0) continue
+        own++
+        view.shapeOf = () => undefined
+        const whole = await read(entry)
+        delete view.shapeOf
+        const at = whole.found.findIndex((one, i) => !mine.found[i] || one.some((value, k) => k === 0 ? value !== mine.found[i][0] : Math.abs(value - mine.found[i][k]) > 0.05))
+        if (at >= 0 || whole.found.length !== mine.found.length) wrong.push(`p${pages} ${mine.found.length}/${whole.found.length} ${JSON.stringify(mine.found[at < 0 ? whole.found.length : at])} is ${JSON.stringify(whole.found[at])}`)
+      }
+      doc.dispose()
+      window.OWNED = (window.OWNED ?? 0) + own
+      return wrong.length ? { own: wrong.length, of: own, first: wrong.slice(0, 3) } : null
+    }
     window.starts = async view => { await settled(view); return view.layout.regions.flatMap(r => Array.from({ length: r.run.pages.length }, (_, i) => { const s = r.run.pages.startAt(i); return `${s.block}:${s.offset}:${s.y0.toFixed(1)}:${s.beginsAnew ? 'A' : ''}` })) }
     /** Every word: on how many pages (h…: words of header rows, on several). Pictures are not looked at. */
     window.lettersOf = async doc => {
@@ -210,9 +247,9 @@
     say('cases', n, 'wrong', bad)
   }
   else for (let seed = Number(env.FROM), n = 0, bad = 0; ; seed++) {
-    if (seed > Number(env.TO)) { say('documents', n, 'wrong', bad); break }
+    if (seed > Number(env.TO)) { say('documents', n, 'wrong', bad, ...env.OWN ? ['pages with rows left out', await page.evaluate(() => window.OWNED)] : []); break }
     for (const kind of env.KINDS.split(',')) { n++
-      const r = env.PAINTED && env.MODE !== 'edits' ? await paintedFault(seed, kind) : await page.evaluate(([seed, kind, isEdit]) => { if (isEdit) return replay(record(seed, kind)); const d = make(seed, kind); return staticFault(d.blocks, d.sections) }, [seed, kind, env.MODE === 'edits'])
+      const r = env.OWN ? await page.evaluate(([seed, kind]) => { const d = make(seed, kind); return ownFault(d.blocks, d.sections) }, [seed, kind]) : env.PAINTED && env.MODE !== 'edits' ? await paintedFault(seed, kind) : await page.evaluate(([seed, kind, isEdit]) => { if (isEdit) return replay(record(seed, kind)); const d = make(seed, kind); return staticFault(d.blocks, d.sections) }, [seed, kind, env.MODE === 'edits'])
       if (r) { bad++; say(seed, kind, r) } }
   }
 } finally { await browser.close(); await vite.close() }

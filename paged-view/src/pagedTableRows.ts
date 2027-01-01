@@ -3,7 +3,7 @@ import { lowerCells, raiseCells } from './pagedCutRow'
 import { textNodes, type TextRun } from './pagedText'
 
 /** How far (px) a width or height laid out again may be read off the first one: the browser's own unit, 1/64 (one row of a column was read so, its other rows the same). */
-const SAME = 0.016
+export const SAME = 0.016
 
 type RectOf = (element: Element) => DOMRect
 
@@ -12,16 +12,17 @@ export interface TableColumns { key: string; widths: readonly number[]; width: n
 const FOOTNOTES = '.note-reference[data-note-kind="footnote"]'
 
 /** The width of every column of the grid, from the sides of the cells of `rows`; a side no cell shows lies evenly between those beside it. Null: they tell none. */
-function columnWidths(rows: Iterable<HTMLTableRowElement>, isRightToLeft: boolean, perPixel: number): number[] | null {
+export function columnWidths(rows: Iterable<HTMLTableRowElement>, isRightToLeft: boolean, perPixel: number): number[] | null {
   const sides: number[] = [], taken: number[] = []
   // (its first piece: a row cut by a column of the flow stands in both)
   const pieceOf = (element: Element) => { const rects = [...element.getClientRects()]; return rects.find(rect => rect.height > 0) ?? rects[0] }
   for (const row of rows) {
-    const whole = pieceOf(row)
+    let own: DOMRect | undefined
     let column = 0
     for (const cell of row.cells) {
       while ((taken[column] ?? 0) > 0) column++
-      const rect = pieceOf(cell), from = !rect || !whole ? undefined : (isRightToLeft ? whole.right - rect.right : rect.left - whole.left) / perPixel
+      const isKnown = sides[column] !== undefined && sides[column + cell.colSpan] !== undefined
+      const rect = isKnown ? undefined : pieceOf(cell), whole = rect && (own ??= pieceOf(row)), from = !rect || !whole ? undefined : (isRightToLeft ? whole.right - rect.right : rect.left - whole.left) / perPixel
       for (let k = 0; k < cell.colSpan; k++) taken[column + k] = cell.rowSpan === 0 ? Infinity : cell.rowSpan
       if (from !== undefined) sides[column] ??= from
       column += cell.colSpan
@@ -35,18 +36,30 @@ function columnWidths(rows: Iterable<HTMLTableRowElement>, isRightToLeft: boolea
     for (let between = known + 1; between < k; between++) sides[between] = sides[known]! + (sides[k]! - sides[known]!) * (between - known) / (k - known)
     known = k
   }
+  // (in the browser's own unit: it cuts the rest off each width)
+  for (let k = 0; k < sides.length; k++) sides[k] = Math.round(sides[k]! * 64) / 64
   const widths = sides.slice(1).map((side, k) => side - sides[k]!)
   return widths.every(width => width >= 0) ? widths : null
 }
 
-/** `table` has these column widths, whatever rows it shows, until pagedFlow.ts releaseColumns. */
-function holdColumns(table: HTMLTableElement, columns: readonly number[], width: number): void {
+export const isColumnsHeld = (table: HTMLTableElement): boolean => table.hasAttribute(HELD_STYLE)
+/** Whether a table's columns alone hold it when rows are left out: no spaces between its cells, no height of its own, its pictures all here. `laidOut`: it, or a copy, laid out. */
+export function canHoldColumns(laidOut: HTMLTableElement, block: HTMLElement): boolean {
+  const style = getComputedStyle(laidOut)
+  return !laidOut.style.height && (style.borderCollapse === 'collapse' || parseFloat(style.borderSpacing) === 0) && [...block.querySelectorAll('img')].every(image => image.complete)
+}
+
+/**
+ * `table` has these column widths, whatever rows it shows, until pagedFlow.ts releaseColumns. By `<col>` alone: its cells say nothing of their width then (PAGED_FLOW_CSS). Not by `table-layout: fixed`: there a cell over
+ * several columns in the first row shown shares its width among them once more, rounded up, and a table of 63 columns came out half a pixel wider.
+ */
+export function holdColumns(table: HTMLTableElement, columns: readonly number[], width: number): void {
   const group = table.ownerDocument.createElement('colgroup')
   group.className = HELD_COLUMNS
   for (const wide of columns) { const column = group.appendChild(group.ownerDocument.createElement('col')); column.style.width = `${wide}px` }
   table.caption ? table.caption.after(group) : table.prepend(group)
   table.setAttribute(HELD_STYLE, table.getAttribute('style') ?? '')
-  table.style.tableLayout = 'fixed'
+  table.style.tableLayout = 'auto'
   table.style.width = `${width}px`
 }
 
@@ -117,7 +130,7 @@ export class PagedTableRows {
   /** Null: a table that is not held by its column widths alone (spaces between its cells, a height of its own), or whose pictures are still to come. `whole`: `block` laid out whole, `rectOf` its rectangles. */
   static of(block: HTMLElement, whole: HTMLElement, rectOf: RectOf, perPixel: number, key: string): PagedTableRows | null {
     const table = block.firstElementChild as HTMLTableElement, laidOut = whole.firstElementChild as HTMLTableElement, style = getComputedStyle(laidOut)
-    if (table.style.height || (style.borderCollapse !== 'collapse' && parseFloat(style.borderSpacing) !== 0) || [...block.querySelectorAll('img')].some(image => !image.complete)) return null
+    if (!canHoldColumns(laidOut, block)) return null
     const texts = rowTexts(block, table), columns = texts && columnWidths(laidOut.rows, style.direction === 'rtl', perPixel)
     if (!columns) return null
     const rows = new PagedTableRows(block, table, laidOut, texts, rectOf, perPixel, { key, widths: columns, width: rectOf(laidOut).width })

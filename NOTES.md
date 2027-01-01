@@ -9799,6 +9799,27 @@ drawn with the finished sections ended there. `RtfWindowedDocument.SettledBlockC
 Not only under load: a .rtf of 8 MB, 30,000 paragraphs in 60 sections, had 1,964, 1,969, 1,966 and 1,971 pages in four openings, now 1,974 in each; first page and whole layout as fast (0.46 s and 5.9 s). 126 runs of forcepoint-4.rtf, 9 at
 once: 62 pages each. Check: `--paged-rtf`, 400 sections read 37 blocks at a time.
 
+## Tables laid out page by page (2027-01-01)
+
+**A drawn page lays out only its own rows of a long table** (`pagedOwnRows.ts`). LibreOffice's page has a table frame with those rows alone (tabfrm.cxx `SwTabFrame::Split`: the rows that do not fit move to the follow table). Ours drew the
+whole table on every page and showed one page's height of it: each drawn page cost what the table does. The other rows stay in the block (its text, its row numbers, the selection, Find and the spelling marks go by them) and are
+`display: none`, as the rows between a page's header rows and its first one were already.
+
+- A table higher than 4 pages (`LONG_TABLE_PAGES`). Laid out are the rows from the page's start to 2 pages further (`OWN_ROWS_PAGES`), one row more above, and what cells over several rows tie to them (`spanJoints`).
+- Where they stand, their columns and their heights are the whole table's, kept from the pass that measured it (`TableShape`: two numbers a row, with the block in the cache). A row that comes out of another height than there (over 0.05 px):
+  the table is laid out whole, on all its pages (`isRefused`).
+- The columns to the pixel (`holdColumns`): by `<col>` alone, the cells saying nothing of their width (`max-width: 0`). Not by `table-layout: fixed`: there a cell over several columns in the first row shown shares its width out once
+  more, rounded up (bug65649.docx, 63 columns: 0.5 px). Nor by keeping the first row without height: a merged cell of it reached over the next rows laid out, whose words stood columns aside or on no page (18 of 70 documents).
+  Where borders are shared, half of the thickest one at a side stands outside the cells of every row: without its row the table's width and margins make up for it (`keepSides`, read off the first row laid out, which no cell above reaches).
+- Print draws its sheets by the same `buildPage`, for a container that is not shown (`drawThumbnail`).
+- **For the app**: a caret or a place in a row not laid out has no rectangle. `isShownAt` took that for "shown", and after a letter the caret stayed in the page that does not show it (useFastDocViewPagedDrag.ts, `.paged-row-elsewhere`).
+
+Checked: `keptPagesCheck.mjs` "own rows of a long table"; `ownRowsFiles.mjs`, every such page of the 931 files beside the same page with the whole table, letters and cells within 0.05 px (264 pages in Chromium 147, 27 in 131: that one lays out
+less in 40 s), and with `--walk` the pages gone to one after another, forward and back (70 documents with merged cells, 412 such pages); random documents with `OWN=1` (scripts/row-spans); page starts and letters of the 931 as before in both. No page start moves: no new layout version.
+
+A letter in the middle of the table, ms until it shows (Chromium 147 / 131 headless on Linux, one machine, before -> after): 8, 30 and 70 rows as before; 250 rows 95-110 -> 60-80; 2,000 rows 1,020-1,680 -> 540-1,130 / 1,590-3,020 ->
+960-2,210; 4,000 rows 4,600-5,900 -> 2,870-3,470, highest memory 7.6 -> 5.5 GB. **8,000 rows end the browser (over 13 GB), before and after.** What is left is the pass: each one lays out all that is left of the table.
+
 ## Rows tied by a cell merged down are one block: .doc and .rtf (2026-12-31; .doc index 21, .rtf index 40)
 
 A row of a .doc or .rtf was always a block and a table of its own, so a cell merged down lay in its first row alone and made that row as high as its whole text (Bug47958.doc: rows up to 85 pt too low, two pages for one).

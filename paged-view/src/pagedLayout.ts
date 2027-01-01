@@ -637,6 +637,7 @@ export class PagedLayout {
       const pass = this.measurer.measure(geometry, this.sections, start, flow, isEnd, height, previousHtml, learn, pages)
       const columns = isCurrent && this.measurer.tableColumns
       if (columns) this.cache.keepColumns(start.block, columns)
+      if (isCurrent) for (const [index, shape] of this.measurer.tableShapes) this.cache.keepShape(index, shape)
       this.counted(pass, kind)
       this.wasShortened = flow !== items
       this.keptCounts.passes++

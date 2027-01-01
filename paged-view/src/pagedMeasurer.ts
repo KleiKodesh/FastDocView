@@ -4,6 +4,7 @@ import type { BlockHeight } from './pagedKeptHeights'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
 import { alignColumns, PagedTableRows, type TableColumns } from './pagedTableRows'
+import { shapeOf, type TableShape } from './pagedOwnRows'
 import { runPast, textNodes, type TextRun } from './pagedText'
 import { fitFloats, takeRowMarks, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
 import { BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, lastFreeRow, movedRow, placeOffset, repeatHeader, rowKeeps, spanJoints, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart, LETTER } from './pagedFlow'
@@ -86,6 +87,8 @@ export const NOTE_SPACE_LIMIT = '0px'
 
 /** The piece of a table that is nothing but its outer border (px): half of a collapsed one. */
 export const TABLE_EDGE = 1
+/** A table higher than so many pages has only the rows near a drawn page laid out there (pagedOwnRows.ts), which are some three pages'. */
+const LONG_TABLE_PAGES = 4
 /** A page that ends at a row's foot is so much higher (px): the drawn page's rows stand a hair lower than measured now and then, and the row went on to the next page, which began after it. */
 const FOOT_SLACK = 0.5
 
@@ -260,6 +263,7 @@ export class PagedMeasurer {
     this.readZoom(box)
     const { standing } = this, isShort = pages < Number.MAX_SAFE_INTEGER, isStanding = isShort && standing !== null && standing.index === start.block
     this.standing = null
+    this.tableShapes.clear()
     if (!isStanding || this.probed?.block !== standing.element || !this.probed.clone.isConnected) {
       if (isStanding) this.tableRows?.makeWhole()
       this.tableRows = null
@@ -1430,6 +1434,8 @@ export class PagedMeasurer {
     const height = this.rectOf(clone).height
     this.measured[MeasuredKind.SplitProbe]! += height
     this.measuredColumns[MeasuredKind.SplitProbe]! += height
+    const least = LONG_TABLE_PAGES * geometry.bodyHeight * sections[sectionIndex]!.columnCount, shape = from === undefined && height > least ? shapeOf(clone, element => this.rectOf(element), this.cssZoom, this.columnsKey(geometry.bodyWidth, sections[sectionIndex]!), least) : null
+    if (shape) this.tableShapes.set(index, shape)
     return clone
   }
 
@@ -1441,6 +1447,25 @@ export class PagedMeasurer {
     const clone = isAnew || block.querySelector(FLOATS) ? this.probeBlock(block, index, sections, geometry, from, isAnew) : null
     const rect = clone && find(clone)
     return rect ? Math.max(0, rect.top - lineOffset - this.rectOf(clone!).top) : null
+  }
+
+  /** The long tables the last pass laid out whole in the probe, by their block. */
+  readonly tableShapes = new Map<number, TableShape>()
+
+  /** That of `item` alone, laid out for it: a page drawn after its table went out of the cache and came back. */
+  shapeOf(item: FlowItem, sections: PagedSection[], geometry: PageGeometry): TableShape | null {
+    this.readZoom(this.box)
+    this.probe.style.setProperty('--paged-body-height', `${geometry.bodyHeight}px`)
+    const holder = this.box.ownerDocument.createElement('div')
+    buildFlow(holder, [item], sections, blockStart(item.index))
+    const block = holder.querySelector<HTMLElement>('.paged-block')!
+    this.probe.style.width = `${innerWidth(sections[sectionIndexAt(sections, item.index)]!, geometry.bodyWidth, sectionIndexAt(sections, item.index) === sections.length - 1)}px`
+    this.probe.replaceChildren(holder)
+    this.decorate(holder)
+    this.tableShapes.delete(item.index)
+    this.probeBlock(block, item.index, sections, geometry)
+    this.clearProbe()
+    return this.tableShapes.get(item.index) ?? null
   }
 
   /** The columns of the table the last pass began in, where only its rows near the page were laid out. */
