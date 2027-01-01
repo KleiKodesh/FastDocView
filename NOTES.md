@@ -6230,6 +6230,9 @@ Check: keptPagesCheck 'an object higher than its page ends it once, with no page
 - **What the layout has on a page stays on it when it is drawn.** Where the page's objects stand a hair off from where they were measured, a line half under one went on by the strips, or a line ended a word earlier, and those last words were on no
   page (the reviewer's find). The measurer takes a line for covered two pixels sooner than the drawn page does, so what is sent on is told as the page's end; strips that would send on a word before that end are taken back (`keepsItsWords`:
   the words are under an object then); and the line before a told end, where it is cut elsewhere, ends there (`fitPage`).
+- The next page's first letter is looked for from this page's on only where the letters before it are hidden (`goOnFrom`). A block pulled up instead has them all, and text in a section of columns before a table of rows that keep went on where it
+  began, without end (from 70f41f3b on, mended before it landed; check 'tables whose rows all keep go on from column to column').
+- At a screen scale of 125 and 150 % (100 documents each of the first and the third row of random ones below): no fault. Lengths written into styles go by the browser's steps (pagedSteps.ts), the columns of a long table's own rows too.
 
 Random documents of large objects, Chromium 159 and 147 the same, before (904187fd; the third b6e6f007) and now: 400 with one to four objects anywhere: words under an object in 109, an object on no page in 2, now none, no word lost, no endless
 page; 300 of words, two to four objects, words: 54 wrong, now 3 (words under an object 1049, 1168; 36 words lost 1204, also before); 400 with three to five objects of up to 620 by 970 px: words under an object in 133, now in 2 (257, 348), none
@@ -10048,8 +10051,13 @@ saved at 100 % and opened at 125 % had 65 words on no page and 47 on two. Plain 
 
 `PagedLayoutSnapshot.steps` says what the lengths were measured in, and `PagedLayout.restore` takes only one of its own screen; the view then lays the document out as if none were saved, and goes to the reading position all the same. The saved bytes (format 9)
 hold the lengths in whole steps of that screen: 1/64 px was no step at 125 %. A layout measured in two scales (0) is saved for no one. At its own scale it is used as before, without one pass (the check counts them).
-For a host: `savedLayoutKey(steps)` is a key of the version and the scale, so that two screens each keep their own.
+The host saves one layout for a document: on two screens in turn the last one saved stands, and the other makes its own.
 
-Open: the scale changing while the document is open.
+Open:
+- The scale changing while the document is open (the app's zoom, the window on another screen): nothing is laid out again, the old heights stay. Measured with the browser's zoom, a table of 400 rows: 65 words on no page from 100 to 125 %, 62 to 150 %, 116 to 90 %;
+  300 paragraphs: none. VS Code watches the pixel ratio and measures its fonts again (`pixelRatio.ts` `DevicePixelRatioMonitor`, `editorConfiguration.ts` `_recomputeOptions`). LibreOffice only scales what it draws, for it formats by a reference device; where the screen is
+  what it formats by, web view, it formats again (`viewsh.cxx` `SwViewShell::ImplApplyViewOptions`, 24.2.7).
+- The pages themselves begin elsewhere at another scale: 160 paragraphs and 4 tables of 150 rows in four fonts (10 to 13.5 pt) with lines of 1 px to 2.25 pt, each scale laid out fresh in Chromium 147, 75 pages at 100 %: of the page starts 55 are others at 110 %, 67 at 125 %, 68 at 150 %, 48 at 200 %, 66 at 90 %. No word
+  is lost. The cause is not looked for yet. (The 62 documents of the golden begin their pages at the same places at 100 and 125 %.)
 
 Check: `keptPagesCheck.mjs`, "a layout saved at another scale" (1, 1.25 and 1.5, each opened at each).
