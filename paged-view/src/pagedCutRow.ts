@@ -86,6 +86,8 @@ export function splitRowGoingOn(body: HTMLElement, next: PageStart | null): void
 export const RAISED = 'paged-cell-raised', RAISED_BY = '--paged-raised'
 /** A row as high as merged cells need it, with the height it states (pagedRowHeights.ts). */
 export const MERGED_ROW = 'data-paged-merged-height'
+/** How high a row tied by merged cells that begin or end in different rows is with nothing in them, px. */
+export const MERGED_BASE = 'data-paged-merged-base'
 /** What a merged cell that ends in such a row needs over its rows, px. */
 export const MERGED_NEED = 'data-paged-merged-need'
 const STAYS = 'paged-row-stays', HELD_ROW = 'data-paged-own-height'
@@ -153,7 +155,9 @@ function settleCellsOver(cut: CutCells, rows: readonly HTMLTableRowElement[], pe
   if (over.length > 0) {
     const lastOf = (cell: HTMLTableCellElement, first: number) => Math.min(rows.length, cell.rowSpan === 0 ? rows.length : first + cell.rowSpan) - 1
     // (in the browser's own steps of 1/64 px: one a hair under a step, by the scale's last digit, it cuts down to the step below, and a page filled again lost one each time)
-    const heightOf = (one: Element) => Math.round([...one.getClientRects()].reduce((sum, piece) => sum + piece.height, 0) / perPixel * 64) / 64
+    const measured = (one: Element) => Math.round([...one.getClientRects()].reduce((sum, piece) => sum + piece.height, 0) / perPixel * 64) / 64
+    // (of rows tied by cells that begin or end in different ones it is known, MERGED_BASE, and nothing is measured: every reading lays the table out)
+    const isKnown = over.every(({ cell }) => cell.hasAttribute(MERGED_NEED)), heightOf = (one: Element) => { const base = isKnown ? one.getAttribute(MERGED_BASE) : null; return base === null ? measured(one) : Number(base) }
     // (from a row no cell reaches into: one that ends among them shares its height with those above them too. And to the end of every cell that begins on the page: one that goes on past the rows of those over it is emptied with
     // them, or the browser gives what it lacks to a row another one begins in)
     const from = firstJoined(rows, Math.min(...over.map(one => one.first))), room = parseFloat(rows[from]!.closest<HTMLElement>('.paged-page-body, .paged-measure')?.style.height ?? '') || Infinity
@@ -188,7 +192,7 @@ function settleCellsOver(cut: CutCells, rows: readonly HTMLTableRowElement[], pe
       let more: number
       if (shown !== undefined) {
         cell.style.setProperty(RAISED_BY, `${shown - sumOf(heights, first, cut.row) - cut.into}px`)
-        more = sumOf(own.map(heightOf), first, last + 1) - sumOf(heights, first, last + 1)
+        more = (isKnown ? Number(cell.getAttribute(MERGED_NEED)) - (shown - sumOf(heights, first, cut.row) - cut.into) : sumOf(own.map(heightOf), first, last + 1)) - sumOf(heights, first, last + 1)
       } else more = last < end ? Number(cell.getAttribute(MERGED_NEED)) - (parseFloat(raised) || 0) - sumOf(heights, first, last + 1) : 0
       if (more > 0.01) hold(own[last - from]!, heights[last - from]! += more)
     }

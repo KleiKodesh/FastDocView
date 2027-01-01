@@ -9908,6 +9908,9 @@ pages ended at a foot, about 490 with the page built again, now 370 to 420; 1,00
 A page that ends at such a foot is half a pixel higher than the rows (`FOOT_SLACK`): the drawn rows may stand a hair lower than the measured ones, and the last one went on to a page that began after it (36 words on no page in one random document of 368).
 Time, before and after the cell ended with its rows (159, local, median of 5): 250 groups of 8 rows, 75 pages, all pages 1.01 s and 1.14; 400 rows of one group, 15 pages, 0.90 s and 1.64, first page 107 and 140 ms; 7 pages of rows without a merged cell the same.
 A row that begins further in under a merged cell: Word draws the cell as a step ("case-in"), ours and LibreOffice's are two cells.
+Each of these rows says how high it is of itself too (`MERGED_BASE`), so a page that goes on among them measures nothing (`settleCellsOver`): it laid the table out four times over, all the rows above the page with it. A letter in 250 rows with two
+columns of cells merged over 8 rows, one beginning 4 later: 812 ms before, 579 to 618 now, 627 to 705 in layout 78. Left: the first page of such a table 65 to 80 ms for 45 (it is laid out three times for the heights, once for each text). The same
+knowledge for cells that begin and end together saves 15 to 19 % more (one cell over 1,000 rows: 6.1 s to 4.9), not done: that time is the whole table laid out for each page, which the rows of its own (pagedOwnRows.ts) are to end.
 
 ## An object that is a hair too low for its page (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 75)
 
