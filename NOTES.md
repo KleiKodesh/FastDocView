@@ -9772,7 +9772,14 @@ keeps its line; the mark alone, its text stands in the next paragraph (a style s
 24.2 differs**: it gives the second no line (11.5 pt from the line before to the one after, Word 23), and the one after hidden paragraphs takes their spaces (31.5 pt, Word 11.4); ours as Word. An .odt, which says less of the mark, as
 LibreOffice: no line for either (txtfrm.cxx `IsHiddenNow`). Check: `--hidden-paragraphs`. Hidden by a style, as Word's "z-Top of Form", it is the same
 (hidden-style-paragraphs-v1.docx), and before, between and after tables too; and text shown again in a paragraph of such a style is seen: the paragraph itself had `display:none`, and it was lost. **Open: a style separator**, shown text with a
-hidden mark, keeps a line of its own in every format. Word 16 puts it in the line of the next paragraph, in its own look (bold 18 pt), and the line has the first paragraph's alignment (centred); a list number it has would stand there too.
+hidden mark, keeps a line of its own in every format (design below).
+**A style separator, what Word 16 does** (scripts/word-style-separator-probe.ps1, test-data/style-separator, modes 14 and 15; w:vanish with or without w:specVanish on the mark):
+- The two stand in one line, three in a row too, and in a cell. Not joined: before a table, and where the second has `w:pageBreakBefore`. A first one without text, or hidden whole, counts for nothing: the next one's properties hold.
+- From the first: the space before, shading, border and list number. The second's number is not drawn but is counted. From the last: the space after. Each text keeps its own style's look; a table of contents lists the heading's text alone.
+- Alignment and indents: mode 15, the first's in every line; mode 14, and .doc and .rtf whatever they were saved from, each line by the paragraph its first letter is in. Exact line height in both modes: that of the last paragraph with text
+  in the line (30 pt, then 18 in the line where the second begins).
+- LibreOffice: redlnitr.cxx `FindParaPropsNodeIgnoreHidden`, itrtxt.cxx `SwTextIter::CtorInitTextIter`, `Next`: below mode 15 each line by its own paragraph and the rest by the last; mode 15 all by the first ("just an approximation of what it does").
+- An .odt Word saves has two plain paragraphs: nothing to join.
 Open: in the body of an .odt the borders of two paragraphs are not joined; in a cell of a .docx, .doc or .rtf an object is not raised so.
 
 **The lines of a .docx table** (layout version 79): a cell without a line of its own takes the table's outer one at the table's side alone, the inside one between two cells, and none where the table names none there (LibreOffice
