@@ -62,6 +62,12 @@ jobs:
       - name: Rows and pages an edit keeps
         if: ${{ !cancelled() && matrix.part == 'kept' }}
         run: node playwright/keptPagesCheck.mjs && node playwright/keptPagesCheck.mjs --only 'kept heights' --scale 1.25
+      # Windows at 125 and 150 %: a screen with other steps (pagedSteps.ts). The random tables, a few seeds each
+      - name: Tables at other screen scales
+        if: ${{ !cancelled() && matrix.part == 'kept' }}
+        run: |
+          node playwright/keptPagesCheck.mjs --only '^(rows |row spans|header cells|pages without end)' --rounds 3 --scale 1.25
+          node playwright/keptPagesCheck.mjs --only '^(rows |row spans|header cells|pages without end)' --rounds 3 --scale 1.5
       # blocks changed in place while the caret's page is in the DOM far from the reader: only the pages shown are laid out at once
       - name: Pages shown far apart
         if: ${{ !cancelled() && matrix.part == 'others' }}

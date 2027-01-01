@@ -1,5 +1,6 @@
 import { spanJoints } from './pagedFlow'
 import { lowerCells, MERGED_NEED, MERGED_ROW, NOTHING_LEFT, RAISED, RAISED_BY, rowsOf } from './pagedCutRow'
+import { stepsPerPixel, styleOf } from './pagedSteps'
 
 // The heights of rows tied by merged cells that begin or end in different rows (NOTES.md, "Rows tied by a cell merged down").
 
@@ -30,7 +31,7 @@ function mergesAcross(rows: readonly HTMLTableRowElement[]): { first: number; en
  */
 export const hasMergesAcross = (html: string): boolean => html.includes(' data-merge-across')
 
-const setHeight = (row: HTMLTableRowElement, height: number) => { row.style.height = `${height}px` }
+const setHeight = (row: HTMLTableRowElement, height: number) => { row.style.height = styleOf(height, stepsPerPixel(row)) }
 
 /**
  * What a merged cell needs over its rows goes to the last of them: LibreOffice tabfrm.cxx lcl_CalcMinRowHeight (row span -1: the cell less the rows above), and Word 16. Measured in `block`, laid out whole and in no columns, whose rows
@@ -58,11 +59,11 @@ export function measureRowHeights(block: HTMLElement, perPixel: number): RowHeig
     }
     lowerCells(table)
     /** In the steps of the browser's layout: a hair less than the cell needs, and it makes up for it elsewhere. */
-    const toStep = (height: number) => Math.ceil(height * 64 - 0.01) / 64
+    const steps = stepsPerPixel(table), toStep = (height: number) => Math.ceil(height * steps - 0.25) / steps
     for (const merge of groups.flatMap(group => group.merges).sort((a, b) => a.last - b.last)) {
       let more = needs.get(merge)!
       for (let i = merge.first; i <= merge.last; i++) more -= heights.get(i)!
-      if (more > 0.01) heights.set(merge.last, heights.get(merge.last)! + more)
+      if (more * steps > 0.5) heights.set(merge.last, heights.get(merge.last)! + more)
       else continue
       const height = toStep(heights.get(merge.last)!), known = found.find(one => one[0] === number && one[1] === merge.last)
       if (known) known[2] = height; else found.push([number, merge.last, height])
