@@ -445,6 +445,8 @@ public sealed class DocBinaryParagraphHtmlRenderer
             bool IsInBox((int start, int end)? beside) => beside is { } one && ResolveParagraph(one.start, one.end).formatting.BorderGroupKey == box;
             (formatting.IsBorderJoinedAbove, formatting.IsBorderJoinedBelow) = (IsInBox(above), IsInBox(below));
         }
+        WordParagraphsAbove outerAbove = drawnAbove;
+        int paragraphStart = html.Length;
         if (above is null) drawnAbove = default;
         formatting.AddSpaceOf(drawnAbove.Of(formatting, hasFrames), UsesLargerParagraphSpacing);
         drawnAbove = drawnAbove.Then(formatting, hasFrames);
@@ -497,8 +499,11 @@ public sealed class DocBinaryParagraphHtmlRenderer
         // auto line spacing: a multiple of the largest single line of the text's faces (the mark's when it has none)
         _lineBoxes.Apply(html, tagStart, formatting);
         _lineBoxes = outerLineBoxes;
+        bool isGone = below is not null && ParagraphMarkFormatting(cpEnd, formatting.RunFormatting, styleBase).IsHidden && !WordDrawnHtml.DrawsSomething(html.ToString(contentStart, html.Length - contentStart));
         html.Append("</").Append(tag).Append('>');
         if (_textBoxDepth > 0) _isParagraphRightToLeft = outerRightToLeft;
+        // one whose text and mark are both hidden is not there, without a line and without its spaces (Word 16: scripts/word-hidden-paragraphs-probe.ps1); the last one before a table, and of a cell, stays
+        if (isGone) { html.Length = paragraphStart; drawnAbove = outerAbove; }
     }
 
     /// <summary>

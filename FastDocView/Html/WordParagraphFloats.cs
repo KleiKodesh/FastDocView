@@ -55,7 +55,7 @@ internal static class WordParagraphFloats
         foreach (string close in (string[])["</p>", "</h1>", "</h2>", "</h3>", "</h4>", "</h5>", "</h6>"])
         {
             if (!StartsWith(text, before - close.Length, close)) continue;
-            int above = LastIndexOf(text, "<" + close[2..^1], before - close.Length), tagEnd = above < 0 ? -1 : IndexOf(text, ">", above);
+            int above = LastIndexOf(text, "<" + close.Substring(2, close.Length - 3), before - close.Length), tagEnd = above < 0 ? -1 : IndexOf(text, ">", above);
             if (tagEnd >= 0) under = Margin(text.ToString(above, tagEnd - above), "bottom");
         }
         return Math.Round(Math.Max(0, over - under), 2);

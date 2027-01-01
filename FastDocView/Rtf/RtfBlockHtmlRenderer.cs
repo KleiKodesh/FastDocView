@@ -489,6 +489,18 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             _baselineShift = 0;                                            // the text paragraph stays the block's first
             return;
         }
+        // a paragraph whose text and mark (\v at its \par) are both hidden is not there, without a line and without its spaces (Word 16: scripts/word-hidden-paragraphs-probe.ps1); the last one of a cell or a section stays
+        if (state.Has(RtfStateFlags.Hidden) && !endsCell && !isSectionEnd && !WordDrawnHtml.DrawsSomething(_flow.Inline.ToString()))
+        {
+            _flow.Inline.Clear();
+            _flow.LineBoxes.Clear();
+            _flow.HasInline = false;
+            _flow.ListText = null;
+            if (openLink is not null) _flow.Inline.Append(openLink);
+            if (isTopLevel) _isFirstParagraph = false;
+            _baselineShift = 0;
+            return;
+        }
         (WordParagraphFormatting format, string html)? dropCap = isTopLevel ? IncomingDropCap ?? PendingDropCap : null;
         if (isTopLevel) { IncomingDropCap = null; PendingDropCap = null; }
         // a header's paragraph after a frame goes on from the one before it (WordParagraphsAbove); right under another one: JoinPrevious

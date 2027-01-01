@@ -1,6 +1,6 @@
 # hidden-paragraphs-v1.docx: how much room does a paragraph with hidden text take (w:vanish)? Between two lines named a0, a1 ... stand: text and mark hidden; text hidden alone; no text, the mark hidden; text shown, the mark
 # hidden; text and mark hidden, 10 pt before and 20 after; the same in neighbours that have those spaces too; two of them, one after the other; a hidden and a shown run. The same in a cell (c..), a cell with a hidden paragraph
-# alone, and in the header (h..). Their .doc, .rtf and .odt are LibreOffice's.   python3 make-hidden-paragraphs-fixture.py
+# alone, and in the header (h..). The .odt is LibreOffice's, hidden-paragraphs-word-v1.doc and .rtf are Word's (scripts/word-hidden-paragraphs-probe.ps1).   python3 make-hidden-paragraphs-fixture.py
 import os, zipfile
 here = os.path.dirname(os.path.abspath(__file__))
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'

@@ -262,6 +262,9 @@ public sealed partial class OdtBlockHtmlRenderer
             formatting.IsHyphenated = true;                     // ODT has no document switch: fo:hyphenate on the paragraph style
         }
         double outerSpaceUnderAbove = _spaceUnderAbovePt;
+        WordParagraphFormatting? outerAbove = _paragraphAbove;
+        bool outerHidesText = _hidesText;
+        _hidesText = false;
         _spaceUnderAbovePt = 0;
         if (_isInContainer)
         {
@@ -333,7 +336,11 @@ public sealed partial class OdtBlockHtmlRenderer
         formatting.SetAutoLineHeight(html, tagStart, _paragraphLineEm > 0 ? _paragraphLineEm
                                                      : WordParagraphFormatting.SingleLineHeightEmOf(formatting.RunFormatting.EffectiveFontName));
         _paragraphLineEm = outerLineEm;
+        bool isGone = _hidesText && !WordDrawnHtml.DrawsSomething(html.ToString(contentStart, html.Length - contentStart));
+        _hidesText = outerHidesText;
         html.Append("</").Append(tag).Append('>');
+        // a paragraph of hidden text alone is not there, without a line and without its spaces (LibreOffice txtfrm.cxx SwTextFrame::IsHiddenNow; an .odt does not say whether its mark is hidden)
+        if (isGone) { html.Length = tagStart; _paragraphAbove = outerAbove; }
         if (pagination is { } after) ClosePagination(html, after);
     }
 
@@ -515,12 +522,16 @@ public sealed partial class OdtBlockHtmlRenderer
     /// <summary>The largest single line (em) of the faces of the paragraph being written's shown text so far; 0 = none yet.</summary>
     private double _paragraphLineEm;
 
+    /// <summary>Some of the paragraph being written is hidden text.</summary>
+    private bool _hidesText;
+
     /// <summary>A piece of shown text in <paramref name="run"/>'s face: its single line may set the paragraph's (LibreOffice draws a
     /// line as high as its fonts' ascent + descent, hhea: its PDF of line-height-fonts-v1.odt spaces Liberation Serif / Sans 1.150 em,
     /// Carlito 1.22, DejaVu Sans 1.165).</summary>
     private void NoteFace(string text, WordRunFormatting run)
     {
-        if (!run.IsHidden && !string.IsNullOrWhiteSpace(text))
+        if (run.IsHidden) _hidesText = true;
+        else if (!string.IsNullOrWhiteSpace(text))
             _paragraphLineEm = Math.Max(_paragraphLineEm, WordParagraphFormatting.SingleLineHeightEmOf(run.EffectiveFontName));
     }
 

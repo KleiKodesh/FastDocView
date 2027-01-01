@@ -9753,7 +9753,11 @@ of an .rtf or .odt** (each a block, drawn without the other). An .odt's style is
 headers and footers `WordParagraphFloats.Raise` takes that off its margin in .docx, .doc and .rtf, read from the margins of the two paragraphs; `OdtBlockHtmlRenderer` in .odt, in cells and boxes too. The pages place those of the
 body themselves. A framed paragraph takes no part in the text's spaces (`WordParagraphsAbove`): they add up over it. 32 cases (first, after a space, none, each with the larger space and both, four formats) within 1.5 pt of LibreOffice.
 **Paragraphs of one border box**: .doc joined none, now everywhere; .odt joins them in cells, boxes, notes, headers and footers, and a paragraph's distance to its lines (`fo:padding`) is read, in the body too (it was 1 and 4 pt always).
-Open: in the body of an .odt the borders of two paragraphs are not joined; a hidden paragraph takes room (Word is to be asked: scripts/word-hidden-paragraphs-probe.ps1); in a cell of a .docx, .doc or .rtf an object is not raised so.
+**A paragraph with hidden text** (Word 16: scripts/word-hidden-paragraphs-probe.ps1, hidden-paragraphs-v1.docx; body, cell and header alike): its text and mark hidden, nothing is left of it, no line and no space; the text alone, it
+keeps its line; the mark alone, its text stands in the next paragraph (a style separator). Ours gave each a line. .docx: as a deleted mark (`JoinsNextParagraph`); .doc and .rtf: one of which nothing is seen is not written. **LibreOffice
+24.2 differs**: it gives the second no line (11.5 pt from the line before to the one after, Word 23), and the one after hidden paragraphs takes their spaces (31.5 pt, Word 11.4); ours as Word. An .odt, which says less of the mark, as
+LibreOffice: no line for either (txtfrm.cxx `IsHiddenNow`). Check: `--hidden-paragraphs`. Open: in a .doc and .rtf shown text with a hidden mark keeps a line of its own; a mark hidden by its style alone is not seen in a .docx.
+Open: in the body of an .odt the borders of two paragraphs are not joined; in a cell of a .docx, .doc or .rtf an object is not raised so.
 
 **The lines of a .docx table** (layout version 78): a cell without a line of its own takes the table's outer one at the table's side alone, the inside one between two cells, and none where the table names none there (LibreOffice
 DomainMapperTableHandler.cxx lcl_computeCellBorders; a copied table had it so already, `DocxCopiedTableLook`). Ours took the inside one at every side, and the outer one where there is no inside one: a table with a thick frame alone was
