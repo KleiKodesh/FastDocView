@@ -285,7 +285,22 @@ export class PagedMeasurer {
       const element = box.querySelector<HTMLElement>(`.paged-block[data-block="${block}"]`)
       if (element) (tableRows?.block === element ? tableRows.rows : ownRows(element))[row]?.classList.add(SPLIT_ROW)
     }
-    const known = this.splitRows.length
+    return this.readPages(geometry, sections, start, isLastItemTheEnd, bodyHeight, learn, pages, began)
+  }
+
+  /** The first page of the flow the box shows (isShowing) and where the next one begins, with a body only `bodyHeight` high: nothing is built again, the browser lays the box out for its new height. */
+  measureLower(geometry: PageGeometry, sections: PagedSection[], start: PageStart, isLastItemTheEnd: boolean, bodyHeight: number): MeasuredPass | null {
+    const began = performance.now()
+    this.split = null
+    removeFloatDrawing(this.box)
+    this.box.style.height = `${bodyHeight}px`
+    return this.readPages(geometry, sections, start, isLastItemTheEnd, bodyHeight, undefined, 1, began)
+  }
+
+  /** The pages of the flow that stands in the box (measureOnce); null as there. */
+  private readPages(geometry: PageGeometry, sections: PagedSection[], start: PageStart, isLastItemTheEnd: boolean, bodyHeight: number,
+                    learn: ((index: number, height: BlockHeight) => void) | undefined, pages: number, began: number): MeasuredPass | null {
+    const { box, tableRows } = this, known = this.splitRows.length
     endPagesInColumns(box)
 
     const boxLeft = this.columnsLeft(box)

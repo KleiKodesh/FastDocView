@@ -9652,8 +9652,11 @@ Asked of Word: scripts/word-cell-ends-probe.ps1, test-data/paged-tables/cell-end
 - A list number's box was as high as the document's font, not the number's: numbered lines under 12 pt stood 2.7 pt too high.
 Of 127 .rtf the page starts of 11 move, no letter more lost or twice. tblrepeat.rtf 2 pages, as LibreOffice (1 before). testRTFJapanese.rtf 1 page, 2 in LibreOffice and before: its Japanese font is not installed, and the one LibreOffice takes in its place
 has lines 13.5 pt high for our 11.5. Check: paged-view/playwright/cellEndsCheck.mjs (Word's heights in cell-ends-word.txt), in page-checks.yml.
-Open: in .docx, .doc and .odt an empty paragraph that ends a cell right after a table in it has a line; Word and LibreOffice give it none. With the caret in it Word leaves it so (LibreOffice gives it its line then: porrst.cxx
-SwTextFrame::EmptyHeight); a letter typed there gives it its line and its spaces, and they stay when the letter is deleted (nested-caret-v1.docx, the same probe). Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from line to line in both).
+**An empty paragraph that ends a cell right after a table in it** takes no room (layout version 74): Word gives it none, whatever its size and spaces, LibreOffice 1 twip (porrst.cxx SwTextFrame::EmptyHeight). One rule of the stylesheet
+(`WordDocumentHtmlStylesheet`) says so for all formats and both views; with a letter in it, it no longer holds. 1 twip, not 0: of a paragraph without height the app has no place for the caret (`caretBox`) and a letter waited for the
+service. The caret in it changes nothing, as in Word (LibreOffice gives it its line then); a letter gives it its line and its spaces. **A difference**: the letter deleted, it is low again at once; in Word it keeps its line, in LibreOffice while
+the caret is there. Of 929 documents 15 have one: 9 move, no letter lost or twice, tdf158349_SDTstreamStateStack.docx 3 pages for 4. Checks: cellEndsCheck.mjs, and the app's live scenario `nested-end`.
+Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from line to line in both).
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 
@@ -9743,9 +9746,34 @@ A row higher than a page that may not be split, asked of Word 16 (scripts/word-h
   beside and below it. Ours too (`PagedMeasurer.splitRows`, found once the rows are laid out, the pass made again; `splitRowGoingOn` for the drawn page). **A difference from Word**, which begins that row on the next page and leaves the page white
   below the rows before it: 8 lines of the cell on the first page, 56 and 26 on the next two; LibreOffice and ours 36 and 54. Without it 42 of the reviewer's 98 plain documents had rows on another page than LibreOffice, 2 with it.
 Open, in master too: a page kept after an edit that goes on in a row under a merged cell held the row 9 px higher than a page drawn anew does (keptPagesCheck "row spans, tied rows" seed 45, now and then); no text lost.
-Open: a key in a table of 400 rows tied by one cell with 300 lines beside them took 281 ms to the next frame and takes 474 (with 45 lines 141 and 161; the reviewer's measurement): the page is built again for its new height, where the height of the box alone might do.
+The page that ends at such a foot is laid out for its new height in the box as it stands (`PagedMeasurer.measureLower`): no HTML, header rows or probe made again. Only where the flow was of that one page (its table stands ready for
+the next); one of several pages is laid out as that page alone, or every later page would be of several again (250 rows in groups of 8: 180 ms, and 325). A letter until all pages are settled, 159, local: 250 rows of one group 325 ms before
+pages ended at a foot, about 490 with the page built again, now 370 to 420; 1,000 rows 8.2 s and now 5.7 (open: every page lays all rows of the group out).
 Open: a row that goes on whole and begins a second merged cell beside the first: of the reviewer's documents with two merged cells side by side 42 had rows on another page than LibreOffice, now 55; one page is left white below 7 lines.
 A page that ends at such a foot is half a pixel higher than the rows (`FOOT_SLACK`): the drawn rows may stand a hair lower than the measured ones, and the last one went on to a page that began after it (36 words on no page in one random document of 368).
 Time, before and after the cell ended with its rows (159, local, median of 5): 250 groups of 8 rows, 75 pages, all pages 1.01 s and 1.14; 400 rows of one group, 15 pages, 0.90 s and 1.64, first page 107 and 140 ms; 7 pages of rows without a merged cell the same.
 Open: at a page's foot the cell over the rows has no line below it; LibreOffice draws one.
 A row that begins further in under a merged cell: Word draws the cell as a step ("case-in"), ours and LibreOffice's are two cells.
+
+## An object that is a hair too low for its page (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 75)
+
+`reachText(116, 'sections')`: 124 words on no page since version 72. A picture of 391 px under a heading had its foot 1/64 px below the page's. Measured, Chromium left it hanging there, and `fitFloats` let it pass (it allowed a pixel): the page
+went on to 35:452. Drawn, Chromium moved the picture on, with its heading and the paragraphs beside it. Now the measurer takes it as not fitting from a layout unit on, and the page ends before the heading. The drawn page still allows a pixel, for
+the rounding of a scaled page: what the measurer sends on it can send on too, for its end is told; what the measurer keeps and the browser sends on is lost.
+
+Chromium 147, `sections` 1 to 300, with the section below: no word lost or twice. Seed 116 is in `keptPagesCheck.mjs`; 96 simpler documents (a filler, the heading, the picture, after sections of 1 to 3 columns, 1/64 px apart) do not show it on the version before.
+
+## A page that ends in a section of columns, before a heading (2027-01-01)
+
+Two paragraphs, 49 words, stood on no page: a section of two columns, then one of three, both continuous. A drawn page that ends between two blocks of a section of columns has the next two blocks too, for the columns' height
+(`pageContent` drawnEnd). The first of them was a heading that keeps with a picture too high for any column left: with nothing behind that Chromium sends the whole section to the next page, while the measuring, with one block more, left the
+paragraphs before the heading here. `fitPage` now puts a column's end for each of the page's columns before the heading there. Only the drawing: no page start moves. LibreOffice 24.2 has all the words of that document on its first page
+(its section begins some 50 px higher).
+
+Random documents (`reachText`, kind `sections`: continuous sections of 1 to 4 columns, headings that keep with narrow tall pictures), Chromium 159: words on no page in 21 of 300, 665 words; now in one. Ten of those seeds are in
+`keptPagesCheck.mjs` ("a page that ends in a section of columns has every word").
+
+**Open** (`reachText(seed, 'sections')`):
+- Seeds 325, 328, 643: 43 to 59 words on two pages. A page begins inside a paragraph of a section of columns, and drawn from there its columns hold other lines than in the pass that found it.
+
+**Seen in Chromium 131, in the app's editor, on master too**: in a table ArrowDown goes to after the table, and copy and Find give no answer (Linux rig, scenario of a table of 300 rows). Not looked into.
