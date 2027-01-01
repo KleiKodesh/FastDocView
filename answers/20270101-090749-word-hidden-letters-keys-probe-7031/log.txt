@@ -1,0 +1,23 @@
+================ CASE Delete before hidden letters
+Word 16.0 build 16.0.17932, process 7236
+TOLD Delete before hidden letters: ab{hid}d|  THEN Q: ab{hid}Qd|
+CASE Delete before hidden letters made
+================ CASE Delete twice before them
+TOLD Delete twice before them: ab{hid}|  THEN Q: ab{hid}Q|
+CASE Delete twice before them made
+================ CASE Backspace after hidden letters
+TOLD Backspace after hidden letters: ab{hid}cd|  THEN Q: ab{hid}Qcd|
+CASE Backspace after hidden letters made
+================ CASE Backspace twice after them
+TOLD Backspace twice after them: ab{hid}cd|  THEN Q: ab{hid}Qcd|
+CASE Backspace twice after them made
+================ CASE a letter before them
+TOLD a letter before them: ab{hid}cd|  THEN Q: abQ{hid}cd|
+CASE a letter before them made
+================ CASE a letter after them
+TOLD a letter after them: ab{hid}cd|  THEN Q: ab{hid}Qcd|
+CASE a letter after them made
+================ CASE styled
+TOLD Delete before one hidden by its style: alfa|{hidone|}beta| TO alfahidone|beta| THEN Q: alfaQhidone|beta|, style Normal
+CASE styled made
+CASES made 7 of 7
