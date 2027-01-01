@@ -891,6 +891,7 @@ try {
     tell('objects that leave their paragraph no room stand on one page each', await page.evaluate(async flowUrl => {
       const bad = [], image = (side, width, height, margin) => `<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10'/%3E%3C/svg%3E" style="float:${side};width:${width}px;height:${height}px;margin:${margin}">`
       const shape = (side, width, height, margin) => `<span class="word-shape" style="float:${side};width:${width}px;height:${height}px;margin:${margin};background:red"></span>`, words = (from, n) => Array.from({ length: n }, (_, i) => `w${(1000 + from + i).toString(36)}q `).join(''), p = (style, inner) => ({ html: `<p style="orphans:2;widows:2;${style}">${inner}</p>` })
+      const SHORT = (from, n) => Array.from({ length: n }, (_, i) => `w${(from + i).toString(36)}q `).join('')
       const cases = {
         'higher than the page': [p('margin:7pt 0 0;font:10pt/2 Arial', shape('right', 193, 961, '0 1px 0 2px') + image('right', 545, 537, '0 2px 14px 3px') + image('left', 374, 979, '0 8px 7px 8px') + 'w4q ' + 'a '.repeat(16))],
         'the last one low': [p('margin:0;font:12pt/1.15 Arial;text-align:justify', image('left', 65, 917, '0 3px 3px 9px') + shape('right', 579, 923, '0 4px 7px 5px') + image('left', 274, 42, '50px 3px 20px 4px') + 'wrwq a '), p('margin:0;font:12pt/2 Arial', words(0, 9))],
@@ -901,7 +902,11 @@ try {
         'beside two': [p('margin:0;font:12pt/2 Arial', words(0, 6) + image('left', 146, 984, '30px 0 18px 7px') + image('left', 553, 386, '47px 1px 0 4px') + words(6, 36)), p('margin:9pt 0 0;font:12pt/1.15 Arial', words(42, 56))],
         // (the words before the objects stay, the objects under their line, and what comes after them goes on)
         'under a line of their own': [p('margin:0 0 8pt;font:12pt/2 Arial', words(0, 60) + image('left', 300, 925, '0') + shape('right', 320, 925, '0') + words(60, 30))],
-        'in the line': [p('margin:0 0 8pt;font:12pt/1.15 Arial', words(0, 15) + image('left', 452, 919, '2px 10px 8px 3px') + image('right', 445, 476, '0 12px 8px 11px') + words(15, 37))]
+        'in the line': [p('margin:0 0 8pt;font:12pt/1.15 Arial', words(0, 15) + image('left', 452, 919, '2px 10px 8px 3px') + image('right', 445, 476, '0 12px 8px 11px') + words(15, 37))],
+        // (drawn, a line is half under an object by a hair, or ends a word elsewhere than measured: what the page's end leaves here stays here. Their last words were on no page)
+        'half under one': [p('margin:0 0 8pt;font:12pt/1 Arial;text-align:center', image('left', 354, 461, '0 12px 0 0') + shape('right', 253, 693, '0 0 0 12px') + image('left', 569, 891, '0 12px 0 0') + `whzq a a ${words(0, 6)}a a a ${words(6, 4)}`)],
+        'a line of its own at the foot': [p('margin:0 0 10pt;font:10pt/2 Arial;text-align:justify', shape('left', 382, 964, '0 5px 6px 1px') + image('left', 227, 850, '82px 8px 13px 11px') + image('left', 599, 909, '57px 4px 9px 0') + 'wocq a a ')],
+        'cut elsewhere than measured': [p('margin:0 0 8pt;font:10pt/1.15 Arial;text-align:justify', SHORT(0, 19) + image('right', 534, 935, '0 11px 0 5px') + image('right', 468, 727, '0 0 0 12px') + image('right', 535, 925, '58px 14px 6px 3px') + image('left', 486, 550, '0 8px 6px 11px') + SHORT(19, 19))]
       }
       for (const [name, blocks] of Object.entries(cases)) {
         const doc = await openText(blocks, [plainSection]), starts = await startsOf(doc.view), objects = blocks.reduce((sum, { html }) => sum + (html.match(/float:/g) ?? []).length, 0)
