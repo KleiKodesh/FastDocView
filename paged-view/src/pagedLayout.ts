@@ -1210,6 +1210,9 @@ export class PagedLayout {
     if (gap < 0.5 || chosen.height + gap > full + 0.5) return chosen
     const pass = measure(chosen.height + gap)
     const moved = pass.starts[1]
+    // all that this flow still holds stands on the page then: with more blocks behind it the page's end is told (next: null asks for them). Else a pass of one page ended where one of more went on (LibreOffice 24.2.7 gives the line
+    // no gap at the page's foot, at any line spacing, with a footnote or none: scripts/last-line-gap-lo.py)
+    if (!moved && !isEnd) return { ...chosen, pass }
     // one more line: of the same block, or its last line (the next page then starts at the following block); never a
     // further block (an empty paragraph, a space before dropped at the top)
     // (letters came up: a place without text further down the same block, named by its height, is an empty paragraph that went whole)

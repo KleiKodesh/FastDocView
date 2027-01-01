@@ -5853,6 +5853,10 @@ Measured warm: a reopen with a kept sidecar costs ~1 ms; the 50-60 ms first open
   (PagedMeasurer.nextPageFirstLineGap: the line pitch less its character box); the line is kept when its text - the last
   character's box, the font's ascent + descent (PagedMeasurer.firstColumnLastTextBottom) - ends at or above the notes' top
   and the notes of any reference on it still fit. The body height (the notes' top) stays.
+  Whether one line came up is read from where the next page then begins. Where all that the flow held stood on the page with the gap, nothing told it and the gap was given up: a pass of one page (a slow machine: `passTook` takes as many
+  pages a pass as the time allows) ended a page a paragraph earlier than one of more (2027-01-01; random document `heights 11`, page 64, `PASSES=1,2 scripts/row-spans/tc.sh 147 heights 11`; GitHub's machines gave now one, now the
+  other). It asks for more blocks now. LibreOffice 24.2.7 gives a page's last line no gap, at any spacing, with a footnote or none (`scripts/last-line-gap-lo.py`): the page with the line is the right one.
+  Check: each random document of `keptPagesCheck` is laid out anew with one page a pass and has to have the same page starts.
 - Windows run (word-page-compare): hon-yosef.doc page starts match Word's on pages 2-17 (were 2-5), 168 pages.
 - Only one more line comes up: of the same block, or its last line (the next page then starts at the following block).
 - Limits: pages without footnotes are measured several at once at one column height and keep the CSS rule; the gap is read

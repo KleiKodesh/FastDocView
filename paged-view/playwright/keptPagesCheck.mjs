@@ -613,7 +613,8 @@ try {
         const unsaved = cuts.findIndex((cut, i) => numbers(cut).length !== numbers(again[i]).length || numbers(cut).some((value, k) => Math.abs(value - numbers(again[i])[k]) > 1 / 64))
         if (unsaved >= 0) missed.push(`saved: page ${unsaved + 1} ${JSON.stringify(cuts[unsaved])} is ${JSON.stringify(again[unsaved])}`)
         saved = cuts.filter(Boolean).length
-        const state = view.state().keptChecks, { made, kept } = view.blocksDrawn, difference = await compare(doc, options)
+        // (the fresh layout takes one page a pass, where this one took as many as the machine had time for (pagedLayout.ts pagesPerPass): a page begins where it does whatever a pass holds)
+        const state = view.state().keptChecks, { made, kept } = view.blocksDrawn, difference = await compare(doc, { ...options, pagesPerPass: 1 })
         return { edits: log.length, pages, made, kept, beside, anew, letters: wanted.length, halves, clicked, saved, grids, isTold, missed, ...state, lost, difference, wrong, log }
       }, [firstSeed + round, hasTables, hasEveryRow, hasSpans, hasHeights, hasTied, hasHeadTables, flowUrl])
       for (const key of Object.keys(sum)) sum[key] += result[key]
