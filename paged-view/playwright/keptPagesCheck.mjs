@@ -865,6 +865,25 @@ try {
       doc.dispose()
       return fault ? { starts, fault } : null
     }))
+    // a long table with a picture in every row: the work of a letter in it follows the pages, not the rows, so a page lays out the rows near it alone (pagedFlow.ts isPulledOnly), and its pages are those of a fresh document
+    tell('a long table with pictures stands from page to page', await page.evaluate(async () => {
+      const PICTURE = `<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10'/%3E%3C/svg%3E" style="float:left;width:100px;height:140px;margin:0 12px 0 0">`
+      const words = (from, n) => Array.from({ length: n }, (_, i) => `w${(from + i).toString(36)}q `).join(''), cell = inner => `<td style="border:1px solid;padding:0 7px;vertical-align:top"><p style="margin:0;font:12pt/1.15 Arial">${inner}</p></td>`
+      const table = typed => ({ html: `<table style="border-collapse:collapse;width:100%"><tbody>${Array.from({ length: 120 }, (_, i) => `<tr>${cell((i === 60 ? typed : '') + words(i * 30, 14) + PICTURE)}${cell(words(i * 30 + 15, 9))}</tr>`).join('')}</tbody></table>` }), blocks = typed => [{ html: '<p style="margin:0">top </p>' }, table(typed), { html: '<p>end </p>' }]
+      const doc = await openText(blocks(''), [plainSection]), bad = [], rows = []
+      await settled(doc.view)
+      const measurer = Object.getPrototypeOf(doc.view.layout.measurer), { measure } = measurer
+      measurer.measure = function (...args) { const pass = measure.apply(this, args); rows.push(this.box.querySelectorAll('tr').length); return pass }
+      try { await doc.edit(1, 1, [table('x')]); await settled(doc.view) } finally { measurer.measure = measure }
+      const now = await startsOf(doc.view), { fault } = await wordFaults(doc), fresh = await openText(blocks('x'), [plainSection]), wanted = await startsOf(fresh.view)
+      doc.dispose(); fresh.dispose()
+      // (the whole table in the first pass, and in the first page after it, which finds the columns)
+      const whole = rows.filter(count => count > 40).length
+      if (whole > 2 || rows.length < 15) bad.push({ rows })
+      if (fault?.lost || fault?.twice) bad.push({ fault })
+      if (now.join() !== wanted.join()) bad.push({ now: now.slice(0, 9), wanted: wanted.slice(0, 9) })
+      return bad.length === 0 ? null : bad
+    }))
     // large objects and tables with pictures by turns: the page that ends in a row was told before the objects above were raised, and was there no more (pagedFloats.ts fitFloats). These seeds lost words
     {
       const bad = []

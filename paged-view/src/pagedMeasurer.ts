@@ -6,7 +6,8 @@ import { sectionIndexAt } from './pagedGeometry'
 import { alignColumns, PagedTableRows, type TableColumns } from './pagedTableRows'
 import { shapeOf, type TableShape } from './pagedOwnRows'
 import { runPast, textNodes, type TextRun } from './pagedText'
-import { fitFloats, takeRowMarks, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
+import { takeRowMarks } from './pagedCellFloats'
+import { fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
 import { BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, lastFreeRow, movedRow, placeOffset, repeatHeader, rowKeeps, spanJoints, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart, LETTER } from './pagedFlow'
 import { SPLIT_ROW, ownRows, rowsOf, tablesOf, spanningCells, lowerCells, raiseCells, settleCutRow, type CutCell, type CutCells, type InnerCut } from './pagedCutRow'
 
@@ -325,7 +326,8 @@ export class PagedMeasurer {
     }
 
     // a page that repeats a table's header rows has a layout of its own (pagedLayout.ts ownLayoutAt): none after it is looked for in this one
-    let limit = pages
+    // nor after the one that ends in a table's row with an object: the page after it begins a pass of its own, and a long table has many (fitFloats)
+    let limit = fit?.byRow ? Math.min(pages, Math.max(1, fit.page) + 1) : pages
     const starts: PageStart[] = [start]
     const startColumns = [0]                                       // the column of each: empty pages stand between (blanksBefore)
     let column = 1

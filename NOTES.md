@@ -6108,8 +6108,12 @@ stays (`DoesObjsFit`) or a cell of it keeps nothing there; `SwTabFrame::Split` t
 break in the cell; the other cells stay) if letters of its cell stand before it on this page, else the row goes whole (`.paged-row-whole`).
 - Only the row the page's end cuts is looked at, found by halves, and again after each such move, for another row may stand there then. A later page of the pass that ends in such a row begins a pass of its own, so a page goes by its start
   alone. Marking every such row of a pass in one go lost words: a mark moved the rows after it, and the pages had been told from where they stood before (18 words in a table of 30 rows).
-- Those passes lay out one page each, the table standing and only the rows near the page in it (`isOneByOne`, `rowCutAhead`): a letter in 200 rows with a picture each, next frame 269 to 303 ms, before this section 266 to 299 (540 to 560 with the
-  whole table in each pass); 50 rows 64 to 67, before 67 to 70; opening the 200 rows 1.6 s, before 1.7 (Chromium 147, one machine alone).
+- Those passes lay out one page each, the table standing and only the rows near the page in it (`isOneByOne`, `rowCutAhead`, `isPulledOnly`): 1.6 ms a page, whatever the table's length. For that a table with pictures that text goes round stands
+  from page to page as one without does; what a page's end did to its rows is taken back first (`takeRowMarks`). Not yet: one with text boxes or shapes in its cells. And the first pass stops at the page that ends in such a row: it told all
+  40 page starts, 79 ms, to use one.
+  A letter in 200 rows with a picture each, next frame / until settled, Chromium 159, one machine alone, median of six at three rows: 225 to 238 / 1,404 to 1,460 ms before this section (d38c888b), now 98 to 106 / 183 to 190; 50 rows 56 to 61 /
+  133 to 151, now 38 to 42 / 69 to 73. Opening 200 rows (another table of the kind): 1.6 s, now 0.2.
+  24 tables of 60 to 130 rows (pictures, merged cells, header rows, rows that stay whole), an edit in each: every page start as before the change, 159 and 147.
 - Asked again where an object above was raised or moved after it (`fitFloats`, isMoved): the page that ended in a row was told before that and was there no more, so the row's words were on no page (64 words in 7 of the reviewer's 80 documents;
   of 100 with large objects and tables by turns 4 wrong, now none, d38c888b 7).
 - Chromium 147 counts the space above a floated picture twice when it asks whether it fits (a bare page: rows of 190 px, 84 of them picture and 105 space above it: one that ends at 761 of 864 px is split, 131 leaves it whole). Such a picture,
