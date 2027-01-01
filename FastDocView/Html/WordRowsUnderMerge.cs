@@ -5,7 +5,8 @@ namespace FastDocView.Html;
 /// <summary>
 /// The rows of a table while they are written, so that what a cell merged down needs over its rows goes to the last of them, as in Word 16 (scripts/word-merged-heights-probe.ps1) and LibreOffice (tabfrm.cxx
 /// lcl_CalcMinRowHeight, a cell with row span -1: the merged cell less the rows above). The browser shares it among the rows that name no height, else among all: so each row a merged cell goes on under, and none
-/// ends in, names one of 1 px. That is a least height, and any text is higher.
+/// ends in, names one of 1 px. That is a least height, and any text is higher. Where the last one states a height itself it is marked, and its cells get a height in percent of none (WordDocumentHtmlStylesheet): then the
+/// browser does not count it among the rows that name one, and its stated height is a least one all the same (Blink table_layout_utils.cc, ComputeMinimumRowBlockSize and DistributeExcessBlockSizeToRows).
 /// </summary>
 internal sealed class WordRowsUnderMerge
 {
@@ -25,6 +26,8 @@ internal sealed class WordRowsUnderMerge
     /// <param name="hasHeight">The row names a height of its own.</param>
     public void EndRow(StringBuilder html, int rowOpen, bool hasHeight)
     {
-        if (!hasHeight && _furthest > _row && !_lastRows.Contains(_row)) html.Insert(rowOpen + "<tr".Length, " style=\"height:1px\"");
+        bool isLast = _lastRows.Contains(_row);
+        if (!hasHeight && _furthest > _row && !isLast) html.Insert(rowOpen + "<tr".Length, " style=\"height:1px\"");
+        else if (hasHeight && isLast) html.Insert(rowOpen + "<tr".Length, " data-merge-ends");
     }
 }

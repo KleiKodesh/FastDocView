@@ -9729,9 +9729,10 @@ Found beside it, a search over an .rtf read with small steps had to begin in the
 **The last row takes the height a merged cell needs over its rows** (all formats; PAGED_LAYOUT_VERSION 72), as in Word 16 and in LibreOffice (tabfrm.cxx lcl_CalcMinRowHeight, row span -1): the same in all 11 cases of
 merged-heights-v1.docx (scripts/word-merged-heights-probe.ps1). The browser shares it among the rows that name no height, else among all. `WordRowsUnderMerge` gives each row such a cell goes on under, and none ends in, a height of
 1 px, which is a least one: Chromium 131, 147 and 159 then give all to the last. Check: mergedHeightsCheck.mjs. Of 85 documents with merged cells no letter lost or twice more, in 131 and 159.
-Open, the browser still shares it: where the last row states a height (10 of 25 documents in which a merged cell is the higher one: rows of 12, 12 and the rest are 21, 21 and the rest), and where another merge begins or ends
-among the rows (the browser gives to a row that begins one first). Tried and not taken for the first: a percentage or min-height on the row (no least height then), a cell of no width drawn by `tr::after` with the height as its
-padding (right in all three browsers, but its column takes a share of a table without stated columns).
+A last row that states a height (10 of 25 documents in which a merged cell is the higher one: rows of 12, 12 and the rest were 21, 21 and the rest) is marked `data-merge-ends`, and the stylesheet gives its cells `height: 1%`: the
+browser resolves it against nothing, no longer counts the row among those that name a height (Blink table_layout_utils.cc DistributeExcessBlockSizeToRows, is_row_constrained), and keeps the stated one as a least height. In
+131, 147 and 159, in the flow view too; PAGED_LAYOUT_VERSION 75.
+Open, the browser still shares it where another merge begins or ends among the rows (it gives to a row that begins one first). A last row of an exact height grows here; Word and LibreOffice cut the cell's text at it.
 **Tied rows that may not be split** (`\trkeep`, `w:cantSplit`, sprmTFCantSplit, an exact height; all formats): a page ends between two of them, as in LibreOffice (tabfrm.cxx SwTabFrame::Split), and only the cell over them is cut. They
 went to the next page all together: "whole" stood on the row the merged cell begins in, and that cell is the row's. Now that row's own cells are kept whole, not the row (pagedFlow.ts PAGED_FLOW_CSS; not where the page
 goes on in it or it stays). 40 paragraphs and 30 such rows: 15 + 15, LibreOffice the same (0 + 30 before); the other cases in tiedRowsCheck.mjs, alike in Chromium 131, 147 and 159. A page that begins in such a group lays the
