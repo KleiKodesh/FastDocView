@@ -1,4 +1,4 @@
-import { ownRows } from './pagedCutRow'
+import { ownRows, spanningCells } from './pagedCutRow'
 import { firstRect, isIn, letterRect, OUT_OF_FLOW, OWN_STYLE, SHOWN, takeDown, textOf, type FlowColumns } from './pagedFloats'
 import { misplacesRows } from './pagedFlow'
 
@@ -6,6 +6,8 @@ import { misplacesRows } from './pagedFlow'
 
 /** A row that goes to the next page whole, for an object in one of its cells has no room (PAGED_FLOW_CSS). */
 const ROW_WHOLE = 'paged-row-whole'
+/** A row that begins the next page, for an object in a cell it has over several rows has no room. */
+const ROW_SENT = 'paged-row-sent'
 /** The first paragraph of each cell of such a row, where the row itself cannot be told to (sendOn). */
 const CELL_GOES_ON = 'paged-cell-goes-on'
 
@@ -22,12 +24,19 @@ export function keepRowsWhole(container: HTMLElement, height: number, columns: F
   let first: number | null = null
   for (const block of container.querySelectorAll<HTMLElement>(':scope > .paged-block')) {
     if (!block.querySelector(IN_CELL)) continue
-    const rows = ownRows(block), done = new Set<HTMLElement>(), higher = new Set<HTMLTableRowElement>()
+    const rows = ownRows(block), done = new Set<HTMLElement>(), higher = new Set<HTMLTableRowElement>(), sent = new Set<HTMLTableRowElement>()
     for (let page = 0; first === null || page < first;) {
       const row = rowCutAt(rows, page, columns)
       if (row === null) break                                                        // (none goes on past this page)
       const parted = row === undefined || higher.has(row) ? undefined : [...row.querySelectorAll<HTMLElement>('[style*="float:"]')].find(float => !done.has(float) && partsAt(float, columns) !== null)
-      if (!parted) { page++; continue }
+      if (!parted) {
+        const own = rowOfMerged(rows, page, height, columns)
+        if (own && page > 0) { first = page; break }
+        // (no row before the header rows' next one is left on the page then)
+        if (own && !sent.has(own) && own.getClientRects()[0]!.top > top + 0.5 && !(own.previousElementSibling?.hasAttribute('data-header-row') ?? false)) { sent.add(own); sendMerged(own); continue }
+        page++
+        continue
+      }
       if (page > 0) { first = page; break }
       done.add(parted)
       if (row!.getClientRects()[0]!.top < top - 0.5 || isHigherThanPage(row!, rows, height, columns)) higher.add(row!)
@@ -40,8 +49,39 @@ const IN_CELL = ':is(td, th) [style*="float:"]'
 
 /** What keepRowsWhole did to the rows for the page laid out last. Before rows are taken out of a table that stands from page to page (pagedTableRows.ts): they come back as they went. */
 export function takeRowMarks(container: HTMLElement): void {
-  for (const name of [ROW_WHOLE, CELL_GOES_ON]) for (const one of container.querySelectorAll(`.${name}`)) one.classList.remove(name)
+  for (const name of [ROW_WHOLE, ROW_SENT, CELL_GOES_ON]) for (const one of container.querySelectorAll(`.${name}`)) one.classList.remove(name)
   for (const float of container.querySelectorAll<HTMLElement>(`:is(td, th) [${OWN_STYLE}]`)) if (float.closest('.paged-block')!.parentElement === container) takeDown(float)
+}
+
+/**
+ * The first row of a cell over several rows, which goes on after `page` or ends there, where an object in it stands on the next page and its own line on this one. The cell is cut there as any other (LibreOffice: the
+ * row whose objects do not fit in what stays is not split, tabfrm.cxx lcl_RecalcSplitLine, DoesObjsFit, and the table is parted before it). Undefined: none, or its rows are tied to the ones above by another cell.
+ */
+function rowOfMerged(rows: readonly HTMLTableRowElement[], page: number, height: number, columns: FlowColumns): HTMLTableRowElement | undefined {
+  let low = 0
+  // (the first row that is not whole on the pages up to this one)
+  for (let high = rows.length; low < high;) { const middle = (low + high) >> 1; if ([...rows[middle]!.getClientRects()].some(rect => rect.height > 0 && columns.of(rect) > page)) high = middle; else low = middle + 1 }
+  const next = rows[low]
+  if (!next) return undefined
+  for (const cell of [...spanningCells(next), ...[...next.cells].filter(cell => cell.rowSpan !== 1)]) {
+    const own = cell.parentElement as HTMLTableRowElement, place = firstRect(own)
+    if (!place || columns.of(place) !== page || spanningCells(own).length > 0) continue
+    // (one higher than a page is cut where it stands, as such a row, but for its first object: the rows before would leave their room empty for each)
+    const isHigher = [...cell.getClientRects()].reduce((sum, rect) => sum + rect.height, 0) > height * columns.perPixel
+    for (const float of cell.querySelectorAll<HTMLElement>('[style*="float:"]')) {
+      if (float.closest('td, th') !== cell || float.closest('.paged-cut-hidden, .paged-columns, .paged-repeated-header') || float.parentElement!.closest('.text-box, .word-shape, [style*="float:"]')) continue
+      const rect = firstRect(float), line = ownLine(float, float.closest('p, h1, h2, h3, h4, h5, h6') ?? cell)
+      if (rect && line && columns.of(line) === page && columns.of(rect) > page) return own
+      if (isHigher) break
+    }
+  }
+  return undefined
+}
+
+/** The row begins the next page, its cells over several rows with it. */
+function sendMerged(row: HTMLTableRowElement): void {
+  if (misplacesRows(row.ownerDocument)) for (const one of row.cells) one.firstElementChild?.classList.add(CELL_GOES_ON)
+  else row.classList.add(ROW_SENT)
 }
 
 /** The row `page` ends in; undefined: it ends between two; null: none goes on after it. They follow one another down the pages, so by halves; one without height tells no place. */

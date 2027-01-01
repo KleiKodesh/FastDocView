@@ -920,6 +920,22 @@ try {
       }
       return bad.length === 0 ? null : bad.slice(0, 5)
     }))
+    // an object in a cell over several rows that finds no room under its line: the rows of that cell go to the next page with it (pagedCellFloats.ts rowOfMerged), or its words stood on both
+    tell('an object in a cell over several rows stands with its words', await page.evaluate(async () => {
+      const bad = [], image = height => `<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10'/%3E%3C/svg%3E" style="float:right;width:60px;height:${height}px;margin:0 8px 0 0">`
+      const p = inner => `<p style="margin:0;font:12pt/1.15 Arial">${inner}</p>`, cell = (inner, more = '') => `<td${more} style="vertical-align:top;border:1px solid;padding:0 5px">${inner}</td>`
+      for (const before of [34, 38, 42, 45]) for (const high of [150, 400]) for (const isLater of [false, true]) {
+        let w = 0
+        const words = n => Array.from({ length: n }, () => `w${w++}q `).join(''), line = () => p(words(3))
+        const html = `<table style="border-collapse:collapse;table-layout:fixed;width:600px">${Array.from({ length: 4 }, (_, r) => `<tr>${r === 0 ? cell((isLater ? line() : '') + p(image(high) + words(18)), ' rowspan="4"') : ''}${cell(line() + line())}</tr>`).join('')}</table>`
+        const doc = await openText([...Array.from({ length: before }, () => ({ html: line() })), { html }, { html: line() }], [plainSection])
+        await settled(doc.view)
+        const { fault } = await wordFaults(doc)
+        doc.dispose()
+        if (fault) bad.push({ before, high, isLater, fault })
+      }
+      return bad.length === 0 ? null : bad.slice(0, 4)
+    }))
     // large objects and tables with pictures by turns: the page that ends in a row was told before the objects above were raised, and was there no more (pagedFloats.ts fitFloats). These seeds lost words
     {
       const bad = []

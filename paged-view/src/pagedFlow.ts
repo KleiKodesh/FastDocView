@@ -171,7 +171,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block tr[data-cant-split] { break-inside: avoid; }
 /* an object in it has no room on the page (pagedCellFloats.ts keepRowsWhole) */
 .paged-block tr.paged-row-whole { break-inside: avoid; }
-.paged-block .paged-cell-goes-on.paged-cell-goes-on { break-before: column; }
+.paged-block .paged-cell-goes-on.paged-cell-goes-on, .paged-block tr.paged-row-sent.paged-row-sent { break-before: column; }
 /* a cell over several rows is of the row it begins in, and that row kept whole kept the cell whole, and with it every row beside it: the row's own cells are kept whole instead, and the page ends between two rows
    (LibreOffice tabfrm.cxx SwTabFrame::Split: the row that may not be split goes on, and the cell over it is cut, lcl_InsertNewFollowFlowLine) */
 .paged-block :is(tr[data-cant-split], tr.paged-row-whole):not(.paged-row-stays, .paged-row-goes-on, .paged-row-split, .paged-row-cut):has(> [rowspan]) { break-inside: auto; }
@@ -881,7 +881,7 @@ export function objectKept(object: HTMLElement): HTMLTemplateElement {
   return kept
 }
 /** The classes a page puts on the elements inside a block. */
-const PAGE_CLASSES = ['paged-row-whole', 'paged-cell-goes-on', 'paged-goes-on-inside', 'paged-ended-above', 'paged-row-handed-on', 'paged-row-split', 'paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-elsewhere', 'paged-row-cut', 'paged-row-hangs', 'paged-row-goes-on', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
+const PAGE_CLASSES = ['paged-row-whole', 'paged-row-sent', 'paged-cell-goes-on', 'paged-goes-on-inside', 'paged-ended-above', 'paged-row-handed-on', 'paged-row-split', 'paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-elsewhere', 'paged-row-cut', 'paged-row-hangs', 'paged-row-goes-on', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
 
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */
 function isEmptyInline(node: Node): boolean {
