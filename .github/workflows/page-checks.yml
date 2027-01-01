@@ -149,6 +149,10 @@ jobs:
       - name: The lines that close a table a page's end cuts, against LibreOffice and Word
         if: ${{ !cancelled() && matrix.part == 0 }}
         run: cd paged-view && node playwright/cutLinesCheck.mjs
+      # two objects that froze the tab for good (test-data/object-loop): its time limit is its own, outside the page
+      - name: Objects that froze the tab
+        if: ${{ !cancelled() && matrix.part == 0 }}
+        run: cd paged-view && node playwright/objectLoopCheck.mjs
       # objects the text runs through, in all four formats: each on one page, once, at LibreOffice's place, and those placed across from the page
       - name: Objects placed on the page
         if: ${{ !cancelled() && matrix.part == 0 }}

@@ -56,6 +56,7 @@ public static class WordWholeWordsTest
             ("one word over two runs", $"<p>{box}<span>{Letters(13)}</span><b>{Letters(13)}</b></p>", 300, null),
             ("a word goes on past the object in it", $"<p>{Letters(13)}{box}{Letters(13)}</p>", 300, null),
             ("a note's mark in the text", $"<p>{box}one<sup class=\"note-reference\" data-note-id=\"1\">1</sup></p>", 300, "small"),
+            ("the caret's places, which draw nothing", $"<p>{box}one<fdv-place></fdv-place> <fdv-place kept></fdv-place>two</p>", 300, "small"),
             ("letters of 30 pt", $"<p>{box}<span style=\"font-size:30pt\">{Letters(9)}</span></p>", 300, null),
             ("letter spacing", $"<p>{box}<span style=\"letter-spacing:3pt\">{Letters(20)}</span></p>", 300, null),
             ("Hebrew points on Hebrew letters", $"<p>{box}{string.Concat(Enumerable.Repeat("\u05D1\u05B8", 20))}</p>", 300, "column"),
