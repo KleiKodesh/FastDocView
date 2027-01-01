@@ -88,16 +88,6 @@ export const RAISED = 'paged-cell-raised', RAISED_BY = '--paged-raised'
 export const MERGED_ROW = 'data-paged-merged-height'
 /** What a merged cell that ends in such a row needs over its rows, px. */
 export const MERGED_NEED = 'data-paged-merged-need'
-/**
- * A drawn page, when all is read of it, whose last line in a row it cuts ends at its foot, `height` px down: with less room under that line than the cell's own line takes, Chromium 131 paints the row on the next page whole,
- * though it tells it here, where it was measured (pagedFlow.ts misplacesRows). Half a pixel more, and it stays.
- */
-export function holdCutRow(body: HTMLElement, next: PageStart, height: number): void {
-  if (!next.cut || next.cut.into < 0.5) return
-  const block = body.querySelector<HTMLElement>(`.paged-block[data-block="${next.block}"]`), row = block && ownRows(block)[next.cut.row]?.getClientRects()[0], area = body.getBoundingClientRect()
-  if (row && (row.top - area.top) * height / area.height + next.cut.into > height - 1) body.style.height = `${height + 0.5}px`
-}
-
 const STAYS = 'paged-row-stays', HELD_ROW = 'data-paged-own-height'
 /** px a cell is raised by for nothing of it to take room. */
 export const NOTHING_LEFT = 1e5

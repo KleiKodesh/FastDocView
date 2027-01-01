@@ -641,7 +641,7 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
 }
 
 /** The text offset where each row with text starts, in the block's text order. */
-export function rowStarts(block: HTMLElement): Map<HTMLTableRowElement, number> {
+function rowStarts(block: HTMLElement): Map<HTMLTableRowElement, number> {
   let offset = 0
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
   const starts = new Map<HTMLTableRowElement, number>()

@@ -6099,13 +6099,19 @@ lower than measured; up to 66 words were on no page (keptPagesCheck `reach` seed
 Check: keptPagesCheck 'text beside objects': no object on a page without a word of its paragraph while words stand above it, in every document; `raised` (every other picture first in its paragraph, written as the .docx reader does): 26 of 50
 wrong before, now none.
 
-## An object in a row that may split goes with its paragraph, or its row (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 77)
+## An object in a row that may split goes with its row (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 78)
 
 A picture with text beside it in a table's cell, no room for it above the page's foot: the browser leaves the text of the row on this page, puts the picture on the next and the text beside it, so the words of all the row's cells stood on
 both. In ordinary documents: 24 to 48 of 288 words in 9 of 10 short tables.
-LibreOffice: the object's paragraph moves forward with it (objectformattertxtfrm.cxx `SwObjectFormatterTextFrame::CheckMovedFwdCondition`). tabfrm.cxx `lcl_RecalcSplitLine`: a row is not split where its objects do not fit in the part that
-stays (`DoesObjsFit`) or a cell of it keeps nothing there; `SwTabFrame::Split` then parts the table between its rows. `keepRowsWhole` does so: where the object and its line come to two pages, the paragraph goes on (`.paged-cell-goes-on`, a forced
-break in the cell; the other cells stay) if letters of its cell stand before it on this page, else the row goes whole (`.paged-row-whole`).
+LibreOffice, tabfrm.cxx `lcl_RecalcSplitLine`: a row is not split where its objects do not fit in the part that stays (`DoesObjsFit`) or a cell of it keeps nothing there; `SwTabFrame::Split` then parts the table between its rows.
+`keepRowsWhole` does so: where the object and its line come to two pages, the row goes whole (`.paged-row-whole`). A row higher than a page (its header rows over it, `RowFitsUnderHeadline`), or one that began on the page before, is cut where it
+stands, its objects wherever the browser has them.
+- **Nothing is sent on inside a row** (version 77 did: the object's paragraph, by a forced break in its cell, if letters of the cell stood before it; taken out in 78). A page that begins inside a row is the whole table laid out plainly and pulled up
+  by where its first words stand, and the objects shown before still stand in the cell. Four pictures of 300 px one under another, six words beside each: the third began the page by its words (91 px down the cell) and stood 510 px down that page,
+  under the two before it; the fourth was sent on again, from a page that began with it too: "[paged] endless", its words on no page. Of 98 .docx of photos with captions in cells 42 pages ended by the guard, 519 words on no page. Ending the
+  objects shown before at the page's top mends that one; but words beside other pictures wrap otherwise, so a place inside such a row is not the same place on two pages, and harder ones still lost words.
+  **Next piece, not begun: a page inside a row with pictures, each cell beginning with its own paragraph** (LibreOffice: each cell of a follow row holds only what goes on, with a first paragraph of its own). Until then such pages repeat words, and
+  seldom lose some, as before version 77: of 160 random tables words twice in 61 documents (d85c63d4 101), on no page in 2 (d85c63d4 1, version 77 26): rows of three and more pages, one under fourteen header lines.
 - Only the row the page's end cuts is looked at, found by halves, and again after each such move, for another row may stand there then. A later page of the pass that ends in such a row begins a pass of its own, so a page goes by its start
   alone. Marking every such row of a pass in one go lost words: a mark moved the rows after it, and the pages had been told from where they stood before (18 words in a table of 30 rows).
 - Those passes lay out one page each, the table standing and only the rows near the page in it (`isOneByOne`, `rowCutAhead`): a letter in 200 rows with a picture each, next frame 269 to 303 ms, before this section 266 to 299 (540 to 560 with the
@@ -6118,8 +6124,8 @@ break in the cell; the other cells stay) if letters of its cell stand before it 
 
 41 .docx beside LibreOffice 24.2.7 (12 rows with a picture first in its cell or after a paragraph, rows higher than a page, rows that may not split, inline pictures): 632 words twice before, now none, none lost, Chromium 147 and 131. Page ends:
 26 as LibreOffice's; the others:
-- a paragraph before the picture's in the cell: in some LibreOffice moves the whole row though that paragraph would fit (`DoesObjsFit` is asked for the row before the paragraph has moved), in others it leaves lines of the picture's paragraph on
-  the page without the picture. Here the paragraph before stays and the picture's goes, always;
+- a paragraph before the picture's in the cell: in some LibreOffice moves the whole row though that paragraph would fit (`DoesObjsFit`), in others it leaves lines of the picture's paragraph on the page without the picture. Here the row goes, always
+  (the numbers here are of version 77, which left the paragraph before; not counted again);
 - rows higher than a page, and inline pictures: a line more or less, as before.
 Not done: a cell over several rows, and a table in columns (as before). The line at the page's end of a cut row is not drawn, as before.
 
@@ -9762,7 +9768,7 @@ keeps its line; the mark alone, its text stands in the next paragraph (a style s
 LibreOffice: no line for either (txtfrm.cxx `IsHiddenNow`). Check: `--hidden-paragraphs`. Open: in a .doc and .rtf shown text with a hidden mark keeps a line of its own; a mark hidden by its style alone is not seen in a .docx.
 Open: in the body of an .odt the borders of two paragraphs are not joined; in a cell of a .docx, .doc or .rtf an object is not raised so.
 
-**The lines of a .docx table** (layout version 78): a cell without a line of its own takes the table's outer one at the table's side alone, the inside one between two cells, and none where the table names none there (LibreOffice
+**The lines of a .docx table** (layout version 79): a cell without a line of its own takes the table's outer one at the table's side alone, the inside one between two cells, and none where the table names none there (LibreOffice
 DomainMapperTableHandler.cxx lcl_computeCellBorders; a copied table had it so already, `DocxCopiedTableLook`). Ours took the inside one at every side, and the outer one where there is no inside one: a table with a thick frame alone was
 drawn with a thick grid, one with a thick frame and thin lines without its frame. Each side is the last one's of the table's style and its own properties that names it, not all sides from the last that names any. The line under a cell
 merged down is its last cell's (endTableGetCellProperties, "Only consider the bottom border setting from the last merged cell"). 308 .docx, before and after: 5 have a page that begins a little elsewhere, none another number of pages, no letter lost or twice more.
@@ -9777,10 +9783,14 @@ Asked of Word 16 (scripts/word-cut-tables-probe.ps1, cut-lines-*.docx):
 - A thick frame with dotted inside lines: **a difference from Word**, which closes the cut with the table's outer line; LibreOffice and ours with the cell's own, dotted. (A line the cell names itself Word takes too.)
 - It asked besides: rows a page under merged cells side by side (merged-beside-*.docx) are ours, all four; tdf158349_SDTstreamStateStack.docx has 3 pages, as ours since layout 74; a letter typed in the empty paragraph after a table in a
   cell and deleted: saved as a plain empty paragraph, which has no room again when that file is opened. Ours has none at once, so the file is the same.
-Work: a page's own rows are read once more when it is drawn; a letter in 250 and 1,000 tied rows, and in 250 plain ones, as before. Not done: a table in a cell that is itself cut, a section of text columns, and a .doc or .rtf table with
+Work: a letter in 1,000 rows, both pages that are drawn again: 1.3 to 1.8 ms (2.2 to 5 while the row was looked for in the table's whole text). A page's own rows are read once more when it is drawn; a letter in 250 and 1,000 tied rows, and in 250 plain ones, as before. Not done: a table in a cell that is itself cut, a section of text columns, and a .doc or .rtf table with
 a frame alone that ends between two rows (each row is a table of its own there). Check: cutLinesCheck.mjs, in 131, 147 and 159.
 Two faults found by keptPagesCheck "row spans, tied rows" in Chromium 131 (seeds 73, 83 and 117 of 1 to 160), in master since layout 73: a page with footnotes that ends between tied rows only with the gap of its last line (`withLastLineGap`)
-was not ended at their foot, in any browser; and a row whose last line ends within a pixel of the page's foot is painted on the next page whole by such a browser, though told here (`holdCutRow`: half a pixel more for the drawn page).
+was not ended at their foot, in any browser; and a row whose last line ends within a pixel of the page's foot is painted on the next page whole by such a browser, though told here (`holdCutRow`): where the line's foot and half the cell's own line under it reach below the page's. The drawn page is
+higher by what is lacking (0.09 px in seed 73) and no more: with half a pixel for all, another cell's next line fitted too and stood on two pages (rowspan-break-v1.docx).
+The row cut is found by its place on the page (`rowAtFoot`, `rowAtHead`, a binary search), not by the text the next page begins with: that of a cell over several rows comes before the text of the rows beside it, and a row whose first cell is empty is cut with none of its text before. With the row the text names, the clip at the foot hid that row's lines ("row spans, rows with heights": 20 random documents, in
+every browser). The clip stands never above a line of text or an object of any cell there. keptPagesCheck and layoutGolden's letters count what is under it as lost now: by its rectangle a word there is told at its place, and only the grid
+of points of 131 had seen it.
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 
