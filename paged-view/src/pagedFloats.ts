@@ -55,18 +55,21 @@ function areaOf(container: HTMLElement, block: HTMLElement, height: number, colu
  * Puts the first page's objects where they belong: lifts those that have nothing above them, moves lines on to the next column with theirs, and ends the page before a line that
  * goes to the next one. Returns the first page that ends before an object's line (the page of a later column gets a layout that begins with it). Null: every object stands with its text.
  */
-export function fitFloats(container: HTMLElement, height: number, columns: FlowColumns): number | null {
+export function fitFloats(container: HTMLElement, height: number, columns: FlowColumns, isDrawn = false): number | null {
   const floats = [...container.querySelectorAll<HTMLElement>(FLOATS)].filter(float => {
     const parent = float.closest('.paged-block')!.parentElement!
     return (parent === container || (parent.parentElement === container && parent.classList.contains('paged-columns')))
       && !float.closest('td, th, .paged-cut-hidden') && !float.parentElement!.closest('.text-box, .word-shape, [style*="float:"]')
   })
   const top = floats.length > 0 ? container.getBoundingClientRect().top : 0, bottom = top + height * columns.perPixel
+  // where an object hangs over the page's foot: measured, by a layout unit (1/64 px) already, for so the browser moves it on where the page is drawn, with its heading and the lines beside it, and they were on no page. What the
+  // measurer sends on the drawn page can send on too (its end is told); the other way round it cannot, so there a pixel is none (a scaled page's rounding)
+  const foot = isDrawn ? bottom + columns.perPixel : top + (Math.floor(height * 64) / 64 + 1 / 128) * columns.perPixel
   const again = new Set<HTMLElement>()
   for (let i = 0; i < floats.length; i++) {
     const float = floats[i]!, block = float.closest<HTMLElement>('.paged-block')!, area = areaOf(container, block, height, columns), found = placeOfFloat(float, area)
     // (one that reaches past its paragraph the browser may leave hanging over the page's foot: it does not fit, as if it stood in the next column. With the space under it: the browser moves one for that too, or not, by what it laid out before.)
-    const hangs = found !== null && !area.wrapper && block.classList.contains('paged-beside') && footOf(float, columns.perPixel) > bottom + columns.perPixel
+    const hangs = found !== null && !area.wrapper && block.classList.contains('paged-beside') && footOf(float, columns.perPixel) > foot
     const place = hangs ? found + 1 : found
     if (place === null || place === 0) continue
     const anchor = anchorRect(float, block)
@@ -104,7 +107,7 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
 export function fitPage(container: HTMLElement, height: number, columns: FlowColumns, end: LineBreak | null): void {
   const isInColumns = end !== null && end.block.parentElement!.closest('.paged-columns') !== null
   if (end && !isInColumns) { end.block.classList.add('paged-ends-inside'); breakLine(container, end, height, columns) }
-  fitFloats(container, height, columns)
+  fitFloats(container, height, columns, true)
   if (!end || !isInColumns) return
   const area = areaOf(container, end.block, height, columns), columnOfEnd = () => { const first = firstLetterFrom(end.block, end.offset) ?? firstRect(end.block); return first ? area.of(first) : area.count }
   // (the page ends between two blocks, and the one before is not on it either: a heading that begins the next page keeps with a picture too high for any column here, and with little or nothing behind that
