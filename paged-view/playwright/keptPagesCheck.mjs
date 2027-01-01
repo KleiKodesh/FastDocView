@@ -506,10 +506,11 @@ try {
             await new Promise(resolve => setTimeout(resolve, 0))
             pages++; beside += shown.querySelectorAll('.paged-beside').length
             const told = element => element.innerHTML.replaceAll(' title=""', '').replaceAll(' style=""', ''), [now, wanted] = [shown, fresh].map(told)
-            // (the same but for the rounding of a width measured at another place of the page: two of the browser's steps of 1/64 px; the lines that close a cut table (pagedCutLines.ts) stand by sums of them, a tenth)
-            const numbers = /\d+(?:\.\d+)?(?=px)/g, others = [...wanted.matchAll(numbers)], lines = now.indexOf('paged-cut-lines'), isOfLine = at => (lines >= 0 && at > lines) || now.slice(Math.max(0, at - 45), at).includes('clip-path')
-            if (now.replace(numbers, '') === wanted.replace(numbers, '') && [...now.matchAll(numbers)].every((one, i) => Math.abs(one[0] - others[i][0]) < (isOfLine(one.index) ? 0.1 : 0.04))) continue
-            const at = [...now].findIndex((letter, i) => letter !== wanted[i])
+            // (the same but for the rounding of a width measured at another place of the page: two of the browser's steps of 1/64 px; the lines that close a cut table (pagedCutLines.ts) stand by sums of them, a tenth, and this check's own tabs are written in whole tenths, decorate above)
+            const numbers = /\d+(?:\.\d+)?(?=px)/g, others = [...wanted.matchAll(numbers)], lines = now.indexOf('paged-cut-lines'), isOfLine = at => (lines >= 0 && at > lines) || /clip-path|padding-inline-end: $/.test(now.slice(Math.max(0, at - 45), at))
+            const isSameBut = now.replace(numbers, '') === wanted.replace(numbers, ''), off = isSameBut ? [...now.matchAll(numbers)].find((one, i) => !(Math.abs(one[0] - others[i][0]) < (isOfLine(one.index) ? 0.11 : 0.04))) : undefined
+            if (isSameBut && !off) continue
+            const at = off?.index ?? [...now].findIndex((letter, i) => letter !== wanted[i])
             wrong.push({ step, log: log.at(-1), page: entry, at, now: now.slice(Math.max(0, at - 150), at + 150), fresh: wanted.slice(Math.max(0, at - 150), at + 150) })
           }
           holder.remove()
@@ -1295,6 +1296,9 @@ try {
         cases[`a row of ${height}${whole} after another`] = [[table(`<tr>${cell('b', 3, 20)}</tr>`, row)], 4]
         cases[`a row of ${height}${whole} under header rows`] = [[table(`<tr data-header-row="">${cell('b', 3, 20)}</tr>`, row, `<tr>${cell('c', 3, 20)}</tr>`)], 5]
       }
+      // (on a screen at 125 % the table was pulled up by a hair less than the steps of the browser's layout it stands on, pagedSteps.ts: a row kept whole and higher than the page stood a step under its top, and went on without end)
+      for (let rows = 1; rows <= 24; rows++) for (const header of ['', `<tr data-header-row="">${cell('b', 1, 18.4)}</tr>`]) cases[`a row higher than the page, kept whole, after ${rows}${header && ' and header rows'}`] = [[
+        table(header, ...Array.from({ length: rows }, (_, i) => `<tr>${cell(String.fromCharCode(99 + i % 20), 1 + i % 3, 18.4).replaceAll(/([a-z])(\d+)x/g, `$1${i}0$2x`)}</tr>`), `<tr data-cant-split="">${cell('a', 60, 18.4)}</tr>`, `<tr>${cell('y', 2, 18.4)}</tr>`)], 5]
       const lined = (name, count) => `<p style="margin:0;font:16px/20px Arial">${Array.from({ length: count }, (_, i) => `${name}${i}x`).join('<br>')}</p>`, empty = '<p style="margin:0;font:16px/20px Arial;min-height:20px"></p>'
       const small = '<img style="width:40px;height:30px" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==">'
       const cells = (name, first, second, more = '') => `<tr${more}>${[first, second].map(inner => `<td style="vertical-align:top;border:1px solid;padding:0 7px;font:16px/20px Arial">${inner}</td>`).join('')}</tr>`
