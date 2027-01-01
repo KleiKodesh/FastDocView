@@ -3179,8 +3179,7 @@ tlch); checked by the same test.
 - {\*\nesttableprops} fills its own nested row definition (LibreOffice rtfdispatchdestination.cxx:192-200 keeps it apart the same
   way); Word writes it right before its \nestrow. Nested rows wait in their level and are drawn as one table (real rowspans) when
   the cell around them goes on - all inside the outer row's block.
-- Outer rows stay one block each: a cell merged down is drawn without the line between rows. Which cells the next row continues
-  needs that row, so the index pass records it (`RtfRandomAccessIndex.MergedRowBlocks` / `MergedRowCells`, by \cellx edge).
+- Outer rows are a block each, but for those a cell merged down ties: "Rows tied by a cell merged down" below.
 - Borders: a cell's own border, else the row's (outer sides; \trbrdrh / v inside), else no line (Word draws none; \brdrtbl = none).
 - Fixtures: test-data/word-tables (make-tables-fixtures.ps1, Word 16); checks: `--tables` (part of `--fidelity`).
 
@@ -3195,8 +3194,7 @@ tlch); checked by the same test.
 - Nesting: sprmPItap (+ sprmPDtap) is a paragraph's depth; sprmPFInnerTableCell ends a nested cell, sprmPFInnerTtp a nested row
   (and its cell, ww8par.cxx:3686 tdf#106799); only sprmPFTtp ends an outer row = a block. Nested tables are drawn inside their
   cell when a shallower paragraph follows, as one table with rowspans.
-- Rows merged down: found at index time (`DocBinaryBlockIndex.MergedRowBlocks` / `MergedRowCells`, index format 10); first /
-  last row of a table from the block kinds around the row.
+- Rows merged down: "Rows tied by a cell merged down" below; first / last row of a table from the block kinds around the row.
 - RTF: two nested tables with no paragraph between are ONE table in Word 16 (COM: Cell.Tables.Count = 1, 2 rows) - kept so.
   A text box inside a nested row definition no longer overwrites it (the parser saves both definitions around a text box).
 - Live: vue-demo/playwright/tablesCheck.mjs (merged look, nesting depth, computed borders, vertical-align) on tables-v1.rtf / .doc.
@@ -9606,7 +9604,6 @@ Check: paged-view/playwright/rowLinesCheck.mjs (row-lines-v1.rtf), in page-check
 **Open, found beside it (on master too):**
 - A nested .rtf row that states no margins, in a row whose \trpadd* states 400: LibreOffice gives the inner cells the 400 too (they stay in its default state), ours have none (found by the review).
 - A table in a footnote of a .doc or .rtf is drawn as running text (seen with row-lines-v1.rtf and a footnote holding rows, as .rtf and as .doc).
-- In tdf121374_sectionHF2.doc the text of a cell merged down over two rows of exact height is cut at the first row's end ("hyvaksytty", "hylatty" are not seen): the merged rows as one block will mend it.
 
 ### A table that names no line has none (2026-12-31; PAGED_LAYOUT_VERSION 62)
 
@@ -9622,15 +9619,41 @@ The rule was there and never held for the first one: "first" was the cell's firs
 auto-space-v1.docx: every distance within 0.3 pt of LibreOffice's, but behind a nested table, where ours keeps the space, as Word (LibreOffice drops it). Check: harness `--auto-space`, the .docx and Word's own .doc and .rtf of it.
 
 **Open:**
-- Where a document adds two spaces up (`w:doNotUseHTMLParagraphAutoSpacing`, no `\htmautsp`, the .doc's Dop), ours takes the larger of the two in a cell (auto-space-off-v1.docx: 16.5 pt from one to the next, LibreOffice 21.5, Word the
-  same in its lines). Found in 6 .doc, 1 .rtf and 1 .odt of 929 (32 places), in no .docx.
 - An .rtf cell's last paragraph, when it is empty, has no line (auto-space-v1-word.rtf, the last row: 10 pt less than Word's).
 - A numbered line of an .rtf is 2.7 pt too high where its text is smaller than 12 pt (the same file: 16.0, Word 13.3): its label's line.
+
+- Where a document adds two spaces up (`w:doNotUseHTMLParagraphAutoSpacing`, no `\htmautsp`, the .doc's Dop), ours takes the larger of the two in a cell (auto-space-off-v1.docx: 16.5 pt from one to the next, LibreOffice 21.5, Word the
+  same in its lines). Found in 6 .doc, 1 .rtf and 1 .odt of 929 (32 places), in no .docx.
+
+**Two spaces added up in a cell** (`w:doNotUseHTMLParagraphAutoSpacing`, no `\htmautsp`, the .doc's Dop, an .odt without `AddParaTableSpacing`): the paragraphs of a cell stand in one block, where a browser takes the larger of two margins.
+The lower one now holds both (`WordParagraphFormatting.AddSpaceOf`), in text boxes and notes too (each text box begins anew, of several in one paragraph as well: space-add-boxes-v1.docx, .odt). auto-space-off-v1.docx: 21.5 pt from one to the next, as LibreOffice and Word (16.5 before); the case `cellnone` of
+contextual-spacing-add-v1.docx 24 pt, Word 24.25 (14 before). With contextual spacing on the lower one alone it is 24 as LibreOffice's rule for such documents has it, Word 10 (14 before), as in the text. Of 929 documents 5 .doc (53379, Bug53380_3,
+o_kurs, ob_is, forcepoint92), tdf121374_sectionHF2.doc and tdf116501.odt change, in these margins alone; no letter more lost or twice; the sixth has 2 pages now, as in LibreOffice (1 before). Checks: `--auto-space`, `--contextual-spacing`.
+Open: a .docx header or footer is drawn block by block, and two paragraphs there are still the larger space apart (not checked in Word). A space changed in such a cell shows the paragraph's own alone until the service has drawn the block.
 
 **.doc and .rtf** read the setting now: `sprmPFDyaBeforeAuto`, `sprmPFDyaAfterAuto` (LibreOffice ww8par6.cxx `Read_ParaAutoBefore`), `\sbauto`, `\saauto`; one rule for the three formats (`WordParagraphFormatting.ResolveAutoSpacing`). They drew the
 number Word writes beside it, 5 pt for 14, in cells too. Word's own .doc of the fixture (auto-space-v1-word.doc): every distance within 0.5 pt of Word's but one (0.9). Of 429 .doc and .rtf 2 move (Bug51890.doc, tdf77964.doc), no page counts, no letters.
 In a cell of an .rtf LibreOffice 24.2 keeps the 14 pt over the first paragraph (auto-space-v1-word.rtf: "one" stands 14 pt under the plain text beside it), unlike in a .docx and a .doc; Word has none there in all three, and so have ours.
 (Word's lines in the .docx fixture are 13.3 pt, LibreOffice's 11.5, and it has 8 pt after a plain paragraph: Word gives a document without a Normal style its own; its .doc says so in full.)
+
+### Header rows of a table in a cell, and a merged cell at a page's foot: Word's answers (2027-01-01)
+
+Asked: scripts/word-nested-header-rows-probe.ps1 (Word 16.0.17932), test-data/paged-tables/nested-header-*.docx. A table in a cell has its header rows (`w:tblHeader`) on its first page only in Word: one or two of them, beside other text,
+in a table in a table, and where the outer table repeats its own (that one does). LibreOffice 24.2 makes them again on every page in all of these. Ours are as Word's; `headerRowPagesCheck` holds four of the cases. LibreOffice's way was not built.
+A merged cell over rows that may not be split ends in Word with the last row on the page, with a line under it, as in LibreOffice (nested-header-merged-foot-v1.docx: M27 beside the end of the fourth row, M28 on the next page).
+Open: ours has no line under the merged cell there.
+
+### Empty paragraphs and numbers of an .rtf, and what a cell ends with (2027-01-01; PAGED_LAYOUT_VERSION 75)
+
+Asked of Word: scripts/word-cell-ends-probe.ps1, test-data/paged-tables/cell-ends-v1.docx and .rtf (13 rows by the paragraph their cell ends with). LibreOffice 24.2 has the same heights within 0.1 pt.
+- The paragraph an .rtf cell ends with had no line when it was empty (`\cell` without a letter before it): a row of empty cells had no height at all. It has one now (`RtfBlockHtmlRenderer.CellEnd`), but right after a table in the cell, where Word
+  gives it none.
+- An empty paragraph of an .rtf, in the text too, had the line of the document's font (12 pt); it has that of its mark, the run properties at its `\par` or `\cell`, as in .docx and .doc.
+- A list number's box was as high as the document's font, not the number's: numbered lines under 12 pt stood 2.7 pt too high.
+Of 127 .rtf the page starts of 11 move, no letter more lost or twice. tblrepeat.rtf 2 pages, as LibreOffice (1 before). testRTFJapanese.rtf 1 page, 2 in LibreOffice and before: its Japanese font is not installed, and the one LibreOffice takes in its place
+has lines 13.5 pt high for our 11.5. Check: paged-view/playwright/cellEndsCheck.mjs (Word's heights in cell-ends-word.txt), in page-checks.yml.
+Open: in .docx, .doc and .odt an empty paragraph that ends a cell right after a table in it has a line; Word and LibreOffice give it none. With the caret in it Word leaves it so (LibreOffice gives it its line then: porrst.cxx
+SwTextFrame::EmptyHeight); a letter typed there gives it its line and its spaces, and they stay when the letter is deleted (nested-caret-v1.docx, the same probe). Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from line to line in both).
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 
@@ -9695,11 +9718,13 @@ whole table on every page and showed one page's height of it: each drawn page co
 - A table higher than 4 pages (`LONG_TABLE_PAGES`). Laid out are the rows from the page's start to 2 pages further (`OWN_ROWS_PAGES`), one row more above, and what cells over several rows tie to them (`spanJoints`).
 - Where they stand, their columns and their heights are the whole table's, kept from the pass that measured it (`TableShape`: two numbers a row, with the block in the cache). A row that comes out of another height than there (over 0.05 px):
   the table is laid out whole, on all its pages (`isRefused`).
-- The columns to the pixel: held by their widths; a table whose first row makes them (`table-layout: fixed`) keeps that row instead, without height, for the widths told again came out up to 0.7 px off where cells take many columns
-  (bug65649.docx: 63 columns). Where borders are shared, half of the thickest one at a side stands outside the cells of every row: without its row the table's width and margins make up for it (`keepSides`).
+- The columns to the pixel (`holdColumns`): by `<col>` alone, the cells saying nothing of their width (`max-width: 0`). Not by `table-layout: fixed`: there a cell over several columns in the first row shown shares its width out once
+  more, rounded up (bug65649.docx, 63 columns: 0.5 px). Nor by keeping the first row without height: a merged cell of it reached over the next rows laid out, whose words stood columns aside or on no page (18 of 70 documents).
+  Where borders are shared, half of the thickest one at a side stands outside the cells of every row: without its row the table's width and margins make up for it (`keepSides`, read off the first row laid out, which no cell above reaches).
+- **For the app**: a caret or a place in a row not laid out has no rectangle. `isShownAt` took that for "shown", and after a letter the caret stayed in the page that does not show it (useFastDocViewPagedDrag.ts, `.paged-row-elsewhere`).
 
 Checked: `keptPagesCheck.mjs` "own rows of a long table"; `ownRowsFiles.mjs`, every such page of the 931 files beside the same page with the whole table, letters and cells within 0.05 px (264 pages in Chromium 147, 27 in 131: that one lays out
-less in 40 s); random documents with `OWN=1` (scripts/row-spans); page starts and letters of the 931 as before in both. No page start moves: no new layout version.
+less in 40 s), and with `--walk` the pages gone to one after another, forward and back (70 documents with merged cells, 412 such pages); random documents with `OWN=1` (scripts/row-spans); page starts and letters of the 931 as before in both. No page start moves: no new layout version.
 
 A letter in the middle of the table, ms until it shows (Chromium 147 / 131 headless on Linux, one machine, before -> after): 8, 30 and 70 rows as before; 250 rows 95-110 -> 60-80; 2,000 rows 1,020-1,680 -> 540-1,130 / 1,590-3,020 ->
 960-2,210; 4,000 rows 4,600-5,900 -> 2,870-3,470, highest memory 7.6 -> 5.5 GB. **8,000 rows end the browser (over 13 GB), before and after.** What is left is the pass: each one lays out all that is left of the table.
@@ -9719,3 +9744,44 @@ Random documents (`reachText`, kind `sections`: continuous sections of 1 to 4 co
 - Seeds 325, 328, 643: 43 to 59 words on two pages. A page begins inside a paragraph of a section of columns, and drawn from there its columns hold other lines than in the pass that found it.
 
 **Seen in Chromium 131, in the app's editor, on master too**: in a table ArrowDown goes to after the table, and copy and Find give no answer (Linux rig, scenario of a table of 300 rows). Not looked into.
+
+## Rows tied by a cell merged down are one block: .doc and .rtf (2026-12-31; .doc index 21, .rtf index 40)
+
+A row of a .doc or .rtf was always a block and a table of its own, so a cell merged down lay in its first row alone and made that row as high as its whole text (Bug47958.doc: rows up to 85 pt too low, two pages for one).
+Now the rows such a cell ties are one block and one table with a real rowspan; every other row stays a block, so a long table stays windowed. `Html/WordMergedRows.cs` holds the rule for both formats and for nested tables:
+- A cell goes on in the merged cell above that has both its edges, within 3 twips. Word 16 (scripts/word-merged-rows-probe.ps1, test-data/merged-rows): the text of a narrower one is drawn, in a cell of its own. LibreOffice joins
+  a narrower one in a .doc (ww8par2.cxx FindMergeGroup) and one with the same left edge in an .rtf (unotext.cxx lcl_ApplyCellProperties). Of several `\clvmrg` cells with none above them Word shows the first one's text, LibreOffice each; so do ours.
+- Rows with other edges stand on the columns of them all (`<colgroup>`), a place left out is an empty cell (`grid-gap`, as in a .docx). Nested tables too: their rows shared columns by count.
+- The line under a merged cell is its last cell's. Over rows that all have an exact height its text is cut at their sum, as Word and LibreOffice do.
+Index: a row is held back only while it has a merged cell that may go on. .doc: `DocBinaryBlockScanner.EndRow`. .rtf: the row ends as a block and the next one joins it (`JoinLastBlock`: its notes, bookmarks, index entries, matches
+and length go along); the pass never pauses at such a row, so the last block known never grows. Median index time of samples/dor-hamelaktim-shabbat.doc 425-454 ms before, 451-462 now (three runs each, best 338-361 and 373-383).
+Reach: 32 of the 1,470 .doc and .rtf here, no word lost or twice. Two tables of 1,000 rows under one merged cell each: first page of the .rtf and .doc after 1.0 s, of the same table as .docx after 1.25; pages found as fast.
+Block numbers change in those documents: a kept reading place opens a few rows further down, once. A folder search keeps its hits by block number: `WordDocumentIndexing.TextVersion` 2, so the app reads .doc, .dot and .rtf files again, once.
+Check: `--merged-rows` (what Word joins; a long .rtf read whole, while it is indexed, searched in steps of 1, 7 and 500, and with its text), tableColumnsCheck.mjs.
+Found beside it, a search over an .rtf read with small steps had to begin in the same scan it was brought to (`RtfRandomAccessIndexBuilder.Search`).
+**The last row takes the height a merged cell needs over its rows** (all formats; PAGED_LAYOUT_VERSION 72), as in Word 16 and in LibreOffice (tabfrm.cxx lcl_CalcMinRowHeight, row span -1): the same in all 11 cases of
+merged-heights-v1.docx (scripts/word-merged-heights-probe.ps1). The browser shares it among the rows that name no height, else among all. `WordRowsUnderMerge` gives each row such a cell goes on under, and none ends in, a height of
+1 px, which is a least one: Chromium 131, 147 and 159 then give all to the last. Check: mergedHeightsCheck.mjs. Of 85 documents with merged cells no letter lost or twice more, in 131 and 159.
+Open, the browser still shares it: where the last row states a height (10 of 25 documents in which a merged cell is the higher one: rows of 12, 12 and the rest are 21, 21 and the rest), and where another merge begins or ends
+among the rows (the browser gives to a row that begins one first). Tried and not taken for the first: a percentage or min-height on the row (no least height then), a cell of no width drawn by `tr::after` with the height as its
+padding (right in all three browsers, but its column takes a share of a table without stated columns).
+**Tied rows that may not be split** (`\trkeep`, `w:cantSplit`, sprmTFCantSplit, an exact height; all formats): a page ends between two of them, as in LibreOffice (tabfrm.cxx SwTabFrame::Split), and only the cell over them is cut. They
+went to the next page all together: "whole" stood on the row the merged cell begins in, and that cell is the row's. Now that row's own cells are kept whole, not the row (pagedFlow.ts PAGED_FLOW_CSS; not where the page
+goes on in it or it stays). 40 paragraphs and 30 such rows: 15 + 15, LibreOffice the same (0 + 30 before); the other cases in tiedRowsCheck.mjs, alike in Chromium 131, 147 and 159. A page that begins in such a group lays the
+table out whole, as for any merged cell: a .docx of 2,000 rows in groups of 8 shows its first page after 0.78 s, as without `w:cantSplit`, 0.52 when its pages ended only between groups. A letter costs the same.
+The cell over them ends with the last row on the page, not at the page's foot (the same Split: what is left of it goes on in the follow table): such a page has a body height of its own (`MeasuredPass.rowsEnd`), as one with
+footnotes has, and is laid out once more for it. Before, lines of the cell stood under the rows without a side line. In Chromium 131 the row that moved was also told at the place it had left, though painted on its own page
+(selection and find marks right): the app asks each page's copy where a place is (`copyShowing`), so a caret or a find in its first lines would go to the page before. Pages of a section with text columns are left as they were: columns have one height.
+A row higher than a page that may not be split, asked of Word 16 (scripts/word-high-rows-probe.ps1, high-rows-*.docx and two .rtf):
+- By what its own cells hold: it begins on a page of its own, tied or not. Word in all of them, LibreOffice 24.2 in the .docx (in tied-rows-higher-than-page-v1.rtf it splits the row under the one before; its rule, Split and SetForceRowSplitAllowed,
+  does not say why), ours as Word.
+- A low row, the last under a merged cell with more text than a page, higher than a page by what is left of that cell alone (high-rows-tied-long, tied-rows-long-text): LibreOffice splits it: it stands under the one before and the cell goes on
+  beside and below it. Ours too (`PagedMeasurer.splitRows`, found once the rows are laid out, the pass made again; `splitRowGoingOn` for the drawn page). **A difference from Word**, which begins that row on the next page and leaves the page white
+  below the rows before it: 8 lines of the cell on the first page, 56 and 26 on the next two; LibreOffice and ours 36 and 54. Without it 42 of the reviewer's 98 plain documents had rows on another page than LibreOffice, 2 with it.
+Open, in master too: a page kept after an edit that goes on in a row under a merged cell held the row 9 px higher than a page drawn anew does (keptPagesCheck "row spans, tied rows" seed 45, now and then); no text lost.
+Open: a key in a table of 400 rows tied by one cell with 300 lines beside them took 281 ms to the next frame and takes 474 (with 45 lines 141 and 161; the reviewer's measurement): the page is built again for its new height, where the height of the box alone might do.
+Open: a row that goes on whole and begins a second merged cell beside the first: of the reviewer's documents with two merged cells side by side 42 had rows on another page than LibreOffice, now 55; one page is left white below 7 lines.
+A page that ends at such a foot is half a pixel higher than the rows (`FOOT_SLACK`): the drawn rows may stand a hair lower than the measured ones, and the last one went on to a page that began after it (36 words on no page in one random document of 368).
+Time, before and after the cell ended with its rows (159, local, median of 5): 250 groups of 8 rows, 75 pages, all pages 1.01 s and 1.14; 400 rows of one group, 15 pages, 0.90 s and 1.64, first page 107 and 140 ms; 7 pages of rows without a merged cell the same.
+Open: at a page's foot the cell over the rows has no line below it; LibreOffice draws one.
+A row that begins further in under a merged cell: Word draws the cell as a step ("case-in"), ours and LibreOffice's are two cells.

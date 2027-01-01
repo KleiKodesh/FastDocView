@@ -85,3 +85,8 @@ paged-tables/near-rtl-v1.docx	13.0	146.7 293.3 440	85.5
 paged-tables/near-rtl-v1.docx	15.0	146.7 293.3 440	72
 paged-tables/near-rtl-v1.docx	17.0	146.7 293.3 440	72
 paged-tables/near-rtl-v1.docx	19.0	146.7 293.3 440	135.8
+# Rows tied by a cell merged down, on the columns of them all (Word's: scripts/word-merged-rows-probe.ps1), in the .rtf and in Word's own .doc of it.
+merged-rows/merged-rows-v1.rtf	1.0	100 200	72
+merged-rows/merged-rows-v1.rtf	4.0	100 150 200 300 350	72
+merged-rows/merged-rows-word-v1.doc	1.0	100 200	72
+merged-rows/merged-rows-word-v1.doc	4.0	100 150 200 300 350	72

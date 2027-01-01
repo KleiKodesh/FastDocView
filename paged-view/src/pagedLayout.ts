@@ -1007,12 +1007,17 @@ export class PagedLayout {
         if (end - start.block < MAX_BLOCKS_PER_PASS && !reachesEnd) { wanted *= 2; continue }
         if (!isEnd) { if (reachesEnd && await this.isSettledPast(end)) continue; return null }
       }
+      if (pass.rowsEnd?.page === 0 && !pass.footnotes.has(0)) {
+        const ended = this.layOut(geometry, start, items, isEnd, pass.rowsEnd.height, previousHtml, MeasuredKind.Pass, 1)
+        if (ended.starts.length > 1) return { pages: [{ start, number, geometry, bodyHeight: pass.rowsEnd.height, notes: [], endsAtNext: ended.floatCut === 0 }], next: ended.starts[1]!, end }
+      }
       const pageCount = pass.isComplete ? pass.starts.length : pass.starts.length - 1
       // the first later page that needs a layout of its own
       const numbers = this.numbersFrom(number, pass.starts)
       let cut = this.ownLayoutAt(geometry, pass.starts, numbers, pageCount)
       // a page that ends before a floating object's line: the first one does so in this flow, a later one in a pass of its own
       if (pass.floatCut !== undefined) cut = Math.min(cut, Math.max(1, pass.floatCut))
+      if (pass.rowsEnd) cut = Math.min(cut, Math.max(1, pass.rowsEnd.page))
       const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
       if (firstNotePage === 0) {
         // the note page alone: its text only shrinks below what the full-height layout put on it, so the blocks up to the
@@ -1038,7 +1043,7 @@ export class PagedLayout {
       const nextAtBoundary = nextAfterAll && pass.trailingBlanks > 0 ? { ...nextAfterAll, blanksBefore: pass.trailingBlanks } : nextAfterAll
       const next = cut < pageCount ? pass.starts[cut]! : pass.isComplete ? nextAtBoundary : pass.starts[pageCount]!
       // (as far as no page has footnotes, which take room this flow left to the text, or ends before an object's line)
-      const known = Math.min(pageCount, ...pass.footnotes.keys(), pass.floatCut ?? pageCount)
+      const known = Math.min(pageCount, ...pass.footnotes.keys(), pass.floatCut ?? pageCount, pass.rowsEnd?.page ?? pageCount)
       if (cut < known && isBesideCell(pass.starts[cut]!)) this.flowAhead = { starts: pass.starts.slice(cut, known), next: known < pageCount ? pass.starts[known]! : pass.isComplete ? nextAtBoundary : pass.starts[pageCount]!, geometry, end }
       return { pages, next, end }
     }
@@ -1371,7 +1376,10 @@ export class PagedLayout {
       height = planned.bottom + held.pitch
     }
     // (a page that ends before a floating object's line has room below its last line)
-    if (chosen.pass.floatCut !== 0) chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen, needOf, full)
+    if (chosen.pass.rowsEnd?.page === 0) {
+      const { height } = chosen.pass.rowsEnd, pass = this.layOut(geometry, start, items, isEnd, height, previousHtml, MeasuredKind.Fixpoint)
+      if (pass.starts.length > 1) chosen = { height, pass, references: pass.footnotes.get(0) ?? [] }
+    } else if (chosen.pass.floatCut !== 0) chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen, needOf, full)
     const { notes, carry } = place(chosen.references, chosen.height)
     let next = chosen.pass.starts.length > 1 ? chosen.pass.starts[1]! : null
     if (carry.length > 0 && next) next = { ...next, carry }                           // (null: nextAfterNotes)

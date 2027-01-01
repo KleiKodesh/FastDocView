@@ -73,6 +73,16 @@ export function holdRowsAbove(block: HTMLElement, { cut }: PageStart): void {
   for (let part: Element | null = rows[0]!.closest('table'); part && part !== block; part = part.parentElement) part.classList.add('paged-row-hangs')
 }
 
+/** A row that may not be split and is all the same: higher than a page by what is left of a cell over it (PagedMeasurer.splitRows). */
+export const SPLIT_ROW = 'paged-row-split'
+/** A drawn page whose next one goes on in a row that may not be split: that row is split here (PagedMeasurer.splitRows). */
+export function splitRowGoingOn(body: HTMLElement, next: PageStart | null): void {
+  for (const one of [...body.querySelectorAll(`.${SPLIT_ROW}`)]) { one.classList.remove(SPLIT_ROW); if (one.className === '') one.removeAttribute('class') }
+  if (!next?.cut || next.cut.into < 0.5) return
+  const block = body.querySelector<HTMLElement>(`.paged-block[data-block="${next.block}"]`), row = block && ownRows(block)[next.cut.row]
+  if (row?.hasAttribute('data-cant-split') && !row.closest('.paged-columns')) row.classList.add(SPLIT_ROW)
+}
+
 const STAYS = 'paged-row-stays', RAISED = 'paged-cell-raised', RAISED_BY = '--paged-raised', HELD_ROW = 'data-paged-own-height'
 /** px a cell is raised by for nothing of it to take room. */
 const NOTHING_LEFT = 1e5
