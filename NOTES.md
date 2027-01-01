@@ -6109,7 +6109,7 @@ flat line, a bar or a picture 12 px high, .docx, .doc and .rtf (test-data/object
 - Measured, Chromium 159, 147 and 131 the same: 16 bare shapes, left to right and right to left, all freeze; never where the first ends at the column's edge, where the second stands at the first's own side, or where a line fits under them.
 - `keepInColumn`: the margin at an object's text side is what the column leaves it at most (negative for one itself wider). No word fits beside such an object either way, so no page moves: 1,020 random documents, every start as before. In CSS, so it
   costs no layout; 100% is nothing where a cell of automatic width asks how wide its content is, so the margin is its own there (a plain `min()` left such a cell 0 px wide). An edited page's HTML gets the margins back (`giveMarginsBack`).
-- The width counted is the one it is drawn with: a picture and a text box are never wider than what they stand in (WordDocumentHtmlStylesheet.cs `.word-picture`, `.text-box`: max-width 100 %), a box that grows at least its min-width, which goes
+- The width counted is the one it is drawn with: a picture and a text box are never wider than what they stand in (WordDocumentHtmlStylesheet.cs `.word-picture`, `.text-box`: max-width 100 %; said on the object too, for a host without that sheet), a box that grows at least its min-width, which goes
   before that. Counted by the stated width, words began under the edge of a picture of 650 px in a column of 624 (the reviewer's find; the comparison of page starts did not show it). 240 random documents with one or two objects at one side, 70 to
   125 % of their place, in the text, in cells of stated and of automatic width and in columns of text: every word at the pixel where b6e6f007 has it, at a scale of 1, 1.25 and 1.5; 78 of them differ with the stated width.
 - A box as wide as its text, beside another object: at most the column less its margins, so it may be narrower by them than before. Not met in a document.
@@ -6227,17 +6227,22 @@ Check: keptPagesCheck 'an object higher than its page ends it once, with no page
 - `lift` looks for an object's line without the space under it: at the page's foot that space alone sent it on, it was drawn a whole column beside its place in the text, and the next page began behind the paragraph's last letter: empty.
 - One behind words of its line, sent down by another before it, had its room counted from where it had come to: it was cut to 1/64 px. Counted from the foot of those words (`footOfWords`).
 
-Random documents of large objects, Chromium 159, before (904187fd) and now: 400 with one to four objects anywhere: words under an object in 109, an object on no page in 2, now none of either, no word lost, no endless page (147 the same); 300 of words, two to four
-objects, words: 54 wrong, now 4 (words under an object 1049, 1168; one word lost 1153; 36 lost 1204, also before). LibreOffice has words under an object in 3 of its 220 (36, 124, 140). Chromium 131 leaves objects behind a line that is sent on (on
-the page before), and raises some to another height where pages are measured than where they are drawn: 4 of the 400 lose words (51, 99, 160, 241), 4 of the 300 are wrong (1049, 1153, 1168, 1276); before, words under an
-object in 108 of the 400 and lost in 4.
+- **What the layout has on a page stays on it when it is drawn.** Where the page's objects stand a hair off from where they were measured, a line half under one went on by the strips, or a line ended a word earlier, and those last words were on no
+  page (the reviewer's find). The measurer takes a line for covered two pixels sooner than the drawn page does, so what is sent on is told as the page's end; strips that would send on a word before that end are taken back (`keepsItsWords`:
+  the words are under an object then); and the line before a told end, where it is cut elsewhere, ends there (`fitPage`).
+
+Random documents of large objects, Chromium 159 and 147 the same, before (904187fd; the third b6e6f007) and now: 400 with one to four objects anywhere: words under an object in 109, an object on no page in 2, now none, no word lost, no endless
+page; 300 of words, two to four objects, words: 54 wrong, now 3 (words under an object 1049, 1168; 36 words lost 1204, also before); 400 with three to five objects of up to 620 by 970 px: words under an object in 133, now in 2 (257, 348), none
+lost. LibreOffice has words under an object in 3 of its 220 (36, 124, 140). Chromium 131 leaves objects behind a line that is sent on (on the page before), and raises some to another height where pages are measured than where they are drawn: of
+the 400 two lose words (51, 160) and two have them under an object (99, 241), before 4 and 108; 3 of the 300 are wrong (1049, 1168, 1276); 4 of the 400 larger ones have words under an object, none lost.
 
 Check: keptPagesCheck 'objects that leave their paragraph no room stand on one page each'.
 
 **State of the objects in the Pages view, 2027-01-01, and what is left** (branches: wip/picture-rows-key, then wip/merged-cell-objects, then wip/object-page-starts-2, landed in this order):
 - next, agreed: a page inside a high row with objects, each cell beginning with its own paragraph (section "An object in a row that may split goes with its row");
-- old faults with their seeds: tables of scripts/row-spans/long-pictures.sh (wip/table-pages) 23 and 33: an endless page; random documents of words, 2 to 4 large objects, words: 1049, 1168 words under an object, 1153 one word and 1204 36 words on
-  no page, in every Chromium; in 131 also 1276, and 51, 99, 160, 241 of the 400;
+- old faults with their seeds: tables of scripts/row-spans/long-pictures.sh (wip/table-pages) 23 and 33: an endless page; random documents of words, 2 to 4 large objects, words: 1049, 1168 words under an object, in every Chromium, and 1204 36 words on
+  no page (159, 147); in 131 also 1276, and 51, 99, 160, 241 of the 400;
+- while text is typed in a shape, fastDocViewShapeText.ts widens the frame, and `keepInColumn`'s margin is counted by the old width until the block is drawn again (the reviewer's find; not checked here);
 - older Word modes (14 and below) raise an object to the paper's edge, the lines above going round it: not built, the user decides;
 - a long table with text boxes or shapes in its cells does not stand from page to page yet (only pictures do); a table in columns does not keep an object with its line;
 - a paragraph with a text box can be typed in in the Pages view and is refused in the continuous one.
