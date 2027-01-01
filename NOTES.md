@@ -9677,6 +9677,7 @@ Asked of Word 16 (scripts/word-cut-tables-probe.ps1, cut-lines-*.docx):
   cell and deleted: saved as a plain empty paragraph, which has no room again when that file is opened. Ours has none at once, so the file is the same.
 Work: a page's own rows are read once more when it is drawn; a letter in 250 and 1,000 tied rows, and in 250 plain ones, as before. Not done: a table in a cell that is itself cut, a section of text columns, and a .doc or .rtf table with
 a frame alone that ends between two rows (each row is a table of its own there). Check: cutLinesCheck.mjs, in 131, 147 and 159.
+Open, in master since layout 73, Chromium 131 alone: an edit in tied rows, 64 letters on no page (keptPagesCheck "row spans, tied rows" seed 73).
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 

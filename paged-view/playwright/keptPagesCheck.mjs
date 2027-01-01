@@ -506,9 +506,9 @@ try {
             await new Promise(resolve => setTimeout(resolve, 0))
             pages++; beside += shown.querySelectorAll('.paged-beside').length
             const told = element => element.innerHTML.replaceAll(' title=""', '').replaceAll(' style=""', ''), [now, wanted] = [shown, fresh].map(told)
-            // (the same but for the rounding of a width measured at another place of the page: two of the browser's steps of 1/64 px)
-            const numbers = /\d+\.\d+(?=px)/g, others = [...wanted.matchAll(numbers)]
-            if (now.replace(numbers, '') === wanted.replace(numbers, '') && [...now.matchAll(numbers)].every((one, i) => Math.abs(one[0] - others[i][0]) < 0.04)) continue
+            // (the same but for the rounding of a width measured at another place of the page: two of the browser's steps of 1/64 px; the lines that close a cut table (pagedCutLines.ts) stand by sums of them, a tenth)
+            const numbers = /\d+(?:\.\d+)?(?=px)/g, others = [...wanted.matchAll(numbers)], lines = now.indexOf('paged-cut-lines'), isOfLine = at => (lines >= 0 && at > lines) || now.slice(Math.max(0, at - 45), at).includes('clip-path')
+            if (now.replace(numbers, '') === wanted.replace(numbers, '') && [...now.matchAll(numbers)].every((one, i) => Math.abs(one[0] - others[i][0]) < (isOfLine(one.index) ? 0.1 : 0.04))) continue
             const at = [...now].findIndex((letter, i) => letter !== wanted[i])
             wrong.push({ step, log: log.at(-1), page: entry, at, now: now.slice(Math.max(0, at - 150), at + 150), fresh: wanted.slice(Math.max(0, at - 150), at + 150) })
           }

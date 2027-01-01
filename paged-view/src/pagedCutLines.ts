@@ -9,8 +9,10 @@ export const CUT_LINES = 'paged-cut-lines'
 
 /** The row of the table in `block` that a page begins with, and whether the page before shows a part of it. */
 function rowOf(start: PageStart, rows: readonly HTMLTableRowElement[], table: HTMLElement): { row: number; isCut: boolean } | null {
-  if (start.cut) return { row: start.cut.row, isCut: start.cut.into >= 0.5 }
-  if (start.handsOnRow !== undefined) return { row: start.handsOnRow, isCut: false }
+  // (a row the table no longer has: the page is drawn with an edit's text before that edit is laid out, and is drawn again with its lines after it)
+  const known = (row: number, isCut: boolean) => row < rows.length ? { row, isCut } : null
+  if (start.cut) return known(start.cut.row, start.cut.into >= 0.5)
+  if (start.handsOnRow !== undefined) return known(start.handsOnRow, false)
   const starts = rowStarts(table), text = textBeforeStart(start.offset)
   let row = -1
   for (const [i, one] of rows.entries()) { const from = starts.get(one); if (from !== undefined && from <= text) row = i; else if (from !== undefined) break }
