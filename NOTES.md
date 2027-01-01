@@ -6111,7 +6111,10 @@ stands, its objects wherever the browser has them.
   under the two before it; the fourth was sent on again, from a page that began with it too: "[paged] endless", its words on no page. Of 98 .docx of photos with captions in cells 42 pages ended by the guard, 519 words on no page. Ending the
   objects shown before at the page's top mends that one; but words beside other pictures wrap otherwise, so a place inside such a row is not the same place on two pages, and harder ones still lost words.
   **Next piece, not begun: a page inside a row with pictures, each cell beginning with its own paragraph** (LibreOffice: each cell of a follow row holds only what goes on, with a first paragraph of its own). Until then such pages repeat words, and
-  seldom lose some, as before version 77: of 160 random tables words twice in 61 documents (d85c63d4 101), on no page in 2 (d85c63d4 1, version 77 26): rows of three and more pages, one under fourteen header lines.
+  seldom lose some, as before version 77: of 160 random tables words twice in 61 documents (d85c63d4 101), on no page in 1 (d85c63d4 the same one, version 77 26).
+- On a page begun inside such a row the words wrap otherwise than on the page before, so its next page may go on with a letter that stands before the one it is named by itself. That page was counted as none, and what it showed was on none: the
+  head of the row after it too, 440 words in the reviewer's documents (a row with pictures of 637, 821 and 832 px, a row of 50 lines; also before version 77). Such a page is named by its place in the table (pagedMeasurer.ts `inOrder`). Only in a
+  table with objects, and only for a letter strictly before the page's own: the same letter is right, and a whole row that goes back tells that the header rows leave it no room (`isStuck`; renamed too, tables whose rows keep ended pages without end).
 - Only the row the page's end cuts is looked at, found by halves, and again after each such move, for another row may stand there then. A later page of the pass that ends in such a row begins a pass of its own, so a page goes by its start
   alone. Marking every such row of a pass in one go lost words: a mark moved the rows after it, and the pages had been told from where they stood before (18 words in a table of 30 rows).
 - Those passes lay out one page each, the table standing and only the rows near the page in it (`isOneByOne`, `rowCutAhead`): a letter in 200 rows with a picture each, next frame 269 to 303 ms, before this section 266 to 299 (540 to 560 with the
@@ -6693,6 +6696,7 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
 - .NET Framework (net48) keeps the old way: the flush holds the document's lock and an edit waits for it (`FlushesBesideAppends` false; it has no
   `RandomAccess`). The net48 build is for the Word add-in (VSTO); KleiKodeshProject has no net48 project that references FastDocView now, its
   service is net10.
+- A host whose program ended while it waited for an edit's answer: `JournalPlace`, told with every answer, is given to `AttachJournal(folder, answeredTo)`; the records after it are cut off, and the host makes that edit again (test: `--edit-journal`).
 - A host must call `FlushJournalToDisk` and `KeepOriginal` outside `WordWindowedDocumentSet.Use`, whose lock it would hold otherwise.
 - Finding a font's file (`WindowsFontFamilies.cs`, `WordFontFile.cs`, 2026-12-24). It was a table of known files, then a scan of the name table of
   every installed font file, inside the first draw and so inside the document's lock: a document naming a font that is not installed paid it (run
