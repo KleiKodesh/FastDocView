@@ -446,6 +446,7 @@ export class PagedLayout {
     this.noteHeights.clear()
     // the next note page's start is named by block too, and the pages a pass found behind its end
     this.notePageAhead = null
+    this.rowCutAhead = null
     this.flowAhead = null
     this.noteLines.clear()
     const restart = this.editRestart(first, oldLast), number = restart ? this.numberOf(restart.run, restart.pageIndex) : 1
@@ -861,8 +862,10 @@ export class PagedLayout {
    * before it), and those after it in that table: it stays in the box from page to page, with the rows near the page (PagedTableRows).
    */
   private isOneByOne(start: PageStart): boolean {
-    return start.repeatsHeader === true || start.handsOnRow !== undefined || this.measurer.isStandingAt(start) || this.headers.hasOwnHeightsByKind(this.sections[sectionIndexAt(this.sections, start.block)]!)
+    return start.repeatsHeader === true || start.handsOnRow !== undefined || this.measurer.isStandingAt(start) || (this.rowCutAhead !== null && isSamePage(this.rowCutAhead, start)) || this.headers.hasOwnHeightsByKind(this.sections[sectionIndexAt(this.sections, start.block)]!)
   }
+  /** The page the last pass stopped at, for a row with an object ends it (MeasuredPass.isCutByRow): each page after it goes by its own rows, so they are laid out one by one. */
+  private rowCutAhead: PageStart | null = null
 
   /** Checks: the places where a page took nothing and the layout ended it itself (measureOn). None in a document that is laid out right; each is told on the console, which every check reads (playwright/endless.mjs). */
   readonly endlessAt: string[] = []
@@ -1012,6 +1015,7 @@ export class PagedLayout {
       let cut = this.ownLayoutAt(geometry, pass.starts, numbers, pageCount)
       // a page that ends before a floating object's line: the first one does so in this flow, a later one in a pass of its own
       if (pass.floatCut !== undefined) cut = Math.min(cut, Math.max(1, pass.floatCut))
+      this.rowCutAhead = pass.isCutByRow && cut === pass.floatCut && pass.starts[cut]!.y0 > 0 ? pass.starts[cut]! : null
       const firstNotePage = [...pass.footnotes.keys()].filter(column => column < cut).sort((a, b) => a - b)[0]
       if (firstNotePage === 0) {
         // the note page alone: its text only shrinks below what the full-height layout put on it, so the blocks up to the

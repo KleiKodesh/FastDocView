@@ -688,6 +688,29 @@ try {
           const some = () => next() < 0.4 ? table() : p(words(int(1, 90)))
           return { blocks: [p(words(int(1, 120))), table(), ...Array.from({ length: int(4, 10) }, some)], sections, some }
         }
+        if (kind === 'cells, more') {
+          // tables of three cells a row: two pictures in a cell or a row, pictures below their line, higher than half a page, rows that stay whole, paragraphs before and behind, cells over several rows
+          const own = (inner, style = '') => `<p style="margin:0;font:12pt/1.15 Arial;overflow-wrap:normal;${style}">${inner}</p>`, lines = (n, most) => Array.from({ length: n }, () => own(words(int(1, most)))).join('')
+          const picture = (isBelow, isBig) => `${PICTURE} style="float:${of('left', 'right')};width:${int(40, 110)}px;height:${isBig ? int(500, 800) : int(40, 240)}px;margin:${isBelow || next() < 0.2 ? int(10, 60) : 0}px 9px 0">`
+          const some = () => {
+            if (next() < 0.35) return p(words(int(1, 90)))
+            const shape = of('one', 'both cells', 'two', 'below', 'big', 'whole', 'spans'), rows = int(2, 24), html = []
+            let spanned = 0
+            for (let r = 0; r < rows; r++) {
+              const one = () => picture(shape === 'below', shape === 'big' && next() < 0.2), cells = []
+              cells.push((next() < 0.3 ? own(words(int(1, 20))) : '') + own((next() < 0.6 ? one() + (shape === 'two' ? one() : '') : '') + words(of(1, 6, 14, 30))) + lines(of(0, 0, 1, 4), 12))
+              cells.push(shape === 'both cells' && next() < 0.6 ? own(one() + words(int(1, 20))) : lines(of(1, 1, 3, 8), 14))
+              let third = null
+              if (shape !== 'spans') third = [1, own(words(3))]
+              else if (spanned === 0) { spanned = Math.min(int(1, 4), rows - r); third = [spanned, lines(of(1, 3, 12), 10)] }
+              if (spanned > 0) spanned--
+              const cell = (inner, span = 1) => `<td${span > 1 ? ` rowspan="${span}"` : ''} style="border:1px solid;padding:0 5px;vertical-align:top">${inner}</td>`
+              html.push(`<tr${shape === 'whole' ? ' data-cant-split=""' : ''}>${cells.map(inner => cell(inner)).join('')}${third ? cell(third[1], third[0]) : ''}</tr>`)
+            }
+            return { html: `<table style="border-collapse:collapse;table-layout:fixed;width:600px"><tbody>${html.join('')}</tbody></table>` }
+          }
+          return { blocks: [p(words(int(1, 120))), ...Array.from({ length: int(3, 7) }, some)], sections, some }
+        }
         const broken = n => { let text = ''; for (let left = n; left > 0;) { const some = Math.min(left, int(1, 9)); left -= some; text += words(some) + of('', '<br>', '<br>', '<br><br>') } return text }
         const some = () => {
           const k = next(), n = 1 + Math.floor(next() * next() * 130)
@@ -819,7 +842,7 @@ try {
       return bad.length === 0 ? null : bad.slice(0, 4)
     }))
     const INSIDE = ['letters', 'photos', 'offsets', 'sizes', 'reach', 'reach-short', 'breaks', 'strut', 'raised']
-    for (const kind of [...INSIDE, 'cells', 'several', 'not plain', 'columns']) {
+    for (const kind of [...INSIDE, 'cells', 'cells, more', 'several', 'not plain', 'columns']) {
       const sum = { words: 0, pages: 0, beside: 0, anew: 0 }, bad = []
       for (let seed = firstSeed; seed < firstSeed + rounds; seed++) {
         const result = await page.evaluate(([seed, kind]) => besideCase(seed, kind), [seed, kind])

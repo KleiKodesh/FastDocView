@@ -6102,13 +6102,20 @@ lower than measured; up to 66 words were on no page (keptPagesCheck `reach` seed
 Check: keptPagesCheck 'text beside objects': no object on a page without a word of its paragraph while words stand above it, in every document; `raised` (every other picture first in its paragraph, written as the .docx reader does): 26 of 50
 wrong before, now none.
 
-## An object in a row that may split goes with its paragraph, or its row (2026-12-31; Pages view, PAGED_LAYOUT_VERSION 75)
+## An object in a row that may split goes with its paragraph, or its row (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 75)
 
 A picture with text beside it in a table's cell, no room for it above the page's foot: the browser leaves the text of the row on this page, puts the picture on the next and the text beside it, so the words of all the row's cells stood on
 both. In ordinary documents: 24 to 48 of 288 words in 9 of 10 short tables.
 LibreOffice: the object's paragraph moves forward with it (objectformattertxtfrm.cxx `SwObjectFormatterTextFrame::CheckMovedFwdCondition`). tabfrm.cxx `lcl_RecalcSplitLine`: a row is not split where its objects do not fit in the part that
 stays (`DoesObjsFit`) or a cell of it keeps nothing there; `SwTabFrame::Split` then parts the table between its rows. `keepRowsWhole` does so: where the object and its line come to two pages, the paragraph goes on (`.paged-cell-goes-on`, a forced
-break in the cell; the other cells stay) if letters of its cell stand before it on this page, else the row goes whole (`.paged-row-whole`). Decided again at every layout, in the measurer and on the page alike.
+break in the cell; the other cells stay) if letters of its cell stand before it on this page, else the row goes whole (`.paged-row-whole`).
+- Only the row the page's end cuts is looked at, found by halves, and again after each such move, for another row may stand there then. A later page of the pass that ends in such a row begins a pass of its own, so a page goes by its start
+  alone. Marking every such row of a pass in one go lost words: a mark moved the rows after it, and the pages had been told from where they stood before (18 words in a table of 30 rows).
+- Those passes lay out one page each, the table standing and only the rows near the page in it (`isOneByOne`, `rowCutAhead`): a letter in 200 rows with a picture each, next frame 269 to 303 ms, before this section 266 to 299 (540 to 560 with the
+  whole table in each pass); 50 rows 64 to 67, before 67 to 70; opening the 200 rows 1.6 s, before 1.7 (Chromium 147, one machine alone).
+- Chromium 147 counts the space above a floated picture twice when it asks whether it fits (a bare page: rows of 190 px, 84 of them picture and 105 space above it: one that ends at 761 of 864 px is split, 131 leaves it whole). Such a picture,
+  below its line by an offset, is held where it fits (`pinUnderLine`).
+- Rows tied by a cell over several of them, where the browser tells rows at a wrong place (Chromium 131, `misplacesRows`): each cell's first paragraph goes on instead of the row, whose empty top stays; marked whole, its words were on no page.
 
 41 .docx beside LibreOffice 24.2.7 (12 rows with a picture first in its cell or after a paragraph, rows higher than a page, rows that may not split, inline pictures): 632 words twice before, now none, none lost, Chromium 147 and 131. Page ends:
 26 as LibreOffice's; the others:
@@ -6117,7 +6124,9 @@ break in the cell; the other cells stay) if letters of its cell stand before it 
 - rows higher than a page, and inline pictures: a line more or less, as before.
 Not done: a cell over several rows, and a table in columns (as before). The line at the page's end of a cut row is not drawn, as before.
 
-Check: keptPagesCheck 'text beside objects', kind `cells`: random tables, ten edits in each: 38 of 40 wrong before, now none.
+Check: keptPagesCheck 'text beside objects', kind `cells`: random tables, ten edits in each: 38 of 40 wrong before, now none. Kind `cells, more` (two pictures, pictures below their line or higher than half a page, in two cells of a row, rows that stay
+whole, cells over several rows): 39 of 40 wrong before, now none of 60, Chromium 147 and 131.
+340 .docx more (200 random, 140 of the reviewer's in ten kinds, header rows and footnotes too): words twice 4,517 before in the 140, now none in any; none lost.
 
 ## Several objects that find no room beside each other (2026-12-31; Pages view, PAGED_LAYOUT_VERSION 76)
 
