@@ -1,0 +1,36 @@
+// Put into keptPagesCheck.mjs after `const page = await openPage(browser, scale)`. ROWS=1000 AROUND=5 node playwright/keptPagesCheck.mjs: opening, scrolling and a letter in a table of ROWS rows between AROUND paragraphs before and after it.
+  const told = await page.evaluate(async ([rows, around]) => {
+    const cell = inner => `<td style="vertical-align:top;border:1px solid;padding:0 5px;font:16px/20px Arial">${inner}</td>`
+    const row = (i, more = '') => `<tr>${cell(`r${i}a${more} lorem ipsum dolor sit amet`)}${cell(`lorem ipsum dolor `.repeat(1 + i % 9))}${cell('b' + i)}</tr>`
+    const rowsHtml = Array.from({ length: rows }, (_, i) => row(i)), make = (at = -1, more = '') => { const was = rowsHtml[at]; if (at >= 0) rowsHtml[at] = row(at, more); const html = `<table style="border-collapse:collapse;width:100%"><tbody>${rowsHtml.join('')}</tbody></table>`; if (at >= 0) rowsHtml[at] = was; return { table: rows, html } }
+    const before = Array.from({ length: around }, () => ({ words: 30 })), tableAt = before.length, blocks = [...before, make(), ...Array.from({ length: around }, () => ({ words: 30 }))]
+    const round = Math.round, out = { rows, around }, frame = () => new Promise(r => requestAnimationFrame(r))
+    let t = performance.now(); const doc = await openText(blocks, [plainSection]); out.firstPage = round(performance.now() - t); await settled(doc.view); out.allPages = round(performance.now() - t); out.pages = doc.view.totalPages()
+    const { view } = doc, run = view.layout.regions[0].run, isLoading = () => doc.viewport.box.querySelector('.paged-page-loading') !== null
+    const pageOf = at => { let k = 0; while (k + 1 < run.pages.length && (run.pages.blockAt(k + 1) < tableAt || (run.pages.blockAt(k + 1) === tableAt && at > 0 && false))) k++; return k }
+    const shows = word => [...doc.viewport.box.querySelectorAll('.paged-page:not(.paged-page-loading)')].some(p => p.textContent.includes(word) && [...p.querySelectorAll('td')].some(td => td.textContent.includes(word) && td.getClientRects().length > 0))
+    const first = pageOf(0), tablePages = Array.from({ length: run.pages.length }, (_, k) => k).filter(k => run.pages.blockAt(k) === tableAt)
+    // scrolling: page after page through the table's middle
+    const times = []; const from = tablePages[Math.floor(tablePages.length / 2)] ?? first
+    for (let k = 0; k < 20; k++) { t = performance.now(); await doc.viewport.showRow(from + k, 0); await frame(); while (isLoading()) await frame(); times.push(performance.now() - t) }
+    times.sort((a, b) => a - b); out.scroll = { median: round(times[10]), longest: round(times.at(-1)) }
+    for (const [name, at] of [['start', 3], ['middle', rows >> 1], ['end', rows - 3]]) {
+      // the page the row stands on
+      let low = 0, high = tablePages.length - 1
+      const offsets = (() => { const d = document.createElement('div'); d.innerHTML = ''; let n = 0; for (let i = 0; i < at; i++) n += rowsHtml[i].replace(/<[^>]*>/g, '').length; return n })()
+      let entry = first; for (let k = 0; k < view.layout.regions[0].run.pages.length; k++) if (view.layout.regions[0].run.pages.blockAt(k) === tableAt && view.layout.regions[0].run.pages.offsetAt(k) <= offsets) entry = k; for (const k of []) if (run.pages.offsetAt(k) <= offsets) entry = k
+      await doc.viewport.showRow(entry, 0); await frame(); while (isLoading()) await frame(); await settled(view); await new Promise(r => setTimeout(r, 400))
+      const letters = [], holds = [], wholes = []
+      for (const more of ['z', 'zy', 'zyx', 'zyxw', 'zyxwv']) {
+        const added = make(at, more), word = `r${at}a${more} `; let last = performance.now(), hold = 0, going = true, shown = 0; const channel = new MessageChannel()
+        channel.port1.onmessage = () => { const now = performance.now(); hold = Math.max(hold, now - last); last = now; if (going) channel.port2.postMessage(0) }
+        const began = last = performance.now(); channel.port2.postMessage(0)
+        const edit = doc.edit(tableAt, tableAt, [added]); while (!shows(word) && performance.now() - began < 8000) await frame(); shown = performance.now() - began
+        await edit; await settled(view); wholes.push(performance.now() - began); going = false; await new Promise(r => setTimeout(r, 30)); letters.push(shown); holds.push(hold)
+      }
+      const middle = list => round(list.sort((a, b) => a - b)[2])
+      out[name] = { letter: middle(letters), longestHold: middle(holds), settled: middle(wholes) }
+    }
+    return out
+  }, [Number(process.env.ROWS), Number(process.env.AROUND ?? 5)])
+  console.log('SPEED', JSON.stringify(told)); await browser.close(); await vite.close(); process.exit(0)
