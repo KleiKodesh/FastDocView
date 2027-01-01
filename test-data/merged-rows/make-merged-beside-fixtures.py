@@ -1,5 +1,6 @@
 # merged-beside-*.docx: cells merged down side by side, that begin and end in different rows none of which may be split (w:cantSplit), after some paragraphs: which rows stand on which page, and how high is each? The last
-# row under a cell takes what the cell needs (LibreOffice tabfrm.cxx lcl_CalcMinRowHeight). begins: a second cell begins among the rows of the first; ends: one ends there; both; three: three columns of them over four pages.
+# row under a cell takes what the cell needs (LibreOffice tabfrm.cxx lcl_CalcMinRowHeight). begins: a second cell begins among the rows of the first; ends: one ends there; both; three: three columns of them over four pages;
+# goes-past: a cell goes on past the last row of one over a page's end.
 # paged-view/playwright/tiedRowsCheck.mjs has LibreOffice's rows a page.   python3 make-merged-beside-fixtures.py
 import os, zipfile
 here = os.path.dirname(os.path.abspath(__file__))
@@ -26,7 +27,8 @@ bodies = {f'merged-beside-{name}': lines('p', before) + body + p('end') for name
     ('begins', 30, rows((1, 1, 3, 6, 1, 2), [[(2, 4, 8)], [(0, 5, 40)]])),
     ('ends', 30, rows((6, 3, 6, 2, 2, 3), [[(2, 3, 24)], [(2, 2, 16)]])),
     ('both', 44, rows((6, 2, 2, 2, 1, 1, 2, 1), [[(1, 4, 3), (5, 2, 4)], [(0, 4, 32), (4, 4, 3)]])),
-    ('three', 38, rows((2, 2, 2, 1, 2, 2, 1, 6, 6, 1, 3, 2, 3, 3, 2, 3, 6, 3), [[(0, 5, 10), (5, 4, 3), (9, 3, 3), (12, 6, 1)], [(1, 3, 1), (4, 5, 40), (9, 6, 48), (15, 3, 3)], [(0, 2, 4), (2, 5, 20), (7, 3, 3), (10, 4, 32), (14, 4, 32)]])))}
+    ('three', 38, rows((2, 2, 2, 1, 2, 2, 1, 6, 6, 1, 3, 2, 3, 3, 2, 3, 6, 3), [[(0, 5, 10), (5, 4, 3), (9, 3, 3), (12, 6, 1)], [(1, 3, 1), (4, 5, 40), (9, 6, 48), (15, 3, 3)], [(0, 2, 4), (2, 5, 20), (7, 3, 3), (10, 4, 32), (14, 4, 32)]])),
+    ('goes-past', 20, rows((1, 1, 1, 4, 5, 2, 2, 1, 1, 1, 2, 1, 1, 6, 1, 5, 1, 2, 2, 2, 1, 1), [[(0, 3, 13), (3, 15, 60), (18, 3, 2)], [(0, 2, 3), (2, 12, 13), (14, 8, 28)], [(0, 3, 4), (3, 8, 3), (12, 10, 2)]])))}
 relations = lambda items: HEAD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + ''.join(f'<Relationship Id="rId{i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="{target}"/>' for i, (kind, target) in enumerate(items)) + '</Relationships>'
 for name, body in bodies.items():
     kinds = ('document', 'settings', 'styles')

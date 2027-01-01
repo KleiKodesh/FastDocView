@@ -3,7 +3,7 @@ import { lowerCells, MERGED_NEED, MERGED_ROW, NOTHING_LEFT, RAISED, RAISED_BY, r
 
 // The heights of rows tied by merged cells that begin or end in different rows (NOTES.md, "Rows tied by a cell merged down").
 
-/** `rows`: those merged cells make higher than they are of themselves, and how high (px); `needs`: what each merged cell that ends in one of them needs over its rows. `table`: which of the block's. */
+/** `rows`: those merged cells make higher than they are of themselves, and how high (px); `needs`: what each merged cell of the rows tied with them needs over its own. `table`: which of the block's. */
 export interface RowHeights {
   rows: readonly (readonly [table: number, row: number, height: number])[]
   needs: readonly (readonly [table: number, row: number, cell: number, need: number])[]
@@ -68,7 +68,7 @@ export function measureRowHeights(block: HTMLElement, perPixel: number): RowHeig
       if (known) known[2] = height; else found.push([number, merge.last, height])
       setHeight(rows[merge.last]!, height)
     }
-    for (const [{ cell, first, last }, need] of needs) if (found.some(one => one[0] === number && one[1] === last)) needed.push([number, first, cell.cellIndex, need])
+    for (const [{ cell, first }, need] of needs) needed.push([number, first, cell.cellIndex, need])
   }
   return { rows: found, needs: needed }
 }

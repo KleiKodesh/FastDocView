@@ -16,7 +16,7 @@ const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188', chann
 // own text begins on a page of its own, as in Word 16 (scripts/word-high-rows-probe.ps1). "long-text": the last row, a low one, is so high only by what is left of the cell over it, and is split under the one before
 const cases = [['keep-after', [15, 15]], ['keep-long', [52, 38]], ['exact', [31, 32, 27]], ['groups', [52, 52, 8]], ['tall-rows', [3, 9]], ['first-low', [0, 6]], ['higher-than-page', [0, 1, 1, 1, 1, 1, 1]], ['long-text', [4, 0]], ['beside-text', [3, 3]], ['notes', [3, 3]],
   // (cells merged side by side that begin and end in different rows: make-merged-beside-fixtures.py, rows and lines of LibreOffice's pages)
-  ['begins', [4, 2], 62], ['ends', [4, 2], 62], ['both', [3, 5], 59], ['three', [6, 7, 5, 0], 250]]
+  ['begins', [4, 2], 62], ['ends', [4, 2], 62], ['both', [3, 5], 59], ['three', [6, 7, 5, 0], 250], ['goes-past', [13, 9], 172]]
 const isUp = () => new Promise(resolve => {
   const request = http.get(`${devUrl}/api/memory`, response => { response.resume(); resolve(response.statusCode === 200) })
   request.on('error', () => resolve(false)); request.setTimeout(500, () => { request.destroy(); resolve(false) })
