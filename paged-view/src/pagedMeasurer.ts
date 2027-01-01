@@ -6,7 +6,7 @@ import { sectionIndexAt } from './pagedGeometry'
 import { alignColumns, PagedTableRows, type TableColumns } from './pagedTableRows'
 import { shapeOf, type TableShape } from './pagedOwnRows'
 import { runPast, textNodes, type TextRun } from './pagedText'
-import { fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
+import { fitFloats, takeRowMarks, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
 import { BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, lastFreeRow, movedRow, placeOffset, repeatHeader, rowKeeps, spanJoints, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart, LETTER } from './pagedFlow'
 import { SPLIT_ROW, ownRows, rowsOf, tablesOf, spanningCells, lowerCells, raiseCells, settleCutRow, type CutCell, type CutCells, type InnerCut } from './pagedCutRow'
 
@@ -51,6 +51,8 @@ export interface MeasuredPass {
   withoutHeaderRows?: PageStart
   /** The first page (in `starts`) that ends before the line of a floating object that does not fit there (pagedFloats.ts). 0: it ends so in this flow; a later one: only in a flow that begins with it. */
   floatCut?: number
+  /** It ends so at a table's row (keepRowsWhole). */
+  isCutByRow: boolean
   /**
    * The first page (in `starts`, which ends with the next one) that ends between two rows tied by a cell over them, and how high it is down to the foot of the last row on it: the cell ends there too, not at the
    * page's foot (LibreOffice tabfrm.cxx SwTabFrame::Split: what is left of the cell goes on in the follow table). To be laid out at that height.
@@ -281,6 +283,7 @@ export class PagedMeasurer {
       // nothing in it goes by the page's height: with a value of its own the browser does not style it again for another height
       this.standing.element.style.setProperty('--paged-body-height', NOTE_SPACE_LIMIT)
     }
+    if (isStanding) takeRowMarks(box)
     this.showRows(isStanding && this.standing === standing, isShort && drawn[0]?.index === start.block ? drawn[0].element : null, start, sections, geometry, (pages + 2) * bodyHeight)
     const { tableRows } = this
     if (start.cut) settleCutRow(box.querySelector<HTMLElement>('.paged-block')!, start.cut, this.rectOf(box).top * this.cssZoom, this.cssZoom, tableRows?.rows)
@@ -312,7 +315,7 @@ export class PagedMeasurer {
     const pitch = geometry.bodyWidth + COLUMN_GAP
     const columnOf = (rect: DOMRect) => Math.max(0, this.columnAt(rect, boxLeft, pitch))
     const columns = { of: (rect: DOMRect) => columnOf(this.unzoomed(rect)), perPixel: this.cssZoom }
-    const cut = fitFloats(box, bodyHeight, columns)
+    const fit = fitFloats(box, bodyHeight, columns), cut = fit?.page ?? null
     this.beside.clear()
     let object: ObjectBeside | null = null
     for (const block of box.querySelectorAll<HTMLElement>('.paged-block.paged-beside')) {
@@ -354,8 +357,13 @@ export class PagedMeasurer {
       while (from > 0 && spans[from - 1]!.last === column && flow[from - 1]!.classList.contains('paged-keep-next')) from--
       return { isAfterText: at > 0 && spans[at - 1]!.last === column, mayMove: from > 0 && spans[from - 1]!.last === column }
     }
+    // what stands behind the document's last text with nothing in it (Word's closing section mark): under an object higher than its page it was a page of its own, empty
+    let shown = flow.length
+    while (isLastItemTheEnd && shown > 1 && !flow[shown - 1]!.hasChildNodes() && !isKept(shown - 1) && !flow[shown - 1]!.matches('.paged-new-page, .paged-break-before')
+      && !sections.some((section, i) => i > 0 && section.firstBlockIndex === Number(flow[shown - 1]!.dataset.block))) shown--
     for (const [at, block] of flow.entries()) {
       if (starts.length > limit) break
+      if (at >= shown) break
       const { first, last } = spans[at]!
       if (last < 0) continue                                     // an empty block: it goes with whatever page holds it
       // a paragraph holding only a page or column break starts no page itself: the columns it leaves empty are blank pages,
@@ -468,7 +476,7 @@ export class PagedMeasurer {
       // (the rows above the page's own are not drawn in columns: pagedFlow.ts holdRowsAbove, which goes by the cut)
       if (isOverColumn && !withoutHeaderRows.cut && place!.row >= 0) withoutHeaderRows.cut = { row: place!.row, into: withoutHeaderRows.y0 - place!.top, cells: [] }
     }
-    const pass: MeasuredPass = { starts, withoutHeaderRows, floatCut, rowsEnd, footnotes, isComplete, undecidedAt, trailingBlanks, milliseconds: performance.now() - began,
+    const pass: MeasuredPass = { starts, withoutHeaderRows, floatCut, isCutByRow: floatCut !== undefined && fit!.byRow, rowsEnd, footnotes, isComplete, undecidedAt, trailingBlanks, milliseconds: performance.now() - began,
       laidOutHeight: Math.max(0, column - 1) * bodyHeight + lastColumnUsed + start.y0, laidOutColumnsHeight: column * bodyHeight + start.y0 }
     this.shown = pass
     this.split = null
