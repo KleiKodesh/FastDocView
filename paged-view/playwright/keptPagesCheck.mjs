@@ -680,6 +680,13 @@ try {
         const some = () => {
           const k = next(), n = 1 + Math.floor(next() * next() * 130)
           const one = () => { const side = of('left', 'right'), w = int(40, 560), h = int(20, next() < 0.8 ? 500 : 940) + of(0, 0, int(0, 31) / 32), m = `${of(0, 0, int(0, 60))}px ${side === 'left' ? 12 : 0}px ${of(0, 0, int(0, 40))}px ${side === 'left' ? 0 : 12}px`; return `${PICTURE} style="float:${side};width:${w}px;height:${h}px;margin:${m}">` }
+          // (in columns: an object no wider than the narrowest, and headings that keep with it)
+          if (kind === 'sections') {
+            const tall = () => `${PICTURE} style="float:${of('left', 'right')};width:${int(20, 110)}px;height:${int(20, 500)}px;margin:${of(0, 0, int(0, 60))}px 0 ${of(0, int(0, 40))}px">`
+            if (k < 0.12) return p(tall() + words(of(0, int(1, 12), int(1, 60))))
+            if (k < 0.34) return { html: [p(words(int(1, 7)), 'font-weight:bold', 'data-keep-next=""', 'h2'), p(tall() + words(int(1, 12)))].map(one => one.html) }
+            return p(words(k < 0.4 ? 0 : n), '', k > 0.92 ? 'data-keep-lines=""' : '')
+          }
           if (k < 0.16) return p(one() + words(of(0, int(1, 12), int(1, 60))))
           if (k < 0.20) return p(words(int(3, 60)) + one() + words(of(0, int(1, 40))))
           if (kind === 'breaks') return p(broken(int(10, 130)))
@@ -692,7 +699,12 @@ try {
           if (k < 0.47) return p(words(int(1, 30)) + '<br>' + words(int(1, 30)))
           return p(words(kind.includes('short') ? int(1, 25) : n))
         }
-        return { blocks: Array.from({ length: int(25, 70) }, some), sections, some }
+        const blocks = Array.from({ length: int(25, 70) }, some).flatMap(({ html }) => Array.isArray(html) ? html.map(one => ({ html: one })) : [{ html }])
+        if (kind.endsWith('sections')) for (let at = 0, before = 1; at < blocks.length; at += int(3, 15)) {
+          const columnCount = of(...[1, 2, 3, 4].filter(count => count !== before))
+          sections.push({ ...plainSection, columnCount: before = columnCount, columnSpacingTwips: 720, firstBlockIndex: at, start: next() < 0.1 ? 'NextPage' : 'Continuous' })
+        }
+        return { blocks, sections, some }
       }
       window.startsOf = async view => { await settled(view); return view.layout.regions.flatMap(r => Array.from({ length: r.run.pages.length }, (_, i) => { const s = r.run.pages.startAt(i); return `${s.block}:${s.offset}:${s.y0.toFixed(1)}:${s.beginsAnew ? 'anew' : ''}` })) }
       /** The words on no page, on two, and on an object. (Chromium 131 tells the letters of a paragraph moved whole to the next page where they would have stood, and paints them moved: a word told twice, or on an object, is looked for where it is painted) */
@@ -783,6 +795,15 @@ try {
       }
       return bad.length === 0 ? null : bad.slice(0, 3)
     }))
+    // sections of 1 to 4 columns one after another: a page that ends before a heading that keeps with a tall picture was drawn without the whole section it ends in (pagedFloats.ts fitPage). These seeds lost words
+    {
+      const bad = []
+      for (const seed of [33, 61, 98, 170, 176, 181, 208, 218, 229, 274]) {
+        const { words, fault } = await page.evaluate(async seed => { const { blocks, sections } = reachText(seed, 'sections'), doc = await openText(blocks, sections, { source: { stylesheet: '.word-document p { min-height: 1lh; white-space: pre-wrap; overflow-wrap: anywhere }' } }); try { await settled(doc.view); return await wordFaults(doc) } finally { doc.dispose() } }, seed)
+        if (words === 0 || fault?.lost || fault?.twice) bad.push({ seed, words, fault })
+      }
+      tell('a page that ends in a section of columns has every word', bad.length === 0 ? null : bad)
+    }
     const INSIDE = ['letters', 'photos', 'offsets', 'sizes', 'reach', 'reach-short', 'breaks', 'strut', 'raised']
     for (const kind of [...INSIDE, 'several', 'not plain', 'columns']) {
       const sum = { words: 0, pages: 0, beside: 0, anew: 0 }, bad = []

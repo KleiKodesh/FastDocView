@@ -9703,3 +9703,19 @@ less in 40 s); random documents with `OWN=1` (scripts/row-spans); page starts an
 
 A letter in the middle of the table, ms until it shows (Chromium 147 / 131 headless on Linux, one machine, before -> after): 8, 30 and 70 rows as before; 250 rows 95-110 -> 60-80; 2,000 rows 1,020-1,680 -> 540-1,130 / 1,590-3,020 ->
 960-2,210; 4,000 rows 4,600-5,900 -> 2,870-3,470, highest memory 7.6 -> 5.5 GB. **8,000 rows end the browser (over 13 GB), before and after.** What is left is the pass: each one lays out all that is left of the table.
+
+## A page that ends in a section of columns, before a heading (2027-01-01)
+
+Two paragraphs, 49 words, stood on no page: a section of two columns, then one of three, both continuous. A drawn page that ends between two blocks of a section of columns has the next two blocks too, for the columns' height
+(`pageContent` drawnEnd). The first of them was a heading that keeps with a picture too high for any column left: with nothing behind that Chromium sends the whole section to the next page, while the measuring, with one block more, left the
+paragraphs before the heading here. `fitPage` now puts a column's end for each of the page's columns before the heading there. Only the drawing: no page start moves. LibreOffice 24.2 has all the words of that document on its first page
+(its section begins some 50 px higher).
+
+Random documents (`reachText`, kind `sections`: continuous sections of 1 to 4 columns, headings that keep with narrow tall pictures), Chromium 159: words on no page in 21 of 300, 665 words; now in one. Ten of those seeds are in
+`keptPagesCheck.mjs` ("a page that ends in a section of columns has every word").
+
+**Open** (`reachText(seed, 'sections')`):
+- Seed 116: 124 words on no page. A pass from block 13 gives the page starts 13:0, 25:96, 35:452 and not 32:0; since layout version 72 (text beside objects), not with 71.
+- Seeds 325, 328, 643: 43 to 59 words on two pages. A page begins inside a paragraph of a section of columns, and drawn from there its columns hold other lines than in the pass that found it.
+
+**Seen in Chromium 131, in the app's editor, on master too**: in a table ArrowDown goes to after the table, and copy and Find give no answer (Linux rig, scenario of a table of 300 rows). Not looked into.
