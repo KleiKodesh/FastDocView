@@ -47,6 +47,7 @@ internal static class WordPictureLines
                 case "span" when tag.Contains("word-shape"): at = WordWholeWords.EndOfSpan(html, at); continue;      // it stands on the line's bottom already
                 case "span" when tag.Contains("text-box") || tag.Contains("list-marker"): hasMore = true; at = WordWholeWords.EndOfSpan(html, at); continue;
                 case "span" or "/span" or "a" or "/a" or "ins" or "/ins" or "bdi" or "/bdi" or "bdo" or "/bdo": break;
+                case DocxHtml.DocxBlockHtmlRenderer.PlaceElement or "/" + DocxHtml.DocxBlockHtmlRenderer.PlaceElement: break;       // a place the caret can stand at in a page that is edited: nothing is drawn there
                 case "p" or "/p" or "div" or "/div" or "table" or "/table" or "tr" or "/tr" or "td" or "/td" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "/h1" or "/h2" or "/h3" or "/h4" or "/h5" or "/h6": EndLine(); break;
                 default: hasMore = true; break;                                 // a formula, a ruby and what else is drawn in a line
             }

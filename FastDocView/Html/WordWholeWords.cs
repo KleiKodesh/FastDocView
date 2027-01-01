@@ -98,7 +98,7 @@ internal static class WordWholeWords
                     }
                     open.Push((name, look));
                     if (at == start) lineWidthPt -= Taken(StyleOf(tag), ref isKnown);
-                    else if (name is not ("span" or "a" or "ins" or "del" or "b" or "i" or "u" or "s" or "strong" or "em" or "small" or "sup" or "sub" or "bdi" or "bdo")) isKnown = false;
+                    else if (name is not ("span" or "a" or "ins" or "del" or "b" or "i" or "u" or "s" or "strong" or "em" or "small" or "sup" or "sub" or "bdi" or "bdo" or DocxHtml.DocxBlockHtmlRenderer.PlaceElement)) isKnown = false;
                     isKnown &= Apply(StyleOf(tag), isParagraph: at == start, ref look);
                 }
                 at = end + 1;
@@ -235,11 +235,12 @@ internal static class WordWholeWords
                && double.TryParse(text.Substring(from, text.Length - 2 - from), NumberStyles.Float, CultureInfo.InvariantCulture, out points);
     }
 
+    /// <summary>The name of the tag at <paramref name="at"/>, a closing one's with its slash (with hyphens: the caret's marks, DocxBlockHtmlRenderer.PlaceElement).</summary>
     internal static string NameAt(string html, int at)
     {
         int end = at + 1;
         if (end < html.Length && html[end] == '/') end++;
-        while (end < html.Length && char.IsLetterOrDigit(html[end])) end++;
+        while (end < html.Length && (char.IsLetterOrDigit(html[end]) || html[end] == '-')) end++;
         return html.Substring(at + 1, end - at - 1);
     }
 }
