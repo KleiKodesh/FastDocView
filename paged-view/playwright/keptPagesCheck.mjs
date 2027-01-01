@@ -1278,16 +1278,17 @@ try {
   if (only.test('own rows of a long table')) {
     const told = await page.evaluate(async () => {
       const cell = (inner, more = '') => `<td${more} style="border:1px solid;padding:0 4px;font:12pt/1.15 Arial">${inner}</td>`, wrong = []
-      const table = (rows, { head = 0, span = 0, keep = 0, extra = '', thick = -1, style = 'width:100%' } = {}) => {
+      const table = (rows, { head = 0, span = 0, keep = 0, extra = '', thick = -1, style = 'width:100%', grid = false } = {}) => {
         let n = 0
-        const wide = columns => style.includes('fixed') ? ` colspan="${columns}"` : ''
+        const wide = columns => grid ? ` colspan="${columns}"` : ''
         const words = count => Array.from({ length: count }, () => `w${(n++).toString(36)}`).join(' ')
-        return { html: `<table style="border-collapse:collapse;${style}"><tbody>${style.includes('fixed') ? `<tr>${cell('over all', ' colspan="63"')}</tr>` : ''}${Array.from({ length: rows }, (_, i) => `<tr${i < head ? ' data-header-row=""' : i % 7 === 3 ? ' data-cant-split=""' : ''}>${cell(`<p style="margin:0"${keep && i % keep === 1 ? ' data-keep-next=""' : ''}>${words(2 + i % 5)}</p>`, wide(10)).replace('1px solid', i === thick ? '8px solid' : '1px solid')}${
+        return { html: `<table style="border-collapse:collapse;${style}"><tbody>${grid ? `<tr>${cell('over all', ' colspan="63"')}</tr>` : ''}${Array.from({ length: rows }, (_, i) => `<tr${i < head ? ' data-header-row=""' : i % 7 === 3 ? ' data-cant-split=""' : ''}>${cell(`<p style="margin:0"${keep && i % keep === 1 ? ' data-keep-next=""' : ''}>${words(2 + i % 5)}</p>`, wide(10)).replace('1px solid', i === thick ? '8px solid' : '1px solid')}${
           cell(words(8 + i % 40) + (i === rows >> 1 ? extra : ''), wide(36))}${span && i >= head && (i - head) % span !== 0 ? '' : cell(words(30), wide(17) + (span && i >= head ? ` rowspan="${Math.min(span, rows - i)}"` : ''))}</tr>`).join('')}</tbody></table>` }
       }
       const twoColumns = [plainSection, { ...plainSection, columnCount: 2, textWidthTwips: 4153, start: 'Continuous', firstBlockIndex: 1 }]
       const documents = { plain: [{}, [plainSection]], 'header rows': [{ head: 2 }, [plainSection]], 'cells over four rows': [{ span: 4 }, [plainSection]], 'header rows, cells over three, rows that keep': [{ head: 1, span: 3, keep: 9 }, [plainSection]],
-        'two columns': [{ span: 3 }, twoColumns], 'a thick border in one row': [{ thick: 100 }, [plainSection]], 'columns by its first row': [{ thick: 100, style: 'table-layout:fixed;width:613.3px' }, [plainSection]] }
+        'two columns': [{ span: 3 }, twoColumns], 'a thick border in one row': [{ thick: 100 }, [plainSection]], 'columns by its first row': [{ thick: 100, style: 'table-layout:fixed;width:613.3px', grid: true }, [plainSection]],
+        'columns by its first row, cells over 25 rows': [{ span: 25, style: 'table-layout:fixed;width:600px' }, [plainSection]] }
       for (const [name, [options, sections]] of Object.entries(documents)) {
         const doc = await openText([{ words: 5 }, { words: 60 }, table(240, options), { words: 80 }], sections), { view } = doc, body = document.createElement('div')
         body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'

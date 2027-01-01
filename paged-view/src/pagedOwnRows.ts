@@ -1,36 +1,32 @@
-import { HELD_STYLE, spanJoints, type PageStart } from './pagedFlow'
+import { spanJoints, type PageStart } from './pagedFlow'
 import { ownTable, rowsOf } from './pagedCutRow'
 import { canHoldColumns, columnWidths, holdColumns, isColumnsHeld, SAME, type TableColumns } from './pagedTableRows'
 
 // A drawn page lays out only its own rows of a long table (NOTES.md, "Tables laid out page by page"). LibreOffice's page has a table frame with those rows alone (tabfrm.cxx SwTabFrame::Split). Here the others stay in
 // the block, for its text and its rows are read by everything that finds a place in it, and are not laid out: as the rows between a page's header rows and its first one (pagedFlow.ts repeatHeaderRows).
 
-/** A table laid out whole, as its pages need it: its columns, each row's top below the block's, last the end of the last one, and the rows a part may begin at (spanJoints). `left`, `right`: how far its cells begin and end from the table's own sides. `isFixed`: its first row alone makes its columns (table-layout: fixed). `isRefused`: its rows alone came out otherwise. */
-export interface TableShape extends TableColumns { tops: Float64Array; joints: Uint8Array; left: number; right: number; isFixed: boolean; isRefused?: boolean }
+/** A table laid out whole, as its pages need it: its columns, each row's top below the block's, last the end of the last one, and the rows a part may begin at (spanJoints). `left`, `right`: how far its cells begin and end from the table's own sides. `isRefused`: its rows alone came out otherwise. */
+export interface TableShape extends TableColumns { tops: Float64Array; joints: Uint8Array; left: number; right: number; isRefused?: boolean }
 
 /** Of `whole`, a block laid out whole, if it is a table higher than `least`; its columns held it comes out the same with some rows left out. */
 export function shapeOf(whole: HTMLElement, rectOf: (element: Element) => DOMRect, perPixel: number, key: string, least: number): TableShape | null {
   const table = whole.firstElementChild
   if (table?.tagName !== 'TABLE' || whole.childElementCount > 1 || rectOf(table).height <= least || !canHoldColumns(table as HTMLTableElement, whole)) return null
-  const style = getComputedStyle(table), isFixed = style.tableLayout === 'fixed', rows = rowsOf(table), widths = columnWidths(rows, style.direction === 'rtl', perPixel)
-  const own = table.getClientRects()[0], sides = own && cellSides(own, rows.slice(0, 1))
-  if (!widths || !own || !sides) return null
-  const { width } = rectOf(table), cells = widths.reduce((sum, wide) => sum + wide, 0)
-  // (of the side its first row begins at: that row need not reach the other)
-  const left = style.direction === 'rtl' ? width - (own.right - sides.right) / perPixel - cells : (sides.left - own.left) / perPixel
+  const style = getComputedStyle(table), rows = rowsOf(table), widths = columnWidths(rows, style.direction === 'rtl', perPixel)
+  const sides = cellSides(table as HTMLTableElement, rows[0]!, perPixel)
+  if (!widths || !sides) return null
+  // (that row need not reach the other side)
+  const { width } = rectOf(table), cells = widths.reduce((sum, wide) => sum + wide, 0), left = style.direction === 'rtl' ? width - sides.right - cells : sides.left
   const top = rectOf(whole).top, tops = new Float64Array(rows.length + 1)
   rows.forEach((row, i) => { const rect = rectOf(row); tops[i] = rect.top - top; tops[i + 1] = rect.bottom - top })
-  return { key, widths, width, tops, joints: spanJoints(rows), left, right: width - left - cells, isFixed }
+  return { key, widths, width, tops, joints: spanJoints(rows), left, right: width - left - cells }
 }
 
-/** Between what sides the cells of `rows` stand, in the first piece of their table, `own`. */
-function cellSides(own: DOMRect, rows: readonly HTMLTableRowElement[]): { left: number; right: number } | null {
-  let left = Infinity, right = -Infinity
-  for (const row of rows) for (const cell of [row.cells[0], row.cells[row.cells.length - 1]]) {
-    const rect = cell?.getClientRects()[0]
-    if (rect && rect.width > 0 && rect.left < own.right && rect.right > own.left) { left = Math.min(left, rect.left); right = Math.max(right, rect.right) }
-  }
-  return left < right ? { left, right } : null
+/** How far from its table's own sides the cells of `row` begin and end, in the first piece of both. */
+function cellSides(table: HTMLTableElement, row: HTMLTableRowElement, perPixel: number): { left: number; right: number } | null {
+  const own = table.getClientRects()[0], rects = [row.cells[0], row.cells[row.cells.length - 1]].map(cell => cell?.getClientRects()[0])
+  if (!own || !rects[0] || !rects[1]) return null
+  return { left: (Math.min(rects[0].left, rects[1].left) - own.left) / perPixel, right: (own.right - Math.max(rects[0].right, rects[1].right)) / perPixel }
 }
 
 /**
@@ -40,9 +36,10 @@ function cellSides(own: DOMRect, rows: readonly HTMLTableRowElement[]): { left: 
 function keepSides(table: HTMLTableElement, rows: readonly HTMLTableRowElement[], shape: TableShape, perPixel: number): void {
   const before = ownSides.get(table)
   if (before) { Object.assign(table.style, before); ownSides.delete(table) }
-  const own = table.getClientRects()[0], sides = own && cellSides(own, rows)
-  if (!own || !sides) return
-  const left = shape.left - (sides.left - own.left) / perPixel, right = shape.right - (own.right - sides.right) / perPixel
+  // the first row laid out: no cell above reaches into it, so its own stand in every column
+  const row = rows.find(row => row.getClientRects().length > 0), sides = row && [...row.cells].reduce((sum, cell) => sum + cell.colSpan, 0) === shape.widths.length ? cellSides(table, row, perPixel) : null
+  if (!sides) return
+  const left = shape.left - sides.left, right = shape.right - sides.right
   if (Math.abs(left) < SAME_ON_SCREEN && Math.abs(right) < SAME_ON_SCREEN) return
   const { marginLeft, marginRight } = getComputedStyle(table)
   ownSides.set(table, { marginLeft: table.style.marginLeft, marginRight: table.style.marginRight, width: table.style.width })
@@ -54,7 +51,7 @@ const ownSides = new WeakMap<HTMLTableElement, { marginLeft: string; marginRight
 /** Rows enough for a table of some pages: what a drawn page asks before it has one laid out for its shape. */
 export const isLongTable = (html: string): boolean => { let rows = 0; for (let at = html.indexOf('<tr'); at >= 0 && rows <= 64; at = html.indexOf('<tr', at + 3)) rows++; return rows > 64 }
 
-const ELSEWHERE = 'paged-row-elsewhere', FOR_WIDTHS = 'paged-row-for-widths', SHOWN_BEFORE = 'paged-row-shown-before'
+const ELSEWHERE = 'paged-row-elsewhere', SHOWN_BEFORE = 'paged-row-shown-before'
 /** The rows a block has laid out: [first, end) of its table's own; those not in here all are. */
 const laidOut = new WeakMap<HTMLElement, { first: number; end: number }>()
 
@@ -87,12 +84,7 @@ export function layOutOwnRows(block: HTMLElement, shape: TableShape, start: Page
   let end = Math.max(from, first + 1)
   while (end < count && (tops[end]! <= far || !joints[end])) end++
   if (first === 0 && end === count && !laidOut.has(block)) return null
-  // (a table whose first row makes its columns keeps it, without height: the widths told, held again, came out up to 0.7 px off where a cell takes many columns)
-  if (!isColumnsHeld(table)) {
-    if (shape.isFixed) table.setAttribute(HELD_STYLE, table.getAttribute('style') ?? '')
-    else holdColumns(table, shape.widths, shape.width)
-  }
-  if (shape.isFixed) rows[0]!.classList.toggle(FOR_WIDTHS, first > 0)
+  if (!isColumnsHeld(table)) holdColumns(table, shape.widths, shape.width)
   const isAnew = layOut(block, rows, first, end)
   keepSides(table, rows.slice(first, end), shape, perPixel())
   const holder = block.querySelector<HTMLElement>(':scope > .paged-cut-rest > *') ?? block, above = first === 0 ? 0 : tops[first]! - tops[0]!
@@ -114,7 +106,6 @@ export function layOutOwnRows(block: HTMLElement, shape: TableShape, start: Page
       if (pieces.length !== 1 || Math.abs(pieces[0]!.height / perPixel - (tops[i + 1]! - tops[i]!)) < SAME_ON_SCREEN) continue
       // its rows alone are other than in the whole table: that is laid out, here and on its other pages
       shape.isRefused = true
-      rows[0]!.classList.remove(FOR_WIDTHS)
       layOut(block, rows, 0, count)
       const sides = ownSides.get(table)
       if (sides) { Object.assign(table.style, sides); ownSides.delete(table) }

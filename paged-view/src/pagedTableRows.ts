@@ -36,6 +36,8 @@ export function columnWidths(rows: Iterable<HTMLTableRowElement>, isRightToLeft:
     for (let between = known + 1; between < k; between++) sides[between] = sides[known]! + (sides[k]! - sides[known]!) * (between - known) / (k - known)
     known = k
   }
+  // (in the browser's own unit: it cuts the rest off each width)
+  for (let k = 0; k < sides.length; k++) sides[k] = Math.round(sides[k]! * 64) / 64
   const widths = sides.slice(1).map((side, k) => side - sides[k]!)
   return widths.every(width => width >= 0) ? widths : null
 }
@@ -47,14 +49,17 @@ export function canHoldColumns(laidOut: HTMLTableElement, block: HTMLElement): b
   return !laidOut.style.height && (style.borderCollapse === 'collapse' || parseFloat(style.borderSpacing) === 0) && [...block.querySelectorAll('img')].every(image => image.complete)
 }
 
-/** `table` has these column widths, whatever rows it shows, until pagedFlow.ts releaseColumns. */
+/**
+ * `table` has these column widths, whatever rows it shows, until pagedFlow.ts releaseColumns. By `<col>` alone: its cells say nothing of their width then (PAGED_FLOW_CSS). Not by `table-layout: fixed`: there a cell over
+ * several columns in the first row shown shares its width among them once more, rounded up, and a table of 63 columns came out half a pixel wider.
+ */
 export function holdColumns(table: HTMLTableElement, columns: readonly number[], width: number): void {
   const group = table.ownerDocument.createElement('colgroup')
   group.className = HELD_COLUMNS
   for (const wide of columns) { const column = group.appendChild(group.ownerDocument.createElement('col')); column.style.width = `${wide}px` }
   table.caption ? table.caption.after(group) : table.prepend(group)
   table.setAttribute(HELD_STYLE, table.getAttribute('style') ?? '')
-  table.style.tableLayout = 'fixed'
+  table.style.tableLayout = 'auto'
   table.style.width = `${width}px`
 }
 

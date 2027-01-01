@@ -1,5 +1,6 @@
 /* Real files: every page that lays out only its own rows of a long table (pagedOwnRows.ts) drawn beside the same page with the whole table: each letter run and cell at the same place, no other there.
- *   PAGED_VIEW_BROWSER=<chrome-headless-shell> node playwright/ownRowsFiles.mjs [--corpus <list>] [--shard i/n] [--only <part of a name>]
+ *   PAGED_VIEW_BROWSER=<chrome-headless-shell> node playwright/ownRowsFiles.mjs [--corpus <list>] [--shard i/n] [--only <part of a name>] [--walk]
+ * --walk: the pages as the reader sees them, gone to one after another, forward and back, in one opening with own rows and one without.
  * Prints DIFF <file> page <n>: ...; exit 1 where there is one. The DevServer has to be built (Release). About 10 minutes for the 931 in two shards. */
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
@@ -53,18 +54,59 @@ const compare = async isTold => {
   return { pages, own, wrong }
 }
 
+/** The words each page shows when gone to one after another, forward and back: where their own place is painted, not under something or cut off. */
+const walk = async isWhole => {
+  const view = window.__pagedViewTest.view(), told = []
+  if (isWhole) view.shapeOf = () => undefined
+  const count = view.totalPages(), order = Array.from({ length: count }, (_, i) => i + 1)
+  let own = 0
+  for (const number of [...order, ...order.reverse()]) {
+    await window.__pagedViewTest.goToPage(number)
+    for (let quiet = 0, before = '', tries = 0; quiet < 3 && tries < 100; tries++) {
+      await new Promise(resolve => setTimeout(resolve, 15))
+      const now = [...document.querySelectorAll('.paged-page')].map(one => `${one.className}${one.textContent.length}`).join()
+      quiet = now === before && !/paged-page-loading/.test(now) ? quiet + 1 : 0
+      before = now
+    }
+    const shown = [...document.querySelectorAll('.paged-page')].map(one => [one, one.getBoundingClientRect()]).filter(([, r]) => r.bottom > 0 && r.top < innerHeight).sort((a, b) => Math.abs(a[1].top) - Math.abs(b[1].top))[0]
+    if (!shown) { told.push(['no page']); continue }
+    const body = shown[0].querySelector('.paged-page-body'), area = body.getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), words = []
+    if (shown[0].querySelector('.paged-row-elsewhere')) own++
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const word of node.data.matchAll(/\S+/g)) {
+      range.setStart(node, word.index); range.setEnd(node, word.index + word[0].length)
+      const r = range.getBoundingClientRect(), x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2
+      if (r.width > 0 && x > area.left - 40 && x < area.right + 40 && y > area.top && y < area.bottom && document.elementFromPoint(x, y) === node.parentElement) words.push([word[0], r.left - area.left, r.top - area.top])
+    }
+    told.push(words)
+  }
+  delete view.shapeOf
+  return { told, own, count }
+}
+
+const isWalk = argv.includes('--walk')
 let bad = 0, own = 0, isOver = false
 try {
   await vite.listen()
   for (let tries = 0; tries < 100; tries++) { try { await fetch(devUrl); break } catch { await new Promise(resolve => setTimeout(resolve, 100)) } }
   const browser = await chromium.launch({ executablePath: process.env.PAGED_VIEW_BROWSER, args: ['--no-sandbox'] })
-  const fresh = async () => { const page = await browser.newPage({ viewport: { width: 1000, height: 1300 } }); await page.goto(vite.resolvedUrls.local[0]); return page }
+  const fresh = async () => { const page = await browser.newPage({ viewport: { width: 1000, height: isWalk ? 1000 : 1300 } }); await page.goto(vite.resolvedUrls.local[0]); return page }
   let page = await fresh()
   for (const file of files) {
     try {
       await page.evaluate(file => window.__pagedViewTest.open(file), path.join(repository, file))
       await page.waitForFunction(() => window.__pagedViewTest.state()?.isComplete, null, { timeout: 60_000 })
-      const told = await page.evaluate(compare, only !== '')
+      let told
+      if (isWalk) {
+        const open = async () => { await page.evaluate(file => window.__pagedViewTest.open(file), path.join(repository, file)); await page.waitForFunction(() => window.__pagedViewTest.state()?.isComplete, null, { timeout: 60_000 }) }
+        const mine = await page.evaluate(walk, false)
+        await open()
+        const whole = await page.evaluate(walk, true), wrong = []
+        whole.told.forEach((words, i) => {
+          const got = mine.told[i] ?? [], at = words.findIndex((one, k) => !got[k] || got[k][0] !== one[0] || Math.abs(got[k][1] - one[1]) > 0.1 || Math.abs(got[k][2] - one[2]) > 0.1)
+          if (at >= 0 || got.length !== words.length) wrong.push(`${i < whole.count ? `page ${i + 1}` : `back on page ${2 * whole.count - i}`}: ${got.length} of ${words.length} words, ${JSON.stringify(got[at < 0 ? words.length : at])} is ${JSON.stringify(words[at])}`)
+        })
+        told = { own: mine.own, pages: 2 * mine.count, wrong }
+      } else told = await page.evaluate(compare, only !== '')
       own += told.own
       if (told.own > 0) console.log(`${told.wrong.length ? 'DIFF' : 'SAME'} ${file}: ${told.own} of ${told.pages} pages with rows left out${told.wrong.slice(0, 3).map(one => `\n  ${one}`).join('')}`)
       if (told.wrong.length) bad++
