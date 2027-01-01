@@ -8637,7 +8637,10 @@ Where Word differs from LibreOffice we follow LibreOffice (layout goes by it):
   row nor out of the table. In an older document's cells (the .doc and .rtf Word saved) it does nothing. LibreOffice 24.2.7: never over a cell's edge. LibreOffice's master: over every one
   (`CalcUpperSpace`, `CalcAddLowerSpaceAsLastInTableCell`). Ours: not over a cell's edge, as 24.2.7, and in the cells of every document.
 
-Not read: the setting in .rtf (`\contextualspace`) and .odt (`style:contextual-spacing`); their paragraphs keep their spaces.
+In .rtf (`\contextualspace`) and .odt (`style:contextual-spacing`) since 2027-01-01: a body paragraph is a block of its own there too, and the styles of the blocks before and after it come from the rescan of their spans
+(`RtfCompactBlockTable.StyleOf`, `OdtCompactBlockTable.StyleNameOf`), asked only for a paragraph with the setting: nothing more is stored, so the indexes stay. In an .odt an edge of a `text:section` or an index between the two
+keeps them apart (`lcl_IdenticalStyles`: another section frame), and paragraphs of the same borders and indents stand in one box, as in the other formats. The last block known while the index is built is told provisional (.rtf),
+or one more is read (.odt).
 
 The Pages view (paged-view/src/pagedFlow.ts) needs no change: what it did for a negative space before (master: a `calc(...)` margin and one at a page's top; `spaceTakenBack` on wip/golden-read)
 finds none any more in these documents. Both versions were measured with the new HTML and give the same places.
@@ -8645,7 +8648,7 @@ finds none any more in these documents. Both versions were measured with the new
 Seen beside it, not of this rule: where spaces are added up, two paragraphs in a cell still stand the larger of the two apart (Word and LibreOffice add them there too), automatic
 spacing is 0 and 8 points in Word where LibreOffice and we have 5, and a page that begins without a break keeps its first paragraph's space before in our Pages view (none in Word and LibreOffice).
 
-Checks: `--contextual-spacing` (37 cases, .docx and Word's .doc of it; the .docx also against Word's places, contextual-spacing-word.txt, the known differences listed; the edge paragraph against 4,000 random controls; small windows drawn while the index is built against the finished one;
+Checks: `--contextual-spacing` (37 cases, .docx, Word's .doc and .rtf of it and LibreOffice's .odt; the .docx also against Word's places, contextual-spacing-word.txt, the known differences listed; the edge paragraph against 4,000 random controls; small windows drawn while the index is built against the finished one;
 the cost beside a control of 10 and of 10,000 paragraphs), `--undo-range` (500 random steps in a document of such paragraphs with bookmarks and content controls between them;
 it fails without the two redraw rules), vue-demo/playwright/contextualSpacingCheck.mjs (no line over another).
 
@@ -9747,8 +9750,8 @@ Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from lin
 paragraphs are drawn one after the other as the body's blocks are, but stand in one box as a cell's, so the renderer goes on with the paragraph above (`DocxBlockHtmlRenderer` `_isStory`, `OdtBlockHtmlRenderer.BeginStory`, `RtfBlockHtmlRenderer` `JoinPrevious`,
 which draws the borders two of them share as one box there too). Not between a frame and the text. 209 .rtf and .odt with headers and the 7 .docx with the setting: no page begins elsewhere. Check: `--auto-space`.
 **Contextual spacing in .rtf and .odt** (`\contextualspace`, `style:contextual-spacing`) was not read at all, and with the spaces added up the paragraphs of such a list in a header stood 41.5 pt apart for 11.5. Now it is in a cell, a text
-box, a note and a header or footer (`WordParagraphFormatting.ResolveContextualSpacingWith`; header-contextual-v1 in four formats, as LibreOffice to 0.1 pt), .rtf index 41, .odt index 34. **Open: between two paragraphs of the body
-of an .rtf or .odt** (each a block, drawn without the other). An .odt's style is the named one: LibreOffice's automatic names (P12, MP3) stand for their parent.
+box, a note and a header or footer (`WordParagraphFormatting.ResolveContextualSpacingWith`; header-contextual-v1 in four formats, as LibreOffice to 0.1 pt), .rtf index 41, .odt index 34. Between two paragraphs of the body: "Contextual
+spacing" above. An .odt's style is the named one: LibreOffice's automatic names (P12, MP3) stand for their parent.
 **An object placed from a paragraph** stands where the space after of the paragraph above ends, over the other's own space before (anchoredobjectposition.cxx `GetTopForObjPos`, flowfrm.cxx `GetUpperSpaceAmountConsideredForPrevFrame`): in
 headers and footers `WordParagraphFloats.Raise` takes that off its margin in .docx, .doc and .rtf, read from the margins of the two paragraphs; `OdtBlockHtmlRenderer` in .odt, in cells and boxes too. The pages place those of the
 body themselves. A framed paragraph takes no part in the text's spaces (`WordParagraphsAbove`): they add up over it. 32 cases (first, after a space, none, each with the larger space and both, four formats) within 1.5 pt of LibreOffice.

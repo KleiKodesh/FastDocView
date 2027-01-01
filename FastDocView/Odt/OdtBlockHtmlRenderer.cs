@@ -72,6 +72,8 @@ public sealed partial class OdtBlockHtmlRenderer
     public bool UsesLargerParagraphSpacing { get; set; }
     private WordParagraphFormatting? _paragraphAbove;           // the paragraph drawn right above in the same cell, text box or note
     private bool _isInContainer;                                // in one of them
+    /// <summary>The paragraph block right above (-1) or below (1) the one being drawn, its style and list level; null: none.</summary>
+    public Func<int, (string? StyleName, int ListLevel)?>? ParagraphBeside { get; set; }
     /// <summary>
     /// How much of the space over the paragraph being drawn is its own, points: all but what the space after of the one above it takes. In a cell, text box, note, header or footer. An object placed from the paragraph counts from
     /// above it (LibreOffice flowfrm.cxx SwFlowFrame::GetUpperSpaceAmountConsideredForPrevFrame), as in the other formats (WordParagraphFloats.SpaceUnderAbove).
@@ -281,6 +283,20 @@ public sealed partial class OdtBlockHtmlRenderer
             _paragraphAbove = formatting;
             int over = formatting.DropsSpaceBefore ? 0 : formatting.SpaceBeforeTwips + formatting.SpaceAddedAboveTwips, under = above is null || above.DropsSpaceAfter ? 0 : above.SpaceAfterTwips;
             _spaceUnderAbovePt = Math.Max(0, over - under) / 20.0;
+        }
+        else if (isTopLevel && ParagraphBeside is { } beside && (formatting.IsContextualSpacing || formatting.BorderGroupKey is not null))
+        {
+            WordParagraphFormatting? Of((string? StyleName, int ListLevel)? paragraph) => paragraph is { } one ? _styles.ResolveParagraph(one.StyleName).Formatting : null;
+            (string?, int ListLevel)? upper = beside(-1), lower = beside(1);
+            WordParagraphFormatting? above = Of(upper), below = Of(lower);
+            if (formatting.IsContextualSpacing)
+                formatting.ResolveContextualSpacing(above is not null && above.StyleKey == formatting.StyleKey, below is not null && below.StyleKey == formatting.StyleKey, UsesLargerParagraphSpacing, () => above!.IsContextualSpacing);
+            // (the indents of a list, one for a level, are not its paragraphs' own)
+            if (style.Formatting.BorderGroupKey is { } box)
+            {
+                formatting.IsBorderJoinedAbove = above?.BorderGroupKey == box && upper!.Value.ListLevel == _listLevel;
+                formatting.IsBorderJoinedBelow = below?.BorderGroupKey == box && lower!.Value.ListLevel == _listLevel;
+            }
         }
         string css = formatting.ToCss() + (_textBoxDepth > 0 ? "display:block;" : "");
         if (isTopLevel && _listLevel >= 0 && layout is null)

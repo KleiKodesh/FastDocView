@@ -31,8 +31,9 @@ public static class ContextualSpacingTest
     {
         TestReport.Step("Contextual spacing: each paragraph drops its own space beside one of its style");
         string samples = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-spacing");
-        // the .doc files are Word's own, saved from the .docx (scripts/word-contextual-spacing-probe.ps1)
-        foreach (string file in new[] { "contextual-spacing-v1.docx", "contextual-spacing-add-v1.docx", "contextual-spacing-v1.doc", "contextual-spacing-add-v1.doc" })
+        // the .doc and .rtf files are Word's own, saved from the .docx (scripts/word-contextual-spacing-probe.ps1); .odt: LibreOffice's
+        foreach (string file in new[] { "contextual-spacing-v1.docx", "contextual-spacing-add-v1.docx", "contextual-spacing-v1.doc", "contextual-spacing-add-v1.doc",
+                                       "contextual-spacing-v1.rtf", "contextual-spacing-add-v1.rtf", "contextual-spacing-v1.odt", "contextual-spacing-add-v1.odt" })
         {
             using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(Path.Combine(samples, file));
             string html = string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html));
@@ -55,7 +56,12 @@ public static class ContextualSpacingTest
                 if (drawn != expected) wrong.Add($"{name}: {drawn}, not {expected}");
             }
             TestReport.Check(wrong.Count == 0, $"{file}: {cases} cases {string.Join("; ", wrong)}");
-            if (!isBinary) CompareWithWord(samples, file, html, adds);
+            if (file.EndsWith(".docx", StringComparison.Ordinal)) CompareWithWord(samples, file, html, adds);
+            if (!isBinary)
+            {
+                string TagOf(string word) { int at = html.IndexOf(">" + word + "<", StringComparison.Ordinal), tag = html.LastIndexOf("<p ", at, StringComparison.Ordinal); return html.Substring(tag, at - tag); }
+                TestReport.Check(!TagOf("boxA").Contains("border-bottom") && !TagOf("boxB").Contains("border-top") && TagOf("boxoneA").Contains("border-bottom"), $"{file}: two paragraphs in one box, no line between them");
+            }
             TestReport.Check(!Regex.IsMatch(html, @"margin-(top|bottom):(-|calc)"), $"{file}: no space is taken back");
         }
     }

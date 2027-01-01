@@ -221,7 +221,7 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         _builder = builder;
         _sidecarPathToSave = sidecarPathToSave;
         Decision = decision;
-        _renderer = new RtfBlockHtmlRenderer(index.Tables);
+        _renderer = new RtfBlockHtmlRenderer(index.Tables) { StartsOnPageOfSectionBefore = block => WordDocumentPageSetup.StartsOnSamePage(Sections, block) };
         _indexField = index;
         _fieldContextField = FieldContextFor(filePath);
         _tableField = null!;
@@ -689,9 +689,9 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
                 html += "<p>" + last.html + "</p>";                                   // nothing follows: the initial stays a paragraph
             WordDocumentBlockKind kind = _table.BlockKindOf(blockIndex);
             // the last row known while the index builds: whether the next row continues its cells (no bottom line there) is noted
-            // when that row is indexed, so it is drawn again once the index is complete
-            bool isRowAwaitingNext = kind == WordDocumentBlockKind.TableRow && _builder is not null && blockIndex == _index.BlockCount - 1;
-            result.Add(new WordDocumentBlockHtml(blockIndex, kind, isNotesOnly ? html : Html.WordParagraphFloats.Finish(html, WordDocumentPageSetup.OneColumnWidthPointsAt(Sections, blockIndex), _documentRun), notes, _fieldContext.UsedIncompleteIndex || isRowAwaitingNext));
+            // when that row is indexed, so it is drawn again once the index is complete; a paragraph with contextual spacing too
+            bool isAwaitingNext = (kind == WordDocumentBlockKind.TableRow || _renderer.AwaitsNextBlock) && _builder is not null && blockIndex == _index.BlockCount - 1;
+            result.Add(new WordDocumentBlockHtml(blockIndex, kind, isNotesOnly ? html : Html.WordParagraphFloats.Finish(html, WordDocumentPageSetup.OneColumnWidthPointsAt(Sections, blockIndex), _documentRun), notes, _fieldContext.UsedIncompleteIndex || isAwaitingNext));
         }
         return result;
     }
