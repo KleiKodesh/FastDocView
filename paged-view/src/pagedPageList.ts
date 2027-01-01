@@ -25,6 +25,7 @@ interface PageExtras {
   /** The row it begins with, a piece of which the browser put on the page before. */
   handsOnRow?: number
   beginsAnew?: true
+  leavesObjects?: true
   /** The footnotes going on from the page before. */
   carry?: NoteCarry[]
   /** Empty pages before the page. */
@@ -111,6 +112,8 @@ export class PagedPageList {
   lastLineGapAt(i: number): number { return this.extrasAt(i)?.lastLineGap ?? 0 }
   /** The page begins its paragraph again (PageStart.beginsAnew). */
   beginsAnewAt(i: number): boolean { return this.extrasAt(i)?.beginsAnew === true }
+  /** The objects right before its first letter are the page's before (PageStart.leavesObjects). */
+  leavesObjectsAt(i: number): boolean { return this.extrasAt(i)?.leavesObjects === true }
   /** Page i ends before the next page's first line though it has room for it: a floating object of that line does not fit (pagedFloats.ts). */
   endsAtNextAt(i: number): boolean { return this.extrasAt(i)?.endsAtNext === true }
   bodyHeightAt(i: number): number { return this.extrasAt(i)?.bodyHeight ?? this.geometryAt(i).bodyHeight }
@@ -122,6 +125,7 @@ export class PagedPageList {
     const start: PageStart = { block: this.blockAt(i), offset: this.offsetAt(i), y0: this.y0At(i) }
     if (this.repeatsHeaderAt(i)) start.repeatsHeader = true
     if (this.beginsAnewAt(i)) start.beginsAnew = true
+    if (this.leavesObjectsAt(i)) start.leavesObjects = true
     const cut = this.extrasAt(i)?.cut
     if (cut) start.cut = cut
     const row = this.extrasAt(i)?.handsOnRow
@@ -303,10 +307,11 @@ function shifted<T extends { block: number }, L extends readonly T[]>(notes: L |
 }
 
 function extrasOf(start: PageStart, bodyHeight: number | undefined, notes: readonly PagedPageNote[], lastLineGap: number, endsAtNext: boolean): PageExtras | undefined {
-  if (lastLineGap <= 0 && !endsAtNext && !start.repeatsHeader && !start.cut && !start.beginsAnew && start.handsOnRow === undefined && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
+  if (lastLineGap <= 0 && !endsAtNext && !start.repeatsHeader && !start.cut && !start.beginsAnew && !start.leavesObjects && start.handsOnRow === undefined && !start.carry?.length && !start.blanksBefore && bodyHeight === undefined && notes.length === 0) return undefined
   const extras: PageExtras = {}
   if (start.repeatsHeader) extras.repeatsHeader = true
   if (start.beginsAnew) extras.beginsAnew = true
+  if (start.leavesObjects) extras.leavesObjects = true
   if (start.handsOnRow !== undefined) extras.handsOnRow = start.handsOnRow
   if (start.cut) extras.cut = start.cut
   if (start.carry?.length) extras.carry = start.carry

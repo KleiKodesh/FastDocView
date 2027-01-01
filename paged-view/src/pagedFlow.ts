@@ -32,6 +32,8 @@ export interface PageStart {
    * object, its lines end elsewhere.
    */
   beginsAnew?: boolean
+  /** The objects right before the page's first letter stand on a page before (goOnFrom): that line found no room beside them. Without it they are this page's, with their line. */
+  leavesObjects?: boolean
   /**
    * The page begins with this row of the block's table, whole, though the browser put a piece of it on the page before (movedRow): that page is drawn without it (hideRowsHandedOn). A row the page before
    * only cuts has none: its first letter and its height do not tell the two apart.
@@ -80,7 +82,7 @@ export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && 
  * Pages from the two starts are the same pages: the same place, with the same footnotes going on there from the same line. The place is its height in the block too: a row the page before cuts lower is named by the
  * same letter while another of its cells goes on from there. (px; a stored start is rounded)
  */
-export const isSamePage = (a: PageStart, b: PageStart) => sameStart(a, b) && isSameCut(a.cut, b.cut) && !a.beginsAnew === !b.beginsAnew && (a.carry?.length ?? 0) === (b.carry?.length ?? 0)
+export const isSamePage = (a: PageStart, b: PageStart) => sameStart(a, b) && isSameCut(a.cut, b.cut) && !a.beginsAnew === !b.beginsAnew && !a.leavesObjects === !b.leavesObjects && (a.carry?.length ?? 0) === (b.carry?.length ?? 0)
   && Math.abs(a.y0 - b.y0) < 0.5 && a.handsOnRow === b.handsOnRow
   && (a.carry ?? []).every(({ block, ordinal, shown }, i) => { const other = b.carry![i]!; return other.block === block && other.ordinal === ordinal && Math.abs(other.shown - shown) < 0.5 })
 export const compareStarts = (a: PageStart, b: PageStart) => a.block !== b.block ? a.block - b.block : a.offset - b.offset
@@ -381,7 +383,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     // what the block's drawing goes by beside its own text: what the one before leaves to it, its place in the section, and the page's start in it
     const beside = drawn && [decoratedBy, previousBreakWaits, previousIsBreakOnly, previousEndsWithBreak, breaksAfterPrevious, isPageDue, section.usesLargerParagraphSpacing ? previousParagraph?.afterPt ?? '' : '',
       item.index === 0, isFirstOfSection(item.index), sectionIndex > 0 && startsNewPage(section), section.columnCount, section.isRightToLeft, isReached, isOpen, endsReach].join('|')
-    const under = drawn && [pagePoints, item.index === start.block ? [start.offset, start.y0, start.repeatsHeader, start.beginsAnew, JSON.stringify(start.cut)] : '', beside].join('|')
+    const under = drawn && [pagePoints, item.index === start.block ? [start.offset, start.y0, start.repeatsHeader, start.beginsAnew, start.leavesObjects, JSON.stringify(start.cut)] : '', beside].join('|')
     const nextTakes = drawn ? spaceTakenBack(items[place + 1]?.html, pagePoints) + sharedLine(rowLines(item.html), rowLines(items[place + 1]?.html), pixelRatio) : 0
     if (drawn) {
       while (held < drawn.length && drawn[held]!.index < item.index) held++
@@ -528,7 +530,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     // a page starting inside its block after a page / column break of that block: the break made the page before end there,
     // and it must not break again here (it pushed the page's text on to the next page, whose start was then the same: the
     // page repeated without end, ofz21385-1.doc). Whatever names the start: a text offset, or a place without text (placeOffset)
-    if (item.index === start.block && start.offset > 0) { markBreaksDone(block, start.offset); if (!isInline) goOnFrom(block, start.offset, start.beginsAnew) }
+    if (item.index === start.block && start.offset > 0) { markBreaksDone(block, start.offset); if (!isInline) goOnFrom(block, start.offset, start.beginsAnew, start.leavesObjects) }
 
     if (isOpen && block.querySelector(FLOATS)?.closest('.paged-cut-hidden')) isOpen = false                 // (on the page before)
     if (isReached || isOpen) {
@@ -966,9 +968,9 @@ export function markBreaksDone(block: HTMLElement, offset: number): void {
  * around the objects of its own page only (txtfly.cxx SwTextFly::InitAnchoredObjList). Returns whether it did; the breaks before the place are marked (markBreaksDone).
  * The measurer finds y0 in the block begun again the same way (pagedMeasurer goOnTop).
  */
-export function goOnFrom(block: HTMLElement, offset: number, isAnew = false): boolean {
+export function goOnFrom(block: HTMLElement, offset: number, isAnew = false, leavesObjects = false): boolean {
   if ((!isAnew && !block.querySelector(FLOATS)) || block.querySelector('.text-box-splits')) return false      // (an .odt frame that may split goes on itself)
-  const cut = placeOfCut(block, offset)
+  const objects = leavesObjects ? objectsBefore(block, textBeforeStart(offset)) : [], cut = objects.length > 0 ? { node: objects.at(-1)!, at: 0 } : placeOfCut(block, offset)
   if (!cut || cut.node.parentElement!.closest('td, th')) return false
   const isBefore = (float: Element) => float === cut.node || (float.compareDocumentPosition(cut.node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
   if (!isAnew && ![...block.querySelectorAll(FLOATS)].some(isBefore)) return false
@@ -982,7 +984,29 @@ export function goOnFrom(block: HTMLElement, offset: number, isAnew = false): bo
   return true
 }
 
-const FLOATING = '[style*="float:"]'
+/** The objects that hang on the line of the block's first letter from text offset `from` on: between it and the letter before it, the objects' own text apart. */
+export function objectsBefore(block: HTMLElement, from: number): HTMLElement[] {
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  let found: HTMLElement[] = [], seen = 0
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const isInside = found.at(-1)?.contains(node) === true
+    if (node instanceof HTMLElement) {
+      if (isInside) continue
+      if (node.matches('[style*="float:"]')) found.push(node)
+      else if (node.matches('br, img, svg, canvas, object, table, .paged-break-done')) found = []
+      continue
+    }
+    if (!(node instanceof Text) || node.parentElement!.closest('style, script, .paged-repeated-header')) continue
+    const { data } = node, start = seen
+    seen += data.length
+    if (isInside || !SHOWN.test(data)) continue
+    const at = Math.max(0, from - start)
+    if (SHOWN.test(data.slice(0, at))) found = []
+    if (SHOWN.test(data.slice(at))) return found
+  }
+  return []
+}
+
 /**
  * The last thing of the page before in a block whose next page begins at `offset`: the last letter with the blanks and points that belong to it (`at`: its end in the text node), or a break
  * after it, or an object whose own text is before the offset. Null: nothing of the block. A line break, a picture and the blanks after either are the new page's. A page that begins with
@@ -992,11 +1016,8 @@ function placeOfCut(block: HTMLElement, offset: number): { node: ChildNode; at: 
   const before = textBeforeStart(offset), walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
   let seen = 0
   let cut: { node: ChildNode; at: number } | null = null, line: { node: ChildNode; at: number } | null = null, takesBlanks = false, hasLeaf = false      // `line`: without the objects after it
-  // the paragraph's first objects, before any line: a page that begins at its first letter and not with the paragraph has them on the page before, or it would have begun with them
-  let first: Element | null = null, isFirst = before === 0 && offset > 0
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node instanceof Element) {
-      if (isFirst && !first?.contains(node)) { if (node.matches(FLOATING)) first = node; else if (node.matches('br, img, svg, canvas, object, table, .paged-break-done')) isFirst = false }
       if (node.matches('.paged-break-done')) {
         if (hasLeaf && !isTextOffset(offset)) break                         // (still to come, as markBreaksDone has it)
         cut = line = { node, at: 0 }; takesBlanks = false
@@ -1018,7 +1039,7 @@ function placeOfCut(block: HTMLElement, offset: number): { node: ChildNode; at: 
     if (at > 0 && (at > from || from > 0)) cut = line = { node: text, at }
     if (at < data.length) { if (own < data.length) break; takesBlanks = false }
   }
-  return cut ?? (isFirst && first ? { node: first, at: 0 } : null)
+  return cut
 }
 
 /**

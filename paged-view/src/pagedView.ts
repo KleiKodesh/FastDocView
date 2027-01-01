@@ -1973,7 +1973,7 @@ export class PagedView {
     const section = this.layout.sections[this.entrySection(entry)], number = this.strip.numberAt(entry)
     const side = (section?.hasMirrorMargins ? `:${number % 2}` : '')
       + (section?.hasEvenAndOddHeaders ? this.layout.headers.isEvenPage(section, number, pages.geometryAt(pageIndex)) ? ':even' : ':odd' : '')
-    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex) + pages.lastLineGapAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${pages.endsAtNextAt(pageIndex) ? ':ends' : ''}${pages.beginsAnewAt(pageIndex) ? ':anew' : ''}`
+    return `page:${pages.blockAt(pageIndex)}:${pages.offsetAt(pageIndex)}:${pages.bodyHeightAt(pageIndex) + pages.lastLineGapAt(pageIndex)}:${pages.geometryAt(pageIndex).key}${side}${pages.endsAtNextAt(pageIndex) ? ':ends' : ''}${pages.beginsAnewAt(pageIndex) ? ':anew' : ''}${pages.leavesObjectsAt(pageIndex) ? ':under' : ''}`
   }
 
   /** The block a drawn page ends before (pageContent drawnEnd), -1 where it ends inside one by its height, the place where it ends there before a floating object's line. */

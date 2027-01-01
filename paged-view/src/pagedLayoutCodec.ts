@@ -10,9 +10,9 @@ import type { CutCell, CutCells } from './pagedCutRow'
  * its notes, and a small table of the distinct page geometries. About 6 bytes a page: a 10,000-page document is ~60 KB,
  * beside the lines index it belongs to. Lengths and positions are LEB128 varints; px values are kept to 1/64 px.
  */
-const FORMAT_VERSION = 8   // 8: a page that begins its paragraph again (beginsAnew). 7: the cut of a table in such a cell (InnerCut). 6: the cells a page goes on with from places of their own (CutCells). 5: the row a page begins with though the browser has a piece of it on the page before (PageStart.handsOnRow). 4: a page that ends before a floating object's line (endsAtNextAt). 3: how far a page's last line reaches below its text height (lastLineGapAt). 2: a start where no text begins is a fraction (pagedFlow placeOffset)
+const FORMAT_VERSION = 9   // 9: a page whose first line left its objects on the page before (leavesObjects). 8: a page that begins its paragraph again (beginsAnew). 7: the cut of a table in such a cell (InnerCut). 6: the cells a page goes on with from places of their own (CutCells). 5: the row a page begins with though the browser has a piece of it on the page before (PageStart.handsOnRow). 4: a page that ends before a floating object's line (endsAtNextAt). 3: how far a page's last line reaches below its text height (lastLineGapAt). 2: a start where no text begins is a fraction (pagedFlow placeOffset)
 const PIXEL_STEPS = 64
-const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16, IS_PLACE = 32, HAS_LAST_LINE_GAP = 64, ENDS_AT_NEXT = 128, HANDS_ON_ROW = 256, HAS_CUT = 512, BEGINS_ANEW = 1024
+const HAS_REPEATED_HEADER = 1, HAS_CARRY = 2, HAS_OWN_BODY_HEIGHT = 4, HAS_NOTES = 8, HAS_BLANKS_BEFORE = 16, IS_PLACE = 32, HAS_LAST_LINE_GAP = 64, ENDS_AT_NEXT = 128, HANDS_ON_ROW = 256, HAS_CUT = 512, BEGINS_ANEW = 1024, LEAVES_OBJECTS = 2048
 /** The steps a place's fraction is written in (pagedFlow placeOffset: a multiple of 2^-27). */
 const PLACE_FRACTION_STEPS = 2 ** 27
 const NOTE_HAS_FROM = 1, NOTE_HAS_TO = 2
@@ -81,7 +81,7 @@ function writeStart(out: Writer, start: PageStart, previousBlock: number, flags:
 
 /** The flags a page start itself needs (repeated header, continued notes, empty pages before it). */
 function startFlags(start: PageStart): number {
-  return (start.repeatsHeader ? HAS_REPEATED_HEADER : 0) | (start.carry?.length ? HAS_CARRY : 0) | (start.blanksBefore ? HAS_BLANKS_BEFORE : 0) | (isTextOffset(start.offset) ? 0 : IS_PLACE) | (start.handsOnRow === undefined ? 0 : HANDS_ON_ROW) | (start.cut ? HAS_CUT : 0) | (start.beginsAnew ? BEGINS_ANEW : 0)
+  return (start.repeatsHeader ? HAS_REPEATED_HEADER : 0) | (start.carry?.length ? HAS_CARRY : 0) | (start.blanksBefore ? HAS_BLANKS_BEFORE : 0) | (isTextOffset(start.offset) ? 0 : IS_PLACE) | (start.handsOnRow === undefined ? 0 : HANDS_ON_ROW) | (start.cut ? HAS_CUT : 0) | (start.beginsAnew ? BEGINS_ANEW : 0) | (start.leavesObjects ? LEAVES_OBJECTS : 0)
 }
 
 function readStart(input: Reader, previousBlock: number, flags: number): PageStart {
@@ -95,6 +95,7 @@ function readStart(input: Reader, previousBlock: number, flags: number): PageSta
   if (flags & HAS_BLANKS_BEFORE) start.blanksBefore = input.varint()
   if (flags & HAS_CUT) start.cut = readCut(input)
   if (flags & BEGINS_ANEW) start.beginsAnew = true
+  if (flags & LEAVES_OBJECTS) start.leavesObjects = true
   if (flags & HANDS_ON_ROW) start.handsOnRow = input.varint()
   return start
 }

@@ -164,10 +164,11 @@ function keepRoomInStrips(container: HTMLElement, block: HTMLElement, columns: F
   const objects = [...paragraph.querySelectorAll<HTMLElement>('[style*="float:"]')].filter(float => !float.parentElement!.closest('[style*="float:"]') && !float.closest('.paged-cut-hidden')).flatMap(float => {
     const rect = firstRect(float)
     if (!rect || columns.of(rect) !== 0) return []
+    // (its room from a pixel below its top: under words of its line it stands at that line's foot to a hair, and the line is not to go round it)
     const own = float.ownerDocument.createElement('span')
     own.setAttribute('style', float.getAttribute(OWN_STYLE) ?? float.getAttribute('style') ?? '')
     const side = (name: 'marginLeft' | 'marginRight' | 'marginBottom') => Math.max(0, lengthOf(own.style[name])) * perPixel
-    return [{ float, rect, left: rect.left - side('marginLeft'), right: rect.right + side('marginRight'), top: rect.top, bottom: rect.bottom + side('marginBottom') }]
+    return [{ float, rect, left: rect.left - side('marginLeft'), right: rect.right + side('marginRight'), top: rect.top + perPixel, bottom: rect.bottom + side('marginBottom'), was: float.getAttribute('style') ?? '', isOwn: float.hasAttribute(OWN_STYLE) }]
   })
   const isUnder = (line: DOMRect) => line.width > 0 && columns.of(line) === 0 && objects.some(({ rect }) => Math.min(rect.right, line.right) - Math.max(rect.left, line.left) > perPixel && Math.min(rect.bottom, line.bottom) - Math.max(rect.top, line.top) > line.height / 2)
   const isCovered = [...textOf(block)].some(({ node }) => {
@@ -200,8 +201,14 @@ function keepRoomInStrips(container: HTMLElement, block: HTMLElement, columns: F
     if (!float.hasAttribute(OWN_STYLE)) float.setAttribute(OWN_STYLE, float.getAttribute('style') ?? '')
     Object.assign(float.style, { float: 'none', position: 'absolute', boxSizing: 'border-box', margin: '0', left: `${(rect.left - box.left) / perPixel}px`, top: `${(rect.top - box.top) / perPixel}px`, width: `${rect.width / perPixel}px`, height: `${rect.height / perPixel}px`, aspectRatio: 'auto' })
   }
+  // (words before the objects that find no room here any more would take the objects along to the next page, and that would end as this one does: all stays as it was)
+  const isAfterWords = objects.every(({ float }) => (float.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_PRECEDING) !== 0), added = [...strips.children]
   paragraph.prepend(strips)
-  return true
+  const now = isAfterWords ? letterRect(first, first.data.search(SHOWN)) : null
+  if (!now || columns.of(now) === 0) return true
+  for (const strip of added) strip.remove()
+  for (const { float, was, isOwn } of objects) { float.setAttribute('style', was); if (!isOwn) float.removeAttribute(OWN_STYLE) }
+  return false
 }
 
 /** A length of an object's own style, px. */
