@@ -6144,7 +6144,7 @@ Check: keptPagesCheck 'text beside objects', "objects that find no room beside e
 ## The words of an object's own line, and the space under it (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 77)
 
 - An object nearly as high as the page, anchored behind words of the page's first line, that leave it no width there: it stands under that line and does not fit, and `lift` raised it over the words (7 and 8 of them). It stays under them and
-  is cut at the page's foot by what is missing, as one higher than the page is (`isUnderWords`). LibreOffice has the words of that line go round it; here an object changes nothing in the line before it.
+  is cut at the page's foot by what is missing, as one higher than the page is (`footOfWords`). LibreOffice has the words of that line go round it; here an object changes nothing in the line before it.
   Such an object as a .docx (2027-01-01, 20 documents asked in real Word, run 53055943806, `word-object-places-probe.ps1`): a picture of 692 pt in a text area of 698 (72 to 770), 287 px wide, wrapped square, placed by its line; paragraphs of
   a line before its own; its anchor in its paragraph's second line. LibreOffice 24.2.7 has the picture where Word has it in mode 14, also in mode 15:
 
@@ -6173,9 +6173,25 @@ Check: keptPagesCheck 'text beside objects': photos 29, reach-short 21, sizes 13
   before counted as shown above it, and the object's line was sent on, page after page. A letter's line is told by its middle now (`isShownAbove`, `isShownBefore`), as in `lineOf`.
 - An empty page at the end of a .docx: its last block is the closing section mark (w:sectPr), nothing in it and 0 px high, and a picture higher than the page pushed it to a page of its own (Chromium 147; 131 cuts the picture). Blocks with nothing in
   them behind the document's last text begin no page, unless they begin a section or break before themselves.
-  Real Word (the 1000 px picture of the table above, mode 15): one line beside the picture and three on the next page; ours has all eight beside it. Not looked into.
+  Real Word (the 1000 px picture of the table above, mode 15) lays one line of full width under the picture, half of it hidden, and the other three on the next page: not copied. LibreOffice 24.2.7 has all the words beside the picture,
+  and so has ours; the picture's own page differs (raised there, as in mode 14).
 
 Check: keptPagesCheck 'an object higher than its page ends it once, with no page behind it'.
+
+## Objects that leave their paragraph's first line no room (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 79)
+
+- A page that begins at a paragraph's first letter, but not with the paragraph, has the objects before that letter on the page before it, or it would have begun with them. They were drawn on both, and pushed the text off the page
+  (`placeOfCut`; LibreOffice: an object is of the frame that holds its anchor, anchoredobject.cxx `SwAnchoredObject::FindAnchorCharFrame`).
+- Several objects before that letter hang on one line: they stand where the first of them does (`firstObjects`), not each on a page of its own.
+- An object raised takes no room of the text's, so the line stood under it. It goes to the next page now and the objects stay (`sendCoveredLineOn`; LibreOffice: nothing stands before the paragraph on its page, `CheckMovedFwdCondition`).
+- `lift` looks for an object's line without the space under it: at the page's foot that space alone sent it on, it was drawn a whole column beside its place in the text, and the next page began behind the paragraph's last letter: empty.
+- One behind words of its line, sent down by another before it, had its room counted from where it had come to: it was cut to 1/64 px. Counted from the foot of those words (`footOfWords`).
+
+220 random documents with one to four large objects in a paragraph, Chromium 159, before (c27e2292) and now: words under an object in 57, now 29; an object on no page in 2, now 1; no word lost or twice in either.
+**Open**: a page of objects alone in the middle of a paragraph (two that leave the line between them no room): the page is named by the letter after them and begins below the first, which is on no page (also before). A start would have to say on which
+side of its letter the objects stand. Chromium 131 loses an object in one more of the 220, and two words and an object in another (both also before).
+
+Check: keptPagesCheck 'objects that leave their paragraph no room stand on one page each'.
 
 ## A fault of older Chromium: Arabic runs without a space between them (2026-12-31; nothing built)
 

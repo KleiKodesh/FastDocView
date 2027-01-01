@@ -884,6 +884,37 @@ try {
       if (now.join() !== wanted.join()) bad.push({ now: now.slice(0, 9), wanted: wanted.slice(0, 9) })
       return bad.length === 0 ? null : bad
     }))
+    // large objects before a paragraph's first letter, which find no room for its line: they stay on their page, all of them, and the next one begins at that letter, without them (pagedFlow.ts placeOfCut, pagedFloats.ts sendCoveredLineOn);
+    // and two in the middle of a line, the second sent down by the first: it was cut to nothing (footOfWords)
+    tell('objects that leave their paragraph no room stand on one page each', await page.evaluate(async () => {
+      const bad = [], image = (side, width, height, margin) => `<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10'/%3E%3C/svg%3E" style="float:${side};width:${width}px;height:${height}px;margin:${margin}">`
+      const shape = (side, width, height, margin) => `<span class="word-shape" style="float:${side};width:${width}px;height:${height}px;margin:${margin};background:red"></span>`, words = (from, n) => Array.from({ length: n }, (_, i) => `w${(1000 + from + i).toString(36)}q `).join(''), p = (style, inner) => ({ html: `<p style="orphans:2;widows:2;${style}">${inner}</p>` })
+      const cases = {
+        'higher than the page': [p('margin:7pt 0 0;font:10pt/2 Arial', shape('right', 193, 961, '0 1px 0 2px') + image('right', 545, 537, '0 2px 14px 3px') + image('left', 374, 979, '0 8px 7px 8px') + 'w4q ' + 'a '.repeat(16))],
+        'the last one low': [p('margin:0;font:12pt/1.15 Arial;text-align:justify', image('left', 65, 917, '0 3px 3px 9px') + shape('right', 579, 923, '0 4px 7px 5px') + image('left', 274, 42, '50px 3px 20px 4px') + 'wrwq a '), p('margin:0;font:12pt/2 Arial', words(0, 9))],
+        'on three pages': [p('margin:14pt 0 8pt;font:12pt/1.5 Arial', image('left', 552, 988, '39px 2px 13px 10px') + image('right', 170, 652, '0 4px 17px 7px') + image('left', 508, 642, '0 10px 17px 7px') + words(0, 2))],
+        'in the line': [p('margin:0 0 8pt;font:12pt/1.15 Arial', words(0, 15) + image('left', 452, 919, '2px 10px 8px 3px') + image('right', 445, 476, '0 12px 8px 11px') + words(15, 37))]
+      }
+      for (const [name, blocks] of Object.entries(cases)) {
+        const doc = await openText(blocks, [plainSection]), starts = await startsOf(doc.view), objects = blocks.reduce((sum, { html }) => sum + (html.match(/float:/g) ?? []).length, 0)
+        await settled(doc.view)
+        const { fault } = await wordFaults(doc)
+        // (each page once, by its first block and place)
+        const seen = new Map()
+        for (let row = 0; row < doc.view.rowCount; row++) {
+          await doc.viewport.showRow(row, 0)
+          await settled(doc.view)
+          for (const sheet of document.querySelectorAll('.paged-page:not(.paged-page-loading)')) {
+            const body = sheet.querySelector('.paged-page-body').getBoundingClientRect(), isIn = rect => Math.min(rect.right, body.right) - Math.max(rect.left, body.left) > 2 && Math.min(rect.bottom, body.bottom) - Math.max(rect.top, body.top) > 2
+            seen.set(sheet.textContent.match(/\d+\s*$/)?.[0] ?? sheet.offsetTop, [...sheet.querySelectorAll('[style*="float:"]')].filter(one => [...one.getClientRects()].some(isIn)).length)
+          }
+        }
+        doc.dispose()
+        const shown = [...seen.values()].reduce((sum, count) => sum + count, 0)
+        if (fault || shown !== objects) bad.push({ name, starts, fault, objects, shown: [...seen] })
+      }
+      return bad.length === 0 ? null : bad
+    }))
     // large objects and tables with pictures by turns: the page that ends in a row was told before the objects above were raised, and was there no more (pagedFloats.ts fitFloats). These seeds lost words
     {
       const bad = []
