@@ -9765,7 +9765,9 @@ body themselves. A framed paragraph takes no part in the text's spaces (`WordPar
 **A paragraph with hidden text** (Word 16: scripts/word-hidden-paragraphs-probe.ps1, hidden-paragraphs-v1.docx; body, cell and header alike): its text and mark hidden, nothing is left of it, no line and no space; the text alone, it
 keeps its line; the mark alone, its text stands in the next paragraph (a style separator). Ours gave each a line. .docx: as a deleted mark (`JoinsNextParagraph`); .doc and .rtf: one of which nothing is seen is not written. **LibreOffice
 24.2 differs**: it gives the second no line (11.5 pt from the line before to the one after, Word 23), and the one after hidden paragraphs takes their spaces (31.5 pt, Word 11.4); ours as Word. An .odt, which says less of the mark, as
-LibreOffice: no line for either (txtfrm.cxx `IsHiddenNow`). Check: `--hidden-paragraphs`. Open: in a .doc and .rtf shown text with a hidden mark keeps a line of its own; a mark hidden by its style alone is not seen in a .docx.
+LibreOffice: no line for either (txtfrm.cxx `IsHiddenNow`). Check: `--hidden-paragraphs`. Hidden by a style, as Word's "z-Top of Form", it is the same
+(hidden-style-paragraphs-v1.docx), and before, between and after tables too; and text shown again in a paragraph of such a style is seen: the paragraph itself had `display:none`, and it was lost. **Open: a style separator**, shown text with a
+hidden mark, keeps a line of its own in every format. Word 16 puts it in the line of the next paragraph, in its own look (bold 18 pt), and the line has the first paragraph's alignment (centred); a list number it has would stand there too.
 Open: in the body of an .odt the borders of two paragraphs are not joined; in a cell of a .docx, .doc or .rtf an object is not raised so.
 
 **The lines of a .docx table** (layout version 79): a cell without a line of its own takes the table's outer one at the table's side alone, the inside one between two cells, and none where the table names none there (LibreOffice

@@ -33,6 +33,14 @@ public static class HiddenParagraphsTest
                 }
             }
         }
+        // hidden by a style, as Word's "z-Top of Form"; a shown mark keeps its line, and nothing is left before, between and after tables (Word 16, the same probe)
+        {
+            string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-spacing", "hidden-style-paragraphs-v1.docx"));
+            using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-hidden-paragraphs") });
+            string html = Regex.Replace(string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html)), "<span style=\"[^\"]*display:none[^>]*>[^<]*</span>", "");
+            string lines = string.Join(" ", Regex.Matches(html, "<(?:p|table)[ >].*?(?=<p[ >]|<table[ >]|$)", RegexOptions.Singleline).Cast<Match>().Select(line => (line.Value.StartsWith("<t") ? "table" : "") + Regex.Replace(line.Value, "<[^>]*>", "") + ";"));
+            TestReport.Check(lines == "s0; s1; shown; s2; ; s3; s4; s5; s6; end; table; t0; table; t1; t2; Head. ; body;", $"hidden by a style: {lines}");
+        }
         TestReport.Check(WordDrawnHtmlCheck(), "hidden text is not seen, a picture and a letter are");
     }
 
