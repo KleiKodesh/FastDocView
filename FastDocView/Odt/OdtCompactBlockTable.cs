@@ -213,6 +213,19 @@ internal sealed partial class OdtCompactBlockTable : IOdtBlockTable
         return level == 255 ? -1 : level;
     }
 
+    public string? StyleNameOf(int blockIndex)
+    {
+        Span span = EnsureStarted(blockIndex, out int local);
+        return span.Scanner.BlockStyleIds[local] is >= 0 and var id ? span.Scanner.StyleNames[id] : null;
+    }
+
+    public bool IsBeforeSectionEdge(int blockIndex)
+    {
+        Span span = EnsureFinished(blockIndex, out int local);
+        while (!span.IsComplete && span.Scanner.BlockStartOffsets.Count <= local + 1) ScanMore(span);     // (the next span begins at its first block: what stands before that is in this one)
+        return span.Scanner.BlocksBeforeSectionEdge.BinarySearch(local) >= 0;
+    }
+
     public OdtFieldState FieldStateOf(int blockIndex)
     {
         if (NoteBlockAt(blockIndex) is >= 0 and var note) return _index.NoteBlocks.FieldStateOf(note);

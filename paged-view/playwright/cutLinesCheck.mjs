@@ -10,12 +10,13 @@ import { createServer } from 'vite'
 
 const repository = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..'), folder = path.join(repository, 'test-data/paged-tables')
 const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188', channel = process.env.PAGED_VIEW_BROWSER
-const thin = '0.5pt solid black', thick = '2.25pt solid black', dotted = '0.5pt dotted black', red = '1.5pt solid red', blue = '1.5pt solid blue'
+const thin = '0.5pt solid black', thick = '2.25pt solid black', dotted = '0.5pt dotted black', red = '1.5pt solid red', blue = '1.5pt solid blue', fat = '6pt dashed red'
 // the lines drawn at each page's [head, foot], a cell after the other; those of rows that end or begin there whole the browser draws itself. "long": Word closes each page, LibreOffice its first and last alone
 const cases = {
   single: [[[], [thin, thin]], [[thin, thin], []]], inside: [[[], [dotted, dotted]], [[dotted, dotted], []]], outer: [[[], [thick, thick]], [[thick, thick], []]],
   bottom: [[[], [red, thin]], [[blue, thin], []]], none: [[[], []], [[], []]], merged: [[[], [red]], [[blue], []]], rows: [[[], [thick, thick]], [[thick, thick], []]],
   long: [[[], [thick, thick]], [[thick, thick], [thick, thick]], [[thick, thick], []]], rtl: [[[], [thick, thick]], [[thick, thick], []]], header: [[[], [dotted, dotted]], [[], []]],
+  thick: [[[], [fat, fat]], [[fat, fat], []]], 'thick-over': [[[], [fat, fat]], [[fat, fat], []]],
 }
 const isUp = () => new Promise(resolve => {
   const request = http.get(`${devUrl}/api/memory`, response => { response.resume(); resolve(response.statusCode === 200) })
@@ -46,11 +47,12 @@ try {
         for (let node = walker.nextNode(); node; node = walker.nextNode()) { range.selectNodeContents(node); for (const rect of range.getClientRects()) if (rect.left < box.right && rect.right > box.left && rect.bottom < box.bottom + 2) last = Math.max(last, rect.bottom) }
         const ends = [[], []]
         for (const line of paper.querySelectorAll('.paged-cut-lines > div')) {
-          const rect = line.getBoundingClientRect(), isHead = rect.top < box.top + 4 * perPixel, style = getComputedStyle(line)
+          const rect = line.getBoundingClientRect(), isHead = rect.top < box.top + 4 * perPixel, covers = line.style.background !== '', style = getComputedStyle(line)
           ends[isHead ? 0 : 1].push(`${/^[\d.]+pt/.exec(line.style.borderTop)[0]} ${style.borderTopStyle} ${names[style.borderTopColor] ?? style.borderTopColor}`)
-          const far = (rect.top - (isHead ? box.top : last)) / perPixel, sides = (box.bottom - rect.bottom) / perPixel - clip
+          // (at the head over the text; the whole line of a row that ends or begins there stands half in it)
+          const far = isHead ? (box.top - rect.bottom) / perPixel + (covers ? rect.height / perPixel / 2 : 0) : (rect.top - last) / perPixel, sides = (box.bottom - rect.bottom) / perPixel - clip
           if (far < -2 || far > 4) off.push(`page ${number + 1}: ${far.toFixed(1)} px from the ${isHead ? "text's top" : 'last line'}`)
-          if (!isHead && (sides > 1.5 || sides < -1.5)) off.push(`page ${number + 1}: the cells' sides end ${sides.toFixed(1)} px under it`)
+          if (!isHead && !covers && (sides > 1.5 || sides < -rect.height / perPixel - 0.5)) off.push(`page ${number + 1}: the cells' sides end ${sides.toFixed(1)} px under it`)
         }
         return ends
       })

@@ -198,6 +198,8 @@ internal sealed class RtfCompactBlockTable
     public int StyleOf(int blockIndex) => SpanOf(blockIndex, out int local).BlockStyles[local];
     /// <summary>The list override (\lsN) of the block's first paragraph; -1 when none.</summary>
     public int ListOf(int blockIndex) => SpanOf(blockIndex, out int local).BlockLists[local];
+    /// <summary>The block's first paragraph has contextual spacing (\contextualspace).</summary>
+    public bool IsContextualSpacing(int blockIndex) => SpanOf(blockIndex, out int local).BlocksContextual[local];
 
     public int ListLevelOf(int blockIndex)
     {

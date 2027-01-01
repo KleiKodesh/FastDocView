@@ -127,6 +127,7 @@ for (int i = 0; i < args.Length; i++)
         case "--contextual-spacing": ContextualSpacingTest.Run(); ContextualSpacingCostTest.RunEdges(); ContextualSpacingCostTest.RunWhileBuilding(); ContextualSpacingCostTest.RunBesideControl(); ContextualSpacingCostTest.RunWindowTime(); LineSpacingTest.Run(); skipSynthetic = true; break;   // contextual spacing and the space limits (seconds)
         case "--whole-words": WordWholeWordsTest.Run(); skipSynthetic = true; break;   // words beside an object: the marked paragraphs, edits, cost (seconds)
         case "--object-places": ObjectPlacesTest.Run(); skipSynthetic = true; break;   // objects the text runs through, .rtf and .odt: their place and layer (seconds)
+        case "--hidden-paragraphs": HiddenParagraphsTest.Run(); skipSynthetic = true; break;   // a paragraph whose text, or mark, is hidden: in the body, a cell, a header
         case "--frames": ParagraphFramesTest.Run(); skipSynthetic = true; break;   // framed paragraphs in headers and footers: their boxes (seconds)
         case "--undo-range": DocxUndoRangeTest.Run(); skipSynthetic = true; break;   // the blocks an undo / redo tells it changed, against every block drawn before and after (seconds)
         case "--edit-stress": DocxEditStressTest.Run(i + 1 < args.Length && int.TryParse(args[i + 1], out int stressParagraphs) ? stressParagraphs : 50000); skipSynthetic = true; break;   // editing cost on a big held body: typing, Enter, join, undo / redo, paste, select-all bold / delete, save, journal (seconds)

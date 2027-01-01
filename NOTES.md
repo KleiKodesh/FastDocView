@@ -8647,7 +8647,11 @@ Where Word differs from LibreOffice we follow LibreOffice (layout goes by it):
   row nor out of the table. In an older document's cells (the .doc and .rtf Word saved) it does nothing. LibreOffice 24.2.7: never over a cell's edge. LibreOffice's master: over every one
   (`CalcUpperSpace`, `CalcAddLowerSpaceAsLastInTableCell`). Ours: not over a cell's edge, as 24.2.7, and in the cells of every document.
 
-Not read: the setting in .rtf (`\contextualspace`) and .odt (`style:contextual-spacing`); their paragraphs keep their spaces.
+In .rtf (`\contextualspace`) and .odt (`style:contextual-spacing`) since 2027-01-01: a body paragraph is a block of its own there too, and the styles of the blocks before and after it come from the rescan of their spans
+(`RtfCompactBlockTable.StyleOf`, `OdtCompactBlockTable.StyleNameOf`), asked only for a paragraph with the setting: nothing more is stored, so the indexes stay. In an .odt an edge of a `text:section` or an index between the two
+keeps them apart (`lcl_IdenticalStyles`: another section frame), and paragraphs of the same borders and indents stand in one box, as in the other formats. The last block known while the index is built is told provisional (.rtf),
+or one more is read (.odt).
+318 .rtf and .odt beside the code before: 9 have pages that begin elsewhere, no letter more lost or twice; list-formats-v1-a.rtf and -b.rtf 14 pages -> 10, as Word's .docx and .doc of them and LibreOffice.
 
 The Pages view (paged-view/src/pagedFlow.ts) needs no change: what it did for a negative space before (master: a `calc(...)` margin and one at a page's top; `spaceTakenBack` on wip/golden-read)
 finds none any more in these documents. Both versions were measured with the new HTML and give the same places.
@@ -8655,7 +8659,7 @@ finds none any more in these documents. Both versions were measured with the new
 Seen beside it, not of this rule: where spaces are added up, two paragraphs in a cell still stand the larger of the two apart (Word and LibreOffice add them there too), automatic
 spacing is 0 and 8 points in Word where LibreOffice and we have 5, and a page that begins without a break keeps its first paragraph's space before in our Pages view (none in Word and LibreOffice).
 
-Checks: `--contextual-spacing` (37 cases, .docx and Word's .doc of it; the .docx also against Word's places, contextual-spacing-word.txt, the known differences listed; the edge paragraph against 4,000 random controls; small windows drawn while the index is built against the finished one;
+Checks: `--contextual-spacing` (37 cases, .docx, Word's .doc and .rtf of it and LibreOffice's .odt; the .docx also against Word's places, contextual-spacing-word.txt, the known differences listed; the edge paragraph against 4,000 random controls; small windows drawn while the index is built against the finished one;
 the cost beside a control of 10 and of 10,000 paragraphs), `--undo-range` (500 random steps in a document of such paragraphs with bookmarks and content controls between them;
 it fails without the two redraw rules), vue-demo/playwright/contextualSpacingCheck.mjs (no line over another).
 
@@ -9757,16 +9761,28 @@ Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from lin
 paragraphs are drawn one after the other as the body's blocks are, but stand in one box as a cell's, so the renderer goes on with the paragraph above (`DocxBlockHtmlRenderer` `_isStory`, `OdtBlockHtmlRenderer.BeginStory`, `RtfBlockHtmlRenderer` `JoinPrevious`,
 which draws the borders two of them share as one box there too). Not between a frame and the text. 209 .rtf and .odt with headers and the 7 .docx with the setting: no page begins elsewhere. Check: `--auto-space`.
 **Contextual spacing in .rtf and .odt** (`\contextualspace`, `style:contextual-spacing`) was not read at all, and with the spaces added up the paragraphs of such a list in a header stood 41.5 pt apart for 11.5. Now it is in a cell, a text
-box, a note and a header or footer (`WordParagraphFormatting.ResolveContextualSpacingWith`; header-contextual-v1 in four formats, as LibreOffice to 0.1 pt), .rtf index 41, .odt index 34. **Open: between two paragraphs of the body
-of an .rtf or .odt** (each a block, drawn without the other). An .odt's style is the named one: LibreOffice's automatic names (P12, MP3) stand for their parent.
-An object of an .odt placed from a paragraph whose space holds that of the one above too stands where the space after of that one ends (flowfrm.cxx `GetUpperSpaceAmountConsideredForPrevFrame`; header-frame-v1.odt).
-Open: .docx and .rtf do not add the spaces up over a frame between two paragraphs of a header (31.5 pt for 41.5), and in a .doc that frame is 10 pt too low; a hidden paragraph takes room; an .odt does not join borders.
+box, a note and a header or footer (`WordParagraphFormatting.ResolveContextualSpacingWith`; header-contextual-v1 in four formats, as LibreOffice to 0.1 pt), .rtf index 41, .odt index 34. Between two paragraphs of the body: "Contextual
+spacing" above. An .odt's style is the named one: LibreOffice's automatic names (P12, MP3) stand for their parent.
+**An object placed from a paragraph** stands where the space after of the paragraph above ends, over the other's own space before (anchoredobjectposition.cxx `GetTopForObjPos`, flowfrm.cxx `GetUpperSpaceAmountConsideredForPrevFrame`): in
+headers and footers `WordParagraphFloats.Raise` takes that off its margin in .docx, .doc and .rtf, read from the margins of the two paragraphs; `OdtBlockHtmlRenderer` in .odt, in cells and boxes too. The pages place those of the
+body themselves. A framed paragraph takes no part in the text's spaces (`WordParagraphsAbove`): they add up over it. 32 cases (first, after a space, none, each with the larger space and both, four formats) within 1.5 pt of LibreOffice.
+**Paragraphs of one border box**: .doc joined none, now everywhere; .odt joins them in cells, boxes, notes, headers and footers, and a paragraph's distance to its lines (`fo:padding`) is read, in the body too (it was 1 and 4 pt always).
+**A paragraph with hidden text** (Word 16: scripts/word-hidden-paragraphs-probe.ps1, hidden-paragraphs-v1.docx; body, cell and header alike): its text and mark hidden, nothing is left of it, no line and no space; the text alone, it
+keeps its line; the mark alone, its text stands in the next paragraph (a style separator). Ours gave each a line. .docx: as a deleted mark (`JoinsNextParagraph`); .doc and .rtf: one of which nothing is seen is not written. **LibreOffice
+24.2 differs**: it gives the second no line (11.5 pt from the line before to the one after, Word 23), and the one after hidden paragraphs takes their spaces (31.5 pt, Word 11.4); ours as Word. An .odt, which says less of the mark, as
+LibreOffice: no line for either (txtfrm.cxx `IsHiddenNow`). Check: `--hidden-paragraphs`. Hidden by a style, as Word's "z-Top of Form", it is the same
+(hidden-style-paragraphs-v1.docx), and before, between and after tables too; and text shown again in a paragraph of such a style is seen: the paragraph itself had `display:none`, and it was lost. **Open: a style separator**, shown text with a
+hidden mark, keeps a line of its own in every format. Word 16 puts it in the line of the next paragraph, in its own look (bold 18 pt), and the line has the first paragraph's alignment (centred); a list number it has would stand there too.
+Open: in the body of an .odt the borders of two paragraphs are not joined; in a cell of a .docx, .doc or .rtf an object is not raised so.
 
 **The lines of a .docx table** (layout version 79): a cell without a line of its own takes the table's outer one at the table's side alone, the inside one between two cells, and none where the table names none there (LibreOffice
 DomainMapperTableHandler.cxx lcl_computeCellBorders; a copied table had it so already, `DocxCopiedTableLook`). Ours took the inside one at every side, and the outer one where there is no inside one: a table with a thick frame alone was
 drawn with a thick grid, one with a thick frame and thin lines without its frame. Each side is the last one's of the table's style and its own properties that names it, not all sides from the last that names any. The line under a cell
 merged down is its last cell's (endTableGetCellProperties, "Only consider the bottom border setting from the last merged cell"). 308 .docx, before and after: 5 have a page that begins a little elsewhere, none another number of pages, no letter lost or twice more.
 A table in a cell and a right-to-left one (cut-lines-nested, -rtl) as in Word 16 and LibreOffice. Check: `--borders-cells`, test-data/paged-tables/cut-lines-*.docx.
+
+The line under a merged cell is the one its last cell has there: its own ("nil": none), else what the table's style gives a cell of that row (a last row, a band), else the table's; what its first cell names counts for nothing. Word 16, merged-bottom-style-v1.docx,
+eleven cases, all as Word now. **Another than LibreOffice 24.2**, which reads the last cell's own alone and leaves a style's line out under it. Check: `--borders-cells`.
 
 **The lines of a table a page's end cuts** (`pagedCutLines.ts`, drawn over the finished page, so no layout version): LibreOffice and Word close each page's part of it, at the foot and at the next page's head, a row cut, a cell over
 several rows and a page that ends between two rows alike; the browser draws a cell's own lines at its own ends alone, and ours had open sides. Each cell by its own line above or below, as LibreOffice (paintfrm.cxx
@@ -9777,6 +9793,9 @@ Asked of Word 16 (scripts/word-cut-tables-probe.ps1, cut-lines-*.docx):
 - A thick frame with dotted inside lines: **a difference from Word**, which closes the cut with the table's outer line; LibreOffice and ours with the cell's own, dotted. (A line the cell names itself Word takes too.)
 - It asked besides: rows a page under merged cells side by side (merged-beside-*.docx) are ours, all four; tdf158349_SDTstreamStateStack.docx has 3 pages, as ours since layout 74; a letter typed in the empty paragraph after a table in a
   cell and deleted: saved as a plain empty paragraph, which has no room again when that file is opened. Ours has none at once, so the file is the same.
+Thick lines: the line at the head stands wholly over the text, which begins at the page's very top (LibreOffice puts the text below it: the same but for where the page's text begins); half on it, it covered the tops of its letters from 3 pt
+on. Of a whole row that ends or begins a page the browser draws the half of its line in the row alone: one of more than 1.5 px is drawn whole over it, on the page's colour or the cell's, else the gaps of two dashed ones would not fall together. Left:
+at the head a cell that goes on has its line half a line higher than the cells beside it that begin there. Check: cut-lines-thick-v1.docx, -thick-over-v1.docx.
 Work: a letter in 1,000 rows, both pages that are drawn again: 1.3 to 1.8 ms (2.2 to 5 while the row was looked for in the table's whole text). A page's own rows are read once more when it is drawn; a letter in 250 and 1,000 tied rows, and in 250 plain ones, as before. Not done: a table in a cell that is itself cut, a section of text columns, and a .doc or .rtf table with
 a frame alone that ends between two rows (each row is a table of its own there). Check: cutLinesCheck.mjs, in 131, 147 and 159.
 Two faults found by keptPagesCheck "row spans, tied rows" in Chromium 131 (seeds 73, 83 and 117 of 1 to 160), in master since layout 73: a page with footnotes that ends between tied rows only with the gap of its last line (`withLastLineGap`)
@@ -9889,6 +9908,9 @@ pages ended at a foot, about 490 with the page built again, now 370 to 420; 1,00
 A page that ends at such a foot is half a pixel higher than the rows (`FOOT_SLACK`): the drawn rows may stand a hair lower than the measured ones, and the last one went on to a page that began after it (36 words on no page in one random document of 368).
 Time, before and after the cell ended with its rows (159, local, median of 5): 250 groups of 8 rows, 75 pages, all pages 1.01 s and 1.14; 400 rows of one group, 15 pages, 0.90 s and 1.64, first page 107 and 140 ms; 7 pages of rows without a merged cell the same.
 A row that begins further in under a merged cell: Word draws the cell as a step ("case-in"), ours and LibreOffice's are two cells.
+Each of these rows says how high it is of itself too (`MERGED_BASE`), so a page that goes on among them measures nothing (`settleCellsOver`): it laid the table out four times over, all the rows above the page with it. A letter in 250 rows with two
+columns of cells merged over 8 rows, one beginning 4 later: 812 ms before, 579 to 618 now, 627 to 705 in layout 78. Left: the first page of such a table 65 to 80 ms for 45 (it is laid out three times for the heights, once for each text). The same
+knowledge for cells that begin and end together saves 15 to 19 % more (one cell over 1,000 rows: 6.1 s to 4.9), not done: that time is the whole table laid out for each page, which the rows of its own (pagedOwnRows.ts) are to end.
 
 ## An object that is a hair too low for its page (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 75)
 
