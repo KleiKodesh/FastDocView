@@ -1,4 +1,5 @@
 import type { PageStart } from './pagedFlow'
+import { onStep, stepsPerPixel, styleOf } from './pagedSteps'
 
 // A page that goes on in a row of a table: each cell from its own place, and those over it from rows above (NOTES.md, "Each cell goes on from its own place").
 
@@ -67,7 +68,7 @@ export function holdRowsAbove(block: HTMLElement, { cut }: PageStart): void {
   for (const row of rows.slice(0, from)) row.classList.add('paged-row-shown-before')
   // (nor is a group left with no row: setRowsApart)
   for (const group of new Set(rows.slice(0, from).map(row => row.parentElement!))) if (group.lastElementChild!.classList.contains('paged-row-shown-before')) group.classList.add('paged-row-shown-before')
-  if (from === cut.row) (rest ?? block).style.marginTop = `${-cut.into}px`
+  if (from === cut.row) (rest ?? block).style.marginTop = styleOf(-cut.into, stepsPerPixel(block))
   // (nor before those left and what they begin: the table, and a group of rows, setRowsApart gives every row its own)
   for (const row of rows.slice(from, cut.row + 1)) for (const part of row.previousElementSibling ? [row] : [row, row.parentElement!]) part.classList.add('paged-row-hangs')
   for (let part: Element | null = rows[0]!.closest('table'); part && part !== block; part = part.parentElement) part.classList.add('paged-row-hangs')
@@ -119,7 +120,7 @@ function raise(cut: CutCells, rows: readonly HTMLTableRowElement[]): void {
     if (!cell) continue
     cell.classList.add(RAISED)
     // (of a cell from a row above: until that row's place is known, settleCutRow)
-    cell.style.setProperty(RAISED_BY, `${up === 0 ? shown - cut.into : shown}px`)
+    cell.style.setProperty(RAISED_BY, styleOf(up === 0 ? shown - cut.into : shown, stepsPerPixel(cell)))
     const table = inner && tablesOf(cell)[inner.table]
     if (table) { const own = rowsOf(table); raise(inner, own); own[inner.row]?.classList.add('paged-row-cut') }
   }
@@ -131,13 +132,13 @@ function settleCellsOver(cut: CutCells, rows: readonly HTMLTableRowElement[], pe
   for (const [up, at, , inner] of cut.cells) if (inner && hasCellsOver(inner)) {
     const cell = rows[cut.row - up]?.cells[at], table = cell && tablesOf(cell)[inner.table]
     if (!cell || !table) continue
-    const own = rowsOf(table), raised = parseFloat(cell.style.getPropertyValue(RAISED_BY))
+    const own = rowsOf(table), raised = onStep(parseFloat(cell.style.getPropertyValue(RAISED_BY)), stepsPerPixel(cell))
     settleCellsOver(inner, own, perPixel)
     const from = cell.getClientRects()[0], here = own[inner.row]?.getClientRects()[0]
     if (!from || !here || here.left < from.left - 1 || here.left > from.right) continue                         // (told in another column: as it was found)
     const shown = (here.top - from.top) / perPixel + raised + inner.into
     shownNow.set(cell, shown)
-    if (up === 0) cell.style.setProperty(RAISED_BY, `${shown - cut.into}px`)
+    if (up === 0) cell.style.setProperty(RAISED_BY, styleOf(shown - cut.into, stepsPerPixel(cell)))
   }
   // What a cell over the row needs from there on is for that row and those below, as in LibreOffice: its last row is as high as what is left of the cell less the rows between (lcl_CalcMinRowHeight, -1 == nRowSpan).
   // The browser shares it out among all rows of the cell, those above the page too, and more to them the more it is pushed down: so each row has the height it has with nothing of these cells in it, and the last one
@@ -152,8 +153,7 @@ function settleCellsOver(cut: CutCells, rows: readonly HTMLTableRowElement[], pe
   }).sort((a, b) => a.last - b.last)
   if (over.length > 0) {
     const lastOf = (cell: HTMLTableCellElement, first: number) => Math.min(rows.length, cell.rowSpan === 0 ? rows.length : first + cell.rowSpan) - 1
-    // (in the browser's own steps of 1/64 px: one a hair under a step, by the scale's last digit, it cuts down to the step below, and a page filled again lost one each time)
-    const heightOf = (one: Element) => Math.round([...one.getClientRects()].reduce((sum, piece) => sum + piece.height, 0) / perPixel * 64) / 64
+    const steps = stepsPerPixel(rows[0]!), heightOf = (one: Element) => onStep([...one.getClientRects()].reduce((sum, piece) => sum + piece.height, 0) / perPixel, steps)
     // (from a row no cell reaches into: one that ends among them shares its height with those above them too. And to the end of every cell that begins on the page: one that goes on past the rows of those over it is emptied with
     // them, or the browser gives what it lacks to a row another one begins in)
     const from = firstJoined(rows, Math.min(...over.map(one => one.first))), room = parseFloat(rows[from]!.closest<HTMLElement>('.paged-page-body, .paged-measure')?.style.height ?? '') || Infinity
@@ -163,7 +163,7 @@ function settleCellsOver(cut: CutCells, rows: readonly HTMLTableRowElement[], pe
       if (i >= cut.row) below += heightOf(rows[i]!)
     }
     const own = rows.slice(from, end)
-    const hold = (one: HTMLElement, height: number | string) => { if (!one.hasAttribute(HELD_ROW)) one.setAttribute(HELD_ROW, one.style.height); one.style.height = typeof height === 'number' ? `${height}px` : height }
+    const hold = (one: HTMLElement, height: number | string) => { if (!one.hasAttribute(HELD_ROW)) one.setAttribute(HELD_ROW, one.style.height); one.style.height = typeof height === 'number' ? styleOf(height, steps) : height }
     const sumOf = (heights: readonly number[], first: number, past: number) => heights.slice(first - from, past - from).reduce((sum, height) => sum + height, 0)
     for (const { cell } of over) cell.style.setProperty(RAISED_BY, `${NOTHING_LEFT}px`)
     // (the cells that begin and end among these rows have what they need reckoned already, MERGED_NEED, and their last rows a height for it, MERGED_ROW: as high as it is without them first)
@@ -187,10 +187,10 @@ function settleCellsOver(cut: CutCells, rows: readonly HTMLTableRowElement[], pe
       const shown = isOver.get(cell)?.shown
       let more: number
       if (shown !== undefined) {
-        cell.style.setProperty(RAISED_BY, `${shown - sumOf(heights, first, cut.row) - cut.into}px`)
+        cell.style.setProperty(RAISED_BY, styleOf(shown - sumOf(heights, first, cut.row) - cut.into, steps))
         more = sumOf(own.map(heightOf), first, last + 1) - sumOf(heights, first, last + 1)
-      } else more = last < end ? Number(cell.getAttribute(MERGED_NEED)) - (parseFloat(raised) || 0) - sumOf(heights, first, last + 1) : 0
-      if (more > 0.01) hold(own[last - from]!, heights[last - from]! += more)
+      } else more = last < end ? Number(cell.getAttribute(MERGED_NEED)) - onStep(parseFloat(raised) || 0, steps) - sumOf(heights, first, last + 1) : 0
+      if (more * steps > 0.5) hold(own[last - from]!, heights[last - from]! += more)
     }
     for (const { cell, raised } of others) {
       if (raised) { cell.style.setProperty(RAISED_BY, raised); continue }
@@ -232,7 +232,8 @@ export function settleCutRow(block: HTMLElement, cut: CutCells, top: number, per
     // (the table's rest may begin in another column than its first row is told in, pulled up out of it: Chromium 131 has what is above the rest's top at the foot of the column before)
     const flowTop = flowTopIn(block)
     const off = (rest ? flowTop({ left, top: at }) - flowTop(rest.getClientRects()[0]!) : at - from) / perPixel + cut.into
-    if (Math.abs(off) > 0.01) pulled.style.marginTop = `${parseFloat(pulled.style.marginTop || '0') - off}px`
+    const steps = stepsPerPixel(block)
+    if (Math.abs(off) * steps > 0.5) pulled.style.marginTop = styleOf(onStep(parseFloat(pulled.style.marginTop || '0'), steps) - off, steps)
   }
   holdAgain()
   // Where little of the row fits, the browser ended the page before a row above it, over the page's top, and the next page began with that one again. (In columns those rows are not there: holdRowsAbove)

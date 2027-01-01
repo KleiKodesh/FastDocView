@@ -6,6 +6,7 @@ import { SPLIT_ROW, holdRowsAbove, isSameCut, lowerCells, ownTable, raiseCells, 
 import { holdRowHeights, type RowHeights } from './pagedRowHeights'
 import { textNodes } from './pagedText'
 import { rowLines, shareLine, sharedLine } from './pagedRowLines'
+import { stepsPerPixel, styleOf } from './pagedSteps'
 
 /**
  * Where a page starts: a block, the text offset in it (UTF-16 units of its text nodes in DOM order; 0 = the block's start;
@@ -384,7 +385,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
         while (rest !== old.element) { const gone: ChildNode = rest!; rest = gone.nextSibling; gone.remove() }
         rest = old.element.nextSibling
         if (old.element.dataset.block !== String(item.index)) old.element.dataset.block = String(item.index)
-        if (isPulled) { old.element.style.marginTop = start.repeatsHeader ? '' : `${-start.y0}px`; old.under = under!; if (!leavesStart) raiseCells(old.element, start.cut) }      // (its rows as the page has them: pagedTableRows.ts)
+        if (isPulled) { old.element.style.marginTop = start.repeatsHeader ? '' : styleOf(-start.y0, stepsPerPixel(old.element)); old.under = under!; if (!leavesStart) raiseCells(old.element, start.cut) }      // (its rows as the page has them: pagedTableRows.ts)
         takeBack(old.takesBack)
         shareLineWith(item.html)
         standsAbove(item.html, old.element.firstElementChild as HTMLElement)
@@ -517,7 +518,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
       if (item.index === start.block && start.offset > 0 && isTextOffset(start.offset)) hideTextBefore(block, start.offset)
     }
     else if (item.index === start.block && start.repeatsHeader) { if (!leavesStart || section.columnCount > 1) repeatHeader(block, start) }
-    else if (item.index === start.block && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
+    else if (item.index === start.block && start.y0 > 0) block.style.marginTop = styleOf(-start.y0, stepsPerPixel(block))
     if (item.index === start.block && start.cut && (!leavesStart || section.columnCount > 1)) raiseCells(block, start.cut)
     if (item.index === start.block && start.y0 > 0 && section.columnCount > 1 && root?.tagName === 'TABLE') holdRowsAbove(block, start)
     // a page starting inside its block after a page / column break of that block: the break made the page before end there,
@@ -800,7 +801,7 @@ function repeatHeaderOverCut(block: HTMLElement, { y0, offset, cut }: PageStart)
   const rows = table ? [...table.rows].filter(r => r.closest('table') === table) : []
   let headers = 0
   while (headers < rows.length && rows[headers]!.hasAttribute('data-header-row')) headers++
-  if (!table || headers === 0) { block.style.marginTop = `${-y0}px`; return }
+  if (!table || headers === 0) { block.style.marginTop = styleOf(-y0, stepsPerPixel(block)); return }
   const header = repeatedHeader(table, rows.slice(0, headers)), text = textBeforeStart(offset)
   // (not a row that begins at the page's top, where only a cell over it goes on, nor those of a table in it: one that may not be split and does not fit under the header rows gets a page without them, tabfrm.cxx bFollowOmitsHeadline)
   const whole = cut && cut.into < 0.5 ? rows[cut.row] : undefined
@@ -810,7 +811,7 @@ function repeatHeaderOverCut(block: HTMLElement, { y0, offset, cut }: PageStart)
   rest.className = 'paged-cut-rest'
   // the shift on a wrapper of its own, as on the whole block otherwise: the content's own margins collapse with it the same way
   const shifted = block.ownerDocument.createElement('div')
-  shifted.style.marginTop = `${-y0}px`
+  shifted.style.marginTop = styleOf(-y0, stepsPerPixel(block))
   shifted.append(...block.childNodes)
   rest.append(shifted)
   block.append(header, rest)
