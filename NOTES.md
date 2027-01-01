@@ -6214,7 +6214,7 @@ Check: keptPagesCheck 'text beside objects': photos 29, reach-short 21, sizes 13
 
 Check: keptPagesCheck 'an object higher than its page ends it once, with no page behind it'.
 
-## Objects that leave a line of their paragraph no room (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 81, codec 10)
+## Objects that leave a line of their paragraph no room (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 83, codec 10)
 
 - **Objects alone on a page, its line on the next.** A page start has a field for it, `PageStart.leavesObjects`: the objects right before its first letter are the page's before. The page with them and the page without them begin at the same letter,
   so every comparison, shift, key and the saved layout knows the field (`compareStarts`, `sameStart`, `PagedPageList.compareStartAt`, pagedLayoutCodec). LibreOffice 24.2.7 has such pages too (8 of 220 random documents, seeds 56, 72, 86, 99, 133,
