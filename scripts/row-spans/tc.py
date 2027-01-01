@@ -9,7 +9,8 @@ s=s2
 if env.get('STILL','1')=='1': r("for (let step = 0; step < 14 && wrong.length === 0; step++)","for (let step = 0; step < 0; step++)")
 s=s.replace("round < 2 * rounds","round < rounds",1)
 if env.get('NEST'): r("            const own = cell(start.replace(","            if (word % 5 === 0) inner = `<table style=\"border-collapse:collapse;width:100%\"><tbody>${Array.from({ length: 1 + word % 7 }, () => `<tr>${cell(words(20 + word % 30))}${cell(words(3 + word % 50))}</tr>`).join('')}</tbody></table>`\n            const own = cell(start.replace(")
-r("            if (isHere) {","            { const c=node.parentElement.closest('td'), one=`${node.parentElement.closest('.paged-block')?.dataset.block}:${match[0]}`; if (c) ((window.WHERE??=new Map()).get(one)??WHERE.set(one,[]).get(one)).push(`p${entry}${isHere?'*':''} x${Math.round(rect.left-area.left)} y${Math.round(rect.top-area.top)}/${Math.round(area.height)} r${c.parentElement.rowIndex}c${c.cellIndex}`) }\n            if (isHere) {")
+seen="            if (isHere && !isUnder(rect)) {"
+r(seen,"            { const c=node.parentElement.closest('td'), one=`${node.parentElement.closest('.paged-block')?.dataset.block}:${match[0]}`; if (c) ((window.WHERE??=new Map()).get(one)??WHERE.set(one,[]).get(one)).push(`p${entry}${isHere?'*':''} x${Math.round(rect.left-area.left)} y${Math.round(rect.top-area.top)}/${Math.round(area.height)} r${c.parentElement.rowIndex}c${c.cellIndex}`) }\n"+seen)
 r("          element.remove()\n","""          if (entry === %s) { console.warn('TRACEHTML '+JSON.stringify('<!doctype html><html dir='+(document.dir||'ltr')+'>'+[...document.styleSheets].map(c=>{try{return '<style>'+[...c.cssRules].map(r=>r.cssText).join('\\n')+'</style>'}catch{return ''}}).join('')+'<body style="margin:0">'+element.outerHTML)) }
           element.remove()
 """ % env.get('PAGE','-1'))

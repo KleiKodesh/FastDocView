@@ -1,7 +1,8 @@
 # Pages view: the long checks of a layout change, in parts side by side on Linux, in both Chromiums of .github/actions/paged-chromium. One after the other on a machine of
 # 4 processors they took about two hours (2026-12-31).
 #   corpus   the documents of playwright/layout-corpus.txt laid out by this commit and by `base` (layoutBeside.mjs): red where one has more letters lost or twice than at `base`
-#   random   the random documents of scripts/row-spans (matrix.sh's list), where the commit has them: the lines not "exit 0", as told there
+#   random   the random documents of scripts/row-spans (matrix.sh's list), where the commit has them: the lines not "exit 0", as told there, or without
+#            their counts ("pages N lost N"): such a document was not looked at
 # Hebrew text has the free Culmus fonts here (David CLM for David, as their fontconfig rules say): both sides alike. Page starts as Windows' own fonts make them: paged-layout-golden.yml.
 name: Pages view long checks
 
@@ -89,4 +90,4 @@ jobs:
           { for s in $(seq 1 56); do echo "0 0 columns $s"; echo "0 0 heights $s"; done; for s in $(seq 1 24); do echo "1 0 columns $s"; echo "1 0 heights $s"; echo "1 1 columns $s"; done; } |
             awk -v n=$SLICES -v i=${{ matrix.slice }} 'NR % n == i' |
             V=$v xargs -P4 -L1 bash -c 'export STILL=$0; [ $1 = 1 ] && export NEST=1; bash scripts/row-spans/tc.sh $V $2 $3' 2>&1 | tee "$RUNNER_TEMP/random.txt"
-          echo "$(grep -c ' exit ' "$RUNNER_TEMP/random.txt") documents"; echo "NOT RIGHT:"; ! grep ' exit ' "$RUNNER_TEMP/random.txt" | grep -v ' exit 0 '
+          echo "$(grep -c ' exit ' "$RUNNER_TEMP/random.txt") documents"; echo "NOT RIGHT:"; ! grep ' exit ' "$RUNNER_TEMP/random.txt" | grep -vE ' exit 0 .* pages [0-9]+ lost [0-9]+ ' && grep -q ' exit 0 ' "$RUNNER_TEMP/random.txt"

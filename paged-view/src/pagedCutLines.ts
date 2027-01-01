@@ -37,11 +37,14 @@ function rowAtHead(rows: readonly HTMLTableRowElement[], page: Page, perPixel: n
   return isCut ? { row, isCut } : row + 1 < rows.length ? { row: row + 1, isCut } : null
 }
 
+/** Whether text of the row stands on the page. */
+const hasTextHere = (row: HTMLTableRowElement, page: Page, perPixel: number) => [...row.cells].some(cell => footOf(cell, page, perPixel) > (cell.getClientRects()[0]?.top ?? Infinity))
+
 /** The row the next page begins with, as rowAtHead: after the last one with text here, or that one where it goes on. */
 function rowAtFoot(rows: readonly HTMLTableRowElement[], page: Page, perPixel: number): FirstRow | null {
   const isHere = (rect: DOMRect) => rect.left < page.right && rect.top < page.bottom - perPixel
   let row = lastRow(rows, isHere)
-  if (row >= 0 && ![...rows[row]!.cells].some(cell => footOf(cell, page, perPixel) > (cell.getClientRects()[0]?.top ?? Infinity))) row--
+  if (row >= 0 && !hasTextHere(rows[row]!, page, perPixel)) row--
   if (row < 0) return null
   if ([...rows[row]!.getClientRects()].some(rect => !isHere(rect))) return { row, isCut: true }
   return row + 1 < rows.length ? { row: row + 1, isCut: false } : null
@@ -82,8 +85,9 @@ function tableFoot(table: HTMLElement, rows: readonly HTMLTableRowElement[], pag
   if (!end || (!end.isCut && end.row === 0)) return null
   const row = rows[end.row]!, over = cellsOver(row, table), whole = end.isCut ? [] : [...rows[end.row - 1]!.cells].filter(cell => !over.includes(cell)), cells = end.isCut ? [...row.cells, ...over] : over
   const from = Math.max(...end.isCut ? cells.map(cell => footOf(cell, page, perPixel)) : whole.map(cell => Math.min(page.bottom, [...cell.getClientRects()].filter(rect => rect.height > 0 && rect.left < page.right).at(-1)?.bottom ?? -Infinity)))
-  const reach = end.isCut ? from : Math.max(from, ...cells.map(cell => footOf(cell, page, perPixel))), isGrown = reach > from + 0.5 * perPixel, bottom = isGrown ? reach : from
-  // (those over several rows which end in that row end with it, lower too)
+  const reach = end.isCut ? from : Math.max(from, ...cells.map(cell => footOf(cell, page, perPixel))), isGrown = reach > from + 0.5 * perPixel && !hasTextHere(row, page, perPixel), bottom = isGrown ? reach : from
+  // (not over text of the next page's row: in Chromium 131 at 125 % that page's start had it cut 0.4 px in, which is whole by namedRow, with 18 px of its second cell, a line, shown here)
+  // (the cells over several rows which end in that row end with it, lower too)
   if (isGrown) whole.push(...cellsOver(rows[end.row - 1]!, table).filter(cell => !over.includes(cell)))
   if (!(bottom > page.top + 1)) return null
   const lines: Closing[] = []
