@@ -1,0 +1,29 @@
+{
+  "id": "20270101-071608-word-style-separator-probe-31913",
+  "script": "scripts/word-style-separator-probe.ps1",
+  "exit": 0,
+  "problem": "",
+  "seconds": 5.5,
+  "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/53101086147",
+  "at": "2027-01-01T07:16:16Z",
+  "args": [],
+  "commit": "382c9b21bb0758c59836acb3a3a7ad508cbd5aa6",
+  "scriptSeconds": 5.0,
+  "files": [
+    "scripts/probe-out/separator15-word.odt",
+    "scripts/probe-out/separator14-word.odt",
+    "scripts/probe-out/separator14-doc.pdf",
+    "scripts/probe-out/separator14.pdf",
+    "scripts/probe-out/separator14-rtf.pdf",
+    "scripts/probe-out/separator15.pdf",
+    "scripts/probe-out/separator15-doc.pdf",
+    "scripts/probe-out/separator15-rtf.pdf",
+    "scripts/probe-out/separator15-odt.pdf",
+    "scripts/probe-out/separator14-odt.pdf",
+    "scripts/probe-out/separator14-word.doc",
+    "scripts/probe-out/separator15-word.doc",
+    "scripts/probe-out/separator14-word.rtf",
+    "scripts/probe-out/separator15-word.rtf"
+  ],
+  "leftOut": []
+}

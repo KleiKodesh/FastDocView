@@ -1,0 +1,20 @@
+================ CASE separator14
+Word 16.0 build 16.0.17932, process 908
+mode 14 paragraphs 50
+CASE separator14 made
+================ CASE separator14.doc
+CASE separator14.doc made
+================ CASE separator14.rtf
+CASE separator14.rtf made
+================ CASE separator14.odt
+CASE separator14.odt made
+================ CASE separator15
+mode 15 paragraphs 50
+CASE separator15 made
+================ CASE separator15.doc
+CASE separator15.doc made
+================ CASE separator15.rtf
+CASE separator15.rtf made
+================ CASE separator15.odt
+CASE separator15.odt made
+CASES made 8 of 8
