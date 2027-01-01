@@ -3,6 +3,7 @@ import { FLOATS, markObjectsTooLow, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAI
 import { goesBeside, hasShortWords, LEAST_PARAGRAPH, objectOf, reachOf } from './pagedReach'
 import { pageGeometry, sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 import { SPLIT_ROW, holdRowsAbove, isSameCut, lowerCells, ownTable, raiseCells, spanningCells, type CutCells } from './pagedCutRow'
+import { holdRowHeights, type RowHeights } from './pagedRowHeights'
 import { textNodes } from './pagedText'
 import { rowLines, shareLine, sharedLine } from './pagedRowLines'
 
@@ -169,7 +170,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block .paged-empty-line { break-inside: avoid; }
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
 .paged-block tr[data-cant-split] { break-inside: avoid; }
-/* an object in it has no room on the page (pagedFloats.ts keepRowsWhole) */
+/* an object in it has no room on the page (pagedCellFloats.ts keepRowsWhole) */
 .paged-block tr.paged-row-whole { break-inside: avoid; }
 .paged-block .paged-cell-goes-on.paged-cell-goes-on { break-before: column; }
 /* a cell over several rows is of the row it begins in, and that row kept whole kept the cell whole, and with it every row beside it: the row's own cells are kept whole instead, and the page ends between two rows
@@ -210,6 +211,9 @@ table[data-paged-held-style] > * > tr > :is(td, th) { width: auto !important; ma
 /* the rows above the one a page begins with (openAboveRow): off the paper, their room and the columns' widths kept; collapsed borders are the table's drawing and stay where they were */
 .paged-block tr.paged-row-above { position: relative; top: -99999px; }
 .paged-block tr.paged-row-above > :is(td, th) { border-top-color: transparent !important; border-left-color: transparent !important; border-right-color: transparent !important; }
+/* the lines that close a table a page's end cuts (pagedCutLines.ts) */
+.paged-cut-lines { position: absolute; inset: 0; pointer-events: none; }
+.paged-cut-lines > div { position: absolute; height: 0; }
 .paged-block tr.paged-row-above:not(.paged-row-above-last) > :is(td, th) { border-bottom-color: transparent !important; }
 /* the line that goes to the next page with its floating object, and in a drawn page the lines before it as the measurer left them (pagedFloats.ts breakLine) */
 .paged-block.paged-goes-over { break-before: column; }
@@ -271,8 +275,8 @@ export function innerWidth(section: PagedSection, bodyWidth: number, isLastSecti
   return columns.count <= 1 ? bodyWidth : (bodyWidth - columns.gap * (columns.count - 1)) / columns.count
 }
 
-/** A block of a flow; `kept` (the measurer's flows only): blocks index..last stand as one box of that height (px), `html` is the last one's, `firstHtml` the first one's. */
-export interface FlowItem { index: number; html: string; kept?: { last: number; firstHtml: string; height: number } }
+/** A block of a flow; `kept` (the measurer's flows only): blocks index..last stand as one box of that height (px), `html` is the last one's, `firstHtml` the first one's. `rowHeights`: of its tables' rows (PagedMeasurer.withRowHeights). */
+export interface FlowItem { index: number; html: string; kept?: { last: number; firstHtml: string; height: number }; rowHeights?: RowHeights }
 
 /**
  * Builds the flow of blocks [items] into `container`: one `.paged-block.word-document` per block, a section that starts a
@@ -405,6 +409,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     block.className = 'paged-block word-document'
     block.dataset.block = String(item.index)
     block.innerHTML = item.html
+    if (item.rowHeights) holdRowHeights(block, item.rowHeights)
     if (item.html.includes('<table') && misplacesRows(document)) setRowsApart(block)
     markObjectsTooLow(block, item.html, pagePoints)
     const root = block.firstElementChild
@@ -603,10 +608,10 @@ function keepSpaceOnBlock(root: HTMLElement): void {
   if (block?.classList.contains('paged-beside')) { block.style.paddingTop = root.style.marginTop; block.style.marginBottom = root.style.marginBottom }
 }
 
-/** A page that begins inside `block` (its text: `html`) draws it whole, pulled up, whatever the page's height: a table with no breaks, shapes, floating objects or
- * spaces that go by it (buildFlow). A picture in a cell's text is part of its row. */
+/** A page that begins inside `block` (its text: `html`) draws it whole, pulled up, whatever the page's height: a table with no breaks, shapes, objects the text runs through or
+ * spaces that go by it (buildFlow). A picture in a cell, in its text or with text beside it, is part of its row: what a page's end does to it is taken back before the next page (pagedCellFloats.ts takeRowMarks). */
 export const isPulledOnly = (block: HTMLElement, html: string): boolean => !html.includes('--paged-body-height') && block.className === 'paged-block word-document' && block.firstElementChild?.tagName === 'TABLE' && !block.firstElementChild.hasAttribute('data-page-break-before')
-  && !block.querySelector(`.page-break, .column-break, .word-shape, .text-box, ${FLOATS}, ${OUT_OF_FLOW}`)
+  && !block.querySelector(`.page-break, .column-break, .word-shape, .text-box, [style*="float:"]:not(img), [style*="--text-through:"], .paged-line-moves, .paged-cut-hidden`)
 
 /** A page that begins after the header rows of a table's start draws them on top: at a whole row, or over one the page before cut. */
 export function repeatHeader(block: HTMLElement, start: PageStart): void {

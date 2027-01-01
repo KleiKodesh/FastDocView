@@ -4,6 +4,9 @@ import { textNodes } from './pagedText'
 /** How far (px) a width or height laid out again may be read off the first one: the browser's own unit, 1/64 (one row of a column was read so, its other rows the same). */
 export const SAME = 0.016
 
+/** `value` px in whole units of the browser's. */
+const inUnits = (value: number) => Math.round(value * 64) / 64
+
 /** The widths of a table's columns and its own, px, and what they go by beside its text (PagedMeasurer.columnsKey). */
 export interface TableColumns { key: string; widths: readonly number[]; width: number }
 
@@ -33,7 +36,7 @@ export function columnWidths(rows: Iterable<HTMLTableRowElement>, isRightToLeft:
     known = k
   }
   // (in the browser's own unit: it cuts the rest off each width)
-  for (let k = 0; k < sides.length; k++) sides[k] = Math.round(sides[k]! * 64) / 64
+  for (let k = 0; k < sides.length; k++) sides[k] = inUnits(sides[k]!)
   const widths = sides.slice(1).map((side, k) => side - sides[k]!)
   return widths.every(width => width >= 0) ? widths : null
 }
@@ -76,7 +79,7 @@ export function alignColumns(block: HTMLElement, perPixel: () => number, known?:
   const scale = perPixel()
   if (style.tableLayout === 'fixed' || !(scale > 0)) return null
   for (const row of hidden) row.classList.remove('paged-row-shown-before')
-  const rows = header && hidden.length === 0 ? [...table.rows].slice(0, header.rows.length) : table.rows, width = (table.getClientRects()[0]?.width ?? 0) / scale
+  const rows = header && hidden.length === 0 ? [...table.rows].slice(0, header.rows.length) : table.rows, width = inUnits((table.getClientRects()[0]?.width ?? 0) / scale)
   const columns = width > 0 ? columnWidths(rows, style.direction === 'rtl', scale) : null
   for (const row of hidden) row.classList.add('paged-row-shown-before')
   if (!columns) return null

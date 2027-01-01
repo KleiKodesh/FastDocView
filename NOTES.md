@@ -6099,17 +6099,27 @@ lower than measured; up to 66 words were on no page (keptPagesCheck `reach` seed
 Check: keptPagesCheck 'text beside objects': no object on a page without a word of its paragraph while words stand above it, in every document; `raised` (every other picture first in its paragraph, written as the .docx reader does): 26 of 50
 wrong before, now none.
 
-## An object in a row that may split goes with its paragraph, or its row (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 77)
+## An object in a row that may split goes with its row (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 78)
 
 A picture with text beside it in a table's cell, no room for it above the page's foot: the browser leaves the text of the row on this page, puts the picture on the next and the text beside it, so the words of all the row's cells stood on
 both. In ordinary documents: 24 to 48 of 288 words in 9 of 10 short tables.
-LibreOffice: the object's paragraph moves forward with it (objectformattertxtfrm.cxx `SwObjectFormatterTextFrame::CheckMovedFwdCondition`). tabfrm.cxx `lcl_RecalcSplitLine`: a row is not split where its objects do not fit in the part that
-stays (`DoesObjsFit`) or a cell of it keeps nothing there; `SwTabFrame::Split` then parts the table between its rows. `keepRowsWhole` does so: where the object and its line come to two pages, the paragraph goes on (`.paged-cell-goes-on`, a forced
-break in the cell; the other cells stay) if letters of its cell stand before it on this page, else the row goes whole (`.paged-row-whole`).
+LibreOffice, tabfrm.cxx `lcl_RecalcSplitLine`: a row is not split where its objects do not fit in the part that stays (`DoesObjsFit`) or a cell of it keeps nothing there; `SwTabFrame::Split` then parts the table between its rows.
+`keepRowsWhole` does so: where the object and its line come to two pages, the row goes whole (`.paged-row-whole`). A row higher than a page (its header rows over it, `RowFitsUnderHeadline`), or one that began on the page before, is cut where it
+stands, its objects wherever the browser has them.
+- **Nothing is sent on inside a row** (version 77 did: the object's paragraph, by a forced break in its cell, if letters of the cell stood before it; taken out in 78). A page that begins inside a row is the whole table laid out plainly and pulled up
+  by where its first words stand, and the objects shown before still stand in the cell. Four pictures of 300 px one under another, six words beside each: the third began the page by its words (91 px down the cell) and stood 510 px down that page,
+  under the two before it; the fourth was sent on again, from a page that began with it too: "[paged] endless", its words on no page. Of 98 .docx of photos with captions in cells 42 pages ended by the guard, 519 words on no page. Ending the
+  objects shown before at the page's top mends that one; but words beside other pictures wrap otherwise, so a place inside such a row is not the same place on two pages, and harder ones still lost words.
+  **Next piece, not begun: a page inside a row with pictures, each cell beginning with its own paragraph** (LibreOffice: each cell of a follow row holds only what goes on, with a first paragraph of its own). Until then such pages repeat words, and
+  seldom lose some, as before version 77: of 160 random tables words twice in 61 documents (d85c63d4 101), on no page in 2 (d85c63d4 1, version 77 26): rows of three and more pages, one under fourteen header lines.
 - Only the row the page's end cuts is looked at, found by halves, and again after each such move, for another row may stand there then. A later page of the pass that ends in such a row begins a pass of its own, so a page goes by its start
   alone. Marking every such row of a pass in one go lost words: a mark moved the rows after it, and the pages had been told from where they stood before (18 words in a table of 30 rows).
-- Those passes lay out one page each, the table standing and only the rows near the page in it (`isOneByOne`, `rowCutAhead`): a letter in 200 rows with a picture each, next frame 269 to 303 ms, before this section 266 to 299 (540 to 560 with the
-  whole table in each pass); 50 rows 64 to 67, before 67 to 70; opening the 200 rows 1.6 s, before 1.7 (Chromium 147, one machine alone).
+- Those passes lay out one page each, the table standing and only the rows near the page in it (`isOneByOne`, `rowCutAhead`, `isPulledOnly`): 1.6 ms a page, whatever the table's length. For that a table with pictures that text goes round stands
+  from page to page as one without does; what a page's end did to its rows is taken back first (`takeRowMarks`). Not yet: one with text boxes or shapes in its cells. And the first pass stops at the page that ends in such a row: it told all
+  40 page starts, 79 ms, to use one.
+  A letter in 200 rows with a picture each, next frame / until settled, Chromium 159, one machine alone, median of six at three rows: 225 to 238 / 1,404 to 1,460 ms before this section (d38c888b), now 98 to 106 / 183 to 190; 50 rows 56 to 61 /
+  133 to 151, now 38 to 42 / 69 to 73. Opening 200 rows (another table of the kind): 1.6 s, now 0.2.
+  24 tables of 60 to 130 rows (pictures, merged cells, header rows, rows that stay whole), an edit in each: every page start as before the change, 159 and 147.
 - Asked again where an object above was raised or moved after it (`fitFloats`, isMoved): the page that ended in a row was told before that and was there no more, so the row's words were on no page (64 words in 7 of the reviewer's 80 documents;
   of 100 with large objects and tables by turns 4 wrong, now none, d38c888b 7).
 - Chromium 147 counts the space above a floated picture twice when it asks whether it fits (a bare page: rows of 190 px, 84 of them picture and 105 space above it: one that ends at 761 of 864 px is split, 131 leaves it whole). Such a picture,
@@ -6118,8 +6128,8 @@ break in the cell; the other cells stay) if letters of its cell stand before it 
 
 41 .docx beside LibreOffice 24.2.7 (12 rows with a picture first in its cell or after a paragraph, rows higher than a page, rows that may not split, inline pictures): 632 words twice before, now none, none lost, Chromium 147 and 131. Page ends:
 26 as LibreOffice's; the others:
-- a paragraph before the picture's in the cell: in some LibreOffice moves the whole row though that paragraph would fit (`DoesObjsFit` is asked for the row before the paragraph has moved), in others it leaves lines of the picture's paragraph on
-  the page without the picture. Here the paragraph before stays and the picture's goes, always;
+- a paragraph before the picture's in the cell: in some LibreOffice moves the whole row though that paragraph would fit (`DoesObjsFit`), in others it leaves lines of the picture's paragraph on the page without the picture. Here the row goes, always
+  (the numbers here are of version 77, which left the paragraph before; not counted again);
 - rows higher than a page, and inline pictures: a line more or less, as before.
 Not done: a cell over several rows, and a table in columns (as before). The line at the page's end of a cut row is not drawn, as before.
 
@@ -9743,7 +9753,36 @@ has lines 13.5 pt high for our 11.5. Check: paged-view/playwright/cellEndsCheck.
 (`WordDocumentHtmlStylesheet`) says so for all formats and both views; with a letter in it, it no longer holds. 1 twip, not 0: of a paragraph without height the app has no place for the caret (`caretBox`) and a letter waited for the
 service. The caret in it changes nothing, as in Word (LibreOffice gives it its line then); a letter gives it its line and its spaces. **A difference**: the letter deleted, it is low again at once; in Word it keeps its line, in LibreOffice while
 the caret is there. Of 929 documents 15 have one: 9 move, no letter lost or twice, tdf158349_SDTstreamStateStack.docx 3 pages for 4. Checks: cellEndsCheck.mjs, and the app's live scenario `nested-end`.
-Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from line to line in both).
+Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from line to line in Word and LibreOffice). Ours did so in a .doc alone, now in all formats (PAGED_LAYOUT_VERSION 78; the others LibreOffice's copies of the .docx): a story's
+paragraphs are drawn one after the other as the body's blocks are, but stand in one box as a cell's, so the renderer goes on with the paragraph above (`DocxBlockHtmlRenderer` `_isStory`, `OdtBlockHtmlRenderer.BeginStory`, `RtfBlockHtmlRenderer` `JoinPrevious`,
+which draws the borders two of them share as one box there too). Not between a frame and the text. 209 .rtf and .odt with headers and the 7 .docx with the setting: no page begins elsewhere. Check: `--auto-space`.
+**Contextual spacing in .rtf and .odt** (`\contextualspace`, `style:contextual-spacing`) was not read at all, and with the spaces added up the paragraphs of such a list in a header stood 41.5 pt apart for 11.5. Now it is in a cell, a text
+box, a note and a header or footer (`WordParagraphFormatting.ResolveContextualSpacingWith`; header-contextual-v1 in four formats, as LibreOffice to 0.1 pt), .rtf index 41, .odt index 34. **Open: between two paragraphs of the body
+of an .rtf or .odt** (each a block, drawn without the other). An .odt's style is the named one: LibreOffice's automatic names (P12, MP3) stand for their parent.
+An object of an .odt placed from a paragraph whose space holds that of the one above too stands where the space after of that one ends (flowfrm.cxx `GetUpperSpaceAmountConsideredForPrevFrame`; header-frame-v1.odt).
+Open: .docx and .rtf do not add the spaces up over a frame between two paragraphs of a header (31.5 pt for 41.5), and in a .doc that frame is 10 pt too low; a hidden paragraph takes room; an .odt does not join borders.
+
+**The lines of a .docx table** (layout version 78): a cell without a line of its own takes the table's outer one at the table's side alone, the inside one between two cells, and none where the table names none there (LibreOffice
+DomainMapperTableHandler.cxx lcl_computeCellBorders; a copied table had it so already, `DocxCopiedTableLook`). Ours took the inside one at every side, and the outer one where there is no inside one: a table with a thick frame alone was
+drawn with a thick grid, one with a thick frame and thin lines without its frame. Each side is the last one's of the table's style and its own properties that names it, not all sides from the last that names any. The line under a cell
+merged down is its last cell's (endTableGetCellProperties, "Only consider the bottom border setting from the last merged cell"). 308 .docx, before and after: 5 have a page that begins a little elsewhere, none another number of pages, no letter lost or twice more.
+A table in a cell and a right-to-left one (cut-lines-nested, -rtl) as in Word 16 and LibreOffice. Check: `--borders-cells`, test-data/paged-tables/cut-lines-*.docx.
+
+**The lines of a table a page's end cuts** (`pagedCutLines.ts`, drawn over the finished page, so no layout version): LibreOffice and Word close each page's part of it, at the foot and at the next page's head, a row cut, a cell over
+several rows and a page that ends between two rows alike; the browser draws a cell's own lines at its own ends alone, and ours had open sides. Each cell by its own line above or below, as LibreOffice (paintfrm.cxx
+SwTabFramePainter::Insert); where it has neither, by the table's first line or its last (InsertMasterBottomBorder, InsertFollowTopBorder). The foot of a cut row is that of its last line of text with the cell's margin, and the cells'
+sides end there (`clip-path` of the page's body), not at the page's foot.
+Asked of Word 16 (scripts/word-cut-tables-probe.ps1, cut-lines-*.docx):
+- A table with a frame alone over three pages: LibreOffice leaves the middle one open above and below, Word closes every page. Ours as Word.
+- A thick frame with dotted inside lines: **a difference from Word**, which closes the cut with the table's outer line; LibreOffice and ours with the cell's own, dotted. (A line the cell names itself Word takes too.)
+- It asked besides: rows a page under merged cells side by side (merged-beside-*.docx) are ours, all four; tdf158349_SDTstreamStateStack.docx has 3 pages, as ours since layout 74; a letter typed in the empty paragraph after a table in a
+  cell and deleted: saved as a plain empty paragraph, which has no room again when that file is opened. Ours has none at once, so the file is the same.
+Work: a letter in 1,000 rows, both pages that are drawn again: 1.3 to 1.8 ms (2.2 to 5 while the row was looked for in the table's whole text). A page's own rows are read once more when it is drawn; a letter in 250 and 1,000 tied rows, and in 250 plain ones, as before. Not done: a table in a cell that is itself cut, a section of text columns, and a .doc or .rtf table with
+a frame alone that ends between two rows (each row is a table of its own there). Check: cutLinesCheck.mjs, in 131, 147 and 159.
+Two faults found by keptPagesCheck "row spans, tied rows" in Chromium 131 (seeds 73, 83 and 117 of 1 to 160), in master since layout 73: a page with footnotes that ends between tied rows only with the gap of its last line (`withLastLineGap`)
+was not ended at their foot, in any browser; and a row whose last line ends within a pixel of the page's foot is painted on the next page whole by such a browser, though told here (`holdCutRow`): where the line's foot and half the cell's own line under it reach below the page's. The drawn page is
+higher by what is lacking (0.09 px in seed 73) and no more: with half a pixel for all, another cell's next line fitted too and stood on two pages (rowspan-break-v1.docx).
+The row cut is found by its place on the page (`rowAtFoot`, `rowAtHead`, a binary search), not by the text the next page begins with: that of a cell over several rows comes before the text of the rows beside it, and a row whose first cell is empty is cut with none of its text before. With the row the text names, the clip at the foot hid that row's lines (131, "row spans, rows with heights": 20 random documents).
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 
@@ -9811,11 +9850,18 @@ whole table on every page and showed one page's height of it: each drawn page co
 - The columns to the pixel (`holdColumns`): by `<col>` alone, the cells saying nothing of their width (`max-width: 0`). Not by `table-layout: fixed`: there a cell over several columns in the first row shown shares its width out once
   more, rounded up (bug65649.docx, 63 columns: 0.5 px). Nor by keeping the first row without height: a merged cell of it reached over the next rows laid out, whose words stood columns aside or on no page (18 of 70 documents).
   Where borders are shared, half of the thickest one at a side stands outside the cells of every row: without its row the table's width and margins make up for it (`keepSides`, read off the first row laid out, which no cell above reaches).
+- A table of no more than 64 rows is always laid out whole (`FEW_ROWS`); one of more has its shape told before its first page is drawn, or kept as one that has none (`refusedShape`): a page drawn the same whenever it is. It went by whether another pass
+  had told the shape by then, and the kept page was another than the fresh one.
+- An edit may put rows in or take some out of a block that stays on the page: then each row is looked at, not the numbers of those laid out before; and a block whose table has no shape any more gets all its rows, sides and its top back (`layOutAll`).
+- The page's scale is read off the height the browser gave the body (`scaleOf`), widths in its own 1/64 px: off by 1/60,000 a column came out 1/64 px narrower, a line that just fits went to two, and words were on no page (`heightsE` 13, `columnsE` 37).
 - Print draws its sheets by the same `buildPage`, for a container that is not shown (`drawThumbnail`).
 - **For the app**: a caret or a place in a row not laid out has no rectangle. `isShownAt` took that for "shown", and after a letter the caret stayed in the page that does not show it (useFastDocViewPagedDrag.ts, `.paged-row-elsewhere`).
+  A place to be shown or typed at goes by the document, not by what is drawn: its page is brought in first (`PagedView.revealBlock`), for a match found, the caret after an edit and a key pressed in such a row. Find read the match's box in a page that did not
+  lay its row out, moved nowhere, and ArrowRight then led out of the table. VS Code the same: findModel.ts `_setCurrentFindMatch` (setSelection, revealRangeInCenterIfOutsideViewport), coreCommands.ts `CursorMoveImpl` (setCursorStates, revealAllCursors).
 
-Checked: `keptPagesCheck.mjs` "own rows of a long table"; `ownRowsFiles.mjs`, every such page of the 931 files beside the same page with the whole table, letters and cells within 0.05 px (264 pages in Chromium 147, 27 in 131: that one lays out
-less in 40 s), and with `--walk` the pages gone to one after another, forward and back (70 documents with merged cells, 412 such pages); random documents with `OWN=1` (scripts/row-spans); page starts and letters of the 931 as before in both. No page start moves: no new layout version.
+Checked: `keptPagesCheck.mjs` whole (Chromium 147, 131); `ownRowsFiles.mjs`, every such page of the 931 files beside the same page with the whole table, letters and cells within 0.05 px (264 pages in 147, 27 in 131: that one lays out
+less in 40 s; before `scaleOf` and `FEW_ROWS`, since then bug65649.docx alone again), and with `--walk` the pages gone to one after another, forward and back (70 documents of 66 to 105 rows with merged cells, 3,364 such pages, 159: none other);
+random tables with pictures, 30 documents in 159 and 18 in 131: no word lost or twice that the whole table does not lose too. Page starts and letters of the 931 as before in both. No page start moves: no new layout version.
 
 A letter in the middle of the table, ms until it shows (Chromium 147 / 131 headless on Linux, one machine, before -> after): 8, 30 and 70 rows as before; 250 rows 95-110 -> 60-80; 2,000 rows 1,020-1,680 -> 540-1,130 / 1,590-3,020 ->
 960-2,210; 4,000 rows 4,600-5,900 -> 2,870-3,470, highest memory 7.6 -> 5.5 GB. **8,000 rows end the browser (over 13 GB), before and after.** What is left is the pass: each one lays out all that is left of the table.
@@ -9837,9 +9883,17 @@ Found beside it, a search over an .rtf read with small steps had to begin in the
 **The last row takes the height a merged cell needs over its rows** (all formats; PAGED_LAYOUT_VERSION 72), as in Word 16 and in LibreOffice (tabfrm.cxx lcl_CalcMinRowHeight, row span -1): the same in all 11 cases of
 merged-heights-v1.docx (scripts/word-merged-heights-probe.ps1). The browser shares it among the rows that name no height, else among all. `WordRowsUnderMerge` gives each row such a cell goes on under, and none ends in, a height of
 1 px, which is a least one: Chromium 131, 147 and 159 then give all to the last. Check: mergedHeightsCheck.mjs. Of 85 documents with merged cells no letter lost or twice more, in 131 and 159.
-Open, the browser still shares it: where the last row states a height (10 of 25 documents in which a merged cell is the higher one: rows of 12, 12 and the rest are 21, 21 and the rest), and where another merge begins or ends
-among the rows (the browser gives to a row that begins one first). Tried and not taken for the first: a percentage or min-height on the row (no least height then), a cell of no width drawn by `tr::after` with the height as its
-padding (right in all three browsers, but its column takes a share of a table without stated columns).
+A last row that states a height (10 of 25 documents in which a merged cell is the higher one: rows of 12, 12 and the rest were 21, 21 and the rest) is marked `data-merge-ends`, and the stylesheet gives its cells `height: 1%`: the
+browser resolves it against nothing, no longer counts the row among those that name a height (Blink table_layout_utils.cc DistributeExcessBlockSizeToRows, is_row_constrained), and keeps the stated one as a least height. In
+131, 147 and 159, in the flow view too; PAGED_LAYOUT_VERSION 78.
+**Merged cells side by side that begin or end in different rows**: what a cell needs over its rows the browser gives to a row that begins another merge, or shares between the last rows of both (steps 2 and 3 there), and no CSS
+turns it off. A page then ended above a row that had room on it, white below. `WordRowsUnderMerge` marks such a row `data-merge-across`, and `pagedRowHeights.ts` finds the heights as LibreOffice does (lcl_CalcMinRowHeight:
+the cell less the rows above), the block laid out once with nothing in the merged cells and once for each set of them that share no row. `PagedMeasurer.withRowHeights` keeps them by the block's html and width, and every flow of
+a page takes them, the drawn one too; on a page that goes on in such rows `settleCellsOver` reckons them again for what is left, with nothing in any merged cell of the rows on it, also one that goes on past the
+last row of the cells over the page's first (merged-beside-goes-past: a two-line row was 224 px high, three pages for two). 144 random documents (one to three columns of merged cells, 6 to 18 rows): rows on another page than
+LibreOffice's in 25 before, in none now; in 6 one to four lines of a merged cell, or of a row that may be split, are on the other page at a foot. 85 documents with merged cells: every page begins where it did, no letter lost or twice
+more. Time of all pages, 159, local: 300 rows of one such chain 0.60 s and 0.73, 1,000 rows 1.9 and 2.3; groups of 8 rows, 1,000 rows 1.5 and 1.7; a table without such merges is not looked at.
+Check: tiedRowsCheck.mjs (merged-beside-*.docx). The flow view has the browser's heights there. A last row of an exact height grows here; Word and LibreOffice cut the cell's text at it.
 **Tied rows that may not be split** (`\trkeep`, `w:cantSplit`, sprmTFCantSplit, an exact height; all formats): a page ends between two of them, as in LibreOffice (tabfrm.cxx SwTabFrame::Split), and only the cell over them is cut. They
 went to the next page all together: "whole" stood on the row the merged cell begins in, and that cell is the row's. Now that row's own cells are kept whole, not the row (pagedFlow.ts PAGED_FLOW_CSS; not where the page
 goes on in it or it stays). 40 paragraphs and 30 such rows: 15 + 15, LibreOffice the same (0 + 30 before); the other cases in tiedRowsCheck.mjs, alike in Chromium 131, 147 and 159. A page that begins in such a group lays the
@@ -9857,10 +9911,8 @@ Open, in master too: a page kept after an edit that goes on in a row under a mer
 The page that ends at such a foot is laid out for its new height in the box as it stands (`PagedMeasurer.measureLower`): no HTML, header rows or probe made again. Only where the flow was of that one page (its table stands ready for
 the next); one of several pages is laid out as that page alone, or every later page would be of several again (250 rows in groups of 8: 180 ms, and 325). A letter until all pages are settled, 159, local: 250 rows of one group 325 ms before
 pages ended at a foot, about 490 with the page built again, now 370 to 420; 1,000 rows 8.2 s and now 5.7 (open: every page lays all rows of the group out).
-Open: a row that goes on whole and begins a second merged cell beside the first: of the reviewer's documents with two merged cells side by side 42 had rows on another page than LibreOffice, now 55; one page is left white below 7 lines.
 A page that ends at such a foot is half a pixel higher than the rows (`FOOT_SLACK`): the drawn rows may stand a hair lower than the measured ones, and the last one went on to a page that began after it (36 words on no page in one random document of 368).
 Time, before and after the cell ended with its rows (159, local, median of 5): 250 groups of 8 rows, 75 pages, all pages 1.01 s and 1.14; 400 rows of one group, 15 pages, 0.90 s and 1.64, first page 107 and 140 ms; 7 pages of rows without a merged cell the same.
-Open: at a page's foot the cell over the rows has no line below it; LibreOffice draws one.
 A row that begins further in under a merged cell: Word draws the cell as a step ("case-in"), ours and LibreOffice's are two cells.
 
 ## An object that is a hair too low for its page (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 75)

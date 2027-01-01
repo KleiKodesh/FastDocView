@@ -1,0 +1,41 @@
+  if (only.test('LOST')) {
+    const [from, to] = JSON.parse(process.env.SEEDS ?? '[1,20]'), sum = { docs: 0, pages: 0, own: 0, differ: 0, lostOwn: 0, lostWhole: 0, twiceOwn: 0, twiceWhole: 0, starts: 0, pictures: 0 }
+    for (let seed = from; seed <= to; seed++) {
+      const got = await page.evaluate(async seed => {
+        const next = random(seed * 6133 + 5), int = (a, b) => a + Math.floor(next() * (b - a + 1)), of = (...all) => all[int(0, all.length - 1)]
+        let n = 0
+        const words = k => Array.from({ length: k }, () => `w${(n++).toString(36)}q`).join(' '), IMG = `<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10'/%3E%3C/svg%3E"`
+        const rows = int(100, 220), head = of(0, 0, 1), span = of(0, 0, 3, 6), fixed = next() < 0.5, often = of(0.05, 0.15, 0.3), columns = int(2, 3)
+        const cell = (inner, more = '') => `<td${more} style="vertical-align:top;border:1px solid;padding:0 5px;font:12pt/1.15 Arial">${inner}</td>`, p = (inner, more = '') => `<p${more} style="margin:0 0 ${of(0, 4)}px;orphans:2;widows:2">${inner}</p>`
+        const object = () => of(() => `${IMG} style="float:${of('left', 'right')};width:${int(30, 110)}px;height:${int(20, of(120, 300, 600))}px;margin:${of(0, int(0, 30))}px 8px 0 0">`, () => `${IMG} style="width:${int(30, 110)}px;height:${int(20, of(120, 300, 600))}px">`)()
+        const inner = k => { const parts = []; for (let i = int(1, 3); i > 0; i--) parts.push(p(next() < often ? (next() < 0.3 ? words(int(1, 6)) + ' ' : '') + object() + words(int(1, k)) : words(int(1, k)))); return parts.join('') }
+        const table = `<table style="border-collapse:collapse;${fixed ? 'table-layout:fixed;' : ''}width:600px"><tbody>${Array.from({ length: rows }, (_, i) => { const isHead = i < head; return `<tr${isHead ? ' data-header-row=""' : next() < 0.15 ? ' data-cant-split=""' : ''}>${Array.from({ length: columns }, (_, c) => c === 0 && span && !isHead ? (i - head) % span ? '' : cell(inner(20), ` rowspan="${Math.min(span, rows - i)}"`) : isHead ? cell(p(words(1))) : cell(inner(12))).join('')}</tr>` }).join('')}</tbody></table>`
+        const blocks = [{ html: `<p style="margin:0;font:12pt/1.15 Arial">${words(int(1, 300))}</p>` }, { table: rows, html: table }, { html: `<p style="margin:0;font:12pt/1.15 Arial">${words(40)}</p>` }], STYLE = { source: { stylesheet: '.word-document p { min-height: 1lh }' } }
+        const doc = await openText(blocks.slice(), [plainSection], STYLE), { view } = doc, told = [], body = document.createElement('div')
+        body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'; doc.viewport.box.append(body)
+        const read = async entry => { const element = view.buildPage(entry, () => true, () => {}, true, one => body.append(one)); await element.filled
+          const page = element.querySelector('.paged-page-body'), area = page.getBoundingClientRect(), range = document.createRange(), found = [], walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT)
+          const tell = (what, rects) => { for (const r of rects) if (r.width > 0 && r.height > 0 && r.left < area.right && r.right > area.left && r.bottom > area.top + 0.5 && r.top < area.bottom - 0.5) found.push([what, r.left - area.left, Math.max(0, r.top - area.top), r.width, Math.min(area.bottom, r.bottom) - Math.max(area.top, r.top)]) }
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) { range.selectNodeContents(node); tell(node.data.slice(0, 9), range.getClientRects()) }
+          for (const one of page.querySelectorAll('img')) tell('img', one.getClientRects())
+          const left = element.querySelectorAll('.paged-row-elsewhere').length; element.remove(); return { found, left } }
+        const sum = { pages: 0, own: 0, differ: 0, lostOwn: 0, lostWhole: 0, twiceOwn: 0, twiceWhole: 0, starts: 0, pictures: (table.match(/<img/g) ?? []).length }
+        const look = async when => { await settled(view)
+          for (let entry = 0; entry < view.strip.length; entry++) if (view.strip.isPage(entry)) { sum.pages++; const mine = await read(entry); if (!mine.left) continue; sum.own++; view.shapeOf = () => undefined; const whole = await read(entry); delete view.shapeOf
+            const at = whole.found.findIndex((one, i) => one.some((v, k) => k === 0 ? v !== mine.found[i]?.[0] : !(Math.abs(v - mine.found[i]?.[k]) < 0.06)))
+            if (at >= 0 || whole.found.length !== mine.found.length) { sum.differ++; told.push(`${when} page ${entry + 1}: ${mine.found[at]} is ${whole.found[at]}`) } }
+          const faults = (await wordFaults(doc)).fault; if (faults) { sum.lostOwn += faults.lost; sum.twiceOwn += faults.twice }
+          view.shapeOf = () => undefined; const whole = (await wordFaults(doc)).fault; delete view.shapeOf; if (whole) { sum.lostWhole += whole.lost; sum.twiceWhole += whole.twice }
+          if (JSON.stringify([faults?.lost, faults?.twice, faults?.first]) !== JSON.stringify([whole?.lost, whole?.twice, whole?.first])) told.push(`${when} words: own ${JSON.stringify(faults)} whole ${JSON.stringify(whole)}`) }
+        await look('fresh')
+        const at = int(Math.floor(rows / 4), rows - 1), typed = { table: rows, html: table.split('</tr>').map((row, i) => i === at ? row.replace(/(w[0-9a-z]+q)(?=[^<]*<\/p>)/, '$1 zz zz zz zz zz zz zz') : row).join('</tr>') }
+        await doc.viewport.showRow(Math.min(view.rowCount - 1, Math.floor(view.rowCount * at / rows)), 0); await doc.edit(1, 1, [typed]); await look('after a key')
+        const now = await startsOf(view), again = await openText(doc.blocks.slice(), [plainSection], STYLE), wanted = await startsOf(again.view); again.dispose()
+        const where = wanted.findIndex((one, i) => one !== now[i]); if (where >= 0 || now.length !== wanted.length) { sum.starts++; told.push(`starts after a key, ${where}: ${now[where]} is ${wanted[where]}`) }
+        body.remove(); doc.dispose(); return { sum, told, what: `rows ${rows} head ${head} span ${span} fixed ${fixed} often ${often} cols ${columns}` }
+      }, seed)
+      sum.docs++; for (const key of Object.keys(got.sum)) sum[key] += got.sum[key]
+      if (got.told.length) console.log('SEED', seed, got.what, got.told.slice(0, 4).join(' | '))
+    }
+    console.log('SUM', JSON.stringify(sum))
+  }

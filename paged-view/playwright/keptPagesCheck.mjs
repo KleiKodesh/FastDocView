@@ -506,9 +506,9 @@ try {
             await new Promise(resolve => setTimeout(resolve, 0))
             pages++; beside += shown.querySelectorAll('.paged-beside').length
             const told = element => element.innerHTML.replaceAll(' title=""', '').replaceAll(' style=""', ''), [now, wanted] = [shown, fresh].map(told)
-            // (the same but for the rounding of a width measured at another place of the page: hundredths of a pixel)
-            const numbers = /\d+\.\d+(?=px)/g, others = [...wanted.matchAll(numbers)]
-            if (now.replace(numbers, '') === wanted.replace(numbers, '') && [...now.matchAll(numbers)].every((one, i) => Math.abs(one[0] - others[i][0]) < 0.03)) continue
+            // (the same but for the rounding of a width measured at another place of the page: two of the browser's steps of 1/64 px; the lines that close a cut table (pagedCutLines.ts) stand by sums of them, a tenth)
+            const numbers = /\d+(?:\.\d+)?(?=px)/g, others = [...wanted.matchAll(numbers)], lines = now.indexOf('paged-cut-lines'), isOfLine = at => (lines >= 0 && at > lines) || now.slice(Math.max(0, at - 45), at).includes('clip-path')
+            if (now.replace(numbers, '') === wanted.replace(numbers, '') && [...now.matchAll(numbers)].every((one, i) => Math.abs(one[0] - others[i][0]) < (isOfLine(one.index) ? 0.1 : 0.04))) continue
             const at = [...now].findIndex((letter, i) => letter !== wanted[i])
             wrong.push({ step, log: log.at(-1), page: entry, at, now: now.slice(Math.max(0, at - 150), at + 150), fresh: wanted.slice(Math.max(0, at - 150), at + 150) })
           }
@@ -864,6 +864,54 @@ try {
       const { fault } = await wordFaults(doc)
       doc.dispose()
       return fault ? { starts, fault } : null
+    }))
+    // a long table with a picture in every row: the work of a letter in it follows the pages, not the rows, so a page lays out the rows near it alone (pagedFlow.ts isPulledOnly), and its pages are those of a fresh document
+    tell('a long table with pictures stands from page to page', await page.evaluate(async () => {
+      const PICTURE = `<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10'/%3E%3C/svg%3E" style="float:left;width:100px;height:140px;margin:0 12px 0 0">`
+      const words = (from, n) => Array.from({ length: n }, (_, i) => `w${(from + i).toString(36)}q `).join(''), cell = inner => `<td style="border:1px solid;padding:0 7px;vertical-align:top"><p style="margin:0;font:12pt/1.15 Arial">${inner}</p></td>`
+      const table = typed => ({ html: `<table style="border-collapse:collapse;width:100%"><tbody>${Array.from({ length: 120 }, (_, i) => `<tr>${cell((i === 60 ? typed : '') + words(i * 30, 14) + PICTURE)}${cell(words(i * 30 + 15, 9))}</tr>`).join('')}</tbody></table>` }), blocks = typed => [{ html: '<p style="margin:0">top </p>' }, table(typed), { html: '<p>end </p>' }]
+      const doc = await openText(blocks(''), [plainSection]), bad = [], rows = []
+      await settled(doc.view)
+      const measurer = Object.getPrototypeOf(doc.view.layout.measurer), { measure } = measurer
+      measurer.measure = function (...args) { const pass = measure.apply(this, args); rows.push(this.box.querySelectorAll('tr').length); return pass }
+      try { await doc.edit(1, 1, [table('x')]); await settled(doc.view) } finally { measurer.measure = measure }
+      const now = await startsOf(doc.view), { fault } = await wordFaults(doc), fresh = await openText(blocks('x'), [plainSection]), wanted = await startsOf(fresh.view)
+      doc.dispose(); fresh.dispose()
+      // (the whole table in the first pass, and in the first page after it, which finds the columns)
+      const whole = rows.filter(count => count > 40).length
+      if (whole > 2 || rows.length < 15) bad.push({ rows })
+      if (fault?.lost || fault?.twice) bad.push({ fault })
+      if (now.join() !== wanted.join()) bad.push({ now: now.slice(0, 9), wanted: wanted.slice(0, 9) })
+      return bad.length === 0 ? null : bad
+    }))
+    // photos with captions in one cell, its row higher than a page: nothing is sent on inside a row (pagedFloats.ts keepRowsWhole), or the page after it ended where it began, the objects shown before still standing over its own; and random
+    // tables of such cells, one to four rows, one or two columns, objects of 40 to 100 % of the cell's width, header rows over every third
+    tell('cells of several paragraphs with an object each end every page once', await page.evaluate(async () => {
+      const bad = [], image = (side, width, height, margin) => `<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10'/%3E%3C/svg%3E" style="float:${side};width:${width}px;height:${height}px;margin:${margin}">`
+      const p = (inner, style = 'margin:0;font:10pt Arial') => `<p style="${style};orphans:2;widows:2">${inner}</p>`, cell = (inner, width) => `<td style="border:1px solid;padding:0 7px;vertical-align:top;width:${width}px">${inner}</td>`
+      const random = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
+      const cases = {}
+      for (const [count, high] of [[3, 300], [4, 300], [6, 200], [10, 120], [12, 200]]) for (const lead of [1, 10]) for (const isBelow of [false, true]) {
+        let w = 0
+        const words = n => Array.from({ length: n }, () => `w${(w++).toString(36)}q `).join(''), photos = Array.from({ length: count }, () => p(image('left', 168, high, `${isBelow ? 20 : 0}px 9px 0 0`) + words(6)) + (isBelow ? p(words(3)) : '')).join('')
+        cases[`${count} of ${high} px${isBelow ? ', below their line' : ''}, ${lead} lines before`] = [...Array.from({ length: lead }, () => ({ html: p(words(2)) })), { html: `<table style="border-collapse:collapse"><tr>${cell(photos, 286)}${cell(p(words(5)), 286)}</tr></table>` }, { html: p(words(3)) }]
+      }
+      for (let seed = 1; seed <= 30; seed++) {
+        const next = random(seed * 7919), int = (a, b) => a + Math.floor(next() * (b - a + 1)), of = (...all) => all[int(0, all.length - 1)], columns = of(1, 2, 2), width = of(120, 200, 270), most = int(1, 6)
+        let w = 0
+        const words = n => Array.from({ length: n }, () => `w${(w++).toString(36)}q `).join(''), own = () => p(image(of('left', 'left', 'right'), Math.round(width * int(40, 100) / 100), of(int(40, 160), int(160, 300), 200), `${of(0, 0, int(0, 30))}px ${of(0, 9)}px 0 0`) + words(int(1, 14)))
+        const one = () => cell(Array.from({ length: int(1, most) }, () => next() < 0.8 ? own() : p(words(int(1, 12)))).join(''), width), header = seed % 3 ? '' : `<tr data-header-row="">${cell(p('head '), width).repeat(columns)}</tr>`
+        cases[`random ${seed}`] = [...Array.from({ length: int(0, 6) }, () => ({ html: p(words(int(1, 60))) })), { html: `<table style="border-collapse:collapse">${header}${Array.from({ length: int(1, 4) }, () => `<tr>${Array.from({ length: columns }, one).join('')}</tr>`).join('')}</table>` }, { html: p(words(int(1, 20))) }]
+      }
+      for (const [name, blocks] of Object.entries(cases)) {
+        const doc = await openText(blocks, [plainSection]), starts = await startsOf(doc.view)
+        await settled(doc.view)
+        const { fault } = await wordFaults(doc), endless = doc.view.layout.endlessAt.length
+        doc.dispose()
+        // (words twice, where the rest of a row higher than a page is drawn: not of this check)
+        if (fault?.lost || endless > 0) bad.push({ name, endless, fault, starts })
+      }
+      return bad.length === 0 ? null : bad.slice(0, 5)
     }))
     // large objects and tables with pictures by turns: the page that ends in a row was told before the objects above were raised, and was there no more (pagedFloats.ts fitFloats). These seeds lost words
     {
@@ -1396,6 +1444,7 @@ try {
         'two columns': [{ span: 3 }, twoColumns], 'a thick border in one row': [{ thick: 100 }, [plainSection]], 'columns by its first row': [{ thick: 100, style: 'table-layout:fixed;width:613.3px', grid: true }, [plainSection]],
         'columns by its first row, cells over 25 rows': [{ span: 25, style: 'table-layout:fixed;width:600px' }, [plainSection]] }
       for (const [name, [options, sections]] of Object.entries(documents)) {
+        let closed = 0
         const doc = await openText([{ words: 5 }, { words: 60 }, table(240, options), { words: 80 }], sections), { view } = doc, body = document.createElement('div')
         body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
         doc.viewport.box.append(body)
@@ -1408,6 +1457,10 @@ try {
             found.push([what, r.left - area.left, Math.max(0, r.top - area.top), r.width, Math.min(area.bottom, r.bottom) - Math.max(area.top, r.top)]) }
           for (let node = walker.nextNode(); node; node = walker.nextNode()) { range.selectNodeContents(node); tell(node.data.slice(0, 12), range.getClientRects(), !!node.parentElement.closest('.paged-repeated-header')) }
           for (const one of page.querySelectorAll('td')) tell('cell', one.getClientRects(), !!one.closest('.paged-repeated-header'))
+          // (the lines that close the table there, pagedCutLines.ts: half of one may stand over the page's edge)
+          const lines = [...element.querySelectorAll('.paged-cut-lines > div')].map(one => { const r = one.getBoundingClientRect(); return [`line ${one.style.borderTop}`, r.left - area.left, r.top - area.top, r.width, r.height] })
+          closed += lines.length
+          found.push(...lines)
           const told = { found, left: element.querySelectorAll('.paged-row-elsewhere').length, text: page.querySelector('.paged-block[data-block="2"]')?.textContent }
           element.remove()
           return told
@@ -1430,6 +1483,7 @@ try {
           }
           if (own < 5) wrong.push(`${name}${when}: ${own} pages with rows left out`)
         }
+        if (closed === 0 && sections.length === 1) wrong.push(`${name}: no line closes the table at a page's end`)
         doc.dispose()
       }
       return wrong

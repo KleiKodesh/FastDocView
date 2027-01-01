@@ -147,6 +147,3 @@ export function placesOf(html: string, rows: number): RowPlaces | null {
   if (lastPlaces?.html !== html) lastPlaces = rowPlaces(html)
   return lastPlaces?.starts.length === rows ? lastPlaces : null
 }
-
-/** What is kept for a table that is always laid out whole: with a height of its own, spaces between its cells, or not so long. */
-export const refusedShape = (key: string): TableShape => ({ key, widths: [], width: 0, tops: new Float64Array(1), joints: new Uint8Array(1), left: 0, right: 0, headers: 0, lastFree: 0, texts: new Float64Array(1), isRefused: true })

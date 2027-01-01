@@ -8,8 +8,8 @@ import { PagedHeaderFooters } from './pagedHeaders'
 import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
 import { MeasuredKind, TABLE_EDGE, type MeasuredNoteReference, type MeasuredPass, type NoteLine, type PagedMeasurer } from './pagedMeasurer'
 import { objectOf } from './pagedReach'
-import { isLongTable, SAME_ON_SCREEN } from './pagedOwnRows'
-import { placesOf, refusedShape, sliceFor, type TableSlice } from './pagedTableSlice'
+import { isLongTable, refusedShape, SAME_ON_SCREEN } from './pagedOwnRows'
+import { placesOf, sliceFor, type TableSlice } from './pagedTableSlice'
 import { shortenFlow, type BlockHeight } from './pagedKeptHeights'
 import { PagedPageList, type PagedPageNote } from './pagedPageList'
 
@@ -1083,8 +1083,8 @@ export class PagedLayout {
       if (bounded?.pass.withoutHeaderRows) return this.measureFrom(bounded.pass.withoutHeaderRows, number, old, isInterrupted)
       const pass = bounded?.pass ?? this.layOut(geometry, start, items, isEnd, geometry.bodyHeight, previousHtml, MeasuredKind.Pass, isOneByOne ? 1 : undefined)
       if (pass.withoutHeaderRows) return this.measureFrom(pass.withoutHeaderRows, number, old, isInterrupted)
-      // (a flow with kept boxes tells nothing of what a whole one takes, nor one that ended at a table's repeated header rows, with the whole table in it)
-      if (!this.wasShortened && !isOneByOne && !pass.starts.at(-1)!.repeatsHeader) this.passTook(performance.now() - laying, pass.starts.length)
+      // (a flow with kept boxes tells nothing of what a whole one takes, nor one that ended at a table's repeated header rows or in a row with an object, with the whole table in it)
+      if (!this.wasShortened && !isOneByOne && !pass.isCutByRow && !pass.starts.at(-1)!.repeatsHeader) this.passTook(performance.now() - laying, pass.starts.length)
       this.layingTook = performance.now() - laying
       // the live test's frame log: each pass's pages and cost (set by the test rig only)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)
@@ -1463,11 +1463,13 @@ export class PagedLayout {
       held = { line: planned.line, pitch: planned.pitch + 1 }
       height = planned.bottom + held.pitch
     }
-    // (a page that ends before a floating object's line has room below its last line)
+    // (a page that ends before a floating object's line, or between tied rows, has room below its last line)
+    if (chosen.pass.rowsEnd?.page !== 0 && chosen.pass.floatCut !== 0) chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen, needOf, full)
+    // (also where it ends so only with that line's gap)
     if (chosen.pass.rowsEnd?.page === 0) {
       const { height } = chosen.pass.rowsEnd, pass = this.layOutLower(chosen.pass, geometry, start, items, isEnd, height, previousHtml, MeasuredKind.Fixpoint)
       if (pass.starts.length > 1) chosen = { height, pass, references: pass.footnotes.get(0) ?? [] }
-    } else if (chosen.pass.floatCut !== 0) chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen, needOf, full)
+    }
     const { notes, carry } = place(chosen.references, chosen.height)
     let next = chosen.pass.starts.length > 1 ? chosen.pass.starts[1]! : null
     if (carry.length > 0 && next) next = { ...next, carry }                           // (null: nextAfterNotes)
