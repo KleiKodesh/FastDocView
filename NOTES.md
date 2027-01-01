@@ -9824,8 +9824,9 @@ whole table on every page and showed one page's height of it: each drawn page co
   A place to be shown or typed at goes by the document, not by what is drawn: its page is brought in first (`PagedView.revealBlock`), for a match found, the caret after an edit and a key pressed in such a row. Find read the match's box in a page that did not
   lay its row out, moved nowhere, and ArrowRight then led out of the table. VS Code the same: findModel.ts `_setCurrentFindMatch` (setSelection, revealRangeInCenterIfOutsideViewport), coreCommands.ts `CursorMoveImpl` (setCursorStates, revealAllCursors).
 
-Checked: `keptPagesCheck.mjs` "own rows of a long table"; `ownRowsFiles.mjs`, every such page of the 931 files beside the same page with the whole table, letters and cells within 0.05 px (264 pages in Chromium 147, 27 in 131: that one lays out
-less in 40 s), and with `--walk` the pages gone to one after another, forward and back (70 documents with merged cells, 412 such pages); random documents with `OWN=1` (scripts/row-spans); page starts and letters of the 931 as before in both. No page start moves: no new layout version.
+Checked: `keptPagesCheck.mjs` whole (Chromium 147, 131); `ownRowsFiles.mjs`, every such page of the 931 files beside the same page with the whole table, letters and cells within 0.05 px (264 pages in 147, 27 in 131: that one lays out
+less in 40 s; before `scaleOf` and `FEW_ROWS`, since then bug65649.docx alone again), and with `--walk` the pages gone to one after another, forward and back (70 documents of 66 to 105 rows with merged cells, 3,364 such pages, 159: none other);
+random tables with pictures, 30 documents in 159 and 18 in 131: no word lost or twice that the whole table does not lose too. Page starts and letters of the 931 as before in both. No page start moves: no new layout version.
 
 A letter in the middle of the table, ms until it shows (Chromium 147 / 131 headless on Linux, one machine, before -> after): 8, 30 and 70 rows as before; 250 rows 95-110 -> 60-80; 2,000 rows 1,020-1,680 -> 540-1,130 / 1,590-3,020 ->
 960-2,210; 4,000 rows 4,600-5,900 -> 2,870-3,470, highest memory 7.6 -> 5.5 GB. **8,000 rows end the browser (over 13 GB), before and after.** What is left is the pass: each one lays out all that is left of the table.
