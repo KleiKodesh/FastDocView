@@ -3,6 +3,7 @@ import { FLOATS, markObjectsTooLow, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAI
 import { goesBeside, hasShortWords, LEAST_PARAGRAPH, objectOf, reachOf } from './pagedReach'
 import { pageGeometry, sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 import { SPLIT_ROW, holdRowsAbove, isSameCut, lowerCells, ownTable, raiseCells, spanningCells, type CutCells } from './pagedCutRow'
+import { textNodes } from './pagedText'
 import { rowLines, shareLine, sharedLine } from './pagedRowLines'
 
 /**
@@ -168,10 +169,13 @@ export const PAGED_FLOW_CSS = `
 .paged-block .paged-empty-line { break-inside: avoid; }
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
 .paged-block tr[data-cant-split] { break-inside: avoid; }
+/* an object in it has no room on the page (pagedFloats.ts keepRowsWhole) */
+.paged-block tr.paged-row-whole { break-inside: avoid; }
+.paged-block .paged-cell-goes-on.paged-cell-goes-on { break-before: column; }
 /* a cell over several rows is of the row it begins in, and that row kept whole kept the cell whole, and with it every row beside it: the row's own cells are kept whole instead, and the page ends between two rows
    (LibreOffice tabfrm.cxx SwTabFrame::Split: the row that may not be split goes on, and the cell over it is cut, lcl_InsertNewFollowFlowLine) */
-.paged-block tr[data-cant-split]:not(.paged-row-stays, .paged-row-goes-on, .paged-row-split, .paged-row-cut):has(> [rowspan]) { break-inside: auto; }
-.paged-block tr[data-cant-split]:not(.paged-row-stays, .paged-row-goes-on, .paged-row-split, .paged-row-cut):has(> [rowspan]) > :is(td, th):not([rowspan]) { break-inside: avoid; }
+.paged-block :is(tr[data-cant-split], tr.paged-row-whole):not(.paged-row-stays, .paged-row-goes-on, .paged-row-split, .paged-row-cut):has(> [rowspan]) { break-inside: auto; }
+.paged-block :is(tr[data-cant-split], tr.paged-row-whole):not(.paged-row-stays, .paged-row-goes-on, .paged-row-split, .paged-row-cut):has(> [rowspan]) > :is(td, th):not([rowspan]) { break-inside: avoid; }
 /* one higher than a page is split all the same (LibreOffice tabfrm.cxx SwTabFrame::Split: SetForceRowSplitAllowed); going on under header rows it was pushed off page after page */
 .paged-block tr:is(.paged-row-goes-on, .paged-row-split) { break-inside: auto; }
 /* in a row the page cuts, each cell ends with the last line that fits (LibreOffice widorp.cxx WidowsAndOrphans::WidowsAndOrphans: no keep, widows or orphans inside a row that may split).
@@ -204,6 +208,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block tr.paged-row-above > :is(td, th) { border-top-color: transparent !important; border-left-color: transparent !important; border-right-color: transparent !important; }
 .paged-block tr.paged-row-above:not(.paged-row-above-last) > :is(td, th) { border-bottom-color: transparent !important; }
 /* the line that goes to the next page with its floating object, and in a drawn page the lines before it as the measurer left them (pagedFloats.ts breakLine) */
+.paged-block.paged-goes-over { break-before: column; }
 .paged-block .paged-line-alone { orphans: 1 !important; widows: 1 !important; }
 .paged-line-moves { font-size: 0; line-height: 0; white-space: nowrap; }
 .paged-line-moves > span { display: inline-block; width: 0; vertical-align: top; }
@@ -871,7 +876,7 @@ export function objectKept(object: HTMLElement): HTMLTemplateElement {
   return kept
 }
 /** The classes a page puts on the elements inside a block. */
-const PAGE_CLASSES = ['paged-goes-on-inside', 'paged-ended-above', 'paged-row-handed-on', 'paged-row-split', 'paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-cut', 'paged-row-hangs', 'paged-row-goes-on', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
+const PAGE_CLASSES = ['paged-row-whole', 'paged-cell-goes-on', 'paged-goes-on-inside', 'paged-ended-above', 'paged-row-handed-on', 'paged-row-split', 'paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-cut', 'paged-row-hangs', 'paged-row-goes-on', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
 
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */
 function isEmptyInline(node: Node): boolean {
@@ -882,11 +887,13 @@ function isEmptyInline(node: Node): boolean {
 }
 
 /** A paragraph (.odt's div.word-paragraph-block too) with no character at all (not even a space: pre-wrap keeps it as a line),
- * picture, table or break: no line box, only min-height. */
+ * picture, table or break: no line box, only min-height. An object that stands beside its line, or that the text runs through, is not in it. */
 function isEmptyParagraph(root: HTMLElement): boolean {
-  return (/^(P|H[1-6])$/.test(root.tagName) || root.classList.contains('word-paragraph-block')) && !root.hasAttribute('data-paged-inline')
-    && (root.textContent ?? '') === ''
-    && !root.querySelector('img, svg, canvas, object, iframe, video, table, hr, br, .page-break, .column-break')
+  if (!(/^(P|H[1-6])$/.test(root.tagName) || root.classList.contains('word-paragraph-block')) || root.hasAttribute('data-paged-inline')) return false
+  const isInLine = (one: Element) => { const outside = one.closest(OUT_OF_FLOW); return outside === null || !root.contains(outside) }
+  if ([...root.querySelectorAll('img, svg, canvas, object, iframe, video, table, hr, br, .page-break, .column-break')].some(isInLine)) return false
+  if ((root.textContent ?? '') === '') return true
+  return textNodes(root).every(({ node }) => node.data === '' || !isInLine(node.parentElement!))
 }
 
 /** A block with no text and no picture whose only content is one page / column break (not inside a table cell, where it is
