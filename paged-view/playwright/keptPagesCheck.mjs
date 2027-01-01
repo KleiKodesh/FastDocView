@@ -5,6 +5,7 @@
 // The document is made here (no file, no DevServer); the rows are windowed as the app's scroller windows them.
 import { chromium } from 'playwright'
 import './endless.mjs'
+import { rowsAfterEdits } from './rowsAfterEdits.mjs'
 import { createServer } from 'vite'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
@@ -578,7 +579,7 @@ try {
           body.style.cssText = was
           return isRight
         }
-        const isTold = (await import(flowUrl)).misplacesRows(document)
+        const isTold = (await import(flowUrl)).misplacesRows(document), { closingLayerOver, coveredInTables } = await import(flowUrl.replace('src/pagedFlow.ts', 'playwright/coveredWords.mjs')), covered = []
         const paintedOn = part => {
           if (!isTold || !part.querySelector('table') || isAsTold(part)) return null
           grids++
@@ -606,8 +607,9 @@ try {
           const painted = paintedOn(element.querySelector('.paged-page-body'))
           // (what is under the page's clip (pagedCutLines.ts) is told at its place all the same)
           const cut = /inset\(\S+ \S+ ([\d.]+)px/.exec(element.querySelector('.paged-page-body').style.clipPath), clip = cut ? area.bottom - parseFloat(cut[1]) : Infinity
-          // (nor is a word seen under a box drawn over the page's text: the grounds of the lines that close a cut table)
-          const over = [...element.querySelectorAll('.paged-cut-lines > div')].filter(one => one.style.background !== '').map(one => one.getBoundingClientRect())
+          // (nor is a word seen under what closes a cut table, or under anything else)
+          const isUnder = closingLayerOver(element)
+          if (!isTold && element.querySelector('.paged-page-body table')) covered.push(...coveredInTables(element.querySelector('.paged-page-body'), body).map(one => `page ${entry}: ${one}`))
           for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
             const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
@@ -615,7 +617,7 @@ try {
             const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left <= rect.left + 1 && one.right > rect.left)
             // (a table wider than its column of text stands out of the page's text, to the right, and is seen there; the next page's column begins much further off)
             const isHere = painted && node.parentElement.closest('tr') ? painted.get(node)?.get(match.index)?.size > 1 : rect.width > 0 && rect.left < area.right + area.width / 2 && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom && rect.bottom < clip + 1
-            if (isHere && !over.some(box => box.top < y && box.bottom > y && box.left < (rect.left + rect.right) / 2 && box.right > (rect.left + rect.right) / 2)) {
+            if (isHere && !isUnder(rect)) {
               const one = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
               // (a line the page before showed, cut by this page's top. Counted apart)
               // (a click on a word of a cell raised to where the page goes on in it finds that word: the first ones of a page)
@@ -643,7 +645,7 @@ try {
         if (unsaved >= 0) missed.push(`saved: page ${unsaved + 1} ${JSON.stringify(cuts[unsaved])} is ${JSON.stringify(again[unsaved])}`)
         saved = cuts.filter(Boolean).length
         const state = view.state().keptChecks, { made, kept } = view.blocksDrawn, difference = await compare(doc, options)
-        return { edits: log.length, pages, made, kept, beside, anew, letters: wanted.length, halves, clicked, saved, grids, isTold, missed, ...state, lost, difference, wrong, log }
+        return { edits: log.length, pages, made, kept, beside, anew, letters: wanted.length, halves, clicked, saved, grids, isTold, missed, covered, ...state, lost, difference, wrong, log }
       }, [firstSeed + round, hasTables, hasEveryRow, hasSpans, hasHeights, hasTied, hasHeadTables, isStaggered, hasInner, flowUrl])
       for (const key of Object.keys(sum)) sum[key] += result[key]
       // (a known one, not of tables: the text beside and below a picture 800 px high that a page's end cut off is above the next page's top)
@@ -653,10 +655,11 @@ try {
         .find(([name, seed, words]) => name === what && seed === firstSeed + round && result.lost && result.lost.counts[1] - result.lost.counts[0] === words) : undefined
       if (known) { console.log(`known: ${what}, seed ${known[1]}, Chromium 131: ${known[2]} words not to be seen (${known[3]})`); result.lost = null }
       if (what === 'beside objects' && firstSeed + round === 11 && result.lost?.seen[2]?.startsWith('109:')) { console.log(`known: beside objects, seed 11: ${result.lost.counts[1] - result.lost.counts[0]} words on no page`); result.lost = null }
-      if (result.wrong.length > 0 || result.missed.length > 0 || result.lost || result.difference || result.different > 0) bad.push({ seed: firstSeed + round, missed: result.missed.slice(0, 5), lost: result.lost, difference: result.difference, different: result.different, wrong: result.wrong.slice(0, 1), log: result.log.slice(-3) })
+      if (result.wrong.length > 0 || result.missed.length > 0 || result.covered.length > 0 || result.lost || result.difference || result.different > 0) bad.push({ seed: firstSeed + round, missed: result.missed.slice(0, 5), covered: [result.covered.length, ...result.covered.slice(0, 4)], lost: result.lost, difference: result.difference, different: result.different, wrong: result.wrong.slice(0, 1), log: result.log.slice(-3) })
     }
     tell(`${what}, random edits: ${JSON.stringify(sum)}`, bad.length === 0 ? null : { count: bad.length, seeds: bad.map(one => one.seed), first: bad.slice(0, 3) })
   }
+  if (only.test('rows after edits')) { const bad = await rowsAfterEdits(page, { firstSeed, rounds, scale }); tell('rows after edits stand as in a fresh layout', bad.length === 0 ? null : bad.slice(0, 6)) }
   // documents of plain paragraphs after an object, which go round it over the ends of pages (pagedReach.ts): every word on one page and on no object, the same pages whatever a pass holds, and after random edits the
   // pages of the document opened anew. `outside`: with several objects, tabs, indents, numbers or borders only, or in columns, no paragraph goes round another's object
   if (only.test('text beside objects')) {

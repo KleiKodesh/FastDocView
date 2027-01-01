@@ -41,7 +41,8 @@ try {
   for (const [name, wanted] of Object.entries(cases)) {
     await page.evaluate(file => window.__pagedViewTest.open(file), path.join(folder, `cut-lines-${name}-v1.docx`))
     await page.waitForFunction(() => window.__pagedViewTest.state()?.isComplete && document.querySelectorAll('.paged-page').length === window.__pagedViewTest.pageStarts().length && !document.querySelector('.paged-page-loading'), null, { timeout: 60_000 })
-    const { pages, off } = await page.evaluate(() => {
+    const { pages, off } = await page.evaluate(async url => {
+      const { closingLayerOver } = await import(url)
       const names = { 'rgb(0, 0, 0)': 'black', 'rgb(255, 0, 0)': 'red', 'rgb(0, 0, 255)': 'blue' }, off = []
       const pages = [...document.querySelectorAll('.paged-page')].map((paper, number) => {
         const body = paper.querySelector('.paged-page-body'), box = body.getBoundingClientRect(), perPixel = paper.getBoundingClientRect().width / paper.offsetWidth, clip = parseFloat(/inset\(\S+ \S+ ([\d.]+)px/.exec(body.style.clipPath)?.[1] ?? 0)
@@ -49,12 +50,9 @@ try {
         const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), range = document.createRange()
         let last = 0
         for (let node = walker.nextNode(); node; node = walker.nextNode()) { range.selectNodeContents(node); for (const rect of range.getClientRects()) if (rect.left < box.right && rect.right > box.left && rect.bottom < box.bottom + 2) last = Math.max(last, rect.bottom) }
-        // (and no text under a box with a ground of its own, but for the half of a whole row's own line)
-        const boxes = [...paper.querySelectorAll('.paged-cut-lines > div')].filter(one => one.style.background).map(one => one.getBoundingClientRect()), texts = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
-        for (let node = texts.nextNode(); node; node = texts.nextNode()) {
-          range.selectNodeContents(node)
-          for (const rect of range.getClientRects()) { const x = (rect.left + rect.right) / 2, y = (rect.top + rect.bottom) / 2; if (rect.width > 0 && boxes.some(box => box.left < x && box.right > x && box.top < y && box.bottom > y)) off.push(`page ${number + 1}: "${node.data}" is covered`) }
-        }
+        // (and no text under what closes the table)
+        const texts = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), isUnder = closingLayerOver(paper)
+        for (let node = texts.nextNode(); node; node = texts.nextNode()) { range.selectNodeContents(node); for (const rect of range.getClientRects()) if (rect.width > 0 && rect.left < box.right && (rect.top + rect.bottom) / 2 > box.top - 2 && (rect.top + rect.bottom) / 2 < box.bottom + 2 && isUnder(rect)) off.push(`page ${number + 1}: "${node.data}" is covered`) }
         // (the sides of a cell over several rows go on beside all its text: the browser ends them with the last row)
         const sides = [...paper.querySelectorAll('.paged-cut-lines > div')].filter(one => parseFloat(getComputedStyle(one).borderLeftWidth) > 0).map(one => one.getBoundingClientRect())
         for (const cell of body.querySelectorAll('td td[rowspan]')) {
@@ -74,9 +72,9 @@ try {
         return ends
       })
       return { pages, off }
-    })
-    // (known, in master too: Chromium 131 tells an unsplittable row of a table in a cell on both pages and paints it moved, its first twelve lines b4l0 to b4l11 on no page: so the merged cell's sides are not where they are looked for)
-    if (name === 'inner-low' && browser.version().startsWith('131.') && off.length === 1 && off[0].endsWith('a merged cell without its side')) console.log(`known: ${name}, Chromium 131: ${off.pop()}`)
+    }, `/@fs${new URL('./coveredWords.mjs', import.meta.url).pathname}`)
+    // (known, in master too: Chromium 131 tells an unsplittable row of a table in a cell on both pages and paints it moved, its first twelve lines b4l0 to b4l11 on no page: so the merged cell's sides and the line b4l12 are not where they are looked for)
+    if (name === 'inner-low' && browser.version().startsWith('131.') && off.every(one => /a merged cell without its side$|"b4l12" is covered$/.test(one))) for (const one of off.splice(0)) console.log(`known: ${name}, Chromium 131: ${one}`)
     const isRight = JSON.stringify(pages) === JSON.stringify(wanted) && off.length === 0
     if (!isRight) failures++
     console.log(`${isRight ? 'PASS' : 'FAIL'} ${name}: ${pages.map(([head, foot]) => `[${head.join(', ')}] to [${foot.join(', ')}]`).join('; ')}${off.length > 0 ? `; ${off.join('; ')}` : ''}${isRight ? '' : `; wanted ${JSON.stringify(wanted)}`}`)

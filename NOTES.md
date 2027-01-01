@@ -9842,6 +9842,12 @@ A page that ends between two rows beside a cell over several whose text goes on 
 the cells over it (tabfrm.cxx SwTabFrame::Split, a cell with a row span under 1: lcl_InsertNewFollowFlowLine, lcl_RecalcSplitLine). The browser ends the cells with the row: its line there is covered and the sides are drawn on (`TableFoot.grown`).
 Before, the ground that hides what an outer cell has under its inner table lay over that text: 24 words of cut-lines-inner-low-v1.docx (found by the reviewer, 709 words in 17 random documents; no master had it). Checks: cutLinesCheck.mjs
 "low" and "inner-low", which ask what lies over each word; keptPagesCheck.mjs counts a word under such a ground as not seen in every kind, and has a new one, "row spans, merged tables in cells" (by its name alone).
+Two checks of the reviewer are standing ones since (`playwright/coveredWords.mjs`, `playwright/rowsAfterEdits.mjs`, both in keptPagesCheck.mjs): what lies over each word of a page's tables, asked of the browser at the word's middle, so
+whatever it is, not the closing layer alone (not in 131, which paints rows elsewhere than it tells them: there the layer's places alone, and the words found under a grid); and `--only 'rows after edits'`: random tables with merged cells, edited, each word
+at the same place as in a fresh view. Its places are compared as
+numbers, half a pixel apart at most: rounded to halves first, places a hair apart were told as red (seeds 6, 207, 210, 212, 213, 215, 216, 230 and 238 at 125 %). In 147: seeds 1 to 60 clean at 100 %, 1 to 20 at 150 %, 1 to 10 and 201 to 240 at 125 %
+but for 202 (`KNOWN`): rows 12 px lower on page 3 than in a fresh view after edits of the footnote above, in master too. To be mended after the landing. Master 2d0bcc69 on the same seeds at 125 % has
+besides 205 (words of page 5 missing) and 222 (9 px lower), which the rows left as they stand (`DrawnBlock.settledAt`) mended.
 **Known, in master 2d0bcc69 too, seen on the pictures of both, to be mended after the landing:** Chromium 131 alone paints no page with lines b4l0 to b4l11 of cut-lines-inner-low-v1.docx: a row that may not be split, in a table in a cell, beside a
 merged cell. That browser tells the row on both pages (839 to 1034 on the first) and paints it moved. In the new kind it has 14 to 830 words on no page in seeds 1 to 14, seed by seed as many as master. 147: seed 6 has 6 words twice, 11 and 22 a
 raised cell 0.08 to 0.09 px off after an edit, the same in master.
