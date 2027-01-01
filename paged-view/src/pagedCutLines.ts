@@ -65,14 +65,22 @@ const cellLike = (cell: HTMLTableCellElement, row: HTMLTableRowElement | undefin
 function footOf(cell: HTMLTableCellElement, page: Page, perPixel: number): number {
   if (cell.querySelector('table')) return page.bottom
   const isHere = (rect: DOMRect | undefined) => rect !== undefined && rect.left < page.right && rect.top < page.bottom - 1
+  const range = cell.ownerDocument.createRange(), isEmpty = (rect: DOMRect | undefined) => !rect || (rect.width === 0 && rect.height === 0)
+  // (Chromium 131 tells a paragraph without width, in a cell no wider than its margins, as a point at the window's corner: there by its text, which stands out of it, and one without text not at all)
+  const placeOf = (one: HTMLElement) => { const rect = one.getClientRects()[0]; if (!isEmpty(rect)) return rect; range.selectNodeContents(one); return [...range.getClientRects()].find(line => !isEmpty(line)) }
   const paragraphs = [...cell.querySelectorAll<HTMLElement>('p, h1, h2, h3, h4, h5, h6, .word-paragraph-block')], margin = parseFloat(getComputedStyle(cell).paddingBottom) * perPixel
+  /** The last one up to `at`, from `first` on, that has a place (a hidden one has none either). */
+  const placed = (at: number, first: number) => { while (at >= first && !placeOf(paragraphs[at]!)) at--; return at }
   let low = 0
-  for (let high = paragraphs.length; low < high;) { const middle = (low + high) >> 1; if (isHere(paragraphs[middle]!.getClientRects()[0])) low = middle + 1; else high = middle }
+  for (let high = paragraphs.length; low < high;) {
+    const middle = (low + high) >> 1, at = placed(middle, low)
+    if (at < low || isHere(placeOf(paragraphs[at]!))) low = middle + 1; else high = at
+  }
   // (a cell of bare text, as another program's page has it, is one paragraph)
-  const last = paragraphs.length === 0 ? cell : paragraphs[low - 1]
+  const last = paragraphs.length === 0 ? cell : paragraphs[placed(low - 1, 0)]
   if (!last) return -Infinity
   let foot = -Infinity
-  const range = cell.ownerDocument.createRange(), texts = cell.ownerDocument.createTreeWalker(last, NodeFilter.SHOW_TEXT)
+  const texts = cell.ownerDocument.createTreeWalker(last, NodeFilter.SHOW_TEXT)
   for (let node = texts.nextNode(); node; node = texts.nextNode()) {
     range.selectNodeContents(node)
     const rect = [...range.getClientRects()].filter(one => one.height > 0 && isHere(one)).at(-1)
@@ -81,7 +89,7 @@ function footOf(cell: HTMLTableCellElement, page: Page, perPixel: number): numbe
     foot = Math.max(foot, rect.bottom + (room - Math.floor(room / 2)) * perPixel)
   }
   for (const picture of last.querySelectorAll(MEDIA)) { const rect = picture.getClientRects()[0]; if (isHere(rect)) foot = Math.max(foot, rect!.bottom) }
-  if (foot === -Infinity && paragraphs.length > 0) foot = last.getClientRects()[0]!.bottom
+  if (foot === -Infinity && paragraphs.length > 0) foot = placeOf(last)!.bottom
   return foot + margin
 }
 

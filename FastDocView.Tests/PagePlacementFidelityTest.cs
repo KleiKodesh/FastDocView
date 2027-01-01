@@ -313,9 +313,9 @@ public static class PagePlacementFidelityTest
             TestReport.Check(rows.Count == 3, "three one-row tables (" + rows.Count + ")");
             if (rows.Count == 3)
             {
-                TestReport.Check(rows[0].Contains("width:144pt;margin-left:auto;margin-right:auto;"), "sprmTJc 1: a centred row at its width (" + rows[0] + ")");
-                TestReport.Check(System.Text.RegularExpressions.Regex.IsMatch(rows[1], "margin-left:[1-9][0-9.]*pt;margin-right:auto;"), "the indented row: from the left (" + rows[1] + ")");
-                TestReport.Check(rows[2].Contains("margin-left:auto;margin-right:0;"), "sprmTJc 2: at the right (" + rows[2] + ")");
+                TestReport.Check(rows[0].Contains("width:144pt;margin-inline:auto;"), "sprmTJc 1: a centred row at its width (" + rows[0] + ")");
+                TestReport.Check(System.Text.RegularExpressions.Regex.IsMatch(rows[1], "margin-inline-start:[1-9][0-9.]*pt;margin-inline-end:auto;"), "the indented row: from the left (" + rows[1] + ")");
+                TestReport.Check(rows[2].Contains("margin-inline-start:auto;--row-lines"), "sprmTJc 2: at the right (" + rows[2] + ")");
             }
         }
         // (Apache POI's PngPicture.doc holds a floating picture - a 0x08 character, FSPA + the drawing group - not read yet)

@@ -773,6 +773,24 @@ public sealed partial class DocxEditJournal : IDisposable
         file.Write(record, 0, record.Length);
     }
 
+    /// <summary>
+    /// Where the journal ends, by its salt and its count of records; "": it holds none. A host that keeps the one it was told with each edit's answer knows after a crash which edits
+    /// it had no answer for (<see cref="KeepUpTo"/>).
+    /// </summary>
+    public string Place => _nextSequence == 0 ? "" : $"{_salt:x8}-{_nextSequence}";
+
+    /// <summary>
+    /// The records found after <paramref name="place"/> go: edits of a host that had no answer for them and makes them again (VS Code sends again what was not acknowledged, ipc.net.ts
+    /// PersistentProtocol <c>endAcceptReconnection</c>). A place of another journal, or past its end: every record stays.
+    /// </summary>
+    public void KeepUpTo(string place)
+    {
+        if (State != DocxEditJournalState.Recoverable || KeptOtherVersions) return;
+        if (place == "") { KeepFound(0); return; }
+        string[] parts = place.Split('-');
+        if (parts.Length == 2 && parts[0] == _salt.ToString("x8") && int.TryParse(parts[1], out int count) && count > 0) KeepFound(count);
+    }
+
     /// <summary>Cuts the found records after the first <paramref name="count"/> (a replay that stopped there): read again one at a time.</summary>
     public void KeepFound(int count)
     {

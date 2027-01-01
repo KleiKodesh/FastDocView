@@ -6700,6 +6700,7 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
 - .NET Framework (net48) keeps the old way: the flush holds the document's lock and an edit waits for it (`FlushesBesideAppends` false; it has no
   `RandomAccess`). The net48 build is for the Word add-in (VSTO); KleiKodeshProject has no net48 project that references FastDocView now, its
   service is net10.
+- A host whose program ended while it waited for an edit's answer: `JournalPlace`, told with every answer, is given to `AttachJournal(folder, answeredTo)`; the records after it are cut off, and the host makes that edit again (test: `--edit-journal`).
 - A host must call `FlushJournalToDisk` and `KeepOriginal` outside `WordWindowedDocumentSet.Use`, whose lock it would hold otherwise.
 - Finding a font's file (`WindowsFontFamilies.cs`, `WordFontFile.cs`, 2026-12-24). It was a table of known files, then a scan of the name table of
   every installed font file, inside the first draw and so inside the document's lock: a document naming a font that is not installed paid it (run
@@ -9786,7 +9787,8 @@ Two faults found by keptPagesCheck "row spans, tied rows" in Chromium 131 (seeds
 was not ended at their foot, in any browser; and a row whose last line ends within a pixel of the page's foot is painted on the next page whole by such a browser, though told here (`holdCutRow`): where the line's foot and half the cell's own line under it reach below the page's. The drawn page is
 higher by what is lacking (0.09 px in seed 73) and no more: with half a pixel for all, another cell's next line fitted too and stood on two pages (rowspan-break-v1.docx).
 The row cut is found by its place on the page (`rowAtFoot`, `rowAtHead`, a binary search), not by the text the next page begins with: that of a cell over several rows comes before the text of the rows beside it, and a row whose first cell is empty is cut with none of its text before. With the row the text names, the clip at the foot hid that row's lines ("row spans, rows with heights": 20 random documents, in
-every browser). The clip stands never above a line of text or an object of any cell there. keptPagesCheck and layoutGolden's letters count what is under it as lost now: by its rectangle a word there is told at its place, and only the grid
+every browser). The clip stands never above a line of text or an object of any cell there. (A cell no wider than its margins, forcepoint50-rows-1.doc: its paragraphs have
+no width, and 131 tells them as a point at the window's corner. They stand where their text does.) keptPagesCheck and layoutGolden's letters count what is under it as lost now: by its rectangle a word there is told at its place, and only the grid
 of points of 131 had seen it.
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
