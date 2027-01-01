@@ -40,6 +40,13 @@ bodies |= {'cut-lines-inner-cut': into(within([('', [('', lines('a', 2)), ('', l
 # low: the page ends between two rows beside a cell over all of them whose text goes on lower than the last one there, which reaches down to it; inner-low: that in a cell
 low = [('<w:cantSplit/>', [(start if i == 0 else on, lines('M', 40) if i == 0 else p()), ('', lines(f'b{i}l', 3 if i < 4 else 15))]) for i in range(7)]
 bodies |= {'cut-lines-low': lines('p', 30) + table(low, (2400, 2400), border('tblBorders', redline, redline)) + p('end'), 'cut-lines-inner-low': into(within(low))}
+# inner-stair: as inner-low, with a third cell, over the rows of the first page alone: it ends with the last one there, as low
+stair = [(properties, [(start if i in (0, 4) else on, p('A' + str(i)) if i in (0, 4) else p())] + cells) for i, (properties, cells) in enumerate(low)]
+bodies['cut-lines-inner-stair'] = into(table(stair, (800, 1000, 1000), border('tblBorders', blue, blue)))
+# inner-wide: as inner-low, the inner table wider than its cell, with lines of 4.5 pt and a ground in each cell; the next cell's text stands beside all of it
+ground = lambda fill: f'<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/>'
+wide = table([(properties, [(more + ground('FFFFAA'), first), ('' + ground('CCE5FF'), second)]) for properties, ((more, first), (_, second)) in low], (1400, 2600), border('tblBorders', ('single', 36, '0000FF'), ('single', 36, '0000FF')))
+bodies['cut-lines-inner-wide'] = lines('p', 30) + table([('', [('', p('before') + wide + p('after')), (ground('DDFFDD'), lines('s', 50))])], (3200, 2400), border('tblBorders', ('single', 36, 'C00000'), ('single', 36, 'C00000'))) + p('end')
 relations = lambda items: HEAD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + ''.join(f'<Relationship Id="rId{i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="{target}"/>' for i, (kind, target) in enumerate(items)) + '</Relationships>'
 for name, body in bodies.items():
     kinds = ('document', 'settings', 'styles')

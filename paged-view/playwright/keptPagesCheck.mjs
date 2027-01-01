@@ -434,7 +434,7 @@ try {
   // `row spans, merged tables in cells`: tables in cells, with cells merged down that begin and end in different rows: their text is lower than the row a page ends after, and nothing drawn to close the table may stand over it
   // `header cells with tables`: the same with a table in a cell of the header rows, which every page's copy of them holds too; every second document has a section of two columns
   const flowUrl = `/@fs${new URL('../src/pagedFlow.ts', import.meta.url).pathname}`
-  // (`merged tables in cells` only by its name too: seeds 6, 11 and 22 of 1 to 24 are red in 147 in master as well, and nearly all in 131)
+  // (`merged tables in cells` only by its name too: seeds 8, 11, 12, 16, 18 and 22 of 1 to 24 are red in 147 in master as well, and nearly all in 131)
   // (`staggered rows` only by its name, --only "staggered", until what master has is mended: in 147 seeds 8 and 16 of 1 to 20 have three words on no page, in 131 nearly all have some, NOTES.md "Rows tied by a cell merged down")
   for (const what of ['beside objects', 'beside objects, among tables', 'rows of every kind', 'rows with heights', 'row spans, tables in columns', 'row spans, rows with heights', 'row spans, tied rows', 'row spans, staggered rows', 'row spans, merged tables in cells', 'header cells with tables']) if (only.test(what) && (!/staggered|merged tables/.test(what) || /staggered|merged tables/.test(only.source))) {
     const hasTables = what !== 'beside objects', hasHeadTables = what === 'header cells with tables', hasEveryRow = /^row/.test(what) || hasHeadTables, hasSpans = what.startsWith('row spans') || hasHeadTables, hasHeights = what.endsWith('rows with heights'), hasTied = what.endsWith('tied rows'), isStaggered = what.endsWith('staggered rows'), hasInner = what.endsWith('merged tables in cells')
@@ -472,8 +472,10 @@ try {
           return { table: 1, html: `<table style="border-collapse:collapse;width:100%"><tbody>${rows.join('')}</tbody></table>`, ...(note ? { note } : {}) }
         }
         // cells merged down that begin and end in different rows (pagedRowHeights.ts), long and short beside high and low rows, and in a table in a cell
+        // (in every second document of `merged tables in cells` the inner ones have lines of 4.5 pt and grounds; wider than their cell: cut-lines-inner-wide-v1.docx)
+        let colour = 0
         const staggered = (most, isInner = false) => {
-          const count = 3 + Math.floor(next() * most), cell = (inner, more = '') => `<td${more} style="border:1px solid;padding:0;font:12pt/1.15 Arial">${inner}</td>`, left = [0, 0]
+          const count = 3 + Math.floor(next() * most), look = isInner && hasInner && seed % 2 === 0, cell = (inner, more = '') => `<td${more} style="border:${look ? '4.5pt solid #C00000' : '1px solid'};padding:0;font:12pt/1.15 Arial${look ? `;background-color:${['#FFFFAA', '#CCE5FF', '#DDFFDD'][colour++ % 3]}` : ''}">${inner}</td>`, left = [0, 0]
           const rows = Array.from({ length: count }, (_, i) => {
             const merged = left.map((one, k) => {
               if (one > 0) { left[k]--; return '' }

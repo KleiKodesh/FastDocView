@@ -83,6 +83,8 @@ function tableFoot(table: HTMLElement, rows: readonly HTMLTableRowElement[], pag
   const row = rows[end.row]!, over = cellsOver(row, table), whole = end.isCut ? [] : [...rows[end.row - 1]!.cells].filter(cell => !over.includes(cell)), cells = end.isCut ? [...row.cells, ...over] : over
   const from = Math.max(...end.isCut ? cells.map(cell => footOf(cell, page, perPixel)) : whole.map(cell => Math.min(page.bottom, [...cell.getClientRects()].filter(rect => rect.height > 0 && rect.left < page.right).at(-1)?.bottom ?? -Infinity)))
   const reach = end.isCut ? from : Math.max(from, ...cells.map(cell => footOf(cell, page, perPixel))), isGrown = reach > from + 0.5 * perPixel, bottom = isGrown ? reach : from
+  // (those over several rows which end in that row end with it, lower too)
+  if (isGrown) whole.push(...cellsOver(rows[end.row - 1]!, table).filter(cell => !over.includes(cell)))
   if (!(bottom > page.top + 1)) return null
   const lines: Closing[] = []
   for (const cell of [...whole, ...cells]) {
@@ -170,6 +172,8 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
   const lines: { line: string; cell: HTMLElement; piece: DOMRect; top: number; down?: number; covers?: boolean }[] = [], area = body.getBoundingClientRect(), perPixel = area.height / height
   /** What the sides of the cells of a table in a cell leave under its foot: hidden to `bottom`, where the one around it ends. */
   const hidden: { cells: readonly HTMLTableCellElement[]; top: number; bottom: number }[] = []
+  /** The grounds of cells beside the lines of the tables in them, where those stand out of the page's text. */
+  const grounds: { cell: HTMLElement; top: number; bottom: number }[] = []
   if (!(perPixel > 0)) return
   const page = pageOf(area), tableOf = (at: PageStart) => {
     const block = body.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${at.block}"]`), table = block && ownTable(block)
@@ -195,6 +199,7 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
       const width = widthOf(line)
       widest = Math.max(widest, width, 1)
       // (a whole row's own stands half in it, as the browser draws it, but for where others stand beside it over the text)
+      if (!isOwn && under > 0) grounds.push({ cell, top: page.top - under * perPixel, bottom: page.top })
       lines.push(isOwn ? { line, cell, piece, top: page.top - (areOver ? under + width : width / 2) * perPixel, down: areOver ? under + width / 2 : 0, covers: true } : { line, cell, piece, top: page.top - (under + width) * perPixel, down: under })
     }
     return under + widest
@@ -212,7 +217,7 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
     for (const { line, cell, isOwn } of foot.lines) {
       const piece = pieceIn(cell, page)
       // (under the page's text there are lines of the tables in it alone: the sides go on past them)
-      if (piece && bottom > page.bottom + 0.1 * perPixel) lines.push({ line: '', cell, piece, top: page.bottom, down: (bottom - page.bottom) / perPixel })
+      if (piece && bottom > page.bottom + 0.1 * perPixel) { lines.push({ line: '', cell, piece, top: page.bottom, down: (bottom - page.bottom) / perPixel }); grounds.push({ cell, top: page.bottom, bottom }) }
       if (piece) lines.push({ line, cell, piece, top: bottom - (end.isCut || grown.length > 0 ? 0 : isOwn || cells.includes(cell) ? widthOf(line) / 2 : 0) * perPixel, covers: isOwn })
     }
     if (to > bottom + (widest + 0.5) * perPixel && cells.length > 0) hidden.push({ cells, top: bottom + widest * perPixel, bottom: to })
@@ -238,13 +243,33 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
   layer.className = CUT_LINES
   layer.setAttribute('aria-hidden', 'true')
   // (the lines of collapsed cells stand half on either side of their edge)
-  const across = (cell: HTMLElement, piece: DOMRect) => { const sides = getComputedStyle(cell), before = parseFloat(sides.borderLeftWidth) / 2 || 0, after = parseFloat(sides.borderRightWidth) / 2 || 0; return { left: `${(piece.left - paper.left) / perPixel - before}px`, width: `${piece.width / perPixel + before + after}px` } }
+  const across = (one: HTMLElement, cell: HTMLElement, piece: DOMRect): boolean => {
+    const sides = getComputedStyle(cell), before = parseFloat(sides.borderLeftWidth) / 2 || 0, after = parseFloat(sides.borderRightWidth) / 2 || 0
+    let left = piece.left - before * perPixel, right = piece.right + after * perPixel, isCutLeft = false, isCutRight = false
+    // (a table wider than the cell it stands in goes over the next one, which the browser draws under that one's text: nothing of this layer, over all text, goes further than the cell)
+    for (let around = cell.closest('table')!.parentElement!.closest<HTMLElement>('td, th'); around; around = around.closest('table')!.parentElement!.closest<HTMLElement>('td, th')) {
+      const edge = pieceIn(around, page), its = getComputedStyle(around)
+      if (!edge) continue
+      const first = edge.left + (parseFloat(its.borderLeftWidth) / 2 || 0) * perPixel, last = edge.right - (parseFloat(its.borderRightWidth) / 2 || 0) * perPixel
+      if (first > left + 0.1 * perPixel) { left = first; isCutLeft = true }
+      if (last < right - 0.1 * perPixel) { right = last; isCutRight = true }
+    }
+    if (right <= left) return false
+    Object.assign(one.style, { left: `${(left - paper.left) / perPixel}px`, width: `${(right - left) / perPixel}px`, ...(isCutLeft ? { borderLeft: '0' } : {}), ...(isCutRight ? { borderRight: '0' } : {}) })
+    return true
+  }
+  // (those of a table in a cell over the cell's)
+  const depthOf = (cell: HTMLElement): number => { const around = cell.parentElement!.closest<HTMLElement>('td, th'); return around ? 1 + depthOf(around) : 0 }
+  for (const { cell, top, bottom } of grounds.sort((one, other) => depthOf(one.cell) - depthOf(other.cell))) {
+    const piece = cell.style.backgroundColor ? pieceIn(cell, page) : undefined, one = element.ownerDocument.createElement('div')
+    if (piece && across(one, cell, piece)) { Object.assign(one.style, { top: `${(top - paper.top) / perPixel}px`, height: `${(bottom - top) / perPixel}px`, background: ground(cell) }); layer.append(one) }
+  }
   for (const { cells, top, bottom } of hidden) for (const cell of cells) {
     const piece = pieceIn(cell, page), one = piece && element.ownerDocument.createElement('div'), around = cell.closest('table')!.parentElement!.closest<HTMLElement>('td, th')
-    if (one) { Object.assign(one.style, across(cell, piece), { top: `${(top - paper.top) / perPixel}px`, height: `${(bottom - top) / perPixel}px`, background: ground(around ?? cell) }); layer.append(one) }
+    if (one && across(one, cell, piece)) { Object.assign(one.style, { top: `${(top - paper.top) / perPixel}px`, height: `${(bottom - top) / perPixel}px`, background: ground(around ?? cell) }); layer.append(one) }
   }
   for (const { line, cell, piece, top, down = 0, covers } of lines) {
-    const one = layer.appendChild(element.ownerDocument.createElement('div'))
+    const one = element.ownerDocument.createElement('div')
     one.style.borderTop = line
     if (covers) one.style.background = ground(cell)
     if (down > 0) {
@@ -252,7 +277,8 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
       Object.assign(one.style, { height: `${down + widthOf(line)}px`, boxSizing: 'border-box', direction: getComputedStyle(cell).direction })
       for (const side of ['borderLeft', 'borderRight', 'borderInlineStart', 'borderInlineEnd'] as const) if (cell.style[side]) one.style[side] = cell.style[side]
     }
-    Object.assign(one.style, across(cell, piece), { top: `${(top - paper.top) / perPixel}px` })
+    one.style.top = `${(top - paper.top) / perPixel}px`
+    if (across(one, cell, piece)) layer.append(one)
   }
   element.append(layer)
 }
