@@ -39,7 +39,12 @@ const within = async work => {
 const tell = (name, wrong) => { if (wrong) failures++; console.log(`${wrong ? 'FAIL' : 'PASS'}  ${name}${wrong ? ` ${wrong}` : ''}`) }
 
 const float = (side, width, height, margin = '0') => `<span style="float:${side};width:${width}px;height:${height}px;margin:${margin}"></span>`, WIDE = '0 3px 0 13px', BACK = '0 13px 0 3px', words = 'words here'
+// (as WordDocumentHtmlStylesheet.cs and WordPictureHtml.cs have them: drawn no wider than what they stand in)
+const LIBRARY = '.text-box{display:inline-block;vertical-align:top;max-width:100%}.word-picture{max-width:100%;height:auto;box-sizing:border-box}'
+const picture = (side, width, height, margin) => `<img class="word-picture" style="float:${side};width:${width}px;height:${height}px;margin:${margin}">`, box = (side, width, height, margin) => `<span class="text-box" style="box-sizing:border-box;float:${side};width:${width}px;height:${height}px;margin:${margin};padding:3px 9px;border:1pt solid"></span>`
+const growing = (side, width, height, margin) => `<span class="text-box" style="box-sizing:border-box;float:${side};width:fit-content;max-width:100%;min-width:${width}px;height:${height}px;margin:${margin};padding:3px 9px;border:0">text</span>`
 const shapes = {
+  'a picture wider than the column': picture('left', 426, 590, WIDE) + float('right', 300, 0) + words, 'a text box wider than the column': box('left', 426, 590, WIDE) + float('right', 300, 0) + words, 'a box that grows, at least wider than the column': growing('left', 426, 590, WIDE) + float('right', 300, 0) + words,
   'no height, the first to the foot': float('left', 400, 600, WIDE) + float('right', 300, 0) + words, 'no height, 10 px above it': float('left', 400, 590, WIDE) + float('right', 300, 0) + words,
   'a height that rounds to none': float('left', 400, 600, WIDE) + float('right', 300, 0.01) + words, 'higher than the column': float('left', 400, 900, WIDE) + float('right', 300, 0) + words,
   'a margin as high as the object, upwards': float('left', 400, 600, WIDE) + float('right', 300, 10, '-10px 0 0') + words, 'more than that': float('left', 400, 600, WIDE) + float('right', 300, 10, '-20px 0 0') + words,
@@ -51,13 +56,14 @@ const shapes = {
 }
 try {
   for (const isRtl of [false, true]) for (const [name, html] of Object.entries(shapes)) {
-    const told = await within(page => page.evaluate(async ([html, isRtl, isBare, source]) => {
+    const told = await within(page => page.evaluate(async ([html, isRtl, isBare, source, LIBRARY]) => {
+      document.head.append(Object.assign(document.createElement('style'), { textContent: LIBRARY }))
       const { keepInColumn } = await import(source), column = document.createElement('div'), whole = document.createElement('div')
       column.style.cssText = 'position:absolute;left:0;top:0;width:400px;height:600px;column-width:400px;column-fill:auto;column-gap:50px'; whole.style.cssText = 'position:absolute;left:0;top:0;width:400px'
       for (const box of [whole, column]) { box.innerHTML = `<div class="paged-block"><p dir="${isRtl ? 'rtl' : 'ltr'}" style="margin:0;font:16px/24px Arial">${html}</p></div>`; if (box === column && !isBare) keepInColumn(box.firstElementChild); document.body.append(box) }
-      const left = box => box.querySelector('span').getClientRects()[0].left
+      const left = box => box.querySelector('[style*="float:"]').getClientRects()[0].left
       return { left: left(column), wanted: left(whole) }
-    }, [html, isRtl, isBare, source]))
+    }, [html, isRtl, isBare, source, LIBRARY]))
     tell(`${name}${isRtl ? ', right to left' : ''}`, told === null ? 'the page never answers' : told.error ?? (Math.abs(told.left - told.wanted) > 0.1 ? `the first object stands at ${told.left}, not at ${told.wanted}` : null))
   }
   if (!isBare) {
@@ -79,6 +85,29 @@ try {
       return { wrong }
     }, source))
     tell('a cell of automatic width keeps it, and an edited page gets the margins back', cells === null ? 'the page never answers' : cells.error ?? (cells.wrong.join('; ') || null))
+    // one object alone never froze: every word, and the object, stands where it does without keepInColumn. Counted by the width it states, words began under the edge of one wider than its column
+    for (const [name, object] of Object.entries({ 'a picture': picture, 'a text box': box, 'a box that grows': growing })) {
+      const places = await within(page => page.evaluate(async ([htmls, source, LIBRARY]) => {
+        const { keepInColumn } = await import(source), wrong = []
+        document.head.append(Object.assign(document.createElement('style'), { textContent: LIBRARY }))
+        let told = 0
+        for (const [what, html] of htmls) for (const [where, style, before, after] of [['a column', 'width:400px;height:600px;column-width:400px;column-gap:50px', '', ''], ['columns of text', 'width:850px;height:600px;column-count:2;column-gap:50px', '', ''],
+          ['a cell', 'width:800px', '<table style="table-layout:fixed;width:800px"><tr><td style="padding:0;width:400px">', '</td><td>b</td></tr></table>'], ['a cell of automatic width', 'width:600px', '<table><tr><td>', '</td><td>other words there</td></tr></table>']]) {
+          const box = document.createElement('div')
+          box.style.cssText = `position:absolute;left:0;top:0;column-fill:auto;${style}`
+          box.innerHTML = `<div class="paged-block">${before}<p style="margin:0;font:16px/24px Arial">${html}</p>${after}</div>`
+          document.body.append(box)
+          const places = () => { const range = document.createRange(); return [...box.querySelectorAll('p')].flatMap(p => [...p.childNodes].flatMap(node => { range.selectNode(node); return [...range.getClientRects()].map(at => [at.left, at.top, at.right, at.bottom].map(one => Math.round(one)).join()) })).join(' ') }
+          const own = places()
+          keepInColumn(box.firstElementChild)
+          told++
+          if (places() !== own) wrong.push(`${where}, ${what}`)
+          box.remove()
+        }
+        return { wrong, told }
+      }, [['left', 'right'].flatMap(side => [300, 380, 395, 400, 426, 560].flatMap(width => ['0', side === 'left' ? '0 12px 0 0' : '0 0 0 12px', '5px 12px 5px 12px'].flatMap(margin => [150, 590].map(height => [`${side} ${width} x ${height}, margin ${margin}`, object(side, width, height, margin) + 'words '.repeat(120)])))), source, LIBRARY]))
+      tell(`${name} alone: its words stand as without it`, places === null ? 'the page never answers' : places.error ?? (places.wrong.length ? `${places.wrong.length} of ${places.told}: ${places.wrong.slice(0, 3).join('; ')}` : null))
+    }
     for (const file of fs.readdirSync(folder).sort()) {
       const told = await within(async page => {
         await page.evaluate(file => window.__pagedViewTest.open(file), path.join(folder, file))
