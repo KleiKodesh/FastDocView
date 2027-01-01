@@ -2119,7 +2119,7 @@ public sealed class DocxBlockHtmlRenderer
                 if (column != drawnColumn && _textBoxDepth == 0) html.Append(" data-column=\"").Append(column).Append('"');
                 drawnColumn = column + span;
                 int lastRow = rowSpan == 1 ? rowIndex : LastMergedRow(rows, rowIndex, rowSpan);
-                DocxTableFormatting.CellEdges edges = new(IsTop: rowIndex == firstDrawnRow, IsBottom: lastRow == lastDrawnRow, IsStart: column == gridBefore, IsEnd: ReferenceEquals(cell, cells[^1]));
+                DocxTableFormatting.CellEdges edges = new(IsTop: rowIndex == firstDrawnRow, IsBottom: lastRow == lastDrawnRow, IsStart: column == gridBefore, IsEnd: ReferenceEquals(cell, cells[cells.Count - 1]));
                 string cellCss = DocxTableFormatting.CellCss(tcPr, tableBorders, edges, _styles.Theme, _styles.TableStyleCellProperties(tableStyleId, conditions),
                                                              rowSpan == 1 ? null : () => LastMergedCellBottom(rows[lastRow], column))
                                + cellPadding + DocxTableFormatting.CellMarginCss(tcPr?.Element(W + "tcMar"), isRightToLeft)

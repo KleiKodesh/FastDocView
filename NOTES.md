@@ -9767,10 +9767,12 @@ Asked of Word 16 (scripts/word-cut-tables-probe.ps1, cut-lines-*.docx):
 - A thick frame with dotted inside lines: **a difference from Word**, which closes the cut with the table's outer line; LibreOffice and ours with the cell's own, dotted. (A line the cell names itself Word takes too.)
 - It asked besides: rows a page under merged cells side by side (merged-beside-*.docx) are ours, all four; tdf158349_SDTstreamStateStack.docx has 3 pages, as ours since layout 74; a letter typed in the empty paragraph after a table in a
   cell and deleted: saved as a plain empty paragraph, which has no room again when that file is opened. Ours has none at once, so the file is the same.
-Work: a page's own rows are read once more when it is drawn; a letter in 250 and 1,000 tied rows, and in 250 plain ones, as before. Not done: a table in a cell that is itself cut, a section of text columns, and a .doc or .rtf table with
+Work: a letter in 1,000 rows, both pages that are drawn again: 1.3 to 1.8 ms (2.2 to 5 while the row was looked for in the table's whole text). A page's own rows are read once more when it is drawn; a letter in 250 and 1,000 tied rows, and in 250 plain ones, as before. Not done: a table in a cell that is itself cut, a section of text columns, and a .doc or .rtf table with
 a frame alone that ends between two rows (each row is a table of its own there). Check: cutLinesCheck.mjs, in 131, 147 and 159.
 Two faults found by keptPagesCheck "row spans, tied rows" in Chromium 131 (seeds 73, 83 and 117 of 1 to 160), in master since layout 73: a page with footnotes that ends between tied rows only with the gap of its last line (`withLastLineGap`)
-was not ended at their foot, in any browser; and a row whose last line ends within a pixel of the page's foot is painted on the next page whole by such a browser, though told here (`holdCutRow`: half a pixel more for the drawn page).
+was not ended at their foot, in any browser; and a row whose last line ends within a pixel of the page's foot is painted on the next page whole by such a browser, though told here (`holdCutRow`): where the line's foot and half the cell's own line under it reach below the page's. The drawn page is
+higher by what is lacking (0.09 px in seed 73) and no more: with half a pixel for all, another cell's next line fitted too and stood on two pages (rowspan-break-v1.docx).
+The row cut is found by its place on the page (`rowAtFoot`, `rowAtHead`, a binary search), not by the text the next page begins with: that of a cell over several rows comes before the text of the rows beside it, and a row whose first cell is empty is cut with none of its text before. With the row the text names, the clip at the foot hid that row's lines (131, "row spans, rows with heights": 20 random documents).
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 

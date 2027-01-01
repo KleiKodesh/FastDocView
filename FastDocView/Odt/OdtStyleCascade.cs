@@ -352,7 +352,7 @@ public sealed class OdtStyleCascade
         foreach (XElement style in chain) ApplyTextProperties(formatting.RunFormatting, style.Element(Style + "text-properties"), formatting.IsRightToLeft);
         formatting.RunFormatting.IsRightToLeft = formatting.IsRightToLeft;
         // the style contextual spacing goes by is the named one: an automatic style (LibreOffice's P12, MP3 in a header) stands for its parent
-        formatting.StyleKey = chain.Count > 0 && styleName is not null && Regex.IsMatch(styleName, "^M?P[0-9]+$") ? (string?)chain[^1].Attribute(Style + "parent-style-name") ?? "Standard" : styleName ?? "Standard";
+        formatting.StyleKey = chain.Count > 0 && styleName is not null && Regex.IsMatch(styleName, "^M?P[0-9]+$") ? (string?)chain[chain.Count - 1].Attribute(Style + "parent-style-name") ?? "Standard" : styleName ?? "Standard";
         var resolved = new OdtParagraphStyle(formatting, listStyleName);
         _resolvedParagraphs[key] = resolved;
         return resolved;
