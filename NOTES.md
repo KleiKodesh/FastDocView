@@ -9751,7 +9751,7 @@ merged-heights-v1.docx (scripts/word-merged-heights-probe.ps1). The browser shar
 1 px, which is a least one: Chromium 131, 147 and 159 then give all to the last. Check: mergedHeightsCheck.mjs. Of 85 documents with merged cells no letter lost or twice more, in 131 and 159.
 A last row that states a height (10 of 25 documents in which a merged cell is the higher one: rows of 12, 12 and the rest were 21, 21 and the rest) is marked `data-merge-ends`, and the stylesheet gives its cells `height: 1%`: the
 browser resolves it against nothing, no longer counts the row among those that name a height (Blink table_layout_utils.cc DistributeExcessBlockSizeToRows, is_row_constrained), and keeps the stated one as a least height. In
-131, 147 and 159, in the flow view too; PAGED_LAYOUT_VERSION 75.
+131, 147 and 159, in the flow view too; PAGED_LAYOUT_VERSION 76.
 **Merged cells side by side that begin or end in different rows**: what a cell needs over its rows the browser gives to a row that begins another merge, or shares between the last rows of both (steps 2 and 3 there), and no CSS
 turns it off. A page then ended above a row that had room on it, white below. `WordRowsUnderMerge` marks such a row `data-merge-across`, and `pagedRowHeights.ts` finds the heights as LibreOffice does (lcl_CalcMinRowHeight:
 the cell less the rows above), the block laid out once with nothing in the merged cells and once for each set of them that share no row. `PagedMeasurer.withRowHeights` keeps them by the block's html and width, and every flow of
@@ -9779,3 +9779,26 @@ pages ended at a foot, about 490 with the page built again, now 370 to 420; 1,00
 A page that ends at such a foot is half a pixel higher than the rows (`FOOT_SLACK`): the drawn rows may stand a hair lower than the measured ones, and the last one went on to a page that began after it (36 words on no page in one random document of 368).
 Time, before and after the cell ended with its rows (159, local, median of 5): 250 groups of 8 rows, 75 pages, all pages 1.01 s and 1.14; 400 rows of one group, 15 pages, 0.90 s and 1.64, first page 107 and 140 ms; 7 pages of rows without a merged cell the same.
 A row that begins further in under a merged cell: Word draws the cell as a step ("case-in"), ours and LibreOffice's are two cells.
+
+## An object that is a hair too low for its page (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 75)
+
+`reachText(116, 'sections')`: 124 words on no page since version 72. A picture of 391 px under a heading had its foot 1/64 px below the page's. Measured, Chromium left it hanging there, and `fitFloats` let it pass (it allowed a pixel): the page
+went on to 35:452. Drawn, Chromium moved the picture on, with its heading and the paragraphs beside it. Now the measurer takes it as not fitting from a layout unit on, and the page ends before the heading. The drawn page still allows a pixel, for
+the rounding of a scaled page: what the measurer sends on it can send on too, for its end is told; what the measurer keeps and the browser sends on is lost.
+
+Chromium 147, `sections` 1 to 300, with the section below: no word lost or twice. Seed 116 is in `keptPagesCheck.mjs`; 96 simpler documents (a filler, the heading, the picture, after sections of 1 to 3 columns, 1/64 px apart) do not show it on the version before.
+
+## A page that ends in a section of columns, before a heading (2027-01-01)
+
+Two paragraphs, 49 words, stood on no page: a section of two columns, then one of three, both continuous. A drawn page that ends between two blocks of a section of columns has the next two blocks too, for the columns' height
+(`pageContent` drawnEnd). The first of them was a heading that keeps with a picture too high for any column left: with nothing behind that Chromium sends the whole section to the next page, while the measuring, with one block more, left the
+paragraphs before the heading here. `fitPage` now puts a column's end for each of the page's columns before the heading there. Only the drawing: no page start moves. LibreOffice 24.2 has all the words of that document on its first page
+(its section begins some 50 px higher).
+
+Random documents (`reachText`, kind `sections`: continuous sections of 1 to 4 columns, headings that keep with narrow tall pictures), Chromium 159: words on no page in 21 of 300, 665 words; now in one. Ten of those seeds are in
+`keptPagesCheck.mjs` ("a page that ends in a section of columns has every word").
+
+**Open** (`reachText(seed, 'sections')`):
+- Seeds 325, 328, 643: 43 to 59 words on two pages. A page begins inside a paragraph of a section of columns, and drawn from there its columns hold other lines than in the pass that found it.
+
+**Seen in Chromium 131, in the app's editor, on master too**: in a table ArrowDown goes to after the table, and copy and Find give no answer (Linux rig, scenario of a table of 300 rows). Not looked into.
