@@ -12,9 +12,9 @@ import { createServer } from 'vite'
 
 const repository = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..'), folder = path.join(repository, 'test-data')
 const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188', channel = process.env.PAGED_VIEW_BROWSER
-// rows on each page. LibreOffice's are the same but for "keep-long" (53, 37) and "groups" (53, 53, 6), whose lines are 11.5 pt high there and here a little more, and for "higher-than-page" and "long-text": a row higher
-// than a page (the last one of a merged cell by what is left of that) begins on a page of its own, as in Word 16 (scripts/word-high-rows-probe.ps1); LibreOffice splits it under the one before in these two, and in others not
-const cases = [['keep-after', [15, 15]], ['keep-long', [52, 38]], ['exact', [31, 32, 27]], ['groups', [52, 52, 8]], ['tall-rows', [3, 9]], ['first-low', [0, 6]], ['higher-than-page', [0, 1, 1, 1, 1, 1, 1]], ['long-text', [3, 1, 0]], ['beside-text', [3, 3]], ['notes', [3, 3]]]
+// rows on each page. LibreOffice's are the same but for "keep-long" (53, 37) and "groups" (53, 53, 6), whose lines are 11.5 pt high there and here a little more, and "higher-than-page": a row higher than a page by its
+// own text begins on a page of its own, as in Word 16 (scripts/word-high-rows-probe.ps1). "long-text": the last row, a low one, is so high only by what is left of the cell over it, and is split under the one before
+const cases = [['keep-after', [15, 15]], ['keep-long', [52, 38]], ['exact', [31, 32, 27]], ['groups', [52, 52, 8]], ['tall-rows', [3, 9]], ['first-low', [0, 6]], ['higher-than-page', [0, 1, 1, 1, 1, 1, 1]], ['long-text', [4, 0]], ['beside-text', [3, 3]], ['notes', [3, 3]]]
 const isUp = () => new Promise(resolve => {
   const request = http.get(`${devUrl}/api/memory`, response => { response.resume(); resolve(response.statusCode === 200) })
   request.on('error', () => resolve(false)); request.setTimeout(500, () => { request.destroy(); resolve(false) })
