@@ -1,0 +1,8 @@
+{
+ "script": "scripts/hrun.ps1",
+ "args": [],
+ "limit": 6.0,
+ "branch": "wip/japanese-list-sizes",
+ "commit": "f6a461e3ed430259276c3cb9e17e75c3b829a227",
+ "harness": "--smartart"
+}
