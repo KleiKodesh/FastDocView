@@ -18,7 +18,7 @@ public static class LibreOfficeConversion
         start.Environment["SAL_DISABLE_DEFAULTPRINTER"] = "1";
     }
 
-    private const string SofficePath = @"C:\Program Files\LibreOffice\program\soffice.exe";
+    private static readonly string SofficePath = Path.DirectorySeparatorChar == '\\' ? @"C:\Program Files\LibreOffice\program\soffice.exe" : "/usr/bin/soffice";
 
     /// <summary>Not installed: a local run goes on without it; on GitHub the check fails by name, never skipped in silence (harness.yml installs it for the modes that need it).</summary>
     private static bool IsInstalled(string neededFor)
@@ -47,7 +47,7 @@ public static class LibreOfficeConversion
                 {
                     UseShellExecute = false, CreateNoWindow = true,
                     // a private profile so a running LibreOffice of the user is neither used nor disturbed
-                    Arguments = $"-env:UserInstallation=file:///{outputDirectory.Replace(Path.DirectorySeparatorChar, '/')}/lo-profile --headless --invisible --nologo --norestore --convert-to odt --outdir \"{outputDirectory}\" \"{Path.GetFullPath(docx)}\"",
+                    Arguments = $"-env:UserInstallation=file:///{outputDirectory.Replace(Path.DirectorySeparatorChar, '/').TrimStart('/')}/lo-profile --headless --invisible --nologo --norestore --convert-to odt --outdir \"{outputDirectory}\" \"{Path.GetFullPath(docx)}\"",
                 };
                 LibreOfficeConversion.WithoutPrinters(start);
                 using Process process = Process.Start(start)!;
@@ -79,7 +79,7 @@ public static class LibreOfficeConversion
         var start = new ProcessStartInfo(SofficePath)
         {
             UseShellExecute = false, CreateNoWindow = true,
-            Arguments = $"-env:UserInstallation=file:///{outputDirectory.Replace(Path.DirectorySeparatorChar, '/')}/lo-profile --headless --invisible --nologo --norestore --convert-to \"{filter}\" --outdir \"{outputDirectory}\" \"{Path.GetFullPath(source)}\"",
+            Arguments = $"-env:UserInstallation=file:///{outputDirectory.Replace(Path.DirectorySeparatorChar, '/').TrimStart('/')}/lo-profile --headless --invisible --nologo --norestore --convert-to \"{filter}\" --outdir \"{outputDirectory}\" \"{Path.GetFullPath(source)}\"",
         };
         LibreOfficeConversion.WithoutPrinters(start);
         using Process process = Process.Start(start)!;

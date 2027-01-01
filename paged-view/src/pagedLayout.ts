@@ -712,7 +712,7 @@ export class PagedLayout {
     if (!slice || slice.isWhole) return null
     const { document } = this.measurer
     slice.make(places, document)
-    const rowsOf = () => this.measurer.rowsOfSlice({ index: item.index, html: slice.html }, shape!.widths.length, sections, geometry)
+    const rowsOf = () => this.measurer.rowsOfSlice({ index: item.index, html: slice.html }, sections, geometry)
     let rows = rowsOf()
     const left = rows.sides ? shape.left - rows.sides.left : 0, right = rows.sides ? shape.right - rows.sides.right : 0
     if (Math.abs(left) > SAME_ON_SCREEN || Math.abs(right) > SAME_ON_SCREEN) {

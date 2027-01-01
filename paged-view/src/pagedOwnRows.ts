@@ -1,4 +1,4 @@
-import { lastFreeRow, spanJoints, type PageStart } from './pagedFlow'
+import { HELD_COLUMNS, lastFreeRow, spanJoints, type PageStart } from './pagedFlow'
 import { ownTable, rowsOf } from './pagedCutRow'
 import { canHoldColumns, columnWidths, holdColumns, rowTexts, isColumnsHeld, SAME, type TableColumns } from './pagedTableRows'
 
@@ -25,10 +25,16 @@ export function shapeOf(whole: HTMLElement, rectOf: (element: Element) => DOMRec
   return { key, widths, width, tops, joints: spanJoints(rows), left, right: width - left - cells, headers, lastFree: lastFreeRow(rows), texts }
 }
 
-/** How far from the sides of a table of `columns` columns the cells of `row` begin and end, in the first piece of both; no cell above reaches into it. Null: they do not stand in every column. */
-export function cellSides(table: HTMLTableElement, row: HTMLTableRowElement, perPixel: number, columns?: number): { left: number; right: number } | null {
-  if (columns !== undefined && [...row.cells].reduce((sum, cell) => sum + cell.colSpan, 0) !== columns) return null
+/** How far from its table's own sides the cells of `row` begin and end, in the first piece of both. */
+function cellSides(table: HTMLTableElement, row: HTMLTableRowElement, perPixel: number): { left: number; right: number } | null {
   const own = table.getClientRects()[0], rects = [row.cells[0], row.cells[row.cells.length - 1]].map(cell => cell?.getClientRects()[0])
+  if (!own || !rects[0] || !rects[1]) return null
+  return { left: (Math.min(rects[0].left, rects[1].left) - own.left) / perPixel, right: (own.right - Math.max(rects[0].right, rects[1].right)) / perPixel }
+}
+
+/** As cellSides, of a table whose columns are held: where its first column begins and its last one ends, which no row need have a cell in. */
+export function heldSides(table: HTMLTableElement, perPixel: number): { left: number; right: number } | null {
+  const own = table.getClientRects()[0], columns = table.querySelectorAll(`:scope > .${HELD_COLUMNS} > col`), rects = [columns[0], columns[columns.length - 1]].map(column => column?.getClientRects()[0])
   if (!own || !rects[0] || !rects[1]) return null
   return { left: (Math.min(rects[0].left, rects[1].left) - own.left) / perPixel, right: (own.right - Math.max(rects[0].right, rects[1].right)) / perPixel }
 }
@@ -37,11 +43,10 @@ export function cellSides(table: HTMLTableElement, row: HTMLTableRowElement, per
  * The cells of `table` stand between the sides they have in the whole one. Where borders are shared, half of the thickest at a side stands outside every row's cells: without its row the columns were half a pixel off.
  * What the table loses in width there, its margin takes.
  */
-function keepSides(table: HTMLTableElement, rows: readonly HTMLTableRowElement[], shape: TableShape, perPixel: number): void {
+function keepSides(table: HTMLTableElement, shape: TableShape, perPixel: number): void {
   const before = ownSides.get(table)
   if (before) { Object.assign(table.style, before); ownSides.delete(table) }
-  // the first row laid out: no cell above reaches into it, so its own stand in every column
-  const row = rows.find(row => row.getClientRects().length > 0), sides = row && cellSides(table, row, perPixel, shape.widths.length)
+  const sides = heldSides(table, perPixel)
   if (!sides) return
   const left = shape.left - sides.left, right = shape.right - sides.right
   if (Math.abs(left) < SAME_ON_SCREEN && Math.abs(right) < SAME_ON_SCREEN) return
@@ -120,7 +125,7 @@ export function layOutOwnRows(block: HTMLElement, shape: TableShape, start: Page
   if (first === 0 && end === count && !laidOut.has(block)) return null
   if (!isColumnsHeld(table)) holdColumns(table, shape.widths, shape.width)
   const isAnew = layOut(block, rows, first, end)
-  keepSides(table, rows.slice(first, end), shape, perPixel())
+  keepSides(table, shape, perPixel())
   const holder = holderOf(block), above = first === 0 ? 0 : tops[first]! - tops[0]!
   if (first > 0) holder.style.marginTop = `${above - y0}px`
   return { isAnew, settle: perPixel => {

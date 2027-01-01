@@ -4,7 +4,7 @@ import type { BlockHeight } from './pagedKeptHeights'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
 import { alignColumns } from './pagedTableRows'
-import { cellSides, shapeOf, type TableShape } from './pagedOwnRows'
+import { heldSides, shapeOf, type TableShape } from './pagedOwnRows'
 import { runPast, textNodes, type TextRun } from './pagedText'
 import { takeRowMarks } from './pagedCellFloats'
 import { fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
@@ -1492,8 +1492,8 @@ export class PagedMeasurer {
 
   get document(): Document { return this.box.ownerDocument }
 
-  /** `item`, some rows of a table, laid out: each row's top below the block's, last the end of the last one; its margins; how far its cells begin and end from its own sides (null: not told, its first row does not stand in all its `columns`). */
-  rowsOfSlice(item: FlowItem, columns: number, sections: PagedSection[], geometry: PageGeometry): { tops: number[]; sides: { left: number; right: number } | null; marginLeft: number; marginRight: number } {
+  /** `item`, some rows of a table, laid out: each row's top below the block's, last the end of the last one; its margins; how far its cells begin and end from its own sides (null: not told). */
+  rowsOfSlice(item: FlowItem, sections: PagedSection[], geometry: PageGeometry): { tops: number[]; sides: { left: number; right: number } | null; marginLeft: number; marginRight: number } {
     this.readZoom(this.box)
     this.probe.style.setProperty('--paged-body-height', `${geometry.bodyHeight}px`)
     const holder = this.box.ownerDocument.createElement('div'), sectionIndex = sectionIndexAt(sections, item.index)
@@ -1503,7 +1503,7 @@ export class PagedMeasurer {
     this.probed = null
     this.probe.replaceChildren(holder)
     this.decorate(holder)
-    const top = this.rectOf(block).top, { marginLeft, marginRight } = getComputedStyle(table), tops = rows.map(row => this.rectOf(row).top - top), sides = cellSides(table, rows[0]!, this.cssZoom, columns)
+    const top = this.rectOf(block).top, { marginLeft, marginRight } = getComputedStyle(table), tops = rows.map(row => this.rectOf(row).top - top), sides = heldSides(table, this.cssZoom)
     tops.push(this.rectOf(rows[rows.length - 1]!).bottom - top)
     this.measured[MeasuredKind.SplitProbe]! += this.rectOf(block).height
     this.measuredColumns[MeasuredKind.SplitProbe]! += this.rectOf(block).height

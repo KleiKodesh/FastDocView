@@ -579,7 +579,7 @@ try {
           const area = element.querySelector('.paged-page-body').getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(element.querySelector('.paged-page-body'), NodeFilter.SHOW_TEXT)
           const painted = paintedOn(element.querySelector('.paged-page-body'))
           // (what is under the page's clip (pagedCutLines.ts) is told at its place all the same)
-          const clip = area.bottom - parseFloat(/inset\(\S+ \S+ ([\d.]+)px/.exec(element.querySelector('.paged-page-body').style.clipPath)?.[1] ?? 0)
+          const cut = /inset\(\S+ \S+ ([\d.]+)px/.exec(element.querySelector('.paged-page-body').style.clipPath), clip = cut ? area.bottom - parseFloat(cut[1]) : Infinity
           for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
             const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
@@ -1441,16 +1441,16 @@ try {
   if (only.test('own rows of a long table')) {
     const told = await page.evaluate(async () => {
       const cell = (inner, more = '') => `<td${more} style="border:1px solid;padding:0 4px;font:12pt/1.15 Arial">${inner}</td>`, wrong = []
-      const table = (rows, { head = 0, span = 0, keep = 0, extra = '', thick = -1, style = 'width:100%', grid = false } = {}) => {
+      const table = (rows, { head = 0, span = 0, keep = 0, extra = '', thick = -1, style = 'width:100%', grid = false, short = false } = {}) => {
         let n = 0
         const wide = columns => grid ? ` colspan="${columns}"` : ''
         const words = count => Array.from({ length: count }, () => `w${(n++).toString(36)}`).join(' ')
         return { html: `<table style="border-collapse:collapse;${style}"><tbody>${grid ? `<tr>${cell('over all', ' colspan="63"')}</tr>` : ''}${Array.from({ length: rows }, (_, i) => `<tr${i < head ? ' data-header-row=""' : i % 7 === 3 ? ' data-cant-split=""' : ''}>${cell(`<p style="margin:0"${keep && i % keep === 1 ? ' data-keep-next=""' : ''}>${words(2 + i % 5)}</p>`, wide(10)).replace('1px solid', i === thick ? '8px solid' : '1px solid')}${
-          cell(words(8 + i % 40) + (i === rows >> 1 ? extra : ''), wide(36))}${span && i >= head && (i - head) % span !== 0 ? '' : cell(words(30), wide(17) + (span && i >= head ? ` rowspan="${Math.min(span, rows - i)}"` : ''))}</tr>`).join('')}</tbody></table>` }
+          cell(words(8 + i % 40) + (i === rows >> 1 ? extra : ''), wide(36))}${(span && i >= head && (i - head) % span !== 0) || (short && i % 50 !== 2) ? '' : cell(words(30), wide(17) + (span && i >= head ? ` rowspan="${Math.min(span, rows - i)}"` : ''))}</tr>`).join('')}</tbody></table>` }
       }
       const twoColumns = [plainSection, { ...plainSection, columnCount: 2, textWidthTwips: 4153, start: 'Continuous', firstBlockIndex: 1 }]
       const documents = { plain: [{}, [plainSection]], 'header rows': [{ head: 2 }, [plainSection]], 'cells over four rows': [{ span: 4 }, [plainSection]], 'header rows, cells over three, rows that keep': [{ head: 1, span: 3, keep: 9 }, [plainSection]],
-        'two columns': [{ span: 3 }, twoColumns], 'a thick border in one row': [{ thick: 100 }, [plainSection]], 'columns by its first row': [{ thick: 100, style: 'table-layout:fixed;width:613.3px', grid: true }, [plainSection]],
+        'two columns': [{ span: 3 }, twoColumns], 'a thick border in one row': [{ thick: 100 }, [plainSection]], 'a thick border in one row, rows that end before the last column': [{ thick: 100, short: true }, [plainSection]], 'columns by its first row': [{ thick: 100, style: 'table-layout:fixed;width:613.3px', grid: true }, [plainSection]],
         'columns by its first row, cells over 25 rows': [{ span: 25, style: 'table-layout:fixed;width:600px' }, [plainSection]] }
       for (const [name, [options, sections]] of Object.entries(documents)) {
         let closed = 0

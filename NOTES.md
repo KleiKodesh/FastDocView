@@ -6700,6 +6700,7 @@ other, so the next append still waited for the whole flush (5.5 s against 0.02 m
 - .NET Framework (net48) keeps the old way: the flush holds the document's lock and an edit waits for it (`FlushesBesideAppends` false; it has no
   `RandomAccess`). The net48 build is for the Word add-in (VSTO); KleiKodeshProject has no net48 project that references FastDocView now, its
   service is net10.
+- A host whose program ended while it waited for an edit's answer: `JournalPlace`, told with every answer, is given to `AttachJournal(folder, answeredTo)`; the records after it are cut off, and the host makes that edit again (test: `--edit-journal`).
 - A host must call `FlushJournalToDisk` and `KeepOriginal` outside `WordWindowedDocumentSet.Use`, whose lock it would hold otherwise.
 - Finding a font's file (`WindowsFontFamilies.cs`, `WordFontFile.cs`, 2026-12-24). It was a table of known files, then a scan of the name table of
   every installed font file, inside the first draw and so inside the document's lock: a document naming a font that is not installed paid it (run
@@ -9786,7 +9787,8 @@ Two faults found by keptPagesCheck "row spans, tied rows" in Chromium 131 (seeds
 was not ended at their foot, in any browser; and a row whose last line ends within a pixel of the page's foot is painted on the next page whole by such a browser, though told here (`holdCutRow`): where the line's foot and half the cell's own line under it reach below the page's. The drawn page is
 higher by what is lacking (0.09 px in seed 73) and no more: with half a pixel for all, another cell's next line fitted too and stood on two pages (rowspan-break-v1.docx).
 The row cut is found by its place on the page (`rowAtFoot`, `rowAtHead`, a binary search), not by the text the next page begins with: that of a cell over several rows comes before the text of the rows beside it, and a row whose first cell is empty is cut with none of its text before. With the row the text names, the clip at the foot hid that row's lines ("row spans, rows with heights": 20 random documents, in
-every browser). The clip stands never above a line of text or an object of any cell there. keptPagesCheck and layoutGolden's letters count what is under it as lost now: by its rectangle a word there is told at its place, and only the grid
+every browser). The clip stands never above a line of text or an object of any cell there. (A cell no wider than its margins, forcepoint50-rows-1.doc: its paragraphs have
+no width, and 131 tells them as a point at the window's corner. They stand where their text does.) keptPagesCheck and layoutGolden's letters count what is under it as lost now: by its rectangle a word there is told at its place, and only the grid
 of points of 131 had seen it.
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
@@ -9854,7 +9856,7 @@ whole table on every page and showed one page's height of it: each drawn page co
   the table is laid out whole, on all its pages (`isRefused`).
 - The columns to the pixel (`holdColumns`): by `<col>` alone, the cells saying nothing of their width (`max-width: 0`). Not by `table-layout: fixed`: there a cell over several columns in the first row shown shares its width out once
   more, rounded up (bug65649.docx, 63 columns: 0.5 px). Nor by keeping the first row without height: a merged cell of it reached over the next rows laid out, whose words stood columns aside or on no page (18 of 70 documents).
-  Where borders are shared, half of the thickest one at a side stands outside the cells of every row: without its row the table's width and margins make up for it (`keepSides`, read off the first row laid out, which no cell above reaches).
+  Where borders are shared, half of the thickest one at a side stands outside the cells of every row: without its row the table's width and margins make up for it (`keepSides`, read off the held `<col>`s: 147, 131 and 159 tell their boxes. Not off the first row laid out: where that one ended before the last column nothing was made up for, and the text stood 3.5 px aside).
 - A table of no more than 64 rows is always laid out whole (`FEW_ROWS`); one of more has its shape told before its first page is drawn, or kept as one that has none (`refusedShape`): a page drawn the same whenever it is. It went by whether another pass
   had told the shape by then, and the kept page was another than the fresh one.
 - An edit may put rows in or take some out of a block that stays on the page: then each row is looked at, not the numbers of those laid out before; and a block whose table has no shape any more gets all its rows, sides and its top back (`layOutAll`).

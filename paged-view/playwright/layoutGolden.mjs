@@ -54,7 +54,7 @@ if (checkLettersFile) for (const line of fs.readFileSync(checkLettersFile, 'utf8
 const drawnLetters = repeating => [...document.querySelectorAll('.paged-page')].filter(page => !page.classList.contains('paged-page-loading') && page.querySelector('.paged-page-body')).map(page => {
   const paper = page.getBoundingClientRect(), bodyElement = page.querySelector('.paged-page-body'), body = bodyElement.getBoundingClientRect()
   // (what is under the page's clip (pagedCutLines.ts) is told at its place all the same)
-  const clip = body.bottom - parseFloat(/inset\(\S+ \S+ ([\d.]+)px/.exec(bodyElement.style.clipPath)?.[1] ?? 0) * body.height / (bodyElement.offsetHeight || body.height)
+  const cut = /inset\(\S+ \S+ ([\d.]+)px/.exec(bodyElement.style.clipPath), clip = cut ? body.bottom - parseFloat(cut[1]) * body.height / (bodyElement.offsetHeight || body.height) : Infinity
   const seen = [], outside = [], range = document.createRange(), headed = repeating.includes(`${page.dataset.block}:${page.dataset.offset}`) ? page.dataset.block : null
   for (const block of bodyElement.querySelectorAll('.paged-block')) {
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
