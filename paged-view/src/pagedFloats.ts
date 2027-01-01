@@ -69,22 +69,35 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   // measurer sends on the drawn page can send on too (its end is told); the other way round it cannot, so there a pixel is none (a scaled page's rounding)
   const foot = isDrawn ? bottom + columns.perPixel : top + (Math.floor(height * 64) / 64 + 1 / 128) * columns.perPixel
   const again = new Set<HTMLElement>()
+  /** The paragraph looked at, with an object raised in it on the first page. */
+  let raised: HTMLElement | null = null
   for (let i = 0; i < floats.length; i++) {
-    const float = floats[i]!, block = float.closest<HTMLElement>('.paged-block')!, area = areaOf(container, block, height, columns), found = placeOfFloat(float, area)
+    const float = floats[i]!, block = float.closest<HTMLElement>('.paged-block')!
+    if (raised && raised !== block) { if (sendCoveredLineOn(raised, columns)) return endsAt(0); raised = null }
+    const area = areaOf(container, block, height, columns), found = placeOfFloat(float, area)
     // (one that reaches past its paragraph the browser may leave hanging over the page's foot: it does not fit, as if it stood in the next column. With the space under it: the browser moves one for that too, or not, by what it laid out before.)
     const hangs = found !== null && !area.wrapper && block.classList.contains('paged-beside') && footOf(float, columns.perPixel) > foot
     const place = hangs ? found + 1 : found
     if (place === null) continue
-    if (!hangs && !area.wrapper) keepSpaceOnPage(float, block, bottom, columns.perPixel)
     const anchor = anchorRect(float, block)
     if (!anchor) continue
     const at = area.of(anchor)
+    // (only of one that stays by its line: with its space cut short one that has to go would seem to fit under it, here and not where the page is drawn)
+    if (at === place && !hangs && !area.wrapper) keepSpaceOnPage(float, block, bottom, columns.perPixel)
     // its own line found no room under it and stands on the page after: the line goes there with it, unless nothing stands above them (LibreOffice objectformattertxtfrm.cxx SwObjectFormatterTextFrame::CheckMovedFwdCondition,
     // DoFormatObj: the anchor's frame is moved forward to the page it came to, and the object with it, where it has one before it, GetIndPrev)
-    if (!area.wrapper && at > place) {
+    // (of several before their paragraph's first letter: where the first of them stands, for they hang on one line)
+    const head = area.wrapper || at === 0 ? [] : firstObjects(block), stands = head.includes(float) ? Math.min(place, placeOfFloat(head[0]!, area) ?? place) : place
+    if (!area.wrapper && at > stands) {
       const line = lineOf(float, block, anchor, area)
-      if (!isShownAbove(container, block, line.before, float, area, place, top)) continue
-      if (place > 0) return endsAt(place)
+      if (!isShownAbove(container, block, line.before, float, area, stands, top)) {
+        if (stands === place) continue
+        if (stands > 0) return endsAt(stands)
+        lift(float, area, 0, columns.perPixel)
+        raised = block
+        continue
+      }
+      if (stands > 0) return endsAt(stands)
       breakLine(container, { block, offset: line.offset }, height, columns)
       return endsAt(0)
     }
@@ -102,7 +115,7 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
       const isLifted = lift(float, area, at, columns.perPixel, isShown ? floats : null), after = isLifted && isShown ? anchorRect(float, block) : null
       // (or only now, raised to the page's foot, it leaves its own line none: as above)
       if (after && area.of(after) > at) takeDown(float)
-      else if (isLifted) continue
+      else if (isLifted) { raised = block; continue }
       breakLine(container, { block, offset: line.offset }, height, columns)
       return endsAt(0)
     }
@@ -118,7 +131,45 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
     // (its object may not fit there either; it begins its column now, so it is lifted there or goes to the next page: once more at the most in each column)
     if (now > at || !again.has(float)) { again.add(float); i-- }
   }
+  if (raised && sendCoveredLineOn(raised, columns)) return endsAt(0)
   return rowsPage === null ? null : { page: rowsPage, byRow: true }
+}
+
+/** The objects of a paragraph before anything of its lines: text, a break, a picture in the line. */
+function firstObjects(block: HTMLElement): HTMLElement[] {
+  const found: HTMLElement[] = [], walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (found.at(-1)?.contains(node)) continue
+    if (node instanceof HTMLElement && node.matches('[style*="float:"]')) found.push(node)
+    else if (node instanceof Element ? node.matches(`br, ${MEDIA}`) : SHOWN.test((node as Text).data) && !isIn(node.parentElement, block, OUT_OF_FLOW)) break
+  }
+  return found
+}
+
+/**
+ * The first line of a paragraph under the objects before it, that leave it no room on the page: one raised takes none of the text's, and the line stood under it. It goes to the next page, the objects stay, as in LibreOffice
+ * (objectformattertxtfrm.cxx SwObjectFormatterTextFrame::CheckMovedFwdCondition: nothing stands before the paragraph on its page); that page begins at the paragraph's first letter (pagedFlow.ts placeOfCut).
+ */
+function sendCoveredLineOn(block: HTMLElement, columns: FlowColumns): boolean {
+  const first = [...textOf(block)].find(({ node }) => SHOWN.test(node.data) && !isIn(node.parentElement, block, OUT_OF_FLOW))?.node
+  if (!first) return false
+  const word = first.ownerDocument.createRange(), at = first.data.search(SHOWN)
+  word.setStart(first, at); word.setEnd(first, at + first.data.slice(at).search(/\s|$/))
+  const rect = word.getClientRects()[0]
+  if (!rect || rect.height === 0 || columns.of(rect) !== 0) return false
+  const before = [...block.querySelectorAll<HTMLElement>('[style*="float:"]')].filter(float => (float.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
+  const isUnder = (one: DOMRect) => Math.min(one.right, rect.right) - Math.max(one.left, rect.left) > columns.perPixel && Math.min(one.bottom, rect.bottom) - Math.max(one.top, rect.top) > rect.height / 2
+  if (!before.some(float => [...float.getClientRects()].some(isUnder))) return false
+  putUnder(before.at(-1)!)
+  return true
+}
+
+/** The text after the object begins under all the objects before it. */
+function putUnder(float: HTMLElement): void {
+  const mover = float.ownerDocument.createElement('span')
+  mover.className = 'paged-line-moves paged-line-clears'
+  mover.setAttribute('aria-hidden', 'true')
+  float.after(mover)
 }
 
 /** A drawn page's objects as the measurer left them, and its end: before the line of `end`, where an object of that line did not fit. */
@@ -148,7 +199,7 @@ function endsBefore({ block, offset }: LineBreak, columns: FlowColumns): boolean
   if (!first || columns.of(first) === 0) return false
   for (const { node, start } of [...textOf(block)].reverse()) {
     if (start >= offset || isIn(node.parentElement, block, OUT_OF_FLOW)) continue
-    for (let i = Math.min(node.data.length, Math.ceil(offset) - start) - 1; i >= 0; i--) { const rect = SHOWN.test(node.data[i]!) ? letterRect(node, i) : null; if (rect) return columns.of(rect) === 0 }
+    for (let i = Math.min(node.data.length, textBeforeStart(offset) - start) - 1; i >= 0; i--) { const rect = SHOWN.test(node.data[i]!) ? letterRect(node, i) : null; if (rect) return columns.of(rect) === 0 }
   }
   return true
 }
@@ -158,6 +209,12 @@ function endsBefore({ block, offset }: LineBreak, columns: FlowColumns): boolean
  * letter. The line before it stays as it was: it ended there already, inside its paragraph, after the same letter. No text, so every offset in the block stays.
  */
 export function breakLine(container: HTMLElement, { block, offset }: LineBreak, height: number, columns: FlowColumns): void {
+  // (before the block's first letter, and not at its beginning: its first objects stay, pagedFlow.ts placeOfCut)
+  if (offset > 0 && textBeforeStart(offset) === 0) {
+    const text = [...textOf(block)].find(({ node }) => SHOWN.test(node.data) && !isIn(node.parentElement, block, OUT_OF_FLOW))?.node
+    const last = text && [...block.querySelectorAll<HTMLElement>('[style*="float:"]')].filter(float => (float.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).at(-1)
+    if (last) { putUnder(last); return }
+  }
   const first = firstLetterFrom(block, offset), down = first && columns.of(first) === 0 ? (first.top - container.getBoundingClientRect().top) / columns.perPixel : 0
   // higher than the room by half of what stands above: enough for a letter that begins below its line's top, and it fits on the next page whatever else its line holds
   const mover = putMover(block, offset, height - Math.max(0, down) / 2)
@@ -174,7 +231,7 @@ export function breakLine(container: HTMLElement, { block, offset }: LineBreak, 
 function isShownBefore(block: HTMLElement, offset: number, columns: FlowColumns, top: number): boolean {
   for (const { node, start } of [...textOf(block)].reverse()) {
     if (start >= offset || isIn(node.parentElement, block, OUT_OF_FLOW)) continue
-    for (let i = Math.min(node.data.length, Math.ceil(offset) - start) - 1; i >= 0; i--) {
+    for (let i = Math.min(node.data.length, textBeforeStart(offset) - start) - 1; i >= 0; i--) {
       const rect = SHOWN.test(node.data[i]!) ? letterRect(node, i) : null
       if (rect && columns.of(rect) === 0) return (rect.top + rect.bottom) / 2 > top
     }
@@ -403,7 +460,7 @@ export function sideOfStart(object: HTMLElement, { block, offset }: { block: num
 function firstLetterFrom(block: HTMLElement, offset: number): DOMRect | null {
   for (const { node, start } of textOf(block)) {
     if (start + node.data.length <= offset || isIn(node.parentElement, block, OUT_OF_FLOW)) continue
-    for (let i = Math.max(0, Math.ceil(offset) - start); i < node.data.length; i++) { const rect = SHOWN.test(node.data[i]!) ? letterRect(node, i) : null; if (rect) return rect }
+    for (let i = Math.max(0, textBeforeStart(offset) - start); i < node.data.length; i++) { const rect = SHOWN.test(node.data[i]!) ? letterRect(node, i) : null; if (rect) return rect }
   }
   return null
 }
@@ -512,13 +569,20 @@ function fitsUnderLine(float: HTMLElement, area: Area, at: number, perPixel: num
 /** The object with the style it had before `lift`. */
 export function takeDown(float: HTMLElement): void { float.setAttribute('style', float.getAttribute(OWN_STYLE)!); float.removeAttribute(OWN_STYLE) }
 
-/** Whether words of the object's own line stand above it, for they left it no width: it is not raised over them, and what does not fit under them is cut (LibreOffice puts such words beside it: here an object cannot change the line before it). */
-function isUnderWords(float: HTMLElement, area: Area, at: number, top: number): boolean {
+/**
+ * The foot of the words of the object's own line, where they stand above it, for they left it no width (px below the area's top); 0: none do. It is not raised over them, and what does not fit under them is cut (LibreOffice puts
+ * such words beside it: here an object cannot change the line before it). Not where the object came to: other objects may have sent it further down.
+ */
+function footOfWords(float: HTMLElement, area: Area, at: number, top: number, perPixel: number): number {
   const paragraph = float.closest('p, h1, h2, h3, h4, h5, h6')
-  if (!paragraph) return false
+  if (!paragraph) return 0
   const before = [...textOf(paragraph)].filter(({ node }) => (float.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) !== 0 && SHOWN.test(node.data) && !isIn(node.parentElement, paragraph, OUT_OF_FLOW)).at(-1)?.node
   const rect = before && letterRect(before, before.data.length - 1 - [...before.data].reverse().findIndex(letter => SHOWN.test(letter)))
-  return !!rect && area.of(rect) === at && rect.bottom > area.top + 1 && (rect.top + rect.bottom) / 2 < top
+  if (!rect || area.of(rect) !== at || rect.bottom <= area.top + 1 || (rect.top + rect.bottom) / 2 >= top) return 0
+  const line = (parseFloat(float.ownerDocument.defaultView!.getComputedStyle(before.parentElement!).lineHeight) || 0) * perPixel
+  const foot = rect.bottom + Math.max(0, line - rect.height) / 2
+  // (right under them it stands at the line's foot itself, whatever larger letters that holds)
+  return ((top - foot < Math.max(line, rect.height) ? top : foot) - area.top) / perPixel
 }
 
 /**
@@ -536,15 +600,15 @@ function lift(float: HTMLElement, area: Area, at: number, perPixel: number, mayG
   /** Placed by the line it stands at, with `sides`: its margins at the sides. */
   let from = 0
   const place = (sides: Partial<CSSStyleDeclaration>) => {
-    // the line: as wide, without height or space above
+    // the line: as wide, without height or space above or below (at the page's foot that space alone sent it on, and it was drawn a whole column beside its place in the text)
     float.setAttribute('style', own)
-    Object.assign(float.style, { boxSizing: 'border-box', width: `${wide}px`, aspectRatio: 'auto', minHeight: '0', height: '0', marginTop: '0' }, sides)
+    Object.assign(float.style, { boxSizing: 'border-box', width: `${wide}px`, aspectRatio: 'auto', minHeight: '0', height: '0', marginTop: '0', marginBottom: '0' }, sides)
     from = float.getBoundingClientRect().top
-    const line = (from - area.top) / perPixel, room = area.height - (isUnderWords(float, area, at, from) ? Math.max(0, line) : 0), isCut = tall > room, shown = Math.min(tall, room)
+    const line = (from - area.top) / perPixel, least = Math.max(0, footOfWords(float, area, at, from, perPixel)), room = area.height - least, isCut = tall > room, shown = Math.min(tall, room)
     if (isCut) Object.assign(float.style, float.matches('img') ? { objectFit: 'cover', objectPosition: 'top' } : { overflow: 'clip' }, { height: `${room}px`, marginBottom: '0' })
     else { float.setAttribute('style', own); Object.assign(float.style, sides) }
     // (up to a layout unit, 1/64 px, more: never a hair too low)
-    const down = above - Math.min(line + above, Math.max(0, Math.ceil((line + above + shown - area.height) * 64 + 1) / 64))
+    const down = above - Math.min(line + above - least, Math.max(0, Math.ceil((line + above + shown - area.height) * 64 + 1) / 64))
     // below its line by an offset, the room above it kept free under it: Chromium 147 moves one with a large margin on though it fits (at-char-image-copy.odt)
     Object.assign(float.style, down > 0 ? { position: 'relative', top: `${down}px`, marginTop: '0', marginBottom: `${(isCut ? 0 : below) + down}px` } : { marginTop: `${down}px` })
   }

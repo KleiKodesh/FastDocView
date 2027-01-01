@@ -214,6 +214,9 @@ export const PAGED_FLOW_CSS = `
 .paged-line-moves > span { display: inline-block; width: 0; vertical-align: top; }
 /* a word joiner: no line ends between it and the letter after it, so it never stands at the end of the line before; generated, so no text of the block */
 .paged-line-moves::after { content: '\\2060'; }
+/* under all the objects before it (pagedFloats.ts sendCoveredLineOn) */
+.paged-line-moves.paged-line-clears { display: block; clear: both; }
+.paged-line-moves.paged-line-clears::after { content: none; }
 /* after a hyphen no line ends before the element by itself: a place for it */
 .paged-line-moves-mark::before { content: '\\200B'; white-space: normal; }
 .paged-block.paged-ends-inside, .paged-block.paged-ends-inside > * { orphans: 1; widows: 1; break-inside: auto; break-after: auto; }
@@ -970,6 +973,7 @@ export function goOnFrom(block: HTMLElement, offset: number, isAnew = false): bo
   return true
 }
 
+const FLOATING = '[style*="float:"]'
 /**
  * The last thing of the page before in a block whose next page begins at `offset`: the last letter with the blanks and points that belong to it (`at`: its end in the text node), or a break
  * after it, or an object whose own text is before the offset. Null: nothing of the block. A line break, a picture and the blanks after either are the new page's. A page that begins with
@@ -979,8 +983,11 @@ function placeOfCut(block: HTMLElement, offset: number): { node: ChildNode; at: 
   const before = textBeforeStart(offset), walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
   let seen = 0
   let cut: { node: ChildNode; at: number } | null = null, line: { node: ChildNode; at: number } | null = null, takesBlanks = false, hasLeaf = false      // `line`: without the objects after it
+  // the paragraph's first objects, before any line: a page that begins at its first letter and not with the paragraph has them on the page before, or it would have begun with them
+  let first: Element | null = null, isFirst = before === 0 && offset > 0
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node instanceof Element) {
+      if (isFirst && !first?.contains(node)) { if (node.matches(FLOATING)) first = node; else if (node.matches('br, img, svg, canvas, object, table, .paged-break-done')) isFirst = false }
       if (node.matches('.paged-break-done')) {
         if (hasLeaf && !isTextOffset(offset)) break                         // (still to come, as markBreaksDone has it)
         cut = line = { node, at: 0 }; takesBlanks = false
@@ -1002,7 +1009,7 @@ function placeOfCut(block: HTMLElement, offset: number): { node: ChildNode; at: 
     if (at > 0 && (at > from || from > 0)) cut = line = { node: text, at }
     if (at < data.length) { if (own < data.length) break; takesBlanks = false }
   }
-  return cut
+  return cut ?? (isFirst && first ? { node: first, at: 0 } : null)
 }
 
 /**
