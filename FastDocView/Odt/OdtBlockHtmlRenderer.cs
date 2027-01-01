@@ -73,8 +73,8 @@ public sealed partial class OdtBlockHtmlRenderer
     private WordParagraphFormatting? _paragraphAbove;           // the paragraph drawn right above in the same cell, text box or note
     private bool _isInContainer;                                // in one of them
     /// <summary>
-    /// Where the paragraph being drawn holds the space after of the one above over its own space before (<see cref="WordParagraphFormatting.AddSpaceOf"/>), points: that own one. An object placed from the paragraph stands from
-    /// where the space of the one above ends, not from the text (LibreOffice flowfrm.cxx SwFlowFrame::GetUpperSpaceAmountConsideredForPrevFrame).
+    /// How much of the space over the paragraph being drawn is its own, points: all but what the space after of the one above it takes. In a cell, text box, note, header or footer. An object placed from the paragraph counts from
+    /// above it (LibreOffice flowfrm.cxx SwFlowFrame::GetUpperSpaceAmountConsideredForPrevFrame), as in the other formats (WordParagraphFloats.SpaceUnderAbove).
     /// </summary>
     private double _spaceUnderAbovePt;
 
@@ -261,15 +261,24 @@ public sealed partial class OdtBlockHtmlRenderer
             formatting = formatting.Clone();
             formatting.IsHyphenated = true;                     // ODT has no document switch: fo:hyphenate on the paragraph style
         }
+        double outerSpaceUnderAbove = _spaceUnderAbovePt;
+        _spaceUnderAbovePt = 0;
         if (_isInContainer)
         {
+            WordParagraphFormatting? above = _paragraphAbove;
             if (_paragraphAbove is not null) formatting.ResolveContextualSpacingWith(_paragraphAbove, UsesLargerParagraphSpacing);
-            formatting.DropsSpaceAfter = formatting.IsContextualSpacing && ParagraphBelow(paragraph) is { } below && _styles.ResolveParagraph((string?)below.Attribute(TextNs + "style-name")).Formatting.StyleKey == formatting.StyleKey;
+            if ((formatting.IsContextualSpacing || formatting.BorderGroupKey is not null) && ParagraphBelow(paragraph) is { } next)
+            {
+                WordParagraphFormatting below = _styles.ResolveParagraph((string?)next.Attribute(TextNs + "style-name")).Formatting;
+                formatting.DropsSpaceAfter = formatting.IsContextualSpacing && below.StyleKey == formatting.StyleKey;
+                formatting.IsBorderJoinedBelow = formatting.BorderGroupKey is { } box && below.BorderGroupKey == box;
+            }
+            formatting.IsBorderJoinedAbove = above?.IsBorderJoinedBelow == true;
             formatting.AddSpaceOf(_paragraphAbove, UsesLargerParagraphSpacing);
             _paragraphAbove = formatting;
+            int over = formatting.DropsSpaceBefore ? 0 : formatting.SpaceBeforeTwips + formatting.SpaceAddedAboveTwips, under = above is null || above.DropsSpaceAfter ? 0 : above.SpaceAfterTwips;
+            _spaceUnderAbovePt = Math.Max(0, over - under) / 20.0;
         }
-        double outerSpaceUnderAbove = _spaceUnderAbovePt;
-        _spaceUnderAbovePt = formatting.SpaceAddedAboveTwips > 0 ? formatting.SpaceBeforeTwips / 20.0 : 0;
         string css = formatting.ToCss() + (_textBoxDepth > 0 ? "display:block;" : "");
         if (isTopLevel && _listLevel >= 0 && layout is null)
         {

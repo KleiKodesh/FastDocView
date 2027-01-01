@@ -763,7 +763,7 @@ public sealed class RtfWindowedDocument : IWordWindowedDocument, IWordDocumentSe
                 string html;
                 try { html = _storyRenderer.RenderStory(_file, stories, id); }
                 finally { _file.Position = position; }
-                var story = new WordDocumentHeaderFooterHtml(id, Html.WordParagraphFloats.Finish(html, _storyRenderer.ColumnWidthPt, _documentRun));
+                var story = new WordDocumentHeaderFooterHtml(id, Html.WordParagraphFloats.Finish(html, _storyRenderer.ColumnWidthPt, _documentRun, isStory: true));
                 if (_storyCache.Count >= StoryCacheLimit) _storyCache.Clear();
                 if (_builder is null || id < stories.Count) _storyCache[id] = story;   // the last story of a partial index may still grow
                 return story;

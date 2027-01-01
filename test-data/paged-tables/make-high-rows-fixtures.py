@@ -31,6 +31,9 @@ bodies['header-spaces'] = p('text')
 around = '<w:spacing w:before="200" w:after="400"/>'; headers = {'header-spaces': p('headA', '<w:spacing w:before="120" w:after="200"/>') + p('headB', '<w:spacing w:before="120" w:after="200"/>'),
     'header-contextual': ''.join(p(f'head{name}', around + '<w:contextualSpacing/>' * (name != 'D')) for name in 'ABCD'),
     'header-frame': p('headA', around) + p('framed', '<w:framePr w:w="2000" w:hSpace="180" w:wrap="around" w:vAnchor="text" w:hAnchor="text" w:x="4000" w:y="1"/>' + around) + p('headB', around) + p('headC', around)}
+# header-borders: three paragraphs in one box, the last of them red, then one without; 5 pt before each, 10 after
+box = lambda color: '<w:pBdr>' + ''.join(f'<w:{side} w:val="single" w:sz="8" w:space="{6 if side in ("left", "right") else 4}" w:color="{color}"/>' for side in ('top', 'left', 'bottom', 'right')) + '</w:pBdr><w:spacing w:before="100" w:after="200"/>'
+headers['header-borders'] = ''.join(p(f'head{name}', box(color)) for name, color in zip('ABC', ('000000', '000000', 'FF0000'))) + p('headD', '<w:spacing w:before="100" w:after="200"/>')
 for name in headers: bodies[name] = p('text')
 relations = lambda items: HEAD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + ''.join(f'<Relationship Id="rId{i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="{target}"/>' for i, (kind, target) in enumerate(items)) + '</Relationships>'
 for name, body in bodies.items():

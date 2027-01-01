@@ -1206,10 +1206,10 @@ public sealed partial class DocxWindowedDocument : IWordWindowedDocument, IWordD
                 XElement[]? mergedBefore = groupStart < index && block.Name == w + "p" ? blocks.Skip(groupStart).Take(index - groupStart).ToArray() : null;
                 var neighbours = new DocxBlockNeighbours(ParagraphAt(groupStart - 1), ParagraphAt(index + 1), mergedBefore, IsFirstInContainer: groupStart == 0,
                                                          Beside: direction => DocxBlockHtmlRenderer.BlockBeside(blocks, direction < 0 ? groupStart : drawnBlock, direction, null));
-                html.Append(WordParagraphFloats.Hoist(renderer.Render(block, labels, neighbours)));
+                html.Append(renderer.Render(block, labels, neighbours));
             }
             // (the whole story is one formatting context: an object of one paragraph stands beside the next one's text too)
-            return (WordWholeWords.Mark(WordPictureLines.Mark(html.ToString()), width, _styles.ResolveParagraphStyle(null).RunFormatting), context?.UsedIncompleteIndex == true);
+            return (WordParagraphFloats.Finish(html.ToString(), width, _styles.ResolveParagraphStyle(null).RunFormatting, isStory: true), context?.UsedIncompleteIndex == true);
         }
         finally
         {

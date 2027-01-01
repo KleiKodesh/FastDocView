@@ -165,6 +165,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         _renderedNotes = null;
         _indexListLabel = null;
         _lastWritten = null;
+        _storyTextAbove = null;
         _isBorderJoinedAbove = _isBorderJoinedBelow = false;
         _listAbove = _listBelow = 0;
         _isFirstParagraph = true;
@@ -192,6 +193,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
 
     /// <summary>The paragraphs of that story, tables' left out: where each stands in its HTML.</summary>
     private List<(int Start, int End, WordParagraphFormatting Formatting, bool HasText)>? _storyParagraphs;
+
+    /// <summary>The last paragraph of that story that stands in no frame, while nothing but frames comes after it, and where the HTML ends then.</summary>
+    private (WordParagraphFormatting Formatting, int End)? _storyTextAbove;
 
     /// <summary>The picture id prefix of a header / footer story's pictures.</summary>
     public const string StoryPicturePrefix = "hf";
@@ -487,6 +491,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         }
         (WordParagraphFormatting format, string html)? dropCap = isTopLevel ? IncomingDropCap ?? PendingDropCap : null;
         if (isTopLevel) { IncomingDropCap = null; PendingDropCap = null; }
+        // a header's paragraph after a frame goes on from the one before it (WordParagraphsAbove); right under another one: JoinPrevious
+        bool isFramed = formatting.Frame is { IsInline: false };
+        if (isTopLevel && _storyParagraphs is not null && !isFramed && _storyTextAbove is { } text && text.End == _flow.Output.Length) formatting.AddSpaceOf(text.Formatting, UsesLargerParagraphSpacing);
         var html = new StringBuilder(_flow.Inline.Length + 64);
         int tagStart = html.Length;
         AppendParagraphTag(html, tag, formatting, _flow.IsTextBox, isTopLevel ? PaginationAttributes(state) : null);
@@ -562,6 +569,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                 // (the tag of the one before written again: that one ends where it did, and so much further)
                 if (above > 0 && _flow.Output.Length != length) _storyParagraphs[above - 1] = _storyParagraphs[above - 1] with { End = _storyParagraphs[above - 1].End + _flow.Output.Length - length };
                 _storyParagraphs.Add((_flow.Output.Length, _flow.Output.Length + html.Length, formatting, hasStoryText));
+                _storyTextAbove = !isFramed ? (formatting, _flow.Output.Length + html.Length) : _storyTextAbove is { } before && before.End == length ? (before.Formatting, _flow.Output.Length + html.Length) : null;
             }
             _flow.Output.Append(html);
         }

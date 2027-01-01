@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace FastDocView.Html;
 
@@ -16,16 +18,18 @@ internal static class WordParagraphFloats
     private const string Done = "--word-float:lifted;   ";
 
     /// <summary>A block's HTML as it is handed out: its floats lifted, a picture alone in its line on the line's bottom, its paragraphs beside an object told whether their words stay whole.</summary>
-    public static string Finish(string html, double columnWidthPt, WordRunFormatting documentRun) => WordWholeWords.Mark(WordPictureLines.Mark(Hoist(html)), columnWidthPt, documentRun);
+    /// <param name="isStory">All of a header or footer, whose paragraphs stand in one box: an object placed from one begins where the space of the one above it ends.</param>
+    public static string Finish(string html, double columnWidthPt, WordRunFormatting documentRun, bool isStory = false) => WordWholeWords.Mark(WordPictureLines.Mark(Hoist(html, isStory)), columnWidthPt, documentRun);
 
     /// <summary>The block's HTML with every marked float moved to just after its paragraph's opening tag (the &lt;p&gt; or heading that holds it, not across a text box or shape).</summary>
-    public static string Hoist(string html)
+    public static string Hoist(string html, bool isStory = false)
     {
         if (html.IndexOf(Marker, StringComparison.Ordinal) < 0) return html;
         var text = new StringBuilder(html);
         for (int marker = IndexOf(text, Marker, 0); marker >= 0; marker = IndexOf(text, Marker, marker + 1))
         {
             int start = LastIndexOf(text, "<", marker);
+            if (isStory && ParagraphOpenEnd(text, start) is var holder and >= 0 && SpaceUnderAbove(text, holder) is var raised and > 0) Raise(text, start, marker, raised);
             int end = FrameEnd(text, start);
             int paragraph = ParagraphOpenEnd(text, start);
             ReplaceAt(text, marker, Done);   // same length: positions stay
@@ -36,6 +40,51 @@ internal static class WordParagraphFloats
             marker = paragraph;
         }
         return text.Replace(Done, "").ToString();   // the markers go: the page sees only the frame's own style
+    }
+
+    /// <summary>
+    /// How much of the space over the paragraph whose content starts at `contentStart` is its own, points: all but what the space after of the paragraph above takes. A place from the paragraph counts from above it
+    /// (LibreOffice anchoredobjectposition.cxx GetTopForObjPos, flowfrm.cxx GetUpperSpaceAmountConsideredForPrevFrame). The paragraph above is the one before frames too; a table, or the story's top, has no such space.
+    /// </summary>
+    private static double SpaceUnderAbove(StringBuilder text, int contentStart)
+    {
+        int open = LastIndexOf(text, "<", contentStart - 1);
+        double over = Margin(text.ToString(open, contentStart - open), "top"), under = 0;
+        int before = open;
+        while (before >= 7 && StartsWith(text, before - 7, "</span>")) before = FrameStart(text, before);
+        foreach (string close in (string[])["</p>", "</h1>", "</h2>", "</h3>", "</h4>", "</h5>", "</h6>"])
+        {
+            if (!StartsWith(text, before - close.Length, close)) continue;
+            int above = LastIndexOf(text, "<" + close[2..^1], before - close.Length), tagEnd = above < 0 ? -1 : IndexOf(text, ">", above);
+            if (tagEnd >= 0) under = Margin(text.ToString(above, tagEnd - above), "bottom");
+        }
+        return Math.Round(Math.Max(0, over - under), 2);
+    }
+
+    private static double Margin(string tag, string side)
+        => Regex.Match(tag, "margin-" + side + ":([0-9.]+)pt") is { Success: true } margin ? double.Parse(margin.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
+
+    /// <summary>Where the &lt;span&gt; that ends at `end` starts.</summary>
+    private static int FrameStart(StringBuilder text, int end)
+    {
+        int depth = 0;
+        for (int at = end - 7; at >= 0; at--)
+        {
+            if (text[at] != '<') continue;
+            if (StartsWith(text, at, "</span>")) depth++;
+            else if (StartsWith(text, at, "<span") && --depth == 0) return at;
+        }
+        return 0;
+    }
+
+    /// <summary>The object whose tag starts at `start` stands `raised` points higher: its last margin above it, less that.</summary>
+    private static void Raise(StringBuilder text, int start, int marker, double raised)
+    {
+        string css = text.ToString(start, marker - start);
+        Match top = Regex.Match(css, "margin-top:([^;]*);", RegexOptions.RightToLeft), all = Regex.Match(css, "[;\"]margin:([-0-9.]+)pt", RegexOptions.RightToLeft);
+        string now = top.Success && (!all.Success || top.Index > all.Index) ? top.Groups[1].Value : all.Success ? all.Groups[1].Value + "pt" : "0pt", less = raised.ToString("0.##", CultureInfo.InvariantCulture);
+        text.Insert(marker + Marker.Length, Regex.Match(now, "^([-0-9.]+)pt$") is { Success: true } points
+            ? "margin-top:" + (double.Parse(points.Groups[1].Value, CultureInfo.InvariantCulture) - raised).ToString("0.##", CultureInfo.InvariantCulture) + "pt;" : "margin-top:calc(" + now + " - " + less + "pt);");
     }
 
     private static void ReplaceAt(StringBuilder text, int at, string value)
