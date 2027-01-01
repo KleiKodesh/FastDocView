@@ -9978,3 +9978,16 @@ next page began with it again: the layout ended the page itself, and words were 
 Left as they are: the short way to a line's place, `paragraphY0` in `pagedMeasurer.ts` (`exact`), takes lengths of whole 1/64 px only, and where there are others the lines are measured in the probe; `isHigherThanPage`'s and `pagedLayout.ts`'s 0.01 compare with a page's height, which is on no step.
 
 Checks: the random tables at 1.25 and 1.5 stand in page-checks.yml ("Tables at other screen scales").
+
+### A layout saved on a screen of another scale (2027-01-01)
+
+A line of 12 pt is 18.39 px high at 100 % and 18.40 at 125 %, and a page that begins in a table is told by a height (`PageStart.y0`). So a layout saved at one scale and opened at another began its pages in the middle of lines: a table of 400 rows
+saved at 100 % and opened at 125 % had 65 words on no page and 47 on two. Plain paragraphs, and tables whose rows do not split, had none.
+
+`PagedLayoutSnapshot.steps` says what the lengths were measured in, and `PagedLayout.restore` takes only one of its own screen; the view then lays the document out as if none were saved, and goes to the reading position all the same. The saved bytes (format 9)
+hold the lengths in whole steps of that screen: 1/64 px was no step at 125 %. A layout measured in two scales (0) is saved for no one. At its own scale it is used as before, without one pass (the check counts them).
+For a host: `savedLayoutKey(steps)` is a key of the version and the scale, so that two screens each keep their own.
+
+Open: the scale changing while the document is open.
+
+Check: `keptPagesCheck.mjs`, "a layout saved at another scale" (1, 1.25 and 1.5, each opened at each).
