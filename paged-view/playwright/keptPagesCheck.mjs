@@ -1444,6 +1444,7 @@ try {
         'two columns': [{ span: 3 }, twoColumns], 'a thick border in one row': [{ thick: 100 }, [plainSection]], 'columns by its first row': [{ thick: 100, style: 'table-layout:fixed;width:613.3px', grid: true }, [plainSection]],
         'columns by its first row, cells over 25 rows': [{ span: 25, style: 'table-layout:fixed;width:600px' }, [plainSection]] }
       for (const [name, [options, sections]] of Object.entries(documents)) {
+        let closed = 0
         const doc = await openText([{ words: 5 }, { words: 60 }, table(240, options), { words: 80 }], sections), { view } = doc, body = document.createElement('div')
         body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
         doc.viewport.box.append(body)
@@ -1456,6 +1457,10 @@ try {
             found.push([what, r.left - area.left, Math.max(0, r.top - area.top), r.width, Math.min(area.bottom, r.bottom) - Math.max(area.top, r.top)]) }
           for (let node = walker.nextNode(); node; node = walker.nextNode()) { range.selectNodeContents(node); tell(node.data.slice(0, 12), range.getClientRects(), !!node.parentElement.closest('.paged-repeated-header')) }
           for (const one of page.querySelectorAll('td')) tell('cell', one.getClientRects(), !!one.closest('.paged-repeated-header'))
+          // (the lines that close the table there, pagedCutLines.ts: half of one may stand over the page's edge)
+          const lines = [...element.querySelectorAll('.paged-cut-lines > div')].map(one => { const r = one.getBoundingClientRect(); return [`line ${one.style.borderTop}`, r.left - area.left, r.top - area.top, r.width, r.height] })
+          closed += lines.length
+          found.push(...lines)
           const told = { found, left: element.querySelectorAll('.paged-row-elsewhere').length, text: page.querySelector('.paged-block[data-block="2"]')?.textContent }
           element.remove()
           return told
@@ -1478,6 +1483,7 @@ try {
           }
           if (own < 5) wrong.push(`${name}${when}: ${own} pages with rows left out`)
         }
+        if (closed === 0 && sections.length === 1) wrong.push(`${name}: no line closes the table at a page's end`)
         doc.dispose()
       }
       return wrong
