@@ -502,11 +502,18 @@ export function keepInColumn(block: HTMLElement): void {
   }
   for (const floats of seen.values()) for (const float of floats) {
     const { style } = float, isRight = style.float === 'right', [near, far] = isRight ? [style.marginRight, style.marginLeft] : [style.marginLeft, style.marginRight]
-    const wide = style.width || (float.hasAttribute('width') ? `${float.getAttribute('width')}px` : ''), own = float.getAttribute('style')!
-    if (wide === '' || wide === 'auto') continue
-    if (wide === 'fit-content') { if (floats.length < 2) continue; style.maxWidth = `calc(100% - ${near || '0px'} - ${far || '0px'} - 0.05px)` }          // (as wide as its text, the column at most: with its margins; beside others only, for it is narrower so)
+    const stated = style.width || (float.hasAttribute('width') ? `${float.getAttribute('width')}px` : ''), own = float.getAttribute('style')!
+    if (stated === '' || stated === 'auto') continue
+    // (a picture and a text box are drawn no wider than what they stand in: WordDocumentHtmlStylesheet.cs, max-width. Counted by the width they state, the words began under their edge)
+    let wide = style.maxWidth === '100%' || (style.maxWidth === '' && float.matches('.word-picture, .text-box')) ? `min(${stated}, 100%)` : stated
+    if (stated === 'fit-content') {
+      // (as wide as its text, the column at most: with its margins; beside others only, for it is narrower so. Its least width goes before that)
+      if (floats.length < 2) continue
+      style.maxWidth = `calc(100% - ${near || '0px'} - ${far || '0px'} - 0.05px)`
+      wide = style.minWidth || '0px'
+    }
     // (100% counts as 0 where a cell of automatic width asks how wide its content is: the own margin there, or the cell would have no width)
-    else style[isRight ? 'marginLeft' : 'marginRight'] = `max(min(${far || '0px'}, 100% - ${wide} - ${near || '0px'} - 0.05px), ${far || '0px'} - 100000%)`
+    style[isRight ? 'marginLeft' : 'marginRight'] = `max(min(${far || '0px'}, 100% - ${wide} - ${near || '0px'} - 0.05px), ${far || '0px'} - 100000%)`
     float.setAttribute(OWN_MARGINS, own)
   }
 }

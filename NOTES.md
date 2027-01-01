@@ -6109,10 +6109,13 @@ flat line, a bar or a picture 12 px high, .docx, .doc and .rtf (test-data/object
 - Measured, Chromium 159, 147 and 131 the same: 16 bare shapes, left to right and right to left, all freeze; never where the first ends at the column's edge, where the second stands at the first's own side, or where a line fits under them.
 - `keepInColumn`: the margin at an object's text side is what the column leaves it at most (negative for one itself wider). No word fits beside such an object either way, so no page moves: 1,020 random documents, every start as before. In CSS, so it
   costs no layout; 100% is nothing where a cell of automatic width asks how wide its content is, so the margin is its own there (a plain `min()` left such a cell 0 px wide). An edited page's HTML gets the margins back (`giveMarginsBack`).
+- The width counted is the one it is drawn with: a picture and a text box are never wider than what they stand in (WordDocumentHtmlStylesheet.cs `.word-picture`, `.text-box`: max-width 100 %), a box that grows at least its min-width, which goes
+  before that. Counted by the stated width, words began under the edge of a picture of 650 px in a column of 624 (the reviewer's find; the comparison of page starts did not show it). 240 random documents with one or two objects at one side, 70 to
+  125 % of their place, in the text, in cells of stated and of automatic width and in columns of text: every word at the pixel where b6e6f007 has it, at a scale of 1, 1.25 and 1.5; 78 of them differ with the stated width.
 - A box as wide as its text, beside another object: at most the column less its margins, so it may be narrower by them than before. Not met in a document.
 - The continuous view has no columns, so nothing breaks a line off there (read, not run).
 
-Check: playwright/objectLoopCheck.mjs, its time limit outside the page; `--bare` shows the shapes without the mend.
+Check: playwright/objectLoopCheck.mjs, its time limit outside the page; `--bare` shows the shapes without the mend. One object alone: every word and the object stand as without `keepInColumn`.
 
 ## An object in a row that may split goes with its row (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 78)
 
