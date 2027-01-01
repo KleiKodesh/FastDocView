@@ -1,8 +1,8 @@
 {
-  "state": "open",
-  "at": "2027-01-01T05:27:21Z",
+  "state": "closed",
+  "at": "2027-01-01T06:30:08Z",
   "until": "2027-01-01T10:55:24Z",
-  "why": "",
+  "why": "no ask for 40 minutes",
   "run": "https://github.com/KleiKodesh/FastDocView/actions/runs/53094228924",
   "runId": "53094228924",
   "commit": "3d181282f18b250c11b7f7b8d0f8abbb1d29e00e"
