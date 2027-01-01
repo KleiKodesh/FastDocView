@@ -187,6 +187,7 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
     }
     return under + widest
   }
+  /** `to`: where the table around it ends, on the screen; -Infinity: there is none (a page over the window has places below 0). */
   const closeFoot = (foot: TableFoot, to: number): void => {
     const { end, bottom, cells, widest } = foot
     for (const { line, cell, isOwn } of foot.lines) {
@@ -203,7 +204,7 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
   if (head && !start.repeatsHeader) closeHead(head.table, head.rows, false, namedRow(start, head.rows))
   const last = next && (next.offset > 0 || next.y0 > 0) ? head && next.block === start.block ? head : tableOf(next) : null, foot = last && tableFoot(last.table, last.rows, page, perPixel, namedRow(next!, last.rows))
   if (foot) {
-    closeFoot(foot, 0)
+    closeFoot(foot, -Infinity)
     // (the sides of the cells go on to the page's end: they are cut there, but never above a line of text or an object of any cell)
     if (foot.lines.some(({ isOwn }) => !isOwn)) {
       let under = (page.bottom - foot.bottom) / perPixel - foot.widest
@@ -227,7 +228,7 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
     const one = layer.appendChild(element.ownerDocument.createElement('div'))
     one.style.borderTop = line
     if (covers) one.style.background = ground(cell)
-if (down > 0) {
+    if (down > 0) {
       // (as they are written, in the colours of both themes)
       Object.assign(one.style, { height: `${down + widthOf(line)}px`, boxSizing: 'border-box', direction: getComputedStyle(cell).direction })
       for (const side of ['borderLeft', 'borderRight', 'borderInlineStart', 'borderInlineEnd'] as const) if (cell.style[side]) one.style[side] = cell.style[side]
