@@ -542,6 +542,9 @@ public sealed class DocxStyleCascade
     /// <summary>Whether the paragraph style or a style it is based on has w:framePr (a drop cap can come from a style).</summary>
     public bool HasDropCapStyle(string? styleId) => ResolveParagraphStyle(styleId).DropCapLines > 0;
 
+    /// <summary>Whether text in this paragraph style is hidden (Word's "z-Top of Form"), until a run or the mark says otherwise.</summary>
+    public bool HasHiddenStyle(string? styleId) => ResolveParagraphStyle(styleId).RunFormatting.Toggles.IsOn(WordToggleProperty.Vanish);
+
     private List<XElement> BuildStyleChain(string? styleId)
     {
         var chain = new List<XElement>();
