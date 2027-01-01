@@ -650,6 +650,16 @@ export class PagedLayout {
     }
   }
 
+  /** The first page of the flow just laid out (`shown`) with a body `height` high, lower than it was. A flow of that page alone still stands in the box; one of several pages is
+   * laid out as that page alone, whose table then stands ready for the next one. */
+  private layOutLower(shown: MeasuredPass, geometry: PageGeometry, start: PageStart, items: FlowItem[], isEnd: boolean, height: number, previousHtml: string | undefined, kind: MeasuredKind): MeasuredPass {
+    if (!this.measurer.isShowing(shown) || !this.measurer.isStandingAt(start)) return this.layOut(geometry, start, items, isEnd, height, previousHtml, kind, 1)
+    const pass = this.measurer.measureLower(geometry, this.sections, start, isEnd, height)
+    if (!pass) return this.layOut(geometry, start, items, isEnd, height, previousHtml, kind, 1)
+    this.counted(pass, kind)
+    return pass
+  }
+
   private shortened(geometry: PageGeometry, start: PageStart, items: FlowItem[], bodyHeight: number, real: [number, number][]): readonly FlowItem[] {
     if (!items.some(item => this.cache.heightOf(item.index)?.isExact)) return items
     const sections = this.sections, keys = new Map<number, string>()
@@ -1007,7 +1017,7 @@ export class PagedLayout {
         if (!isEnd) { if (reachesEnd && await this.isSettledPast(end)) continue; return null }
       }
       if (pass.rowsEnd?.page === 0 && !pass.footnotes.has(0)) {
-        const ended = this.layOut(geometry, start, items, isEnd, pass.rowsEnd.height, previousHtml, MeasuredKind.Pass, 1)
+        const ended = this.layOutLower(pass, geometry, start, items, isEnd, pass.rowsEnd.height, previousHtml, MeasuredKind.Pass)
         if (ended.starts.length > 1) return { pages: [{ start, number, geometry, bodyHeight: pass.rowsEnd.height, notes: [], endsAtNext: ended.floatCut === 0 }], next: ended.starts[1]!, end }
       }
       const pageCount = pass.isComplete ? pass.starts.length : pass.starts.length - 1
@@ -1376,7 +1386,7 @@ export class PagedLayout {
     }
     // (a page that ends before a floating object's line has room below its last line)
     if (chosen.pass.rowsEnd?.page === 0) {
-      const { height } = chosen.pass.rowsEnd, pass = this.layOut(geometry, start, items, isEnd, height, previousHtml, MeasuredKind.Fixpoint)
+      const { height } = chosen.pass.rowsEnd, pass = this.layOutLower(chosen.pass, geometry, start, items, isEnd, height, previousHtml, MeasuredKind.Fixpoint)
       if (pass.starts.length > 1) chosen = { height, pass, references: pass.footnotes.get(0) ?? [] }
     } else if (chosen.pass.floatCut !== 0) chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen, needOf, full)
     const { notes, carry } = place(chosen.references, chosen.height)
