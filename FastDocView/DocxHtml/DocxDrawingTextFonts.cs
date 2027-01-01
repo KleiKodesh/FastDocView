@@ -213,7 +213,7 @@ internal sealed class DocxDrawingTextFonts(DocxTheme? theme)
             if (WordFontMetrics.Of(name, bold, italic) is { } face) yield return face;
     }
 
-    /// <summary>The run's a:ea, the theme's East Asian font for the script, then the faces Windows ships for it (a theme face that is not installed, such as the Office theme's Jpan Yu Mincho, hands on: Word drew japanese-block-list in Yu Gothic).</summary>
+    /// <summary>The run's a:ea, the theme's East Asian font for the script, then the faces Windows ships for it (a theme face that neither Windows nor the cache of Office's cloud fonts has hands on).</summary>
     private IEnumerable<WordFontMetrics> EastAsianFaces(string? typeface, string script, bool bold, bool italic)
     {
         string[] defaults = script switch
