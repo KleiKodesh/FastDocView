@@ -2052,7 +2052,7 @@ public sealed class DocxBlockHtmlRenderer
         if (DocxStyleCascade.TwipsAttribute(Last("tblCellSpacing"), "w") is { } spacing and > 0)
             tableCss.Append("border-collapse:separate;border-spacing:").Append(WordParagraphFormatting.TwipsToPt(spacing * 2)).Append("pt;");
         if ((string?)Last("tblLayout")?.Attribute(W + "type") == "fixed") tableCss.Append("table-layout:fixed;");
-        DocxTableFormatting.Borders tableBorders = DocxTableFormatting.ReadBorders(Last("tblBorders"), _styles.Theme);
+        DocxTableFormatting.Borders tableBorders = DocxTableFormatting.TableBorders(tablePropertyLayers, _styles.Theme);
         string cellPadding = DocxTableFormatting.CellMarginCss(Last("tblCellMar"), isRightToLeft);
         string? outerTableStyle = _tableStyleId;
         DocxTableConditions outerConditions = _tableConditions;
@@ -2070,6 +2070,8 @@ public sealed class DocxBlockHtmlRenderer
         WordHtmlText.AppendOpenTag(html, "table", tableCss.ToString(), null, isRightToLeft, _textBoxDepth == 0 ? $"data-grid=\"{string.Join(" ", GridOf(table, rows))}\"" : null);
         int headerRowEnd = _textBoxDepth == 0 ? HeaderRowEnd(rows, tableStyleId, look) : 0;   // rows before it repeat on each page
         var underMerge = new WordRowsUnderMerge();
+        bool IsDrawn(XElement row) => row.Element(W + "trPr")?.Element(W + "del") is null;
+        int firstDrawnRow = rows.FindIndex(IsDrawn), lastDrawnRow = rows.FindLastIndex(IsDrawn);
         for (int rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
             XElement? trPr = rows[rowIndex].Element(W + "trPr");
@@ -2116,7 +2118,10 @@ public sealed class DocxBlockHtmlRenderer
                 // its grid column, where the cells drawn before it in the row do not tell it (below a cell merged down)
                 if (column != drawnColumn && _textBoxDepth == 0) html.Append(" data-column=\"").Append(column).Append('"');
                 drawnColumn = column + span;
-                string cellCss = DocxTableFormatting.CellCss(tcPr, tableBorders, _styles.Theme, _styles.TableStyleCellProperties(tableStyleId, conditions))
+                int lastRow = rowSpan == 1 ? rowIndex : LastMergedRow(rows, rowIndex, rowSpan);
+                DocxTableFormatting.CellEdges edges = new(IsTop: rowIndex == firstDrawnRow, IsBottom: lastRow == lastDrawnRow, IsStart: column == gridBefore, IsEnd: ReferenceEquals(cell, cells[^1]));
+                string cellCss = DocxTableFormatting.CellCss(tcPr, tableBorders, edges, _styles.Theme, _styles.TableStyleCellProperties(tableStyleId, conditions),
+                                                             rowSpan == 1 ? null : () => LastMergedCellBottom(rows[lastRow], column))
                                + cellPadding + DocxTableFormatting.CellMarginCss(tcPr?.Element(W + "tcMar"), isRightToLeft)
                                + (tcPr?.Element(W + "noWrap") is { } noWrap && DocxStyleCascade.IsOn(noWrap.Attribute(W + "val")) ? "white-space:nowrap;" : "");
                 if (cellCss.Length > 0) html.Append(" style=\"").Append(cellCss).Append('"');
@@ -2295,6 +2300,28 @@ public sealed class DocxBlockHtmlRenderer
             }
             return 0;
         }
+    }
+
+    /// <summary>The row a cell merged down over `rowSpan` rows ends in; deleted rows are none of them.</summary>
+    private static int LastMergedRow(List<XElement> rows, int startRow, int rowSpan)
+    {
+        int last = startRow;
+        for (int row = startRow + 1; rowSpan > 1 && row < rows.Count; row++)
+            if (rows[row].Element(W + "trPr")?.Element(W + "del") is null) { last = row; rowSpan--; }
+        return last;
+    }
+
+    /// <summary>The line a merged cell's last cell has below it, in the row it ends in (LibreOffice DomainMapperTableHandler.cxx endTableGetCellProperties: "Only consider the bottom border setting from the last merged cell").</summary>
+    private string? LastMergedCellBottom(XElement row, int targetColumn)
+    {
+        int column = GridSkip(row.Element(W + "trPr"), "gridBefore");
+        foreach (XElement cell in In(row, "tc"))
+        {
+            XElement? tcPr = cell.Element(W + "tcPr");
+            if (column == targetColumn) return DocxTableFormatting.ReadBorders(tcPr?.Element(W + "tcBorders"), _styles.Theme).Bottom;
+            column += DocxStyleCascade.TwipsAttribute(tcPr?.Element(W + "gridSpan"), "val") ?? 1;
+        }
+        return null;
     }
 
     /// <summary>

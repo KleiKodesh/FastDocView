@@ -9660,6 +9660,12 @@ Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from lin
 paragraphs are drawn one after the other as the body's blocks are, but stand in one box as a cell's, so the renderer goes on with the paragraph above (`DocxBlockHtmlRenderer` `_isStory`, `OdtBlockHtmlRenderer.BeginStory`, `RtfBlockHtmlRenderer` `JoinPrevious`,
 which draws the borders two of them share as one box there too). Not between a frame and the text. 209 .rtf and .odt with headers and the 7 .docx with the setting: no page begins elsewhere. Check: `--auto-space`.
 
+**The lines of a .docx table** (layout version 76): a cell without a line of its own takes the table's outer one at the table's side alone, the inside one between two cells, and none where the table names none there (LibreOffice
+DomainMapperTableHandler.cxx lcl_computeCellBorders; a copied table had it so already, `DocxCopiedTableLook`). Ours took the inside one at every side, and the outer one where there is no inside one: a table with a thick frame alone was
+drawn with a thick grid, one with a thick frame and thin lines without its frame. Each side is the last one's of the table's style and its own properties that names it, not all sides from the last that names any. The line under a cell
+merged down is its last cell's (endTableGetCellProperties, "Only consider the bottom border setting from the last merged cell"). 308 .docx, before and after: 5 have a page that begins a little elsewhere, none another number of pages, no letter lost or twice more.
+A table in a cell and a right-to-left one (cut-lines-nested, -rtl) as in Word 16 and LibreOffice. Check: `--borders-cells`, test-data/paged-tables/cut-lines-*.docx.
+
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 
 | | LibreOffice (read) | Before | Now |
