@@ -14,7 +14,9 @@ const vite = await createServer({ configFile: path.join(folder, 'demo/vite.confi
 await vite.listen()
 const base = vite.resolvedUrls.local[0], source = `/@fs/${path.join(folder, 'src/index.ts').replaceAll('\\', '/').replace(/^\//, '')}`
 const channel = process.env.PAGED_VIEW_BROWSER ?? 'msedge'
-const browser = await chromium.launch(channel.includes('/') ? { executablePath: channel, args: ['--no-sandbox'] } : { channel })
+/** `scale`: of the screen. By the browser's own switch: under Playwright's `deviceScaleFactor` a page is told the scale, and laid out in the steps of 100 % all the same. */
+const launch = scale => { const args = scale === 1 ? [] : [`--force-device-scale-factor=${scale}`]; return chromium.launch(channel.includes('/') ? { executablePath: channel, args: ['--no-sandbox', ...args] } : { channel, args }) }
+const browser = await launch(1)
 let failures = 0
 
 // story: [odd header, even header, odd footer, even footer], in lines; sections: [first block, stories, more of the section]
@@ -120,8 +122,8 @@ async function check({ name, one, where, scrolled }) {
   await Promise.race([page.close(), new Promise(resolve => setTimeout(resolve, 2000))])
 }
 // a long table that stays in the measuring box from page to page: its pages are those of a box filled anew for each, and of passes that look for every page of it
-if (only.test('a table')) await Promise.all([1, 1.25].map(async scale => {
-  const page = await browser.newPage({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: scale })
+if (only.test('a table')) await Promise.all([1, 1.25, 1.5].map(async scale => {
+  const screen = scale === 1 ? browser : await launch(scale), page = await screen.newPage({ viewport: scale === 1 ? { width: 1000, height: 700 } : null })
   await page.route('**/empty.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><link rel="icon" href="data:,"><div id="pages" style="height:700px;overflow:auto;position:relative"></div>' }))
   await page.goto(`${base}empty.html`)
   const told = await page.evaluate(async ([source, wanted]) => {
@@ -187,6 +189,7 @@ if (only.test('a table')) await Promise.all([1, 1.25].map(async scale => {
   }, [source, table])
   failures += told.filter(line => line.startsWith('FAIL')).length
   console.log(told.map(line => `${line}, at ${scale}`).join('\n'))
+  if (screen !== browser) await screen.close()
 }))
 // what a page costs that begins in a table with header rows, over whole rows and over cut ones, or in one whose rows keep with the next (each page hands its last rows on): the rows laid out for it are as many in a long table as in a short one, and none is laid out whole again
 if (only.test('rows laid out')) for (const [name, sizes, lines] of [['header rows, rows of a line', [200, 20_000], 1], ['header rows, rows the pages cut', [200, 2000], 8], ['rows that keep, no header rows', [200, 2000], 1]]) {
