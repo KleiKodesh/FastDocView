@@ -1009,8 +1009,8 @@ export class PagedLayout {
       if (bounded?.pass.withoutHeaderRows) return this.measureFrom(bounded.pass.withoutHeaderRows, number, old, isInterrupted)
       const pass = bounded?.pass ?? this.layOut(geometry, start, items, isEnd, geometry.bodyHeight, previousHtml, MeasuredKind.Pass, isOneByOne ? 1 : undefined)
       if (pass.withoutHeaderRows) return this.measureFrom(pass.withoutHeaderRows, number, old, isInterrupted)
-      // (a flow with kept boxes tells nothing of what a whole one takes, nor one that ended at a table's repeated header rows, with the whole table in it)
-      if (!this.wasShortened && !isOneByOne && !pass.starts.at(-1)!.repeatsHeader) this.passTook(performance.now() - laying, pass.starts.length)
+      // (a flow with kept boxes tells nothing of what a whole one takes, nor one that ended at a table's repeated header rows or in a row with an object, with the whole table in it)
+      if (!this.wasShortened && !isOneByOne && !pass.isCutByRow && !pass.starts.at(-1)!.repeatsHeader) this.passTook(performance.now() - laying, pass.starts.length)
       this.layingTook = performance.now() - laying
       // the live test's frame log: each pass's pages and cost (set by the test rig only)
       if ((globalThis as { __pagedViewTimings?: boolean }).__pagedViewTimings)

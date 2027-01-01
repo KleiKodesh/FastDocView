@@ -603,10 +603,10 @@ function keepSpaceOnBlock(root: HTMLElement): void {
   if (block?.classList.contains('paged-beside')) { block.style.paddingTop = root.style.marginTop; block.style.marginBottom = root.style.marginBottom }
 }
 
-/** A page that begins inside `block` (its text: `html`) draws it whole, pulled up, whatever the page's height: a table with no breaks, shapes, floating objects or
- * spaces that go by it (buildFlow). A picture in a cell's text is part of its row. */
+/** A page that begins inside `block` (its text: `html`) draws it whole, pulled up, whatever the page's height: a table with no breaks, shapes, objects the text runs through or
+ * spaces that go by it (buildFlow). A picture in a cell, in its text or with text beside it, is part of its row: what a page's end does to it is taken back before the next page (pagedCellFloats.ts takeRowMarks). */
 export const isPulledOnly = (block: HTMLElement, html: string): boolean => !html.includes('--paged-body-height') && block.className === 'paged-block word-document' && block.firstElementChild?.tagName === 'TABLE' && !block.firstElementChild.hasAttribute('data-page-break-before')
-  && !block.querySelector(`.page-break, .column-break, .word-shape, .text-box, ${FLOATS}, ${OUT_OF_FLOW}`)
+  && !block.querySelector(`.page-break, .column-break, .word-shape, .text-box, [style*="float:"]:not(img), [style*="--text-through:"], .paged-line-moves, .paged-cut-hidden`)
 
 /** A page that begins after the header rows of a table's start draws them on top: at a whole row, or over one the page before cut. */
 export function repeatHeader(block: HTMLElement, start: PageStart): void {

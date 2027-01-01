@@ -326,7 +326,8 @@ export class PagedMeasurer {
     }
 
     // a page that repeats a table's header rows has a layout of its own (pagedLayout.ts ownLayoutAt): none after it is looked for in this one
-    let limit = pages
+    // nor after the one that ends in a table's row with an object: the page after it begins a pass of its own, and a long table has many (fitFloats)
+    let limit = fit?.byRow ? Math.min(pages, Math.max(1, fit.page) + 1) : pages
     const starts: PageStart[] = [start]
     const startColumns = [0]                                       // the column of each: empty pages stand between (blanksBefore)
     let column = 1
