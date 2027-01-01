@@ -269,7 +269,7 @@ function isShownBefore(block: HTMLElement, offset: number, columns: FlowColumns,
     if (start >= offset || isIn(node.parentElement, block, OUT_OF_FLOW)) continue
     for (let i = Math.min(node.data.length, Math.ceil(offset) - start) - 1; i >= 0; i--) {
       const rect = SHOWN.test(node.data[i]!) ? letterRect(node, i) : null
-      if (rect && columns.of(rect) === 0) return rect.bottom > top
+      if (rect && columns.of(rect) === 0) return (rect.top + rect.bottom) / 2 > top
     }
   }
   return false
@@ -574,7 +574,7 @@ function lineOf(float: HTMLElement, block: HTMLElement, anchor: DOMRect, area: A
 
 /** Whether the line's column shows anything above it that no float is: the block's line before it, a picture or table, or a block above. */
 function isShownAbove(container: HTMLElement, block: HTMLElement, before: DOMRect | null, float: HTMLElement, area: Area, at: number, top: number): boolean {
-  const isHere = (rect: DOMRect | null | undefined) => rect !== null && rect !== undefined && rect.height > 0 && area.of(rect) === at && rect.bottom > top + 1
+  const isHere = (rect: DOMRect | null | undefined) => rect !== null && rect !== undefined && rect.height > 0 && area.of(rect) === at && (rect.top + rect.bottom) / 2 > top + 1                                     // (by the middle: large letters of the line before the page hang over its top)
   if (isHere(before)) return true
   const showsMedia = (one: Element) => [...one.querySelectorAll(MEDIA)].some(media => !isIn(media, one, OUT_OF_FLOW)
     && (one !== block || (float.compareDocumentPosition(media) & Node.DOCUMENT_POSITION_PRECEDING) !== 0) && [...media.getClientRects()].some(isHere))

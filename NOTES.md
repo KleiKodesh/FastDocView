@@ -6159,6 +6159,16 @@ Check: keptPagesCheck 'text beside objects', "objects that find no room beside e
 
 Check: keptPagesCheck 'text beside objects': photos 29, reach-short 21, sizes 13, 22, 41 and 47, all faults it had left in seeds 11-50.
 
+## An object higher than its page: one page, and none behind it (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 78)
+
+- "[paged] endless", 7 words on no page: a picture 965 px high on a page of 930, in its line text of 7 to 16 pt, in the line before letters of 31 pt. The page that begins with the object's line has those letters hanging over its top, so the line
+  before counted as shown above it, and the object's line was sent on, page after page. A letter's line is told by its middle now (`isShownAbove`, `isShownBefore`), as in `lineOf`.
+- An empty page at the end of a .docx: its last block is the closing section mark (w:sectPr), nothing in it and 0 px high, and a picture higher than the page pushed it to a page of its own (Chromium 147; 131 cuts the picture). Blocks with nothing in
+  them behind the document's last text begin no page, unless they begin a section or break before themselves.
+  Real Word (the 1000 px picture of the table above, mode 15): one line beside the picture and three on the next page; ours has all eight beside it. Not looked into.
+
+Check: keptPagesCheck 'an object higher than its page ends it once, with no page behind it'.
+
 ## A fault of older Chromium: Arabic runs without a space between them (2026-12-31; nothing built)
 
 `<p dir=rtl><span>الرجل</span>الآ</p>`: a run that ends in lam, and directly after it one that begins with alef, lam, alef (or alef-madda). The page's process dies when the first letter of the second run is asked for its place (`Range`

@@ -843,6 +843,25 @@ try {
       }
       return bad.length === 0 ? null : bad.slice(0, 4)
     }))
+    // the line of an object higher than its page, large letters in the line before it: they hang over the page's top, and that line counted as shown above, so the page ended where it began, again and again (pagedFloats.ts isShownAbove);
+    // and a document's closing section mark, a block with nothing in it, behind such an object: a page of its own, empty (pagedMeasurer.ts measure)
+    tell('an object higher than its page ends it once, with no page behind it', await page.evaluate(async () => {
+      const bad = [], words = (from, n) => Array.from({ length: n }, (_, i) => `w${(1000 + from + i).toString(36)}q `).join(''), sized = (pt, text) => `<span style="font-size:${pt}pt">${text}</span>`, p = (inner, line) => ({ html: `<p style="margin:0;font:12pt/${line} Arial;orphans:2;widows:2;text-align:justify">${inner}</p>` })
+      // (a picture is one piece, a shape may be cut: the two faults go by that)
+      const shape = '<span class="word-shape" style="float:left;width:489px;height:965px;margin:0 1px 9px 4px;background:red"></span>', picture = `<img class="word-picture" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10'/%3E%3C/svg%3E" style="float:left;width:287px;height:1000px;margin:0 12px 0 0">`
+      const cases = {
+        'large letters before it': [p('wvnq a a a wvoq wvpq a ' + sized(31, 'wvqq wvrq wvsq wvtq a wvuq wvvq a wvwq wvxq a a a ') + 'wvyq wvzq a ww0q a a ' + sized(16, 'ww1q a a ww2q a a a ') + sized(7, 'ww3q ') + 'ww4q a ' + shape + sized(16, 'a '.repeat(7)) + sized(31, 'a '.repeat(6)) + 'a a a ', 1.15)],
+        'the last section mark behind it': [p('z1q', 1.5), p(words(0, 20) + picture + words(20, 57), 1.5), { html: '' }]
+      }
+      for (const [name, blocks] of Object.entries(cases)) {
+        const doc = await openText(blocks, [plainSection]), starts = await startsOf(doc.view)
+        await settled(doc.view)
+        const { fault } = await wordFaults(doc), endless = doc.view.layout.endlessAt.slice(), empty = starts.some(start => start.startsWith('2:'))
+        if (fault || endless.length > 0 || empty) bad.push({ name, starts, fault, endless })
+        doc.dispose()
+      }
+      return bad.length === 0 ? null : bad
+    }))
     const INSIDE = ['letters', 'photos', 'offsets', 'sizes', 'reach', 'reach-short', 'breaks', 'strut', 'raised']
     for (const kind of [...INSIDE, 'cells', 'cells, more', 'several', 'not plain', 'columns']) {
       const sum = { words: 0, pages: 0, beside: 0, anew: 0 }, bad = []

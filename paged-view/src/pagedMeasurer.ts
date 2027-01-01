@@ -338,8 +338,13 @@ export class PagedMeasurer {
       while (from > 0 && spans[from - 1]!.last === column && flow[from - 1]!.classList.contains('paged-keep-next')) from--
       return { isAfterText: at > 0 && spans[at - 1]!.last === column, mayMove: from > 0 && spans[from - 1]!.last === column }
     }
+    // what stands behind the document's last text with nothing in it (Word's closing section mark): under an object higher than its page it was a page of its own, empty
+    let shown = flow.length
+    while (isLastItemTheEnd && shown > 1 && !flow[shown - 1]!.hasChildNodes() && !isKept(shown - 1) && !flow[shown - 1]!.matches('.paged-new-page, .paged-break-before')
+      && !sections.some((section, i) => i > 0 && section.firstBlockIndex === Number(flow[shown - 1]!.dataset.block))) shown--
     for (const [at, block] of flow.entries()) {
       if (starts.length > limit) break
+      if (at >= shown) break
       const { first, last } = spans[at]!
       if (last < 0) continue                                     // an empty block: it goes with whatever page holds it
       // a paragraph holding only a page or column break starts no page itself: the columns it leaves empty are blank pages,
