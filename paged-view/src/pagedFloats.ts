@@ -166,7 +166,7 @@ function keepRoomInStrips(container: HTMLElement, block: HTMLElement, columns: F
     if (!rect || columns.of(rect) !== 0) return []
     // (its room from a pixel below its top: under words of its line it stands at that line's foot to a hair, and the line is not to go round it)
     const own = float.ownerDocument.createElement('span')
-    own.setAttribute('style', float.getAttribute(OWN_STYLE) ?? float.getAttribute('style') ?? '')
+    own.setAttribute('style', float.getAttribute(OWN_MARGINS) ?? float.getAttribute(OWN_STYLE) ?? float.getAttribute('style') ?? '')
     const side = (name: 'marginLeft' | 'marginRight' | 'marginBottom') => Math.max(0, lengthOf(own.style[name])) * perPixel
     return [{ float, rect, left: rect.left - side('marginLeft'), right: rect.right + side('marginRight'), top: rect.top + perPixel, bottom: rect.bottom + side('marginBottom'), foot: rect.bottom, was: float.getAttribute('style') ?? '', isOwn: float.hasAttribute(OWN_STYLE) }]
   })
