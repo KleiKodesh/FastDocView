@@ -203,6 +203,9 @@ export const PAGED_FLOW_CSS = `
 /* the rows above the one a page begins with (openAboveRow): off the paper, their room and the columns' widths kept; collapsed borders are the table's drawing and stay where they were */
 .paged-block tr.paged-row-above { position: relative; top: -99999px; }
 .paged-block tr.paged-row-above > :is(td, th) { border-top-color: transparent !important; border-left-color: transparent !important; border-right-color: transparent !important; }
+/* the lines that close a table a page's end cuts (pagedCutLines.ts) */
+.paged-cut-lines { position: absolute; inset: 0; pointer-events: none; }
+.paged-cut-lines > div { position: absolute; height: 0; }
 .paged-block tr.paged-row-above:not(.paged-row-above-last) > :is(td, th) { border-bottom-color: transparent !important; }
 /* the line that goes to the next page with its floating object, and in a drawn page the lines before it as the measurer left them (pagedFloats.ts breakLine) */
 .paged-block .paged-line-alone { orphans: 1 !important; widows: 1 !important; }
@@ -633,7 +636,7 @@ function repeatHeaderRows(block: HTMLElement, start: PageStart): void {
 }
 
 /** The text offset where each row with text starts, in the block's text order. */
-function rowStarts(block: HTMLElement): Map<HTMLTableRowElement, number> {
+export function rowStarts(block: HTMLElement): Map<HTMLTableRowElement, number> {
   let offset = 0
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
   const starts = new Map<HTMLTableRowElement, number>()

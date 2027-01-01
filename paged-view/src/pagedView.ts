@@ -12,6 +12,7 @@ import { PARAGRAPH_SELECTOR } from './tabs'
 import { shareLinesWithin } from './pagedRowLines'
 import { blockStart, buildFlow, endPagesInColumns, compareStarts, hideRowsHandedOn, isTextOffset, misplacesRows, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
 import { settleCutRow, splitRowGoingOn } from './pagedCutRow'
+import { drawCutLines } from './pagedCutLines'
 import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, sideOfStart, OUT_OF_FLOW, type LineBreak } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
@@ -2288,6 +2289,7 @@ export class PagedView {
       // after the host's decoration: it can change the text's height
       this.alignVertically(body, geometry, page.bodyHeight, section)
       if (this.levelColumnEnds) this.levelColumns(body)
+      drawCutLines(element, body, page.bodyHeight + page.lastLineGap, page.start, next)
       placeAcross(element, body, geometry, number % 2 === 0)
       this.placeOnPage(element, body, geometry, number % 2 === 0, page.start, next)
       if (!isThumbnail) {

@@ -9666,6 +9666,18 @@ drawn with a thick grid, one with a thick frame and thin lines without its frame
 merged down is its last cell's (endTableGetCellProperties, "Only consider the bottom border setting from the last merged cell"). 308 .docx, before and after: 5 have a page that begins a little elsewhere, none another number of pages, no letter lost or twice more.
 A table in a cell and a right-to-left one (cut-lines-nested, -rtl) as in Word 16 and LibreOffice. Check: `--borders-cells`, test-data/paged-tables/cut-lines-*.docx.
 
+**The lines of a table a page's end cuts** (`pagedCutLines.ts`, drawn over the finished page, so no layout version): LibreOffice and Word close each page's part of it, at the foot and at the next page's head, a row cut, a cell over
+several rows and a page that ends between two rows alike; the browser draws a cell's own lines at its own ends alone, and ours had open sides. Each cell by its own line above or below, as LibreOffice (paintfrm.cxx
+SwTabFramePainter::Insert); where it has neither, by the table's first line or its last (InsertMasterBottomBorder, InsertFollowTopBorder). The foot of a cut row is that of its last line of text with the cell's margin, and the cells'
+sides end there (`clip-path` of the page's body), not at the page's foot.
+Asked of Word 16 (scripts/word-cut-tables-probe.ps1, cut-lines-*.docx):
+- A table with a frame alone over three pages: LibreOffice leaves the middle one open above and below, Word closes every page. Ours as Word.
+- A thick frame with dotted inside lines: **a difference from Word**, which closes the cut with the table's outer line; LibreOffice and ours with the cell's own, dotted. (A line the cell names itself Word takes too.)
+- It asked besides: rows a page under merged cells side by side (merged-beside-*.docx) are ours, all four; tdf158349_SDTstreamStateStack.docx has 3 pages, as ours since layout 74; a letter typed in the empty paragraph after a table in a
+  cell and deleted: saved as a plain empty paragraph, which has no room again when that file is opened. Ours has none at once, so the file is the same.
+Work: a page's own rows are read once more when it is drawn; a letter in 250 and 1,000 tied rows, and in 250 plain ones, as before. Not done: a table in a cell that is itself cut, a section of text columns, and a .doc or .rtf table with
+a frame alone that ends between two rows (each row is a table of its own there). Check: cutLinesCheck.mjs, in 131, 147 and 159.
+
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 
 | | LibreOffice (read) | Before | Now |
@@ -9766,5 +9778,4 @@ the next); one of several pages is laid out as that page alone, or every later p
 pages ended at a foot, about 490 with the page built again, now 370 to 420; 1,000 rows 8.2 s and now 5.7 (open: every page lays all rows of the group out).
 A page that ends at such a foot is half a pixel higher than the rows (`FOOT_SLACK`): the drawn rows may stand a hair lower than the measured ones, and the last one went on to a page that began after it (36 words on no page in one random document of 368).
 Time, before and after the cell ended with its rows (159, local, median of 5): 250 groups of 8 rows, 75 pages, all pages 1.01 s and 1.14; 400 rows of one group, 15 pages, 0.90 s and 1.64, first page 107 and 140 ms; 7 pages of rows without a merged cell the same.
-Open: at a page's foot the cell over the rows has no line below it; LibreOffice draws one.
 A row that begins further in under a merged cell: Word draws the cell as a step ("case-in"), ours and LibreOffice's are two cells.

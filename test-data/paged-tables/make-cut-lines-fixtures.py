@@ -1,6 +1,6 @@
 # cut-lines-*.docx: which lines close the cells a page's end cuts, at the foot of the page and at the top of the next, and how far below the last line of text? A table of two columns after 30 paragraphs; its second row has 30
 # lines and may be split. single: one line all round; inside: 2.25 pt outside, 0.5 pt dotted inside; outer: no line inside; bottom: as single, the cut row's first cell names a red one of 1.5 pt below and a blue one above;
-# none: no line at all; merged: a cell over all rows, which may not be split, 1.5 pt red below it; rows: no line inside, and the page ends between two rows; header: as inside, with a header row that repeats.
+# none: no line at all; merged: a cell over all rows, which may not be split, 1.5 pt red below it; rows: no line inside, and the page ends between two rows; long: the same over three pages; rtl, nested: below; header: as inside, with a header row that repeats.
 # paged-view/playwright/cutLinesCheck.mjs.   python3 make-cut-lines-fixtures.py
 import os, zipfile
 here = os.path.dirname(os.path.abspath(__file__))
@@ -22,7 +22,12 @@ short = [('<w:cantSplit/>', [('', lines(f'a{i}l', 3)), ('', lines(f'b{i}l', 3))]
 merged = [('<w:cantSplit/>', [(start + red, lines('M', 28)) if i == 0 else (on + red, p()), ('', lines(f'b{i}l', 3))]) for i in range(8)]
 bodies = {f'cut-lines-{name}': lines('p', 30) + table(rows, (2400, 2400), border('tblBorders', outer, inner)) + p('end') for name, rows, outer, inner in (
     ('single', plain(), thin, thin), ('inside', plain(), thick, dotted), ('outer', plain(), thick, None), ('bottom', plain(red), thin, thin), ('none', plain(), None, None), ('merged', merged, thin, thin),
-    ('rows', short, thick, None), ('header', [('<w:tblHeader/>', [('', p('h1')), ('', p('h2'))])] + plain(), thick, dotted))}
+    ('rows', short, thick, None), ('long', [('<w:cantSplit/>', [('', lines(f'a{i}l', 3)), ('', lines(f'b{i}l', 3))]) for i in range(40)], thick, None), ('header', [('<w:tblHeader/>', [('', p('h1')), ('', p('h2'))])] + plain(), thick, dotted))}
+# right to left: 3 pt red on the side w:left names, 3 pt blue on the one w:right names, no line between the columns; nested: a table with a thick frame alone in a cell of one with a thin one and dotted inner lines
+sides = '<w:tblBorders><w:top w:val="single" w:sz="18" w:space="0" w:color="000000"/><w:left w:val="single" w:sz="24" w:space="0" w:color="FF0000"/><w:bottom w:val="single" w:sz="18" w:space="0" w:color="000000"/><w:right w:val="single" w:sz="24" w:space="0" w:color="0000FF"/></w:tblBorders>'
+bodies['cut-lines-rtl'] = lines('p', 30) + table(plain(), (2400, 2400), sides).replace('<w:tblPr>', '<w:tblPr><w:bidiVisual/>') + p('end')
+inner = table([('', [('', lines('n', 2)), ('', lines('m', 2))]), ('', [('', lines('o', 2)), ('', lines('q', 2))])], (1500, 1500), border('tblBorders', thick, None))
+bodies['cut-lines-nested'] = table([('', [('', inner + p('under')), ('', p('b0'))]), ('', [('', p('a1')), ('', p('b1'))])], (3600, 2400), border('tblBorders', thin, dotted)) + p('end')
 relations = lambda items: HEAD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + ''.join(f'<Relationship Id="rId{i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="{target}"/>' for i, (kind, target) in enumerate(items)) + '</Relationships>'
 for name, body in bodies.items():
     kinds = ('document', 'settings', 'styles')
