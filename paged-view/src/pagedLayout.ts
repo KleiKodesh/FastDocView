@@ -54,6 +54,8 @@ export interface PagedLayoutSnapshot {
   weightPerPage: number
   measuredWeight: number
   measuredPages: number
+  /** The browser's steps in a pixel all of it was measured in (pagedSteps.ts); 0: in more than one. */
+  steps: number
 }
 
 export type PagedRegion = { kind: 'run'; run: PagedRun } | { kind: 'gap'; gap: PagedGap }
@@ -145,6 +147,8 @@ export class PagedLayout {
   weightPerPage = 2400
   private measuredWeight = 0
   private measuredPages = 0
+  /** PagedLayoutSnapshot.steps; undefined: nothing is measured yet. */
+  private steps: number | undefined
   private weights = new PagedWeights()
   /** The index data `weights` was made from: another array is the index read again. */
   private weightsFrom: Int32Array | null = null
@@ -247,11 +251,16 @@ export class PagedLayout {
    */
   snapshot(): PagedLayoutSnapshot {
     return { regions: this.regions.map(region => region.kind === 'run' ? { kind: 'run', run: region.run } : { kind: 'gap', gap: { ...region.gap } }),
-      weightPerPage: this.weightPerPage, measuredWeight: this.measuredWeight, measuredPages: this.measuredPages }
+      weightPerPage: this.weightPerPage, measuredWeight: this.measuredWeight, measuredPages: this.measuredPages, steps: this.steps ?? 0 }
   }
 
-  /** Takes a snapshot of the same document; the known block count then extends or trims its last region. */
+  /**
+   * Takes a snapshot of the same document; the known block count then extends or trims its last region. One made on a screen of another scale is not taken: lines are a hair higher or lower there, and a page that begins some hundred lines
+   * down a table began in the middle of one.
+   */
   restore(snapshot: PagedLayoutSnapshot): void {
+    if (snapshot.steps !== this.measurer.unitsPerPixel()) return
+    this.steps = snapshot.steps
     this.regions = snapshot.regions.map(region => region.kind === 'run' ? { kind: 'run', run: region.run } : { kind: 'gap', gap: { ...region.gap } })
     this.weightPerPage = snapshot.weightPerPage
     this.measuredWeight = snapshot.measuredWeight
@@ -637,7 +646,8 @@ export class PagedLayout {
     this.isEndOfFlow = isEnd
     for (let tries = 1; ; tries++) {
       const flow = tries > MAX_KEPT_TRIES || !isCurrent ? items : this.shortened(geometry, start, items, height, real)
-      const pass = (isCurrent ? this.layOutSlices(geometry, start, flow, height, previousHtml, learn, pages) : null) ?? this.measurer.measure(geometry, this.sections, start, flow, isEnd, height, previousHtml, learn, pages)
+      const pass = (isCurrent ? this.layOutSlices(geometry, start, flow, height, previousHtml, learn, pages) : null) ?? this.measurer.measure(geometry, this.sections, start, flow, isEnd, height, previousHtml, learn, pages), steps = this.measurer.unitsPerPixel()
+      this.steps = (this.steps ?? steps) === steps ? steps : 0
       if (isCurrent && this.slices?.pass !== pass) for (const [index, shape] of this.measurer.tableShapes) this.cache.keepShape(index, shape)
       this.counted(pass, kind)
       this.wasShortened = flow !== items
@@ -719,7 +729,7 @@ export class PagedLayout {
       slice.make(places, document, { left, right, marginLeft: rows.marginLeft, marginRight: rows.marginRight })
       rows = rowsOf()
     }
-    if (slice.takeTops(rows.tops)) return slice
+    if (slice.takeTops(rows.tops, this.measurer.unitsPerPixel())) return slice
     shape.isRefused = true
     return null
   }

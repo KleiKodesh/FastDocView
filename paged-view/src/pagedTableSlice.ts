@@ -1,5 +1,6 @@
 import { placeOffset, textBeforeStart, isTextOffset, TABLE_PART, type PageStart } from './pagedFlow'
-import { holdColumns, pxOf, SAME } from './pagedTableRows'
+import { holdColumns } from './pagedTableRows'
+import { isSame, stepsPerPixel, styleOf } from './pagedSteps'
 import type { TableShape } from './pagedOwnRows'
 
 // The measurer is given a long table as a shorter one: its header rows and the rows near the pages looked for, with the columns of the whole table (NOTES.md, "Tables laid out page by page"). As in LibreOffice, whose
@@ -42,10 +43,10 @@ export class TableSlice {
   }
 
   /** `tops`: of the slice's own rows, laid out. False: a row is higher or lower than in the whole table. (The first row's line over it and the last one's under it may be another.) */
-  takeTops(tops: readonly number[]): boolean {
+  takeTops(tops: readonly number[], steps: number): boolean {
     const known = Math.min(this.from + 1, this.end - 1), whole = this.shape.tops
     if (this.rows > 0) this.height = whole[known]! - tops[this.placeOf(known)]!
-    for (let row = known; row < this.end - 1; row++) if (Math.abs(whole[row + 1]! - whole[row]! - tops[this.placeOf(row + 1)]! + tops[this.placeOf(row)]!) > SAME) return false
+    for (let row = known; row < this.end - 1; row++) if (!isSame(whole[row + 1]! - whole[row]!, tops[this.placeOf(row + 1)]! - tops[this.placeOf(row)]!, steps)) return false
     return true
   }
 
@@ -132,10 +133,12 @@ function head(places: RowPlaces, slice: TableSlice, document: Document, sides?: 
   const holder = document.createElement('template'), { html, starts } = places, { shape } = slice
   holder.innerHTML = html.slice(0, starts[0]) + html.slice(places.end)
   const table = holder.content.querySelector('table')!
-  holdColumns(table, shape.widths, shape.width)
+  // (a template's own document has no screen)
+  const steps = stepsPerPixel(document.documentElement)
+  holdColumns(table, shape.widths, shape.width, steps)
   const { lastFree } = shape
   table.setAttribute(TABLE_PART, `${shape.joints.length - 1} ${lastFree >= shape.headers && lastFree < slice.from ? shape.headers - 1 : lastFree < 0 ? -1 : slice.placeOf(lastFree)} ${lastFree < 0 ? 1 : 0}`)
-  if (sides) Object.assign(table.style, { width: pxOf(shape.width - sides.left - sides.right), marginLeft: pxOf(sides.marginLeft + sides.left), marginRight: pxOf(sides.marginRight + sides.right) })
+  if (sides) Object.assign(table.style, { width: styleOf(shape.width - sides.left - sides.right, steps), marginLeft: styleOf(sides.marginLeft + sides.left, steps), marginRight: styleOf(sides.marginRight + sides.right, steps) })
   return opening(holder)
 }
 /** What of `holder`'s table stands before its closing tags. */

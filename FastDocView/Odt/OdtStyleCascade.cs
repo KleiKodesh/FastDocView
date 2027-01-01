@@ -48,6 +48,7 @@ public sealed class OdtStyleCascade
         "fo:text-align", "style:writing-mode", "fo:margin", "fo:margin-left", "fo:margin-right", "fo:margin-top", "fo:margin-bottom",
         "fo:text-indent", "fo:line-height", "style:line-height-at-least", "fo:background-color", "fo:border", "fo:border-top",
         "fo:border-bottom", "fo:border-left", "fo:border-right", "fo:padding", "fo:break-before", "style:tab-stop-distance", "style:contextual-spacing",
+        "fo:padding-top", "fo:padding-bottom", "fo:padding-left", "fo:padding-right", "style:join-border",
         // pagination (PaginationOf): read for the paged view's attributes
         "fo:break-after", "fo:keep-with-next", "fo:keep-together", "fo:widows", "fo:orphans",
     ];
@@ -623,6 +624,8 @@ public sealed class OdtStyleCascade
         public int LineHeight; public bool IsLineHeightAuto = true; public bool IsLineHeightExact;
         public string? Background;
         public string? BorderTop, BorderBottom, BorderLeft, BorderRight;
+        public int? PaddingTop, PaddingBottom, PaddingLeft, PaddingRight;    // from the text to the line
+        public bool JoinsBorder = true;
         public int DropCapLines, DropCapLength, DropCapDistance;
         public WordTabStop[]? TabStops;       // style:tab-stops: a style's own list replaces the inherited one (one SvxTabStopItem)
         public int? TabStopDistance;          // style:tab-stop-distance (usually on the default style)
@@ -658,6 +661,8 @@ public sealed class OdtStyleCascade
             formatting.BorderBottomCss = BorderBottom;
             formatting.BorderLeftCss = BorderLeft;
             formatting.BorderRightCss = BorderRight;
+            (formatting.BorderTopSpaceTwips, formatting.BorderBottomSpaceTwips, formatting.BorderLeftSpaceTwips, formatting.BorderRightSpaceTwips) = (PaddingTop, PaddingBottom, PaddingLeft, PaddingRight);
+            formatting.DoesNotJoinBorder = !JoinsBorder;
             formatting.TabStops = TabStops ?? [];
             formatting.DefaultTabStopTwips = TabStopDistance ?? 0;
             return formatting;
@@ -693,6 +698,12 @@ public sealed class OdtStyleCascade
         raw.BorderBottom = BorderCss(properties.Attribute(Fo + "border-bottom")) ?? raw.BorderBottom;
         raw.BorderLeft = BorderCss(properties.Attribute(Fo + "border-left")) ?? raw.BorderLeft;
         raw.BorderRight = BorderCss(properties.Attribute(Fo + "border-right")) ?? raw.BorderRight;
+        if (Twips(properties.Attribute(Fo + "padding")) is { } padding) raw.PaddingTop = raw.PaddingBottom = raw.PaddingLeft = raw.PaddingRight = padding;
+        raw.PaddingTop = Twips(properties.Attribute(Fo + "padding-top")) ?? raw.PaddingTop;
+        raw.PaddingBottom = Twips(properties.Attribute(Fo + "padding-bottom")) ?? raw.PaddingBottom;
+        raw.PaddingLeft = Twips(properties.Attribute(Fo + "padding-left")) ?? raw.PaddingLeft;
+        raw.PaddingRight = Twips(properties.Attribute(Fo + "padding-right")) ?? raw.PaddingRight;
+        if ((string?)properties.Attribute(Style + "join-border") is { } join) raw.JoinsBorder = join != "false";
         if (Twips(properties.Attribute(Style + "tab-stop-distance")) is > 0 and var distance) raw.TabStopDistance = distance;
         if (properties.Element(Style + "tab-stops") is { } tabStops) raw.TabStops = ReadTabStops(tabStops);
         // style:drop-cap (ODF 1.3 17.9), read as LibreOffice xmloff txtdropi.cxx ProcessAttrs: style:lines below 2 = no drop cap,

@@ -674,7 +674,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             {
                 if (_builder is { } builder)
                 {
-                    builder.AdvanceUntilKnown(firstBlockIndex + count);     // the on-demand scan reopens the released file like any read
+                    builder.AdvanceUntilKnown(firstBlockIndex + count + 1);     // (and the one after them: ParagraphBeside) the on-demand scan reopens the released file like any read
                     if (builder.IsEveryBlockKnown) CompleteIndexLocked();
                     else CountNewNoteReferences();
                 }
@@ -684,6 +684,14 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             }
             finally { _releasableFile?.Release(); }
         }
+    }
+
+    /// <summary>The paragraph block right above (-1) or below (1) the one being drawn: its style and list level (-1: in none); null: none, a table, or an edge of a section between the two (LibreOffice flowfrm.cxx lcl_IdenticalStyles: another section frame).</summary>
+    private (string? StyleName, int ListLevel)? ParagraphBeside(int direction)
+    {
+        int block = _renderer.CurrentBlockIndex, beside = block + direction;
+        if (beside < 0 || beside >= _blocks.BlockCount || _blocks.BlockKindOf(beside) != WordDocumentBlockKind.Paragraph || _blocks.IsBeforeSectionEdge(Math.Min(block, beside))) return null;
+        return (_blocks.StyleNameOf(beside), _blocks.ListLevelOf(beside));
     }
 
     private List<WordDocumentBlockHtml> RenderBlocksLocked(int firstBlockIndex, int count)
@@ -702,6 +710,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             _renderer.Charts ??= ReadChart;
             _renderer.Formulas ??= ReadFormula;
             _renderer.ListStyles ??= _blocks.ListStyleNamed;
+            _renderer.ParagraphBeside ??= ParagraphBeside;
             _renderer.ResetProvisional();
             OdtFieldComputer fields = _renderer.Fields!;
             fields.UsedIncompleteIndex = false;

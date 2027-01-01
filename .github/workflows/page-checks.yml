@@ -28,8 +28,10 @@ jobs:
       fail-fast: false
       matrix:
         chromium: [current, old]
-        # the longest check by itself: 11 to 13 of the 26 minutes one job took (run 52965926165)
-        part: [kept, others]
+        # the longest check by itself, in two: `edits` are its random edits among objects and tables (26 of its 40 minutes, run 53105259792), `kept` all the rest of it, whatever is added
+        part: [kept, edits, others]
+    env:
+      EDITS: '(beside objects|rows of every kind|rows with heights|row spans, |header cells with tables)'
     defaults:
       run:
         shell: bash
@@ -61,7 +63,16 @@ jobs:
       # a small edit keeps the page rows after it, draws the shown pages only, and ends with the pages of a fresh layout
       - name: Rows and pages an edit keeps
         if: ${{ !cancelled() && matrix.part == 'kept' }}
-        run: node playwright/keptPagesCheck.mjs && node playwright/keptPagesCheck.mjs --only 'kept heights' --scale 1.25
+        run: node playwright/keptPagesCheck.mjs --only "^(?!$EDITS)" && node playwright/keptPagesCheck.mjs --only 'kept heights' --scale 1.25
+      - name: Random edits among objects and tables
+        if: ${{ !cancelled() && matrix.part == 'edits' }}
+        run: node playwright/keptPagesCheck.mjs --only "^$EDITS"
+      # Windows at 125 and 150 %: a screen with other steps (pagedSteps.ts). The random tables, a few seeds each
+      - name: Tables at other screen scales
+        if: ${{ !cancelled() && matrix.part == 'kept' }}
+        run: |
+          node playwright/keptPagesCheck.mjs --only '^(rows |row spans|header cells|pages without end)' --rounds 3 --scale 1.25
+          node playwright/keptPagesCheck.mjs --only '^(rows |row spans|header cells|pages without end)' --rounds 3 --scale 1.5
       # blocks changed in place while the caret's page is in the DOM far from the reader: only the pages shown are laid out at once
       - name: Pages shown far apart
         if: ${{ !cancelled() && matrix.part == 'others' }}
@@ -149,6 +160,10 @@ jobs:
       - name: The lines that close a table a page's end cuts, against LibreOffice and Word
         if: ${{ !cancelled() && matrix.part == 0 }}
         run: cd paged-view && node playwright/cutLinesCheck.mjs
+      # two objects that froze the tab for good (test-data/object-loop): its time limit is its own, outside the page
+      - name: Objects that froze the tab
+        if: ${{ !cancelled() && matrix.part == 0 }}
+        run: cd paged-view && node playwright/objectLoopCheck.mjs
       # objects the text runs through, in all four formats: each on one page, once, at LibreOffice's place, and those placed across from the page
       - name: Objects placed on the page
         if: ${{ !cancelled() && matrix.part == 0 }}

@@ -1,20 +1,6 @@
 import { HELD_COLUMNS, HELD_STYLE } from './pagedFlow'
 import { textNodes } from './pagedText'
-
-/** How far (px) a width or height laid out again may be read off the first one: the browser's own unit, 1/64 (one row of a column was read so, its other rows the same). */
-export const SAME = 0.016
-
-/** `value` px in whole units of the browser's. */
-const inUnits = (value: number) => Math.round(value * 64) / 64
-
-/**
- * `value` px, whole units of the browser's, as a style's text. The browser writes a style out again with six digits (180.203125px is 180.203px) and cuts a width down to its units: read from html it was one less. So rounded up,
- * by less than a unit, to what is written out as it stands.
- */
-export const pxOf = (value: number): string => {
-  const digits = Math.max(0, 5 - Math.floor(Math.log10(Math.max(1, Math.abs(value))))), by = 10 ** digits
-  return `${(Math.ceil(value * by - 1e-6) / by).toFixed(digits)}px`
-}
+import { onStep, stepsPerPixel, styleOf } from './pagedSteps'
 
 /** The widths of a table's columns and its own, px, and what they go by beside its text (PagedMeasurer.columnsKey). */
 export interface TableColumns { key: string; widths: readonly number[]; width: number }
@@ -24,9 +10,10 @@ export function columnWidths(rows: Iterable<HTMLTableRowElement>, isRightToLeft:
   const sides: number[] = [], taken: number[] = []
   // (its first piece: a row cut by a column of the flow stands in both)
   const pieceOf = (element: Element) => { const rects = [...element.getClientRects()]; return rects.find(rect => rect.height > 0) ?? rects[0] }
+  let steps = 0
   for (const row of rows) {
-    let own: DOMRect | undefined
-    let column = 0
+    steps ||= stepsPerPixel(row)
+    let own: DOMRect | undefined, column = 0
     for (const cell of row.cells) {
       while ((taken[column] ?? 0) > 0) column++
       const isKnown = sides[column] !== undefined && sides[column + cell.colSpan] !== undefined
@@ -44,8 +31,8 @@ export function columnWidths(rows: Iterable<HTMLTableRowElement>, isRightToLeft:
     for (let between = known + 1; between < k; between++) sides[between] = sides[known]! + (sides[k]! - sides[known]!) * (between - known) / (k - known)
     known = k
   }
-  // (in the browser's own unit: it cuts the rest off each width)
-  for (let k = 0; k < sides.length; k++) sides[k] = inUnits(sides[k]!)
+  // (in the browser's own steps: it cuts the rest off each width)
+  for (let k = 0; k < sides.length; k++) sides[k] = onStep(sides[k]!, steps)
   const widths = sides.slice(1).map((side, k) => side - sides[k]!)
   return widths.every(width => width >= 0) ? widths : null
 }
@@ -61,14 +48,14 @@ export function canHoldColumns(laidOut: HTMLTableElement, block: HTMLElement): b
  * `table` has these column widths, whatever rows it shows, until pagedFlow.ts releaseColumns. By `<col>` alone: its cells say nothing of their width then (PAGED_FLOW_CSS). Not by `table-layout: fixed`: there a cell over
  * several columns in the first row shown shares its width among them once more, rounded up, and a table of 63 columns came out half a pixel wider.
  */
-export function holdColumns(table: HTMLTableElement, columns: readonly number[], width: number): void {
+export function holdColumns(table: HTMLTableElement, columns: readonly number[], width: number, steps = stepsPerPixel(table)): void {
   const group = table.ownerDocument.createElement('colgroup')
   group.className = HELD_COLUMNS
-  for (const wide of columns) { const column = group.appendChild(group.ownerDocument.createElement('col')); column.style.width = pxOf(wide) }
+  for (const wide of columns) { const column = group.appendChild(group.ownerDocument.createElement('col')); column.style.width = styleOf(wide, steps) }
   table.caption ? table.caption.after(group) : table.prepend(group)
   table.setAttribute(HELD_STYLE, table.getAttribute('style') ?? '')
   table.style.tableLayout = 'auto'
-  table.style.width = pxOf(width)
+  table.style.width = styleOf(width, steps)
 }
 
 /**
@@ -88,7 +75,7 @@ export function alignColumns(block: HTMLElement, perPixel: () => number, known?:
   const scale = perPixel()
   if (style.tableLayout === 'fixed' || !(scale > 0)) return null
   for (const row of hidden) row.classList.remove('paged-row-shown-before')
-  const rows = header && hidden.length === 0 ? [...table.rows].slice(0, header.rows.length) : table.rows, width = inUnits((table.getClientRects()[0]?.width ?? 0) / scale)
+  const rows = header && hidden.length === 0 ? [...table.rows].slice(0, header.rows.length) : table.rows, width = onStep((table.getClientRects()[0]?.width ?? 0) / scale, stepsPerPixel(table))
   const columns = width > 0 ? columnWidths(rows, style.direction === 'rtl', scale) : null
   for (const row of hidden) row.classList.add('paged-row-shown-before')
   if (!columns) return null

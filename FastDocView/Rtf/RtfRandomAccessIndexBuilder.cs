@@ -362,6 +362,9 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     private readonly List<int> _blockLists = new();
     private int _blockList = -1;
     public IReadOnlyList<int> BlockLists => _blockLists;
+    private readonly List<bool> _blocksContextual = new();
+    private bool _isBlockContextual;
+    public IReadOnlyList<bool> BlocksContextual => _blocksContextual;
     public byte[] SnapshotOf(int localIndex) => _states[_stateIds[localIndex]];
     public string? LabelOf(int localIndex) => _labelIds[localIndex] >= 0 ? _labels[_labelIds[localIndex]] : null;
 
@@ -502,6 +505,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         _textLength = 0;
         _blockStyle = -1;
         _blockList = -1;
+        _isBlockContextual = false;
         _rowCells = 0;
         _paragraphText.Clear();
         _listText.Clear();
@@ -522,6 +526,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         _listLevels.Add(listLabel is null ? (byte)255 : (byte)Math.Max(0, Math.Min(254, listLevel)));
         _blockStyles.Add(_blockStyle);
         _blockLists.Add(_blockList);
+        _blocksContextual.Add(_isBlockContextual);
         _labelIds.Add(listLabel is null ? -1 : InternLabel(listLabel));
         if (_search is not null && blockIndex >= _searchFrom) _search.BlockEnded(blockIndex);
         if (!final) PauseWhenKnown();
@@ -940,7 +945,8 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         if (IsSearching) _search!.Separator();
         _noteText?.Separator(_parser);
         if (_parser.IsInFootnote || _parser.IsInListText) return;
-        if (_blockStyle < 0 && !_parser.IsInTextBox) { _blockStyle = state.Style; _blockList = state.ListOverride; }   // the block's (first) paragraph style and list (\ls) - STYLEREF, REF \r \w
+        if (_blockStyle < 0 && !_parser.IsInTextBox) // the block's (first) paragraph style and list (\ls) - STYLEREF, REF \r \w - and its contextual spacing
+            (_blockStyle, _blockList, _isBlockContextual) = (state.Style, state.ListOverride, (state.Keep & RtfParagraphKeep.ContextualSpacing) != 0);
         _hasContent = true;
         bool isInRow = state.IsInTable || _rowCells > 0;
         // one that holds nothing but the end of its section is no item (DocxBodyBlockScanner.LookForContent; after a \par,

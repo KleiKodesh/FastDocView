@@ -126,6 +126,7 @@ public sealed class WordParagraphFormatting
     public int NumberingLevel;
     public bool IsInTable;
     public string? ShadingHex;              // paragraph background "RRGGBB"
+    public bool DoesNotJoinBorder;          // .odt style:join-border="false"
     public bool IsContextualSpacing;        // no space between paragraphs of the same style
     public int FirstTabStopTwips;           // 0 = default stops; drives CSS tab-size
     /// <summary>The custom tab stops after every style layer (w:tabs; "clear" removes a stop inherited at the same position), by position.</summary>
@@ -318,7 +319,10 @@ public sealed class WordParagraphFormatting
             else css.Append("line-height:max(").Append(SingleLineHeightEm.ToString("0.##", CultureInfo.InvariantCulture)).Append("em,").Append(TwipsToPt(LineSpacingTwipsOrAuto)).Append("pt);");
         }
         if (IsHyphenated) css.Append("hyphens:auto;");
-        css.Append(RunFormatting.WithoutBaselineShift().ToCss(null, WordDecorationOutput.None));   // lines go on the runs: a child cannot remove a parent's line
+        // lines go on the runs: a child cannot remove a parent's line, nor can a run shown again in a style of hidden text be seen in a hidden paragraph
+        WordRunFormatting own = RunFormatting.WithoutBaselineShift();
+        if (own.IsHidden) { own = own.Clone(); own.IsHidden = false; }
+        css.Append(own.ToCss(null, WordDecorationOutput.None));
         return css.ToString();
     }
 
@@ -328,7 +332,7 @@ public sealed class WordParagraphFormatting
     /// Null when the paragraph has no border at all.
     /// </summary>
     public string? BorderGroupKey
-        => BorderTopCss is null or "none" && BorderBottomCss is null or "none" && BorderLeftCss is null or "none" && BorderRightCss is null or "none"
+        => DoesNotJoinBorder || BorderTopCss is null or "none" && BorderBottomCss is null or "none" && BorderLeftCss is null or "none" && BorderRightCss is null or "none"
            && BorderBetweenCss is null or "none"
             ? null
             : string.Join("|", BorderTopCss, BorderBottomCss, BorderLeftCss, BorderRightCss, BorderBetweenCss, LeftIndentTwips, RightIndentTwips,

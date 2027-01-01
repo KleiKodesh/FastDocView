@@ -1,5 +1,5 @@
 /* Real files: every page that lays out only its own rows of a long table (pagedOwnRows.ts) drawn beside the same page with the whole table: each letter run, cell and line that closes the table at the same place, no other there.
- *   PAGED_VIEW_BROWSER=<chrome-headless-shell> node playwright/ownRowsFiles.mjs [--corpus <list>] [--shard i/n] [--only <part of a name>] [--walk]
+ *   PAGED_VIEW_BROWSER=<chrome-headless-shell> node playwright/ownRowsFiles.mjs [--corpus <list>] [--shard i/n] [--only <part of a name>] [--walk] [--scale <n>: the screen's]
  * --walk: the pages as the reader sees them, gone to one after another, forward and back, in one opening with own rows and one without.
  * Prints DIFF <file> page <n>: ...; exit 1 where there is one, or a file (by its path in the repository) is not opened and compared. The DevServer has to be built (Release). About 10 minutes for the 931 in two shards. */
 import { chromium } from 'playwright'
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url)), repository = path.resolve(here, '../..'), argv = process.argv.slice(2)
 const option = (name, other) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : other }
-const [shard, shards] = option('--shard', '0/1').split('/').map(Number), only = option('--only', '')
+const [shard, shards] = option('--shard', '0/1').split('/').map(Number), only = option('--only', ''), scale = Number(option('--scale', 1))
 const files = fs.readFileSync(option('--corpus', path.join(here, 'layout-corpus.txt')), 'utf8').split(/\r?\n/).map(line => line.split('\t')[0]).filter((name, i) => name && name.includes(only) && (only || i % shards === shard))
 const port = Number(process.env.PAGED_VIEW_DEMO_PORT ?? 6256) + shard, devUrl = `http://127.0.0.1:${port + 200}`
 Object.assign(process.env, { FASTDOCVIEW_DEV_URL: devUrl, PAGED_VIEW_DEMO_PORT: String(port) })
@@ -91,8 +91,8 @@ let bad = 0, own = 0, opened = 0, refused = 0, untold = 0, isOver = false
 try {
   await vite.listen()
   for (let tries = 0; tries < 100; tries++) { try { await fetch(devUrl); break } catch { await new Promise(resolve => setTimeout(resolve, 100)) } }
-  const browser = await chromium.launch({ executablePath: process.env.PAGED_VIEW_BROWSER, args: ['--no-sandbox'] })
-  const fresh = async () => { const page = await browser.newPage({ viewport: { width: 1000, height: isWalk ? 1000 : 1300 } }); await page.goto(vite.resolvedUrls.local[0]); return page }
+  const browser = await chromium.launch({ executablePath: process.env.PAGED_VIEW_BROWSER, args: ['--no-sandbox', ...(scale === 1 ? [] : [`--force-device-scale-factor=${scale}`, `--window-size=1000,${isWalk ? 1000 : 1300}`])] })
+  const fresh = async () => { const page = await browser.newPage({ viewport: scale === 1 ? { width: 1000, height: isWalk ? 1000 : 1300 } : null }); await page.goto(vite.resolvedUrls.local[0]); return page }
   let page = await fresh()
   for (const file of files) {
     try {

@@ -11,6 +11,7 @@ import { fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, 
 import { BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, isTextOffset, keepsWhole, lastFreeRow, movedRow, placeOffset, repeatHeader, rowKeeps, spanJoints, tablePart, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart, LETTER } from './pagedFlow'
 import { SPLIT_ROW, ownRows, rowsOf, tablesOf, spanningCells, lowerCells, raiseCells, settleCutRow, type CutCell, type CutCells, type InnerCut } from './pagedCutRow'
 import { hasMergesAcross, measureRowHeights, type RowHeights } from './pagedRowHeights'
+import { stepsPerPixel, styleOf } from './pagedSteps'
 
 /** The object paragraphs go round: its page's column in the pass, and its foot in the window's px. */
 interface ObjectBeside { column: number; bottom: number }
@@ -155,10 +156,10 @@ export class PagedMeasurer {
   /** What facesLoaded found, for the script that runs now: a face's status changes in a task of its own, never while script runs. */
   private faces: string | undefined
 
-  /** The browser's layout units in a CSS pixel here: 1/64 of a device pixel (Chromium LayoutUnit), the zooms included. */
+  /** The browser's layout units in a CSS pixel here (pagedSteps.ts). */
   unitsPerPixel(): number {
     this.readZoom(this.box)
-    return 64 * (this.box.ownerDocument.defaultView?.devicePixelRatio || 1) * this.cssZoom
+    return stepsPerPixel(this.box) * this.cssZoom
   }
 
   /** What a block's height depends on beside its own text and its neighbours: the page, its section's rules, the zoom, the fonts. */
@@ -1528,7 +1529,7 @@ export class PagedMeasurer {
       if (this.probed?.block === block) this.clearProbe()           // (the block it is of is drawn otherwise now)
       repeatHeader(block, start)
       alignColumns(block, () => this.cssZoom)
-    } else if (this.standing && start.y0 > 0) block.style.marginTop = `${-start.y0}px`
+    } else if (this.standing && start.y0 > 0) block.style.marginTop = styleOf(-start.y0, this.unitsPerPixel())
   }
 
   /** The nearest character with a box before `offset` (up to 16 back), for a search that landed on spaces. */
