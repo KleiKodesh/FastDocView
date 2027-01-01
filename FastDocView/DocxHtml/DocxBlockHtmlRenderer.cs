@@ -2117,7 +2117,8 @@ public sealed class DocxBlockHtmlRenderer
                 int lastRow = rowSpan == 1 ? rowIndex : LastMergedRow(rows, rowIndex, rowSpan);
                 DocxTableFormatting.CellEdges edges = new(IsTop: rowIndex == firstDrawnRow, IsBottom: lastRow == lastDrawnRow, IsStart: column == gridBefore, IsEnd: ReferenceEquals(cell, cells[cells.Count - 1]));
                 string cellCss = DocxTableFormatting.CellCss(tcPr, tableBorders, edges, _styles.Theme, _styles.TableStyleCellProperties(tableStyleId, conditions),
-                                                             rowSpan == 1 ? null : () => LastMergedCellBottom(rows[lastRow], column))
+                                                             rowSpan == 1 ? null : () => LastMergedCellBottom(rows[lastRow], column, (index, count) =>
+                                                                 CellConditions(RowConditions(lastRow, rows.Count, rows[lastRow].Element(W + "trPr"), look, rowBandSize), index, count, look, columnBandSize)))
                                + cellPadding + DocxTableFormatting.CellMarginCss(tcPr?.Element(W + "tcMar"), isRightToLeft)
                                + (tcPr?.Element(W + "noWrap") is { } noWrap && DocxStyleCascade.IsOn(noWrap.Attribute(W + "val")) ? "white-space:nowrap;" : "");
                 if (cellCss.Length > 0) html.Append(" style=\"").Append(cellCss).Append('"');
@@ -2307,15 +2308,22 @@ public sealed class DocxBlockHtmlRenderer
         return last;
     }
 
-    /// <summary>The line a merged cell's last cell has below it, in the row it ends in (LibreOffice DomainMapperTableHandler.cxx endTableGetCellProperties: "Only consider the bottom border setting from the last merged cell").</summary>
-    private string? LastMergedCellBottom(XElement row, int targetColumn)
+    /// <summary>
+    /// The line under a merged cell is its last cell's, in the row it ends in: that one's own ("nil": none), else what the table's style gives a cell there - a last row, a band (Word 16: merged-bottom-style-v1.docx). LibreOffice
+    /// DomainMapperTableHandler.cxx endTableGetCellProperties ("Only consider the bottom border setting from the last merged cell") reads the cell's own alone, and the style's line is missing there.
+    /// </summary>
+    private string? LastMergedCellBottom(XElement row, int targetColumn, Func<int, int, DocxTableConditions> conditionsAt)
     {
-        int column = GridSkip(row.Element(W + "trPr"), "gridBefore");
-        foreach (XElement cell in In(row, "tc"))
+        int gridBefore = GridSkip(row.Element(W + "trPr"), "gridBefore"), column = gridBefore, index = gridBefore > 0 ? 1 : 0;
+        List<XElement> cells = In(row, "tc").ToList();
+        int count = cells.Count + index + (GridSkip(row.Element(W + "trPr"), "gridAfter") > 0 ? 1 : 0);
+        foreach (XElement cell in cells)
         {
             XElement? tcPr = cell.Element(W + "tcPr");
-            if (column == targetColumn) return DocxTableFormatting.ReadBorders(tcPr?.Element(W + "tcBorders"), _styles.Theme).Bottom;
+            if (column == targetColumn)
+                return DocxTableFormatting.CellBorders(tcPr, _styles.Theme, _styles.TableStyleCellProperties(_tableStyleId, conditionsAt(index, count))).Bottom;
             column += DocxStyleCascade.TwipsAttribute(tcPr?.Element(W + "gridSpan"), "val") ?? 1;
+            index++;
         }
         return null;
     }

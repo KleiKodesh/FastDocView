@@ -9781,6 +9781,9 @@ drawn with a thick grid, one with a thick frame and thin lines without its frame
 merged down is its last cell's (endTableGetCellProperties, "Only consider the bottom border setting from the last merged cell"). 308 .docx, before and after: 5 have a page that begins a little elsewhere, none another number of pages, no letter lost or twice more.
 A table in a cell and a right-to-left one (cut-lines-nested, -rtl) as in Word 16 and LibreOffice. Check: `--borders-cells`, test-data/paged-tables/cut-lines-*.docx.
 
+The line under a merged cell is the one its last cell has there: its own ("nil": none), else what the table's style gives a cell of that row (a last row, a band), else the table's; what its first cell names counts for nothing. Word 16, merged-bottom-style-v1.docx,
+eleven cases, all as Word now. **Another than LibreOffice 24.2**, which reads the last cell's own alone and leaves a style's line out under it. Check: `--borders-cells`.
+
 **The lines of a table a page's end cuts** (`pagedCutLines.ts`, drawn over the finished page, so no layout version): LibreOffice and Word close each page's part of it, at the foot and at the next page's head, a row cut, a cell over
 several rows and a page that ends between two rows alike; the browser draws a cell's own lines at its own ends alone, and ours had open sides. Each cell by its own line above or below, as LibreOffice (paintfrm.cxx
 SwTabFramePainter::Insert); where it has neither, by the table's first line or its last (InsertMasterBottomBorder, InsertFollowTopBorder). The foot of a cut row is that of its last line of text with the cell's margin, and the cells'
