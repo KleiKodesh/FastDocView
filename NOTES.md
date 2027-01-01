@@ -9780,6 +9780,15 @@ hidden mark, keeps a line of its own in every format (design below).
   in the line (30 pt, then 18 in the line where the second begins).
 - LibreOffice: redlnitr.cxx `FindParaPropsNodeIgnoreHidden`, itrtxt.cxx `SwTextIter::CtorInitTextIter`, `Next`: below mode 15 each line by its own paragraph and the rest by the last; mode 15 all by the first ("just an approximation of what it does").
 - An .odt Word saves has two plain paragraphs: nothing to join.
+**Design, agreed 2027-01-01, nothing built** (next step: 1):
+1. The caret first: the first paragraph's text stands in the second one's block. How the editor maps it there is not checked; how far that reaches into the editor is told before anything is built. Both halves are typed in from the start, as in Word.
+2. .docx: `JoinsNextParagraph` also for shown text with a hidden mark, not before a table or a `w:pageBreakBefore`; drawn by `MergedBefore`. The `<p>` has the first's properties and the last's space after; each joined text a span with its own style's look.
+3. The label is the first block's; the second's is counted, not drawn. Headings and tables of contents as now.
+4. .doc and .rtf: carried over the block's edge as a drop cap is (`PendingDropCap`, `dropCapParagraph`). .odt: nothing.
+5. Below mode 15 the second's indents from line 2 on, by text-indent (right while the first's text ends in line 1).
+6. Known and accepted for now, in what is drawn alone: below mode 15 another alignment from line 2 on, and a line of two exact heights (CSS takes the larger). Stays on the list.
+7. An edit: `BesideFactsOf` asks `JoinsNextParagraph` already, so the chain alone is drawn again (two blocks mostly), whatever the document's length.
+8. Checks: the two documents beside Word's places of the lines; random edits in both halves, `--hidden-beside` with the mark alone hidden.
 Open: in the body of an .odt the borders of two paragraphs are not joined; in a cell of a .docx, .doc or .rtf an object is not raised so.
 
 **The lines of a .docx table** (layout version 79): a cell without a line of its own takes the table's outer one at the table's side alone, the inside one between two cells, and none where the table names none there (LibreOffice
