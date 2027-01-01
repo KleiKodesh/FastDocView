@@ -8,7 +8,7 @@ import { cellSides, shapeOf, type TableShape } from './pagedOwnRows'
 import { runPast, textNodes, type TextRun } from './pagedText'
 import { takeRowMarks } from './pagedCellFloats'
 import { fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
-import { BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, keepsWhole, lastFreeRow, movedRow, placeOffset, repeatHeader, rowKeeps, spanJoints, tablePart, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart, LETTER } from './pagedFlow'
+import { BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, isTextOffset, keepsWhole, lastFreeRow, movedRow, placeOffset, repeatHeader, rowKeeps, spanJoints, tablePart, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart, LETTER } from './pagedFlow'
 import { SPLIT_ROW, ownRows, rowsOf, tablesOf, spanningCells, lowerCells, raiseCells, settleCutRow, type CutCell, type CutCells, type InnerCut } from './pagedCutRow'
 import { hasMergesAcross, measureRowHeights, type RowHeights } from './pagedRowHeights'
 
@@ -421,7 +421,7 @@ export class PagedMeasurer {
       // (the last row goes on with its half border: a page that begins in the table would put it there too. One alone on its page stays)
       const isLineOver = spans[at]!.line > last && !block.closest('.paged-columns')
       while ((column <= last || (isLineOver && column === last + 1)) && starts.length <= limit) {
-        const next = this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, bodyHeight, index === start.block ? start.y0 : 0, before(at, column - 1))
+        const next = inOrder(block, starts.at(-1)!, this.splitStart(block, index, column, pitch, boxLeft, boxTop, sections, geometry, bodyHeight, index === start.block ? start.y0 : 0, before(at, column - 1)))
         if (column > last && !this.handedOn) break
         if (this.splitRows.length > known) return null
         starts.push(next)
@@ -1632,6 +1632,15 @@ const INLINE_TEXT_TAGS = new Set(['SPAN', 'A', 'B', 'I', 'U', 'S', 'EM', 'STRONG
 const isDocument = (element: Element) => element.className !== 'paged-cut-hidden' || element.tagName !== 'SPAN'
 
 /** The offset of a page start inside a block: 0 is the block's own start, so its first text further down is a place. */
+/**
+ * The page after `before`, further on than it. Inside a row with objects the words wrap otherwise on the page than on the one before (it is the whole table pulled up), so a page that stands lower in the table may go on with a letter that
+ * stands before the one its page is named by: counted by that it was no page at all, and all it showed was on none, the rows after it too. It is named by its place there
+ * (behind that letter, for a place comes before the letter it is counted from).
+ * Only there: the same letter is right (another cell of the row goes on from it, isSamePage), and a whole row that goes back, or is handed on, tells that the header rows leave it no room (isStuck).
+ */
+const inOrder = (block: HTMLElement, before: PageStart, next: PageStart): PageStart =>
+  next.block === before.block && next.offset < before.offset && next.y0 > before.y0 + 0.5 && next.handsOnRow === undefined && block.querySelector(FLOATS) !== null
+    ? { ...next, offset: placeOffset(textBeforeStart(before.offset) + (isTextOffset(before.offset) ? 1 : 0), next.y0) } : next
 const insideOffset = (offset: number, y0: number) => offset > 0 ? offset : placeOffset(0, y0)
 
 /** The text offsets [from, to) of an element inside a block whose text runs are `texts`. */
