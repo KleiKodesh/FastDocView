@@ -107,6 +107,10 @@ export function fitPage(container: HTMLElement, height: number, columns: FlowCol
   fitFloats(container, height, columns)
   if (!end || !isInColumns) return
   const area = areaOf(container, end.block, height, columns), columnOfEnd = () => { const first = firstLetterFrom(end.block, end.offset) ?? firstRect(end.block); return first ? area.of(first) : area.count }
+  // (the page ends between two blocks, and the one before is not on it either: a heading that begins the next page keeps with a picture too high for any column here, and with little or nothing behind that
+  // Chromium sends the whole section on, not only the heading as where the pages were measured. The words before it were on no page. A column's end for each of the page's columns leaves them here)
+  const before = end.offset === 0 ? end.block.previousElementSibling : null, stood = before && [...before.getClientRects()].find(rect => rect.height > 0)
+  if (stood && area.of(stood) >= area.count) { end.block.classList.add('paged-ends-inside'); moveOn(end, area.count) }
   // (where it came to, not what was counted, as in fitFloats: a table that keeps whole may stand in this column because the one before did not hold it, and one column's end leaves it there)
   for (let at = columnOfEnd(), tries = area.count; at < area.count && tries > 0; at = columnOfEnd(), tries--) { end.block.classList.add('paged-ends-inside'); moveOn(end, area.count - at) }
 }
