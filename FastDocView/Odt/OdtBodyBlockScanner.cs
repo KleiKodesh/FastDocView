@@ -94,6 +94,11 @@ internal sealed class OdtBodyBlockScanner
     public List<WordDocumentBlockKind> BlockKinds { get; } = new();
     public List<int> BlockTextLengths { get; } = new();
     public List<byte> BlockListLevels { get; } = new();          // 255 = not a list paragraph
+    public List<int> BlockStyleIds { get; } = new();             // of StyleNames, a paragraph's; -1 = none
+    public List<string> StyleNames { get; } = new();
+    /// <summary>The blocks with an edge of a text:section or an index between them and the next one, ascending, each once.</summary>
+    public List<int> BlocksBeforeSectionEdge { get; } = new();
+    private readonly Dictionary<string, int> _styleIds = new(StringComparer.Ordinal);
     public List<int> BlockListLabelIds { get; } = new();         // -1 = no label
     public List<string> ListLabels { get; } = new();
     public List<string> ListLabelLayouts { get; } = new();       // per label: its level geometry (OdtListStyle.Level.Layout)
@@ -159,6 +164,7 @@ internal sealed class OdtBodyBlockScanner
             BlockKinds.RemoveRange(complete, extra);
             BlockTextLengths.RemoveRange(complete, extra);
             BlockListLevels.RemoveRange(complete, extra);
+            BlockStyleIds.RemoveRange(complete, extra);
             BlockListLabelIds.RemoveRange(complete, extra);
             BlockFieldStates.RemoveRange(complete, extra);
             Headings.RemoveAll(heading => heading.BlockIndex >= complete);
@@ -166,6 +172,7 @@ internal sealed class OdtBodyBlockScanner
             int keptBookmarks = BookmarkBlocks.FindIndex(block => block >= complete);
             if (keptBookmarks >= 0) { BookmarkNames.RemoveRange(keptBookmarks, BookmarkNames.Count - keptBookmarks); BookmarkBlocks.RemoveRange(keptBookmarks, BookmarkBlocks.Count - keptBookmarks); }
             ConnectedShapeBlocks.RemoveAll(block => block >= complete);
+            BlocksBeforeSectionEdge.RemoveAll(block => block >= complete);
             SectionStarts.RemoveAll(section => section.FirstBlockIndex >= complete && section.FirstBlockIndex > 0);
             PageAnchors.RemoveAll(anchor => anchor.BlockIndex >= complete);
         }
@@ -603,7 +610,9 @@ internal sealed class OdtBodyBlockScanner
                 // one pending label at a time: a list paragraph nested in one still waiting keeps the default language
                 if (label is not null && _languageLabel is null && _numbering.LastLanguageDependent is { } dependent)
                     _languageLabel = new PendingLanguageLabel(_currentBlock, ListLabels.Count - 1, dependent.Style, dependent.Level, dependent.Counters, Attribute(tag, nameEnd, "text:style-name"));
-                NoteBlockStart("paragraph", Attribute(tag, nameEnd, "text:style-name"), hasStyle: true);
+                string? styleName = Attribute(tag, nameEnd, "text:style-name");
+                if (styleName is not null) BlockStyleIds[_currentBlock] = StyleId(styleName);
+                NoteBlockStart("paragraph", styleName, hasStyle: true);
                 if (name == Name.Heading)
                 {
                     _headingLevel = headingLevel;
@@ -627,9 +636,10 @@ internal sealed class OdtBodyBlockScanner
                 // a text:section is transparent (its blocks are body blocks); its own layout applies from its first block on
                 _openSections.Add((_frames.Count, _styles.SectionLayoutOf(Attribute(tag, nameEnd, "text:style-name"))));
                 _isLayoutChanged = true;
+                NoteSectionEdge();
                 return Frame.Transparent;
             case Name.NumberedParagraph: return Frame.Transparent;
-            case Name.IndexElement: return Frame.Index;
+            case Name.IndexElement: NoteSectionEdge(); return Frame.Index;
             case Name.SoftPageBreak:
                 _pendingSoftPageBreaks++;              // the next block starts the saved page
                 return Frame.Skip;
@@ -695,6 +705,7 @@ internal sealed class OdtBodyBlockScanner
         int openName = _openNames[_openNames.Count - 1];
         if (openName != 0 && openName != _tagNameHash) { IsMalformed = true; return; }
         Frame frame = _frames[_frames.Count - 1];
+        if (name is Name.Section or Name.IndexElement) NoteSectionEdge();
         _frames.RemoveAt(_frames.Count - 1);
         _openNames.RemoveAt(_openNames.Count - 1);
         if (_openSections.Count > 0 && _openSections[_openSections.Count - 1].Frame == _frames.Count)
@@ -926,6 +937,18 @@ internal sealed class OdtBodyBlockScanner
                                               stringValue, Attribute(tag, nameEnd, "office:boolean-value"), isSelfClosing && valueType == "string" ? "" : null, out _);
     }
 
+    private void NoteSectionEdge()
+    {
+        int last = BlockStartOffsets.Count - 1;
+        if (_currentBlock < 0 && last >= 0 && (BlocksBeforeSectionEdge.Count == 0 || BlocksBeforeSectionEdge[BlocksBeforeSectionEdge.Count - 1] != last)) BlocksBeforeSectionEdge.Add(last);
+    }
+
+    private int StyleId(string name)
+    {
+        if (!_styleIds.TryGetValue(name, out int id)) { _styleIds[name] = id = StyleNames.Count; StyleNames.Add(name); }
+        return id;
+    }
+
     private void StartBlock(WordDocumentBlockKind kind, byte listLevel, string? label)
     {
         BlockStartOffsets.Add(_tagStartOffset);
@@ -933,6 +956,7 @@ internal sealed class OdtBodyBlockScanner
         BlockKinds.Add(kind);
         BlockTextLengths.Add(0);
         BlockListLevels.Add(listLevel);
+        BlockStyleIds.Add(-1);
         BlockFieldStates.Add(_fieldState);
         if (label is not null) { BlockListLabelIds.Add(ListLabels.Count); ListLabels.Add(label); ListLabelLayouts.Add(_numbering.LastLayout); }
         else BlockListLabelIds.Add(-1);

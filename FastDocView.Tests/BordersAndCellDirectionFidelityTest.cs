@@ -29,9 +29,19 @@ public static class BordersAndCellDirectionFidelityTest
         if (File.Exists(groups)) CheckRtfGroupsInCellsAndTextBoxes(groups);
         else TestReport.Check(false, "test-data/borders-cell-direction/borders-cell-groups-v1.rtf present");
         CheckTableSides();
+        CheckMergedBottoms();
         string spans = Path.Combine(Folder, "drop-cap-spans-v1.fodt");
         if (File.Exists(spans)) CheckDropCapSpans(spans);
         else TestReport.Check(false, "test-data/borders-cell-direction/drop-cap-spans-v1.fodt present");
+    }
+
+    /// <summary>The line under a merged cell is its last cell's: its own ("nil": none), else its style's in that row (Word 16, make-merged-bottom-style-fixture.py; LibreOffice reads the cell's own alone).</summary>
+    private static void CheckMergedBottoms()
+    {
+        string path = Path.GetFullPath(Path.Combine(Folder, "..", "paged-tables", "merged-bottom-style-v1.docx"));
+        string[] found = Render(path, "merged-bottoms").Where(block => block.Contains("rowspan", StringComparison.Ordinal)).Select(block => System.Text.RegularExpressions.Regex.Match(block, "<td rowspan[^>]*border-bottom:([^;]*)").Groups[1].Value).ToArray();
+        string[] wanted = ["4.5pt solid #FF0000", "3pt solid #FF00FF", "3pt solid #FF00FF", "4.5pt solid #00AA00", "0.5pt solid #888888", "0.5pt solid #888888", "4.5pt solid #00AA00", "3pt solid #FF8800", "none", "4.5pt solid #00AA00", "4.5pt solid #FF0000"];
+        TestReport.Check(found.SequenceEqual(wanted), $"merged-bottom-style-v1.docx: the lines under the merged cells A to K [{string.Join(" | ", found)}]");
     }
 
     /// <summary>

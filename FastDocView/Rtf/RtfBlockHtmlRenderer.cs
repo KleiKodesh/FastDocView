@@ -118,7 +118,15 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         _isBorderJoinedBelow = index.IsBorderJoinedToNext(blockIndex);
         _sharesFrame = index.SharesFrame(blockIndex);
         UsesLargerParagraphSpacing = index.UsesLargerParagraphSpacing;
-        int ListOf(int block) => block >= 0 && block < index.BlockCount && table.BlockKindOf(block) == WordDocumentBlockKind.Paragraph ? table.ListOf(block) : 0;
+        bool IsParagraph(int block) => block >= 0 && block < index.BlockCount && table.BlockKindOf(block) == WordDocumentBlockKind.Paragraph;
+        int ListOf(int block) => IsParagraph(block) ? table.ListOf(block) : 0;
+        AwaitsNextBlock = false;
+        _resolveContextualSpacing = formatting =>
+        {
+            bool IsSameStyle(int block) => IsParagraph(block) && !StartsOnPageOfSectionBefore(Math.Max(block, blockIndex)) && table.StyleOf(block).ToString(System.Globalization.CultureInfo.InvariantCulture) == formatting.StyleKey;
+            AwaitsNextBlock = blockIndex == index.BlockCount - 1;
+            formatting.ResolveContextualSpacing(IsSameStyle(blockIndex - 1), IsSameStyle(blockIndex + 1), UsesLargerParagraphSpacing, () => table.IsContextualSpacing(blockIndex - 1));
+        };
         (_listAbove, _listBelow) = (ListOf(blockIndex - 1), ListOf(blockIndex + 1));
         _isFirstParagraph = true;
         _fields.Restore(table.FieldStateOf(blockIndex));
@@ -165,8 +173,10 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         _renderedNotes = null;
         _indexListLabel = null;
         _lastWritten = null;
+        _storyTextAbove = null;
         _isBorderJoinedAbove = _isBorderJoinedBelow = false;
         _listAbove = _listBelow = 0;
+        _resolveContextualSpacing = null;
         _isFirstParagraph = true;
         _fields.Restore(null);
         _fieldLinks.Clear();
@@ -192,6 +202,9 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
 
     /// <summary>The paragraphs of that story, tables' left out: where each stands in its HTML.</summary>
     private List<(int Start, int End, WordParagraphFormatting Formatting, bool HasText)>? _storyParagraphs;
+
+    /// <summary>The last paragraph of that story that stands in no frame, while nothing but frames comes after it, and where the HTML ends then.</summary>
+    private (WordParagraphFormatting Formatting, int End)? _storyTextAbove;
 
     /// <summary>The picture id prefix of a header / footer story's pictures.</summary>
     public const string StoryPicturePrefix = "hf";
@@ -460,6 +473,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
         string tag = _flow.IsTextBox ? "span" : outline is >= 0 and <= 5 ? "h" + (outline + 1) : "p";
         if (isTopLevel && _storyParagraphs is null && formatting.Frame is { IsInline: false })
             (formatting.BodyFrame, formatting.SharesFrame, formatting.BodyFrameTextLeftPt) = (formatting.Frame, _sharesFrame, PageBox.TextLeftPt);
+        if (isTopLevel && formatting.IsContextualSpacing) _resolveContextualSpacing?.Invoke(formatting);
         if (isTopLevel && formatting.BorderGroupKey is not null)
         {
             formatting.IsBorderJoinedAbove = _isBorderJoinedAbove;
@@ -485,8 +499,23 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
             _baselineShift = 0;                                            // the text paragraph stays the block's first
             return;
         }
+        // a paragraph whose text and mark (\v at its \par) are both hidden is not there, without a line and without its spaces (Word 16: scripts/word-hidden-paragraphs-probe.ps1); the last one of a cell or a section stays
+        if (state.Has(RtfStateFlags.Hidden) && !endsCell && !isSectionEnd && !WordDrawnHtml.DrawsSomething(_flow.Inline.ToString()))
+        {
+            _flow.Inline.Clear();
+            _flow.LineBoxes.Clear();
+            _flow.HasInline = false;
+            _flow.ListText = null;
+            if (openLink is not null) _flow.Inline.Append(openLink);
+            if (isTopLevel) _isFirstParagraph = false;
+            _baselineShift = 0;
+            return;
+        }
         (WordParagraphFormatting format, string html)? dropCap = isTopLevel ? IncomingDropCap ?? PendingDropCap : null;
         if (isTopLevel) { IncomingDropCap = null; PendingDropCap = null; }
+        // a header's paragraph after a frame goes on from the one before it (WordParagraphsAbove); right under another one: JoinPrevious
+        bool isFramed = formatting.Frame is { IsInline: false };
+        if (isTopLevel && _storyParagraphs is not null && !isFramed && _storyTextAbove is { } text && text.End == _flow.Output.Length) formatting.AddSpaceOf(text.Formatting, UsesLargerParagraphSpacing);
         var html = new StringBuilder(_flow.Inline.Length + 64);
         int tagStart = html.Length;
         AppendParagraphTag(html, tag, formatting, _flow.IsTextBox, isTopLevel ? PaginationAttributes(state) : null);
@@ -562,6 +591,7 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
                 // (the tag of the one before written again: that one ends where it did, and so much further)
                 if (above > 0 && _flow.Output.Length != length) _storyParagraphs[above - 1] = _storyParagraphs[above - 1] with { End = _storyParagraphs[above - 1].End + _flow.Output.Length - length };
                 _storyParagraphs.Add((_flow.Output.Length, _flow.Output.Length + html.Length, formatting, hasStoryText));
+                _storyTextAbove = !isFramed ? (formatting, _flow.Output.Length + html.Length) : _storyTextAbove is { } before && before.End == length ? (before.Formatting, _flow.Output.Length + html.Length) : null;
             }
             _flow.Output.Append(html);
         }
@@ -868,6 +898,11 @@ internal sealed class RtfBlockHtmlRenderer : RtfSink
     private bool _sharesFrame;                                 // the block's paragraph stands in one frame with the block before or after (from the index)
     /// <inheritdoc cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/>
     public bool UsesLargerParagraphSpacing { get; set; }
+    private Action<WordParagraphFormatting>? _resolveContextualSpacing;   // of the block's paragraph, by the blocks before and after it; null: a story
+    /// <summary>The block drawn last goes by the one after it, and the index knows none yet.</summary>
+    public bool AwaitsNextBlock { get; private set; }
+    /// <summary>Whether a section begins at the block on the page of the one before (<see cref="WordDocumentPageSetup.StartsOnSamePage"/>).</summary>
+    public Func<int, bool> StartsOnPageOfSectionBefore { get; set; } = _ => false;
     private int _listAbove, _listBelow;                        // the list (\ls) of the paragraph blocks before and after this one, 0: none
     private bool _isBorderJoinedAbove, _isBorderJoinedBelow;   // the block's paragraph shares its border box with the block before / after (from the index)
     private int _pictureOrdinal;                 // pictures met in this block so far (their ids count them)

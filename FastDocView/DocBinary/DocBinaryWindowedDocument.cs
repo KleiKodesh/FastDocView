@@ -731,7 +731,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
         _renderer.ColumnLeftPt = layout.ColumnLeftTwips >= 0 ? layout.ColumnLeftTwips / 20.0 : -1;
         _renderer.PageBox = Html.WordPageBox.Of(layout);
         if (context is not null) context.CurrentBlock = layout.FirstBlockIndex;     // fields that look at "the block before" look at the section's start
-        try { return Html.WordParagraphFloats.Finish(_renderer.RenderStory(start, end), layout.TextWidthTwips / 20.0, _documentRun); }
+        try { return Html.WordParagraphFloats.Finish(_renderer.RenderStory(start, end), layout.TextWidthTwips / 20.0, _documentRun, isStory: true); }
         finally
         {
             _renderer.FloatingPictures = bodyDrawings;

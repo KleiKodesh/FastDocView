@@ -25,10 +25,11 @@ const latePictures = { name: 'late-pictures', configureServer: server => { serve
 }) } }
 const vite = await createServer({ configFile: path.join(here, '../demo/vite.config.ts'), logLevel: 'error', plugins: [latePictures] })
 await vite.listen()
-const args = scale > 0 ? [`--force-device-scale-factor=${scale}`] : []
-const browser = await chromium.launch(channel ? { executablePath: channel, args: ['--no-sandbox', '--headless=new', ...args] } : { args })
+const launch = scale => { const args = scale > 0 ? [`--force-device-scale-factor=${scale}`] : []; return chromium.launch(channel ? { executablePath: channel, args: ['--no-sandbox', '--headless=new', ...args] } : { args }) }
+const browser = await launch(scale)
 let failures = 0
-try {
+/** A page with the demo and what the checks below share. */
+const openPage = async (browser, scale) => {
   const page = await browser.newPage({ viewport: scale > 0 ? null : { width: 1000, height: 900 } })
   page.on('pageerror', error => { console.log('page error', error.message); failures++ })
   page.on('console', message => { if (message.type() === 'error' && !message.text().includes('Failed to load resource')) { console.log('console', message.text().slice(0, 400)); failures++ } })
@@ -186,6 +187,10 @@ try {
       return { result, before, after: rows.size, came: doc.view.rowCount - pagesBefore, made, pages, kept: [...rows.values()].filter(row => elements.has(row)).length }
     }
   }, `/@fs/${path.join(here, '../src/index.ts').replaceAll('\\', '/').replace(/^\//, '')}`)
+  return page
+}
+try {
+  const page = await openPage(browser, scale)
 
   const tell = (name, detail) => { console.log(`${detail === null ? 'PASS' : 'FAIL'}  ${name}${detail === null ? '' : ' ' + JSON.stringify(detail)}`); if (detail !== null) failures++ }
 
@@ -427,11 +432,12 @@ try {
   // `row spans, tied rows`: rows that may not be split under cells over 2 to 8 of them, with up to 300 words: pages end between such rows, at the last one's foot
   // `header cells with tables`: the same with a table in a cell of the header rows, which every page's copy of them holds too; every second document has a section of two columns
   const flowUrl = `/@fs${new URL('../src/pagedFlow.ts', import.meta.url).pathname}`
-  for (const what of ['beside objects', 'beside objects, among tables', 'rows of every kind', 'rows with heights', 'row spans, tables in columns', 'row spans, rows with heights', 'row spans, tied rows', 'header cells with tables']) if (only.test(what)) {
-    const hasTables = what !== 'beside objects', hasHeadTables = what === 'header cells with tables', hasEveryRow = /^row/.test(what) || hasHeadTables, hasSpans = what.startsWith('row spans') || hasHeadTables, hasHeights = what.endsWith('rows with heights'), hasTied = what.endsWith('tied rows')
+  // (`staggered rows` only by its name, --only "staggered", until what master has is mended: in 147 seeds 8, 12, 16 and 20 of 1 to 20 lose words and 10, 18 and 19 draw a page otherwise after an edit, NOTES.md "Rows tied by a cell merged down")
+  for (const what of ['beside objects', 'beside objects, among tables', 'rows of every kind', 'rows with heights', 'row spans, tables in columns', 'row spans, rows with heights', 'row spans, tied rows', 'row spans, staggered rows', 'header cells with tables']) if (only.test(what) && (what !== 'row spans, staggered rows' || /staggered/.test(only.source))) {
+    const hasTables = what !== 'beside objects', hasHeadTables = what === 'header cells with tables', hasEveryRow = /^row/.test(what) || hasHeadTables, hasSpans = what.startsWith('row spans') || hasHeadTables, hasHeights = what.endsWith('rows with heights'), hasTied = what.endsWith('tied rows'), isStaggered = what.endsWith('staggered rows')
     const bad = [], sum = { edits: 0, pages: 0, made: 0, kept: 0, checked: 0, different: 0, beside: 0, anew: 0, letters: 0, halves: 0, clicked: 0, saved: 0, grids: 0 }
     for (let round = 0; round < 2 * rounds; round++) {
-      const result = await page.evaluate(async ([seed, hasTables, hasEveryRow, hasSpans, hasHeights, hasTied, hasHeadTables, flowUrl]) => {
+      const result = await page.evaluate(async ([seed, hasTables, hasEveryRow, hasSpans, hasHeights, hasTied, hasHeadTables, isStaggered, flowUrl]) => {
         const next = random(seed), of = (...all) => all[Math.floor(next() * all.length)], hasColumns = hasEveryRow ? hasSpans && !hasTied && seed % (hasHeadTables ? 2 : 4) === 0 : !hasTables && seed % 5 === 0
         let word = 0
         const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)} `).join('')
@@ -461,7 +467,22 @@ try {
           })
           return { table: 1, html: `<table style="border-collapse:collapse;width:100%"><tbody>${rows.join('')}</tbody></table>`, ...(note ? { note } : {}) }
         }
+        // cells merged down that begin and end in different rows (pagedRowHeights.ts), long and short beside high and low rows, and in a table in a cell
+        const staggered = (most, isInner = false) => {
+          const count = 3 + Math.floor(next() * most), cell = (inner, more = '') => `<td${more} style="border:1px solid;padding:0;font:12pt/1.15 Arial">${inner}</td>`, left = [0, 0]
+          const rows = Array.from({ length: count }, (_, i) => {
+            const merged = left.map((one, k) => {
+              if (one > 0) { left[k]--; return '' }
+              if (i > count - 2 || next() < 0.4) return cell(words(of(1, 3)))
+              left[k] = Math.min(count - 1 - i, 1 + Math.floor(next() * 6))
+              return cell(!isInner && next() < 0.12 ? staggered(6, true) + words(of(0, 2)) : words(of(2, 8, 30, 90, 200)), ` rowspan="${left[k] + 1}"`)
+            })
+            return `<tr data-merge-across=""${next() < 0.25 ? ' data-cant-split=""' : ''}>${cell(words(of(1, 4)))}${cell(words(of(1, 6, 30, 80, isInner ? 40 : 250)))}${merged.join('')}</tr>`
+          })
+          return `<table style="border-collapse:collapse;width:100%"><tbody>${rows.join('')}</tbody></table>`
+        }
         const some = () => {
+          if (isStaggered && next() < 0.2) return { table: 1, html: staggered(20) }
           if (hasTables && next() < (hasEveryRow ? 0.2 : 0.13)) return hasEveryRow ? everyTable() : table()
           const style = `margin:${of(0, 0, 3, 6.4, 12)}pt ${of('0', '0', '0', '0 0')}`.replace(/0 0$/, '0') + ` ${of(0, 0, 8, 10.1)}pt;font:12pt/1.15 Arial;orphans:2;widows:2;text-align:${of('left', 'justify')}`
           const count = 1 + Math.floor(next() * next() * 90), kind = next(), p = (attributes, inner, more = '') => ({ html: `<p ${attributes} style="${style};${more}">${inner}</p>` })
@@ -616,7 +637,7 @@ try {
         saved = cuts.filter(Boolean).length
         const state = view.state().keptChecks, { made, kept } = view.blocksDrawn, difference = await compare(doc, options)
         return { edits: log.length, pages, made, kept, beside, anew, letters: wanted.length, halves, clicked, saved, grids, isTold, missed, ...state, lost, difference, wrong, log }
-      }, [firstSeed + round, hasTables, hasEveryRow, hasSpans, hasHeights, hasTied, hasHeadTables, flowUrl])
+      }, [firstSeed + round, hasTables, hasEveryRow, hasSpans, hasHeights, hasTied, hasHeadTables, isStaggered, flowUrl])
       for (const key of Object.keys(sum)) sum[key] += result[key]
       // (a known one, not of tables: the text beside and below a picture 800 px high that a page's end cut off is above the next page's top)
       // (known, in Chromium 131 only, by the page's picture: a cell's last line hangs under the next row, whose cell is drawn over it, or a row's first line stands under the copy of the header rows. Just as many words; the code before
@@ -1714,6 +1735,56 @@ try {
     tell(`drawn pages, told meanwhile: ${JSON.stringify(seen)}`, JSON.stringify(seen) === '[[4,5],[6,7],[7,8]]' ? null : seen)
   }
   // notes the last text's page has no room for: on pages of their own after it, or on the first page of the section after it; and gone when an edit there shortens them
+  // a layout saved on a screen of another scale is not used (PagedLayout.restore): a page that begins in a table, told by its height, began in the middle of a line there. At its own it is, without a page laid out again. The reading
+  // position stays either way
+  if (only.test('a layout saved at another scale')) {
+    const wrong = [], saved = new Map(), pages = new Map()
+    const flow = `/@fs${new URL('../src/pagedLayoutCodec.ts', import.meta.url).pathname}`
+    const others = []
+    for (const at of [1, 1.25, 1.5]) { const one = await launch(at); others.push(one); pages.set(at, await openPage(one, at)) }
+    const shown = async (at, kind, bytes) => pages.get(at).evaluate(async ([kind, bytes, flow]) => {
+      const { encodePagedLayout, decodePagedLayout } = await import(flow)
+      let word = 0
+      const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)}q `).join(''), cell = inner => `<td style="border:1px solid;padding:0 7px;vertical-align:top"><p style="margin:0;font:12pt/1.15 Arial">${inner}</p></td>`
+      const head = kind === 'header rows' ? `<tr data-header-row="">${cell('head').repeat(2)}</tr>` : '', rows = Array.from({ length: 200 }, (_, i) => `<tr>${cell(words(4 + i % 40))}${cell(words(9))}</tr>`).join('')
+      const before = { html: '<p style="margin:0">top </p>' }, after = Array.from({ length: 4 }, () => ({ html: '<p>end </p>' })), anchor = { block: 3, offset: 0, delta: 0 }
+      let passes = 0
+      const prepare = ({ layout: { measurer } }) => { const { measure } = measurer; measurer.measure = function (...all) { passes++; return measure.apply(this, all) } }
+      const doc = await openText([before, { table: 1, html: `<table style="border-collapse:collapse;width:100%"><tbody>${head}${rows}</tbody></table>` }, ...after], [plainSection], bytes ? { prepare, snapshot: { layout: decodePagedLayout(new Uint8Array(bytes)), anchor } } : {})
+      await settled(doc.view)
+      const ofOpening = passes, seen = new Map(), body = document.createElement('div')
+      body.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden'
+      doc.viewport.box.append(body)
+      let cut = 0
+      for (let entry = 0; entry < doc.view.strip.length; entry++) {
+        if (!doc.view.strip.isPage(entry)) continue
+        const element = doc.view.buildPage(entry, () => true, () => {}, true, one => body.append(one))
+        await element.filled
+        const box = element.querySelector('.paged-page-body'), area = box.getBoundingClientRect(), top = box.querySelector('.paged-repeated-header')?.getBoundingClientRect().bottom ?? area.top, range = document.createRange(), walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+q/g)) {
+          range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+          const at = range.getBoundingClientRect(), y = (at.top + at.bottom) / 2
+          if (at.width === 0 || at.left >= area.right || at.right <= area.left || y <= top || y >= area.bottom) continue
+          seen.set(match[0], (seen.get(match[0]) ?? 0) + 1)
+          if (at.top < top - 1) cut++                                                 // (a line the page's top cuts)
+        }
+        element.remove()
+      }
+      body.remove()
+      const told = { bytes: [...encodePagedLayout(doc.view.layout.snapshot())], starts: await settled(doc.view), passes: ofOpening, lost: word - seen.size, twice: [...seen.values()].filter(count => count > 1).length, cut, isHeld: doc.view.snapshotPositionBlock === (bytes ? 3 : null) }
+      doc.dispose()
+      return told
+    }, [kind, bytes, flow])
+    for (const kind of ['rows', 'header rows']) {
+      for (const at of pages.keys()) saved.set(at, await shown(at, kind, null))
+      for (const from of pages.keys()) for (const at of pages.keys()) {
+        const now = await shown(at, kind, saved.get(from).bytes), fresh = saved.get(at), isUsed = now.passes === 0
+        if (now.lost > 0 || now.twice > 0 || now.cut > 0 || !now.isHeld || isUsed !== (from === at) || now.starts.join() !== fresh.starts.join() || (from === at && now.bytes.join() !== fresh.bytes.join())) wrong.push({ kind, from, at, ...now, bytes: now.bytes.length, starts: now.starts.length, fresh: fresh.starts.length })
+      }
+    }
+    for (const one of others) await one.close()
+    tell('a layout saved at another scale is made again, one of the same is used as it is', wrong.length === 0 ? null : { count: wrong.length, first: wrong.slice(0, 6) })
+  }
   if (only.test('notes past the end of the text')) {
     const wrong = await page.evaluate(async () => {
       const wrong = [], p = words => ({ words }), noted = note => ({ html: '<p style="margin:0 0 8px;font:16px/20px Arial">lorem<sup class="note-reference" data-note-kind="footnote">1</sup></p>', note })
