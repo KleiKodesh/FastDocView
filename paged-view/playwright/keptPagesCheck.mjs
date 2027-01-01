@@ -937,6 +937,13 @@ try {
         const words = n => Array.from({ length: n }, () => `w${(w++).toString(36)}q `).join(''), photos = Array.from({ length: count }, () => p(image('left', 168, high, `${isBelow ? 20 : 0}px 9px 0 0`) + words(6)) + (isBelow ? p(words(3)) : '')).join('')
         cases[`${count} of ${high} px${isBelow ? ', below their line' : ''}, ${lead} lines before`] = [...Array.from({ length: lead }, () => ({ html: p(words(2)) })), { html: `<table style="border-collapse:collapse"><tr>${cell(photos, 286)}${cell(p(words(5)), 286)}</tr></table>` }, { html: p(words(3)) }]
       }
+      // (a row higher than two pages and a long one after it: on a page inside the first the words wrap otherwise than on the one before, its next page was counted as none, and the head of the long row was on none: pagedMeasurer.ts inOrder)
+      for (const lead of [1, 20, 41]) for (const header of ['', `<tr data-header-row="">${cell(p('head '), 185).repeat(3)}</tr>`]) {
+        let w = 0
+        const words = n => Array.from({ length: n }, () => `w${w++}q `).join(''), lines = (count, n) => Array.from({ length: count }, () => p(words(n))).join(''), photo = (n, width, height) => p(image('left', width, height, '0 12px 0 0') + words(n))
+        cases[`a long row behind a higher one, ${lead} lines before${header ? ', header rows' : ''}`] = [...Array.from({ length: lead }, () => ({ html: p(words(2)) })), { html: `<table style="border-collapse:collapse">${header}<tr>${cell(photo(15, 60, 637) + photo(40, 60, 821) + photo(40, 168, 832), 185)}${cell(p(words(2)), 185)}${cell(p(words(3)), 185)}</tr>`
+          + `<tr>${cell(lines(50, 8), 185)}${cell(lines(25, 6), 185)}${cell(p(words(1)) + lines(10, 8), 185)}</tr></table>` }, { html: p(words(3)) }]
+      }
       for (let seed = 1; seed <= 30; seed++) {
         const next = random(seed * 7919), int = (a, b) => a + Math.floor(next() * (b - a + 1)), of = (...all) => all[int(0, all.length - 1)], columns = of(1, 2, 2), width = of(120, 200, 270), most = int(1, 6)
         let w = 0

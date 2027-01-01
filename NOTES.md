@@ -6111,7 +6111,9 @@ stands, its objects wherever the browser has them.
   under the two before it; the fourth was sent on again, from a page that began with it too: "[paged] endless", its words on no page. Of 98 .docx of photos with captions in cells 42 pages ended by the guard, 519 words on no page. Ending the
   objects shown before at the page's top mends that one; but words beside other pictures wrap otherwise, so a place inside such a row is not the same place on two pages, and harder ones still lost words.
   **Next piece, not begun: a page inside a row with pictures, each cell beginning with its own paragraph** (LibreOffice: each cell of a follow row holds only what goes on, with a first paragraph of its own). Until then such pages repeat words, and
-  seldom lose some, as before version 77: of 160 random tables words twice in 61 documents (d85c63d4 101), on no page in 2 (d85c63d4 1, version 77 26): rows of three and more pages, one under fourteen header lines.
+  seldom lose some, as before version 77: of 160 random tables words twice in 61 documents (d85c63d4 101), on no page in 1 (d85c63d4 the same one, version 77 26).
+- On a page begun inside such a row the words wrap otherwise than on the page before, so its next page may go on with a letter that stands before the one it is named by itself. That page was counted as none, and what it showed was on none: the
+  head of the row after it too, 440 words in the reviewer's documents (a row with pictures of 637, 821 and 832 px, a row of 50 lines; also before version 77). Such a page is named by its place in the table (pagedMeasurer.ts `inOrder`).
 - Only the row the page's end cuts is looked at, found by halves, and again after each such move, for another row may stand there then. A later page of the pass that ends in such a row begins a pass of its own, so a page goes by its start
   alone. Marking every such row of a pass in one go lost words: a mark moved the rows after it, and the pages had been told from where they stood before (18 words in a table of 30 rows).
 - Those passes lay out one page each, the table standing and only the rows near the page in it (`isOneByOne`, `rowCutAhead`, `isPulledOnly`): 1.6 ms a page, whatever the table's length. For that a table with pictures that text goes round stands
@@ -6199,7 +6201,7 @@ Check: keptPagesCheck 'an object higher than its page ends it once, with no page
 
 Random documents of large objects, Chromium 159, before (904187fd) and now: 400 with one to four objects anywhere: words under an object in 109, an object on no page in 2, now none of either, no word lost, no endless page (147 the same); 300 of words, two to four
 objects, words: 54 wrong, now 4 (words under an object 1049, 1168; one word lost 1153; 36 lost 1204, also before). LibreOffice has words under an object in 3 of its 220 (36, 124, 140). Chromium 131 leaves objects behind a line that is sent on (on
-the page before), and raises some to another height where pages are measured than where they are drawn: 4 of the 400 lose words (51, 99, 160, 241), 4 of the 300 are wrong (1049, 1065, 1153 or 1168, 1276); before, words under an
+the page before), and raises some to another height where pages are measured than where they are drawn: 4 of the 400 lose words (51, 99, 160, 241), 4 of the 300 are wrong (1049, 1153, 1168, 1276); before, words under an
 object in 108 of the 400 and lost in 4.
 
 Check: keptPagesCheck 'objects that leave their paragraph no room stand on one page each'.
