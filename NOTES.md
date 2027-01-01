@@ -6184,18 +6184,23 @@ Check: keptPagesCheck 'text beside objects': photos 29, reach-short 21, sizes 13
 
 Check: keptPagesCheck 'an object higher than its page ends it once, with no page behind it'.
 
-## Objects that leave their paragraph's first line no room (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 80)
+## Objects that leave a line of their paragraph no room (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 80, codec 9)
 
-- A page that begins at a paragraph's first letter, but not with the paragraph, has the objects before that letter on the page before it, or it would have begun with them. They were drawn on both, and pushed the text off the page
-  (`placeOfCut`; LibreOffice: an object is of the frame that holds its anchor, anchoredobject.cxx `SwAnchoredObject::FindAnchorCharFrame`).
+- **Objects alone on a page, its line on the next.** A page start has a field for it, `PageStart.leavesObjects`: the objects right before its first letter are the page's before. The page with them and the page without them begin at the same letter,
+  so every comparison, shift, key and the saved layout knows the field (`compareStarts`, `sameStart`, `PagedPageList.compareStartAt`, pagedLayoutCodec). LibreOffice 24.2.7 has such pages too (8 of 220 random documents, seeds 56, 72, 86, 99, 133,
+  161, 187, 206), though `SwTextFrame::GetFrameAtOfst` gives an object at the follow's first letter to the follow (frmcrsr.cxx, asked by `SwAnchoredObject::FindAnchorCharFrame`).
+- **Words go round objects raised over them, in strips** (`keepRoomInStrips`): CSS keeps the room of a float only below the line it stands at, and none beside another that leaves it no width. An empty float at either side of each strip between two
+  edges of the objects keeps it, and the objects stand over them. LibreOffice: txtfly.cxx `SwTextFly::ForEach`, every line goes round every object of its page. A line without room goes to the next page.
+- Words before the objects, on their line, stay: where the strips leave them none, the objects stand under that line, cut by the page's end as any one under words of its line (`isUnderWords`). Else the next page would begin where this one did.
+- A page whose objects stand elsewhere in the paragraph pulled up whole than here begins it anew by the object (`isMovedAside`), not so far down that its first line stands over the page's top.
 - Several objects before that letter hang on one line: they stand where the first of them does (`firstObjects`), not each on a page of its own.
-- An object raised takes no room of the text's, so the line stood under it. It goes to the next page now and the objects stay (`sendCoveredLineOn`; LibreOffice: nothing stands before the paragraph on its page, `CheckMovedFwdCondition`).
 - `lift` looks for an object's line without the space under it: at the page's foot that space alone sent it on, it was drawn a whole column beside its place in the text, and the next page began behind the paragraph's last letter: empty.
 - One behind words of its line, sent down by another before it, had its room counted from where it had come to: it was cut to 1/64 px. Counted from the foot of those words (`footOfWords`).
 
-220 random documents with one to four large objects in a paragraph, Chromium 159, before (c27e2292) and now: words under an object in 57, now 29; an object on no page in 2, now 1; no word lost or twice in either.
-**Open**: a page of objects alone in the middle of a paragraph (two that leave the line between them no room): the page is named by the letter after them and begins below the first, which is on no page (also before). A start would have to say on which
-side of its letter the objects stand. Chromium 131 loses an object in one more of the 220, and two words and an object in another (both also before).
+Random documents of large objects, Chromium 159, before (904187fd) and now: 400 with one to four objects anywhere: words under an object in 109, an object on no page in 2, now none of either, no word lost, no endless page (147 the same); 300 of words, two to four
+objects, words: 54 wrong, now 4 (words under an object 1049, 1168; one word lost 1153; 36 lost 1204, also before). LibreOffice has words under an object in 3 of its 220 (36, 124, 140). Chromium 131 leaves objects behind a line that is sent on (on
+the page before), and raises some to another height where pages are measured than where they are drawn: 4 of the 400 lose words (51, 99, 160, 241), 4 of the 300 are wrong (1049, 1065, 1153 or 1168, 1276); before, words under an
+object in 108 of the 400 and lost in 4.
 
 Check: keptPagesCheck 'objects that leave their paragraph no room stand on one page each'.
 

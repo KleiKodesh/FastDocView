@@ -1,5 +1,5 @@
 import { keepRowsWhole } from './pagedCellFloats'
-import { BREAKING, endPagesInColumns, isTextOffset, textBeforeStart } from './pagedFlow'
+import { BREAKING, endPagesInColumns, isTextOffset, objectsBefore, textBeforeStart } from './pagedFlow'
 
 /**
  * Floating objects that do not fit where they are anchored. Every Chromium puts such an object into the next column alone and leaves its text beside it, so that page would
@@ -25,7 +25,7 @@ export const MEDIA = 'img, svg, canvas, object, table, hr'
 export const OWN_STYLE = 'data-paged-own-style'
 
 /** The line a page ends before: a block and its first letter's offset (0: the block's own beginning). */
-export interface LineBreak { block: HTMLElement; offset: number }
+export interface LineBreak { block: HTMLElement; offset: number; leavesObjects?: boolean | undefined }
 
 /** The container's columns: the column a rectangle stands in, and pixels of the container for one of the rectangles' (a zoom, a scaled page). */
 export interface FlowColumns { of: (rect: DOMRect) => number; perPixel: number }
@@ -154,7 +154,7 @@ function firstObjects(block: HTMLElement): HTMLElement[] {
 /**
  * The words of a paragraph go round its objects where one raised on the page would stand over them: CSS keeps the room of a float only below the line it stands at, and none beside another that leaves it no width. In strips from one
  * object's edge to the next an empty float at either side keeps that room, and the objects stand over them at the places they have. A strip without room for a letter is closed, and a line that finds none goes to the next page, the
- * objects stay. LibreOffice: every line goes round every object of its page wherever that stands (txtfly.cxx SwTextFly::ForEach, GetTop), and a line without room goes on, the objects before it alone on their page (24.2.7: 8 of 220 documents).
+ * objects stay (PageStart.leavesObjects). Words before the objects stay too: where they would find none, the objects stand under their line. LibreOffice: every line goes round every object of its page wherever that stands (txtfly.cxx SwTextFly::ForEach, GetTop), and a line without room goes on, the objects before it alone on their page (24.2.7: 8 of 220 documents).
  * Whether it did.
  */
 function keepRoomInStrips(container: HTMLElement, block: HTMLElement, columns: FlowColumns): boolean {
@@ -168,7 +168,7 @@ function keepRoomInStrips(container: HTMLElement, block: HTMLElement, columns: F
     const own = float.ownerDocument.createElement('span')
     own.setAttribute('style', float.getAttribute(OWN_STYLE) ?? float.getAttribute('style') ?? '')
     const side = (name: 'marginLeft' | 'marginRight' | 'marginBottom') => Math.max(0, lengthOf(own.style[name])) * perPixel
-    return [{ float, rect, left: rect.left - side('marginLeft'), right: rect.right + side('marginRight'), top: rect.top + perPixel, bottom: rect.bottom + side('marginBottom'), was: float.getAttribute('style') ?? '', isOwn: float.hasAttribute(OWN_STYLE) }]
+    return [{ float, rect, left: rect.left - side('marginLeft'), right: rect.right + side('marginRight'), top: rect.top + perPixel, bottom: rect.bottom + side('marginBottom'), foot: rect.bottom, was: float.getAttribute('style') ?? '', isOwn: float.hasAttribute(OWN_STYLE) }]
   })
   const isUnder = (line: DOMRect) => line.width > 0 && columns.of(line) === 0 && objects.some(({ rect }) => Math.min(rect.right, line.right) - Math.max(rect.left, line.left) > perPixel && Math.min(rect.bottom, line.bottom) - Math.max(rect.top, line.top) > line.height / 2)
   const isCovered = [...textOf(block)].some(({ node }) => {
@@ -180,7 +180,49 @@ function keepRoomInStrips(container: HTMLElement, block: HTMLElement, columns: F
   if (!isCovered) return false
   const box = container.getBoundingClientRect(), own = [...paragraph.getClientRects()].find(rect => columns.of(rect) === 0)!, style = getComputedStyle(paragraph)
   const from = own.left + (parseFloat(style.paddingLeft) || 0) * perPixel, to = own.right - (parseFloat(style.paddingRight) || 0) * perPixel, top = own.top + (parseFloat(style.paddingTop) || 0) * perPixel
-  const edges = [...new Set([top, ...objects.flatMap(one => [one.top, Math.min(one.bottom, box.bottom)])])].filter(edge => edge >= top).sort((a, b) => a - b), strips = block.ownerDocument.createDocumentFragment()
+  const before = [...textOf(block)].filter(({ node }) => SHOWN.test(node.data) && !isIn(node.parentElement, block, OUT_OF_FLOW) && objects.every(({ float }) => (float.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING) !== 0)).at(-1)?.node
+  const lastBefore = () => before ? letterRect(before, before.data.length - 1 - [...before.data].reverse().findIndex(letter => SHOWN.test(letter))) : null
+  let strips = putStrips(block, objects, from, to, top, box.bottom, perPixel)
+  const place = () => {
+    paragraph.prepend(...strips)
+    for (const { float, left, width, top, bottom } of objects.map(one => ({ ...one, left: one.rect.left, width: one.rect.width, top: one.top - perPixel, bottom: one.foot }))) {
+      if (!float.hasAttribute(OWN_STYLE)) float.setAttribute(OWN_STYLE, float.getAttribute('style') ?? '')
+      Object.assign(float.style, { float: 'none', position: 'absolute', boxSizing: 'border-box', margin: '0', left: `${(left - box.left) / perPixel}px`, top: `${(top - box.top) / perPixel}px`, width: `${width / perPixel}px`, height: `${(bottom - top) / perPixel}px`, aspectRatio: 'auto' })
+    }
+  }
+  place()
+  const now = lastBefore()
+  if (!now || columns.of(now) === 0) return true
+  // the words before the objects found no room here any more and would take the objects along to the next page, which would end as this one does, or begin where it began. They stay, the objects stand under them, cut by the page's end as
+  // any one under words of its line (isUnderWords), and what comes after them goes on
+  const undo = () => {
+    for (const strip of strips) strip.remove()
+    for (const { float, was, isOwn } of objects) { float.setAttribute('style', was); if (!isOwn) float.removeAttribute(OWN_STYLE) }
+  }
+  undo()
+  const line = lastBefore()
+  if (!line || columns.of(line) > 0 || line.bottom <= box.top) return false
+  for (const one of objects) if (one.rect.top < line.bottom) {
+    const lower = line.bottom - one.rect.top, foot = Math.max(line.bottom + perPixel, Math.min(one.foot + lower, Math.max(one.foot, box.bottom)))
+    Object.assign(one, { top: line.bottom + perPixel, bottom: foot + (one.bottom - one.foot), foot })
+  }
+  strips = putStrips(block, objects, from, to, top, box.bottom, perPixel)
+  place()
+  // (their last line stays though fewer than the paragraph allows go on after it)
+  paragraph.classList.add(LINE_ALONE)
+  const stays = lastBefore()
+  if (stays && columns.of(stays) === 0) return true
+  paragraph.classList.remove(LINE_ALONE)
+  undo()
+  return false
+}
+
+/** What `keepRoomInStrips` keeps free for an object: its rectangle with its margins, from a pixel below its top, and its own foot. */
+interface Kept { top: number; bottom: number; left: number; right: number }
+
+/** An empty float at either side for each strip between two edges of the objects, as wide as they stand in. */
+function putStrips(block: HTMLElement, objects: readonly Kept[], from: number, to: number, top: number, foot: number, perPixel: number): HTMLElement[] {
+  const edges = [...new Set([top, ...objects.flatMap(one => [one.top, Math.min(one.bottom, foot)])])].filter(edge => edge >= top).sort((a, b) => a - b), strips: HTMLElement[] = []
   for (let i = 1; i < edges.length; i++) {
     const [above, below] = [edges[i - 1]!, edges[i]!]
     // the widest room between the objects of this strip
@@ -194,21 +236,10 @@ function keepRoomInStrips(container: HTMLElement, block: HTMLElement, columns: F
       strip.className = `paged-strip paged-strip-${side}`
       strip.setAttribute('aria-hidden', 'true')
       Object.assign(strip.style, { width: `${Math.max(0, wide) / perPixel}px`, height: `${(below - above) / perPixel}px` })
-      strips.append(strip)
+      strips.push(strip)
     }
   }
-  for (const { float, rect } of objects) {
-    if (!float.hasAttribute(OWN_STYLE)) float.setAttribute(OWN_STYLE, float.getAttribute('style') ?? '')
-    Object.assign(float.style, { float: 'none', position: 'absolute', boxSizing: 'border-box', margin: '0', left: `${(rect.left - box.left) / perPixel}px`, top: `${(rect.top - box.top) / perPixel}px`, width: `${rect.width / perPixel}px`, height: `${rect.height / perPixel}px`, aspectRatio: 'auto' })
-  }
-  // (words before the objects that find no room here any more would take the objects along to the next page, and that would end as this one does: all stays as it was)
-  const isAfterWords = objects.every(({ float }) => (float.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_PRECEDING) !== 0), added = [...strips.children]
-  paragraph.prepend(strips)
-  const now = isAfterWords ? letterRect(first, first.data.search(SHOWN)) : null
-  if (!now || columns.of(now) === 0) return true
-  for (const strip of added) strip.remove()
-  for (const { float, was, isOwn } of objects) { float.setAttribute('style', was); if (!isOwn) float.removeAttribute(OWN_STYLE) }
-  return false
+  return strips
 }
 
 /** A length of an object's own style, px. */
@@ -258,13 +289,10 @@ function endsBefore({ block, offset }: LineBreak, columns: FlowColumns): boolean
  * Makes the line that begins at `offset` go to the next column, whatever room there is: something too high for the room left, without width, stands at its beginning, tied to its first
  * letter. The line before it stays as it was: it ended there already, inside its paragraph, after the same letter. No text, so every offset in the block stays.
  */
-export function breakLine(container: HTMLElement, { block, offset }: LineBreak, height: number, columns: FlowColumns): void {
-  // (before the block's first letter, and not at its beginning: its first objects stay, pagedFlow.ts placeOfCut)
-  if (offset > 0 && textBeforeStart(offset) === 0) {
-    const text = [...textOf(block)].find(({ node }) => SHOWN.test(node.data) && !isIn(node.parentElement, block, OUT_OF_FLOW))?.node
-    const last = text && [...block.querySelectorAll<HTMLElement>('[style*="float:"]')].filter(float => (float.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).at(-1)
-    if (last) { putUnder(last); return }
-  }
+export function breakLine(container: HTMLElement, { block, offset, leavesObjects }: LineBreak, height: number, columns: FlowColumns): void {
+  // (the objects before the next page's first letter are this page's: PageStart.leavesObjects)
+  const last = leavesObjects ? objectsBefore(block, textBeforeStart(offset)).at(-1) : undefined
+  if (last) { putUnder(last); return }
   const first = firstLetterFrom(block, offset), down = first && columns.of(first) === 0 ? (first.top - container.getBoundingClientRect().top) / columns.perPixel : 0
   // higher than the room by half of what stands above: enough for a letter that begins below its line's top, and it fits on the next page whatever else its line holds
   const mover = putMover(block, offset, height - Math.max(0, down) / 2)

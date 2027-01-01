@@ -1980,7 +1980,7 @@ export class PagedView {
   private readonly drawnTo = new WeakMap<HTMLElement, number | string>()
   private endsBefore(entry: number): number | string {
     const pages = this.entryPages(entry), pageIndex = this.strip.pageIndexAt(entry), next = pageIndex + 1 < pages.length ? pages.startAt(pageIndex + 1) : this.strip.run(entry)?.next
-    return next?.offset === 0 ? next.block : next && (pages.endsAtNextAt(pageIndex) || next.handsOnRow !== undefined) ? `${next.block}:${next.offset}:${next.handsOnRow ?? ''}` : -1
+    return next?.offset === 0 ? next.block : next && (pages.endsAtNextAt(pageIndex) || next.handsOnRow !== undefined) ? `${next.block}:${next.offset}:${next.handsOnRow ?? ''}${next.leavesObjects ? ':under' : ''}` : -1
   }
 
   /**
@@ -2285,7 +2285,7 @@ export class PagedView {
       // than that stayed on this page
       const following = next !== null && next.block < drawnEnd() ? body.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${next.block}"], :scope > .paged-columns > .paged-block[data-block="${next.block}"]`) : null
       const cut = page.endsAtNext || (next?.offset === 0 && following?.previousElementSibling && following.parentElement !== body) ? following : null
-      this.fitFloats(body, page.bodyHeight + page.lastLineGap, cut && { block: cut, offset: next!.offset }, next !== null && next.offset > 0 ? next.block : null)
+      this.fitFloats(body, page.bodyHeight + page.lastLineGap, cut && { block: cut, offset: next!.offset, leavesObjects: next!.leavesObjects }, next !== null && next.offset > 0 ? next.block : null)
       if (page.start.y0 > 0 && !page.start.repeatsHeader) {
         const startBlock = body.querySelector<HTMLElement>('.paged-block'), perPixel = body.getBoundingClientRect().height / (page.bodyHeight + page.lastLineGap)
         if (startBlock && perPixel > 0) openAboveRow(body, startBlock, element.getBoundingClientRect().top, perPixel)

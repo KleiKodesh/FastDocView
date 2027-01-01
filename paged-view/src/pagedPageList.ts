@@ -137,10 +137,10 @@ export class PagedPageList {
     return start
   }
 
-  /** Page i's start compared with `start` (block, then offset), without making an object. */
+  /** Page i's start compared with `start` (compareStarts), without making an object. */
   compareStartAt(i: number, start: PageStart): number {
     const block = this.blockAt(i)
-    return block !== start.block ? block - start.block : this.offsetAt(i) - start.offset
+    return block - start.block || this.offsetAt(i) - start.offset || Number(this.leavesObjectsAt(i)) - Number(start.leavesObjects ?? false)
   }
 
   push(start: PageStart, geometry: PageGeometry, bodyHeight: number, notes: readonly PagedPageNote[], lastLineGap = 0, endsAtNext = false): void {

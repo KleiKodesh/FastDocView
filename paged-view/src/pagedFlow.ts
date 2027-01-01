@@ -77,15 +77,16 @@ export const textBeforeStart = (offset: number) => offset < 0.5 ? 0 : Math.ceil(
 /** A character with a box of its own: no space, tab or combining mark (as the measurer reads a line's first and last letter). */
 export const LETTER = /[^\s\p{M}]/u
 
-export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && a.offset === b.offset
+export const sameStart = (a: PageStart, b: PageStart) => a.block === b.block && a.offset === b.offset && !a.leavesObjects === !b.leavesObjects
 /**
  * Pages from the two starts are the same pages: the same place, with the same footnotes going on there from the same line. The place is its height in the block too: a row the page before cuts lower is named by the
  * same letter while another of its cells goes on from there. (px; a stored start is rounded)
  */
-export const isSamePage = (a: PageStart, b: PageStart) => sameStart(a, b) && isSameCut(a.cut, b.cut) && !a.beginsAnew === !b.beginsAnew && !a.leavesObjects === !b.leavesObjects && (a.carry?.length ?? 0) === (b.carry?.length ?? 0)
+export const isSamePage = (a: PageStart, b: PageStart) => sameStart(a, b) && isSameCut(a.cut, b.cut) && !a.beginsAnew === !b.beginsAnew && (a.carry?.length ?? 0) === (b.carry?.length ?? 0)
   && Math.abs(a.y0 - b.y0) < 0.5 && a.handsOnRow === b.handsOnRow
   && (a.carry ?? []).every(({ block, ordinal, shown }, i) => { const other = b.carry![i]!; return other.block === block && other.ordinal === ordinal && Math.abs(other.shown - shown) < 0.5 })
-export const compareStarts = (a: PageStart, b: PageStart) => a.block !== b.block ? a.block - b.block : a.offset - b.offset
+/** (at one letter the page with the objects before it comes before the one they are left out of) */
+export const compareStarts = (a: PageStart, b: PageStart) => a.block - b.block || a.offset - b.offset || Number(a.leavesObjects ?? false) - Number(b.leavesObjects ?? false)
 export const blockStart = (block: number): PageStart => ({ block, offset: 0, y0: 0 })
 
 /**

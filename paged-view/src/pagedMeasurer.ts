@@ -1171,7 +1171,8 @@ export class PagedMeasurer {
       let offset = from
       // (a whole row: its first letter with a box. Chromium 131 tells the letters of a turned drawing that reach over the column's top at the foot of the one before)
       if (isWholeRow || (movedOn && part === movedOn.row)) while (offset < to && !this.characterRect(texts, offset)) offset++
-      else offset = search(from, to, movedOn ? standsIn : inColumn)    // (a cell over a row handed on goes on from where it stands)
+      // (a cell over a row handed on goes on from where it stands; what the pass's first page hides of its own block was shown before, and its letters tell the place of the next one seen)
+      else offset = search(rows.length === 0 && index === this.passStart?.block ? Math.max(from, textBeforeStart(this.passStart.offset)) : from, to, movedOn ? standsIn : inColumn)
       if (offset >= to) continue
       const fragmentRect = this.characterRect(texts, offset)
       if (!fragmentRect) continue
@@ -1233,8 +1234,10 @@ export class PagedMeasurer {
       const own = objects.find(stands), place = own ? [...block.querySelectorAll('*')].filter(isDocument).indexOf(own) : -1, at = own ? this.rectOf(own).top - boxTop : 0
       const ownIn = (probe: HTMLElement) => { const drawn = [...probe.querySelectorAll('*')].filter(isDocument)[place]; return drawn ? this.rectOf(drawn) : null }
       const top = own && !isAnew ? this.probeTop(block, index, sections, geometry, ownIn, 0) : null, isMovedAside = top !== null && Math.abs(top - best.y0 - at) > 1, isBegun = isAnew || isMovedAside
-      // (then by the object: the letter may stand beside it here and under it there)
-      const y0 = this.goOnTop(block, index, sections, geometry, from, isMovedAside ? ownIn : probe => this.characterRect(textNodes(probe), best!.offset), isMovedAside ? at : firstOffset, isBegun, leavesObjects)
+      const byLetter = () => this.goOnTop(block, index, sections, geometry, from, probe => this.characterRect(textNodes(probe), best!.offset), firstOffset, isBegun, leavesObjects)
+      // (then by the object: the letter may stand beside it here and under it there; not so far down that the letter's line stands over the page's top)
+      const byObject = isMovedAside ? this.goOnTop(block, index, sections, geometry, from, ownIn, at, isBegun, leavesObjects) : null
+      const y0 = byObject === null ? byLetter() : Math.min(byObject, Math.max(0, byLetter() ?? byObject))
       return { ...best, offset: from, y0: y0 ?? best.y0, ...(isBegun && y0 !== null ? { beginsAnew: true } : {}), ...(leavesObjects && y0 !== null ? { leavesObjects } : {}) }
     }
     if (best) return withTableCut({ ...best, offset: insideOffset(best.offset, best.y0) })
