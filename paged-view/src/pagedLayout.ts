@@ -1389,11 +1389,13 @@ export class PagedLayout {
       held = { line: planned.line, pitch: planned.pitch + 1 }
       height = planned.bottom + held.pitch
     }
-    // (a page that ends before a floating object's line has room below its last line)
+    // (a page that ends before a floating object's line, or between tied rows, has room below its last line)
+    if (chosen.pass.rowsEnd?.page !== 0 && chosen.pass.floatCut !== 0) chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen, needOf, full)
+    // (also where it ends so only with that line's gap)
     if (chosen.pass.rowsEnd?.page === 0) {
       const { height } = chosen.pass.rowsEnd, pass = this.layOutLower(chosen.pass, geometry, start, items, isEnd, height, previousHtml, MeasuredKind.Fixpoint)
       if (pass.starts.length > 1) chosen = { height, pass, references: pass.footnotes.get(0) ?? [] }
-    } else if (chosen.pass.floatCut !== 0) chosen = this.withLastLineGap(geometry, start, items, isEnd, blocks, chosen, needOf, full)
+    }
     const { notes, carry } = place(chosen.references, chosen.height)
     let next = chosen.pass.starts.length > 1 ? chosen.pass.starts[1]! : null
     if (carry.length > 0 && next) next = { ...next, carry }                           // (null: nextAfterNotes)

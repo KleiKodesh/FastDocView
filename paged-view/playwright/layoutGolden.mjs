@@ -53,6 +53,8 @@ if (checkLettersFile) for (const line of fs.readFileSync(checkLettersFile, 'utf8
  *  its header rows again: rows of the block itself, there on every such page. */
 const drawnLetters = repeating => [...document.querySelectorAll('.paged-page')].filter(page => !page.classList.contains('paged-page-loading') && page.querySelector('.paged-page-body')).map(page => {
   const paper = page.getBoundingClientRect(), bodyElement = page.querySelector('.paged-page-body'), body = bodyElement.getBoundingClientRect()
+  // (what is under the page's clip (pagedCutLines.ts) is told at its place all the same)
+  const cut = /inset\(\S+ \S+ ([\d.]+)px/.exec(bodyElement.style.clipPath), clip = cut ? body.bottom - parseFloat(cut[1]) * body.height / (bodyElement.offsetHeight || body.height) : Infinity
   const seen = [], outside = [], range = document.createRange(), headed = repeating.includes(`${page.dataset.block}:${page.dataset.offset}`) ? page.dataset.block : null
   for (const block of bodyElement.querySelectorAll('.paged-block')) {
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
@@ -65,7 +67,7 @@ const drawnLetters = repeating => [...document.querySelectorAll('.paged-page')].
         if (/[\s\p{M}\p{Cf}]/u.test(node.data[i])) continue
         range.setStart(node, i); range.setEnd(node, i + 1)
         const box = range.getBoundingClientRect(), x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2
-        if (box.width > 0) (x > paper.left && x < paper.right && y > Math.max(restTop, bodyElement.matches('.paged-page-body-open') ? paper.top : body.top) && y < body.bottom ? seen : outside).push(`${block.dataset.block}:${at + i}`)
+        if (box.width > 0) (x > paper.left && x < paper.right && y > Math.max(restTop, bodyElement.matches('.paged-page-body-open') ? paper.top : body.top) && y < body.bottom && box.bottom < clip + 1 ? seen : outside).push(`${block.dataset.block}:${at + i}`)
       }
       at += node.data.length
     }

@@ -3,6 +3,7 @@ import { FLOATS, markObjectsTooLow, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAI
 import { goesBeside, hasShortWords, LEAST_PARAGRAPH, objectOf, reachOf } from './pagedReach'
 import { pageGeometry, sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 import { SPLIT_ROW, holdRowsAbove, isSameCut, lowerCells, ownTable, raiseCells, spanningCells, type CutCells } from './pagedCutRow'
+import { holdRowHeights, type RowHeights } from './pagedRowHeights'
 import { textNodes } from './pagedText'
 import { rowLines, shareLine, sharedLine } from './pagedRowLines'
 
@@ -213,6 +214,9 @@ table[data-paged-held-style] > * > tr > :is(td, th) { width: auto !important; ma
 /* the rows above the one a page begins with (openAboveRow): off the paper, their room and the columns' widths kept; collapsed borders are the table's drawing and stay where they were */
 .paged-block tr.paged-row-above { position: relative; top: -99999px; }
 .paged-block tr.paged-row-above > :is(td, th) { border-top-color: transparent !important; border-left-color: transparent !important; border-right-color: transparent !important; }
+/* the lines that close a table a page's end cuts (pagedCutLines.ts) */
+.paged-cut-lines { position: absolute; inset: 0; pointer-events: none; }
+.paged-cut-lines > div { position: absolute; height: 0; }
 .paged-block tr.paged-row-above:not(.paged-row-above-last) > :is(td, th) { border-bottom-color: transparent !important; }
 /* the line that goes to the next page with its floating object, and in a drawn page the lines before it as the measurer left them (pagedFloats.ts breakLine) */
 .paged-block.paged-goes-over { break-before: column; }
@@ -281,8 +285,8 @@ export function innerWidth(section: PagedSection, bodyWidth: number, isLastSecti
   return columns.count <= 1 ? bodyWidth : (bodyWidth - columns.gap * (columns.count - 1)) / columns.count
 }
 
-/** A block of a flow; `kept` (the measurer's flows only): blocks index..last stand as one box of that height (px), `html` is the last one's, `firstHtml` the first one's. */
-export interface FlowItem { index: number; html: string; kept?: { last: number; firstHtml: string; height: number } }
+/** A block of a flow; `kept` (the measurer's flows only): blocks index..last stand as one box of that height (px), `html` is the last one's, `firstHtml` the first one's. `rowHeights`: of its tables' rows (PagedMeasurer.withRowHeights). */
+export interface FlowItem { index: number; html: string; kept?: { last: number; firstHtml: string; height: number }; rowHeights?: RowHeights }
 
 /**
  * Builds the flow of blocks [items] into `container`: one `.paged-block.word-document` per block, a section that starts a
@@ -415,6 +419,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     block.className = 'paged-block word-document'
     block.dataset.block = String(item.index)
     block.innerHTML = item.html
+    if (item.rowHeights) holdRowHeights(block, item.rowHeights)
     if (item.html.includes('<table') && misplacesRows(document)) setRowsApart(block)
     markObjectsTooLow(block, item.html, pagePoints)
     const root = block.firstElementChild

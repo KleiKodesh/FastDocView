@@ -14,6 +14,22 @@ public static class AutoSpaceTest
         // Word's own .doc and .rtf of the first
         foreach (string name in (string[])["auto-space-v1.docx", "auto-space-v1-word.doc", "auto-space-v1-word.rtf"]) Check(name);
         CheckBoxes("space-add-boxes-v1.docx", ["shapeone", "shapetwo", "groupone", "grouptwo", "cellone", "celltwo"]);
+        // (a header's paragraphs, each a block of its own there, stand in one box too: 27.5 pt from line to line in Word 16 and LibreOffice)
+        foreach (string format in (string[])["docx", "doc", "rtf", "odt"]) CheckBoxes($"../paged-tables/header-spaces-v1.{format}", ["head"]);
+        // contextual spacing between them: nothing of the two spaces is left (LibreOffice: 11.5 pt from line to line, and 21.5 to the last one, which has it not)
+        foreach (string format in (string[])["docx", "doc", "rtf", "odt"])
+        {
+            string html = HtmlOf($"../paged-tables/header-contextual-v1.{format}");
+            foreach ((string text, string? before, string? after) in ((string, string?, string?)[])[("headA", "10pt", null), ("headB", null, null), ("headC", null, null), ("headD", "10pt", "20pt")])
+            {
+                string style = StyleOf(html, text);
+                TestReport.Check(style.Length > 0 && style.Contains($"margin-top:{before ?? "x"};") == before is not null && style.Contains("margin-top:") == before is not null && style.Contains("margin-bottom:") == after is not null,
+                                 $"header-contextual-v1.{format}, \"{text}\": {before ?? "nothing"} over it, {after ?? "nothing"} under it ({style})");
+            }
+        }
+        // a frame between two of them stands where the space after of the one above ends, over the other's own space before (LibreOffice: 31.6 pt below that text, and its own 10)
+        string frame = Regex.Match(HtmlOf("../paged-tables/header-frame-v1.odt"), "<span class=\"text-box\"[^>]*margin:([^ ]*)").Groups[1].Value;
+        TestReport.Check(Regex.IsMatch(frame, "^-(9\\.9[0-9]*|10)pt$"), $"header-frame-v1.odt: the frame 10 pt above the text it is in ({frame})");
         CheckBoxes("space-add-boxes-v1.odt", ["boxone", "boxtwo", "cellbox", "note"]);
         // a document that adds two spaces up: the lower of two paragraphs in a cell holds both (Word 16 and LibreOffice: 21.5 pt from line to line), the first of a cell its own, one below a nested table its own
         foreach (string name in (string[])["auto-space-off-v1.docx", "auto-space-off-v1-word.doc", "auto-space-off-v1-word.rtf"])
@@ -43,7 +59,8 @@ public static class AutoSpaceTest
     {
         string path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "test-data", "paged-spacing", name));
         using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-auto-space") });
-        return string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html + string.Concat(block.Notes.Select(note => note.Html))));
+        string header = document is IWordDocumentWithHeadersFooters stories ? string.Concat(Enumerable.Range(1, 6).Select(id => stories.RenderHeaderFooter(id)?.Html)) : "";
+        return header + string.Concat(document.RenderBlocks(0, document.BlockCount).Select(block => block.Html + string.Concat(block.Notes.Select(note => note.Html))));
     }
 
     private static string StyleOf(string html, string text) => Regex.Match(html, "<p[^>]*style=\"([^\"]*)\"[^>]*>(?:<(?!p[ >])[^>]*>|[0-9]+\\.)*" + text + "<").Groups[1].Value;

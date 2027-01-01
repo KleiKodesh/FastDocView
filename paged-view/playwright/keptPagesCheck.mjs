@@ -506,9 +506,9 @@ try {
             await new Promise(resolve => setTimeout(resolve, 0))
             pages++; beside += shown.querySelectorAll('.paged-beside').length
             const told = element => element.innerHTML.replaceAll(' title=""', '').replaceAll(' style=""', ''), [now, wanted] = [shown, fresh].map(told)
-            // (the same but for the rounding of a width measured at another place of the page: hundredths of a pixel)
-            const numbers = /\d+\.\d+(?=px)/g, others = [...wanted.matchAll(numbers)]
-            if (now.replace(numbers, '') === wanted.replace(numbers, '') && [...now.matchAll(numbers)].every((one, i) => Math.abs(one[0] - others[i][0]) < 0.03)) continue
+            // (the same but for the rounding of a width measured at another place of the page: two of the browser's steps of 1/64 px; the lines that close a cut table (pagedCutLines.ts) stand by sums of them, a tenth)
+            const numbers = /\d+(?:\.\d+)?(?=px)/g, others = [...wanted.matchAll(numbers)], lines = now.indexOf('paged-cut-lines'), isOfLine = at => (lines >= 0 && at > lines) || now.slice(Math.max(0, at - 45), at).includes('clip-path')
+            if (now.replace(numbers, '') === wanted.replace(numbers, '') && [...now.matchAll(numbers)].every((one, i) => Math.abs(one[0] - others[i][0]) < (isOfLine(one.index) ? 0.1 : 0.04))) continue
             const at = [...now].findIndex((letter, i) => letter !== wanted[i])
             wrong.push({ step, log: log.at(-1), page: entry, at, now: now.slice(Math.max(0, at - 150), at + 150), fresh: wanted.slice(Math.max(0, at - 150), at + 150) })
           }
@@ -578,12 +578,14 @@ try {
           let clicks = 0
           const area = element.querySelector('.paged-page-body').getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(element.querySelector('.paged-page-body'), NodeFilter.SHOW_TEXT)
           const painted = paintedOn(element.querySelector('.paged-page-body'))
+          // (what is under the page's clip (pagedCutLines.ts) is told at its place all the same)
+          const cut = /inset\(\S+ \S+ ([\d.]+)px/.exec(element.querySelector('.paged-page-body').style.clipPath), clip = cut ? area.bottom - parseFloat(cut[1]) : Infinity
           for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
             const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
             // (under header rows made again the rows of the page before are cut off: by the part of their box on this page)
             const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left <= rect.left + 1 && one.right > rect.left)
-            const isHere = painted && node.parentElement.closest('tr') ? painted.get(node)?.get(match.index)?.size > 1 : rect.width > 0 && rect.left < area.right && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom
+            const isHere = painted && node.parentElement.closest('tr') ? painted.get(node)?.get(match.index)?.size > 1 : rect.width > 0 && rect.left < area.right && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom && rect.bottom < clip + 1
             if (isHere) {
               const one = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
               // (a line the page before showed, cut by this page's top. Counted apart)

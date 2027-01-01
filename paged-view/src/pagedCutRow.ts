@@ -83,9 +83,14 @@ export function splitRowGoingOn(body: HTMLElement, next: PageStart | null): void
   if (row?.hasAttribute('data-cant-split') && !row.closest('.paged-columns')) row.classList.add(SPLIT_ROW)
 }
 
-const STAYS = 'paged-row-stays', RAISED = 'paged-cell-raised', RAISED_BY = '--paged-raised', HELD_ROW = 'data-paged-own-height'
+export const RAISED = 'paged-cell-raised', RAISED_BY = '--paged-raised'
+/** A row as high as merged cells need it, with the height it states (pagedRowHeights.ts). */
+export const MERGED_ROW = 'data-paged-merged-height'
+/** What a merged cell that ends in such a row needs over its rows, px. */
+export const MERGED_NEED = 'data-paged-merged-need'
+const STAYS = 'paged-row-stays', HELD_ROW = 'data-paged-own-height'
 /** px a cell is raised by for nothing of it to take room. */
-const NOTHING_LEFT = 1e5
+export const NOTHING_LEFT = 1e5
 /** Takes back what raiseCells did in `root`. */
 export function lowerCells(root: ParentNode): void {
   for (const row of root.querySelectorAll('.paged-row-cut')) row.classList.remove('paged-row-cut')
@@ -146,22 +151,52 @@ function settleCellsOver(cut: CutCells, rows: readonly HTMLTableRowElement[], pe
     return [{ cell, shown, first, last }]
   }).sort((a, b) => a.last - b.last)
   if (over.length > 0) {
-    // (from a row no cell reaches into: one that ends among them shares its height with those above them too)
-    const from = firstJoined(rows, Math.min(...over.map(one => one.first))), end = Math.max(...over.map(one => one.last)) + 1, own = rows.slice(from, end)
+    const lastOf = (cell: HTMLTableCellElement, first: number) => Math.min(rows.length, cell.rowSpan === 0 ? rows.length : first + cell.rowSpan) - 1
     // (in the browser's own steps of 1/64 px: one a hair under a step, by the scale's last digit, it cuts down to the step below, and a page filled again lost one each time)
     const heightOf = (one: Element) => Math.round([...one.getClientRects()].reduce((sum, piece) => sum + piece.height, 0) / perPixel * 64) / 64
-    const hold = (one: HTMLElement, height: number) => { if (!one.hasAttribute(HELD_ROW)) one.setAttribute(HELD_ROW, one.style.height); one.style.height = `${height}px` }
+    // (from a row no cell reaches into: one that ends among them shares its height with those above them too. And to the end of every cell that begins on the page: one that goes on past the rows of those over it is emptied with
+    // them, or the browser gives what it lacks to a row another one begins in)
+    const from = firstJoined(rows, Math.min(...over.map(one => one.first))), room = parseFloat(rows[from]!.closest<HTMLElement>('.paged-page-body, .paged-measure')?.style.height ?? '') || Infinity
+    let end = Math.max(...over.map(one => one.last)) + 1
+    for (let i = from, below = 0; i < end && below < room; i++) {
+      for (const cell of rows[i]!.cells) if (cell.rowSpan !== 1) end = Math.max(end, lastOf(cell, i) + 1)
+      if (i >= cut.row) below += heightOf(rows[i]!)
+    }
+    const own = rows.slice(from, end)
+    const hold = (one: HTMLElement, height: number | string) => { if (!one.hasAttribute(HELD_ROW)) one.setAttribute(HELD_ROW, one.style.height); one.style.height = typeof height === 'number' ? `${height}px` : height }
     const sumOf = (heights: readonly number[], first: number, past: number) => heights.slice(first - from, past - from).reduce((sum, height) => sum + height, 0)
     for (const { cell } of over) cell.style.setProperty(RAISED_BY, `${NOTHING_LEFT}px`)
+    // (the cells that begin and end among these rows have what they need reckoned already, MERGED_NEED, and their last rows a height for it, MERGED_ROW: as high as it is without them first)
+    const others: { cell: HTMLTableCellElement; raised: string; first: number; last: number }[] = []
+    for (const [i, one] of own.entries()) {
+      if (one.hasAttribute(MERGED_ROW)) hold(one, one.getAttribute(MERGED_ROW)!)
+      for (const cell of one.cells) {
+        if (!cell.hasAttribute(MERGED_NEED) || over.some(one => one.cell === cell)) continue
+        others.push({ cell, raised: cell.style.getPropertyValue(RAISED_BY), first: from + i, last: lastOf(cell, from + i) })
+        cell.classList.add(RAISED)
+        cell.style.setProperty(RAISED_BY, `${NOTHING_LEFT}px`)
+      }
+    }
     const heights = own.map(heightOf)
     // (also the page's own and those under it: with the last one higher, a row that shares another cell's height with it would give its part back, and the browser made up for it in rows above the page)
-    own.forEach((one, i) => { if (from + i < end - 1) hold(one, heights[i]!) })
+    own.forEach((one, i) => { if (from + i < end - 1 || others.length > 0) hold(one, heights[i]!) })
     // (stretched by such a cell on the page before, it may have shown more than all of its own)
     if (rows[cut.row] && heights[cut.row - from]! < cut.into) hold(rows[cut.row]!, heights[cut.row - from] = cut.into)
-    for (const { cell, shown, first, last } of over) {
-      cell.style.setProperty(RAISED_BY, `${shown - sumOf(heights, first, cut.row) - cut.into}px`)
-      const more = sumOf(own.map(heightOf), first, last + 1) - sumOf(heights, first, last + 1)
+    const isOver = new Map(over.map(one => [one.cell, one]))
+    for (const { cell, first, last, raised } of [...over.map(one => ({ ...one, raised: '' })), ...others].sort((a, b) => a.last - b.last)) {
+      const shown = isOver.get(cell)?.shown
+      let more: number
+      if (shown !== undefined) {
+        cell.style.setProperty(RAISED_BY, `${shown - sumOf(heights, first, cut.row) - cut.into}px`)
+        more = sumOf(own.map(heightOf), first, last + 1) - sumOf(heights, first, last + 1)
+      } else more = last < end ? Number(cell.getAttribute(MERGED_NEED)) - (parseFloat(raised) || 0) - sumOf(heights, first, last + 1) : 0
       if (more > 0.01) hold(own[last - from]!, heights[last - from]! += more)
+    }
+    for (const { cell, raised } of others) {
+      if (raised) { cell.style.setProperty(RAISED_BY, raised); continue }
+      cell.classList.remove(RAISED)
+      cell.style.removeProperty(RAISED_BY)
+      for (const name of ['class', 'style']) if (cell.getAttribute(name) === '') cell.removeAttribute(name)
     }
   }
 }
