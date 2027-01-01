@@ -385,9 +385,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
         while (rest !== old.element) { const gone: ChildNode = rest!; rest = gone.nextSibling; gone.remove() }
         rest = old.element.nextSibling
         if (old.element.dataset.block !== String(item.index)) old.element.dataset.block = String(item.index)
-        if (isPulled) { old.element.style.marginTop = start.repeatsHeader ? '' : styleOf(-start.y0, stepsPerPixel(old.element)); old.under = under!; if (!leavesStart) raiseCells(old.element, start.cut) }      // (its rows as the page has them: pagedTableRows.ts)
-        // (drawn for the same start: its rows have the heights the page's last filling gave them, and would be measured with those, settleCutRow)
-        else if (!leavesStart && item.index === start.block && start.cut) raiseCells(old.element, start.cut)
+        if (isPulled) { old.element.style.marginTop = start.repeatsHeader ? '' : styleOf(-start.y0, stepsPerPixel(old.element)); old.under = under!; old.settledAt = undefined; if (!leavesStart) raiseCells(old.element, start.cut) }      // (its rows as the page has them: pagedTableRows.ts)
         takeBack(old.takesBack)
         shareLineWith(item.html)
         standsAbove(item.html, old.element.firstElementChild as HTMLElement)
@@ -596,6 +594,8 @@ export interface DrawnBlock {
   under: string
   beside: string
   isPulledOnly?: boolean
+  /** The rows the page begins among stand as they should for that start (settleCutRow), at so many of the browser's steps to a pixel: a page filled again with the block as it is leaves them, and measures nothing. */
+  settledAt?: number
   nextTakes: number
   takesBack: number
   element: HTMLElement

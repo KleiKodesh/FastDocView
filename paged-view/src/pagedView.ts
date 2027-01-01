@@ -11,7 +11,8 @@ import { areasAcross, areasDown, placeAcross, placeStoryObjects, read, type Page
 import { PARAGRAPH_SELECTOR } from './tabs'
 import { shareLinesWithin } from './pagedRowLines'
 import { blockStart, buildFlow, endPagesInColumns, compareStarts, hideRowsHandedOn, isTextOffset, misplacesRows, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
-import { settleCutRow, splitRowGoingOn } from './pagedCutRow'
+import { raiseCells, settleCutRow, splitRowGoingOn } from './pagedCutRow'
+import { stepsPerPixel } from './pagedSteps'
 import { drawCutLines, holdCutRow } from './pagedCutLines'
 import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, sideOfStart, OUT_OF_FLOW, type LineBreak } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
@@ -2276,10 +2277,15 @@ export class PagedView {
         for (const part of anew) this.decorate(part)
         this.decorateFilled(element, refilled.filter(field => !anew.some(part => part.contains(field))))
       }
-      // (a page filled again measures its rows as a new one does: without the split its last filling made for the next page)
-      splitRowGoingOn(body, null)
       // (the scale by the height the browser gave the body, rounded as its rectangle is: by the page's own height it is off by some 1/60,000, and a row far down its table stood 0.14 px lower than measured)
-      if (page.start.cut) { const area = body.getBoundingClientRect(); settleCutRow(body.querySelector<HTMLElement>('.paged-block')!, page.start.cut, area.top, area.height / parseFloat(getComputedStyle(body).height)) }
+      // (a table that stands here as the last filling left it has its rows at their heights: measured once more, those heights and the split made for the next page would be taken for its own)
+      const settled = blocks.find(block => block.index === page.start.block), steps = stepsPerPixel(body)
+      if (page.start.cut && (!settled || settled.settledAt !== steps)) {
+        const area = body.getBoundingClientRect(), block = body.querySelector<HTMLElement>('.paged-block')!
+        if (settled?.settledAt !== undefined) { splitRowGoingOn(body, null); raiseCells(block, page.start.cut) }
+        settleCutRow(block, page.start.cut, area.top, area.height / parseFloat(getComputedStyle(body).height))
+        if (settled) settled.settledAt = steps
+      }
       splitRowGoingOn(body, next)
       endPagesInColumns(body)
       hideRowsHandedOn(body, next)
