@@ -9903,7 +9903,7 @@ whole table on every page and showed one page's height of it: each drawn page co
 - A table of no more than 64 rows is always laid out whole (`FEW_ROWS`); one of more has its shape told before its first page is drawn, or kept as one that has none (`refusedShape`): a page drawn the same whenever it is. It went by whether another pass
   had told the shape by then, and the kept page was another than the fresh one.
 - An edit may put rows in or take some out of a block that stays on the page: then each row is looked at, not the numbers of those laid out before; and a block whose table has no shape any more gets all its rows, sides and its top back (`layOutAll`).
-- The page's scale is read off the height the browser gave the body (`scaleOf`), widths in its own 1/64 px: off by 1/60,000 a column came out 1/64 px narrower, a line that just fits went to two, and words were on no page (`heightsE` 13, `columnsE` 37).
+- The page's scale is read off the height the browser gave the body (`scaleOf`), widths in the browser's steps (`pagedSteps.ts`): off by 1/60,000 a column came out 1/64 px narrower, a line that just fits went to two, and words were on no page (`heightsE` 13, `columnsE` 37).
 - Print draws its sheets by the same `buildPage`, for a container that is not shown (`drawThumbnail`).
 - The lines that close a table at a page's end (`pagedCutLines.ts`) are looked for among the rows laid out (`laidOutEnd`): one after the page has no box, as one before it, and the search by halves took it for one before: no line at 6 of 8 long tables' pages.
   The heights merged cells give their rows (`withRowHeights`) are in the shape too; cells tied together end where the rows laid out do (`spanJoints`), so `settleCellsOver` never asks a row that is not.
@@ -9914,7 +9914,9 @@ whole table on every page and showed one page's height of it: each drawn page co
 
 Checked: `keptPagesCheck.mjs` whole (Chromium 147, 131); `ownRowsFiles.mjs`, every such page of the 931 files beside the same page with the whole table, letters and cells within 0.05 px (264 pages in 147, 27 in 131: that one lays out
 less in 40 s; before `scaleOf` and `FEW_ROWS`, since then bug65649.docx alone again), and with `--walk` the pages gone to one after another, forward and back (70 documents of 66 to 105 rows with merged cells, 3,364 such pages, 159: none other);
-random tables with pictures, 30 documents in 159 and 18 in 131: no word lost or twice that the whole table does not lose too. Page starts and letters of the 931 as before in both. No page start moves: no new layout version.
+random tables with pictures, 30 documents in 159 and 18 in 131: no word lost or twice that the whole table does not lose too. Page starts and letters of the 931 as before in both, before the joins; the columns are held another way now, so it has a layout version of its own (82).
+At the join (2027-01-01, Chromium 147, layout version 82): `ownRowsFiles.mjs` over the 931 files (240 such pages; `dor-hamelaktim-shabbat.docx` not open within a minute, `deep-table-cell.docx` ends the browser, in master too) and 78 long tables (1,882) at 100 %,
+the 78 at 125 % (1,884), 70 of them at 150 % (1,669): none drawn otherwise. `keptPagesCheck.mjs` whole: passed.
 
 A letter in the middle of the table, ms until it shows (Chromium 147 / 131 headless on Linux, one machine, before -> after): 8, 30 and 70 rows as before; 250 rows 95-110 -> 60-80; 2,000 rows 1,020-1,680 -> 540-1,130 / 1,590-3,020 ->
 960-2,210; 4,000 rows 4,600-5,900 -> 2,870-3,470, highest memory 7.6 -> 5.5 GB. **8,000 rows end the browser (over 13 GB), before and after.** What is left is the pass: each one lays out all that is left of the table.
