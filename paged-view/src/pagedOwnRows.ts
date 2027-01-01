@@ -14,7 +14,7 @@ export function shapeOf(whole: HTMLElement, rectOf: (element: Element) => DOMRec
   if (table?.tagName !== 'TABLE' || whole.childElementCount > 1 || rectOf(table).height <= least || !canHoldColumns(table as HTMLTableElement, whole)) return null
   const style = getComputedStyle(table), rows = rowsOf(table), widths = columnWidths(rows, style.direction === 'rtl', perPixel)
   const sides = cellSides(table as HTMLTableElement, rows[0]!, perPixel)
-  if (!widths || !sides) return null
+  if (!widths || !sides || rows.length <= FEW_ROWS) return null
   // (that row need not reach the other side)
   const { width } = rectOf(table), cells = widths.reduce((sum, wide) => sum + wide, 0), left = style.direction === 'rtl' ? width - sides.right - cells : sides.left
   const top = rectOf(whole).top, tops = new Float64Array(rows.length + 1)
@@ -48,20 +48,44 @@ function keepSides(table: HTMLTableElement, rows: readonly HTMLTableRowElement[]
 /** What a table's own style said before keepSides. */
 const ownSides = new WeakMap<HTMLTableElement, { marginLeft: string; marginRight: string; width: string }>()
 
-/** Rows enough for a table of some pages: what a drawn page asks before it has one laid out for its shape. */
-export const isLongTable = (html: string): boolean => { let rows = 0; for (let at = html.indexOf('<tr'); at >= 0 && rows <= 64; at = html.indexOf('<tr', at + 3)) rows++; return rows > 64 }
+/** Kept for a table whose pages always have all of it: not so high, with a height of its own, or spaces between its cells. */
+export const refusedShape = (key: string): TableShape => ({ key, widths: [], width: 0, tops: new Float64Array(1), joints: new Uint8Array(1), left: 0, right: 0, isRefused: true })
+
+/** A table of no more rows is always laid out whole. */
+const FEW_ROWS = 64
+/** Rows enough for a table of some pages: what a drawn page asks before it has one laid out for its shape. (Those of a table in a cell count here, and not in shapeOf.) */
+export const isLongTable = (html: string): boolean => { let rows = 0; for (let at = html.indexOf('<tr'); at >= 0 && rows <= FEW_ROWS; at = html.indexOf('<tr', at + 3)) rows++; return rows > FEW_ROWS }
 
 const ELSEWHERE = 'paged-row-elsewhere', SHOWN_BEFORE = 'paged-row-shown-before'
-/** The rows a block has laid out: [first, end) of its table's own; those not in here all are. */
-const laidOut = new WeakMap<HTMLElement, { first: number; end: number }>()
+/** The rows a block had when some were last left out, and which were laid out: [first, end). A block not in here has all of them. */
+const laidOut = new WeakMap<HTMLElement, { rows: readonly HTMLTableRowElement[]; first: number; end: number }>()
 
 /** Rows [first, end) of `block` are laid out, no others. Those laid out only now come back. */
 function layOut(block: HTMLElement, rows: readonly HTMLTableRowElement[], first: number, end: number): HTMLTableRowElement[] {
-  const was = laidOut.get(block) ?? { first: 0, end: rows.length }, come: HTMLTableRowElement[] = []
-  for (let i = was.first; i < was.end; i++) if (i < first || i >= end) rows[i]!.classList.add(ELSEWHERE)
-  for (let i = first; i < end; i++) if (i < was.first || i >= was.end) { const row = rows[i]!; row.classList.remove(ELSEWHERE); if (row.className === '') row.removeAttribute('class'); come.push(row) }
-  if (first === 0 && end === rows.length) laidOut.delete(block); else laidOut.set(block, { first, end })
+  const before = laidOut.get(block), come: HTMLTableRowElement[] = []
+  // (an edit may have put rows in or taken some out of a block that stays: then each is looked at)
+  const was = !before ? { first: 0, end: rows.length } : before.rows.length === rows.length && before.rows.every((row, i) => row === rows[i]) ? before : null
+  const show = (row: HTMLTableRowElement) => { row.classList.remove(ELSEWHERE); if (row.className === '') row.removeAttribute('class'); come.push(row) }
+  if (!was) rows.forEach((row, i) => { const isOut = row.classList.contains(ELSEWHERE); if (i < first || i >= end) { if (!isOut) row.classList.add(ELSEWHERE) } else if (isOut) show(row) })
+  else {
+    for (let i = was.first; i < was.end; i++) if (i < first || i >= end) rows[i]!.classList.add(ELSEWHERE)
+    for (let i = first; i < end; i++) if (i < was.first || i >= was.end) show(rows[i]!)
+  }
+  if (first === 0 && end === rows.length) laidOut.delete(block); else laidOut.set(block, { rows, first, end })
   return come
+}
+
+/** What a table stands in on its page: under header rows made again, or the block itself. */
+const holderOf = (block: HTMLElement) => block.querySelector<HTMLElement>(':scope > .paged-cut-rest > *') ?? block
+
+/** `block` has all its rows again, as a page draws a table whose shape is not known. `y0`: where in it the page begins. */
+function layOutAll(block: HTMLElement, y0: number): HTMLTableRowElement[] {
+  const table = ownTable(block), was = laidOut.get(block)
+  if (!table || !was) return []
+  if (was.first > 0) holderOf(block).style.marginTop = `${-y0}px`
+  const sides = ownSides.get(table), rows = rowsOf(table)
+  if (sides) { Object.assign(table.style, sides); ownSides.delete(table) }
+  return layOut(block, rows, 0, rows.length)
 }
 
 /**
@@ -90,7 +114,7 @@ export function layOutOwnRows(block: HTMLElement, shape: TableShape, start: Page
   if (!isColumnsHeld(table)) holdColumns(table, shape.widths, shape.width)
   const isAnew = layOut(block, rows, first, end)
   keepSides(table, rows.slice(first, end), shape, perPixel())
-  const holder = block.querySelector<HTMLElement>(':scope > .paged-cut-rest > *') ?? block, above = first === 0 ? 0 : tops[first]! - tops[0]!
+  const holder = holderOf(block), above = first === 0 ? 0 : tops[first]! - tops[0]!
   if (first > 0) holder.style.marginTop = `${above - y0}px`
   return { isAnew, settle: perPixel => {
     const topOf = (element: Element) => element.getClientRects()[0]?.top, known = first + 1
@@ -109,14 +133,17 @@ export function layOutOwnRows(block: HTMLElement, shape: TableShape, start: Page
       if (pieces.length !== 1 || Math.abs(pieces[0]!.height / perPixel - (tops[i + 1]! - tops[i]!)) < SAME_ON_SCREEN) continue
       // its rows alone are other than in the whole table: that is laid out, here and on its other pages
       shape.isRefused = true
-      layOut(block, rows, 0, count)
-      const sides = ownSides.get(table)
-      if (sides) { Object.assign(table.style, sides); ownSides.delete(table) }
-      if (first > 0) holder.style.marginTop = `${-y0}px`
+      layOutAll(block, y0)
       return
     }
   } }
 }
+
+/**
+ * How many px of the screen one of the page `body` is. By the height the browser gave it, rounded as its rectangle is: by the page's own height it is off by some 1/60,000, and a row far down its table stood 0.14 px lower
+ * than measured, a column came out 1/64 px narrower, and a line that just fits went to two.
+ */
+export const scaleOf = (body: HTMLElement): number => body.getBoundingClientRect().height / parseFloat(getComputedStyle(body).height)
 
 /** How far a height read on the screen may be from the measured one: a page drawn small tells it coarser. */
 const SAME_ON_SCREEN = Math.max(SAME, 0.05)
@@ -125,13 +152,12 @@ const SAME_ON_SCREEN = Math.max(SAME, 0.05)
  * Every long table on a drawn page (layOutOwnRows). `shapeOf`: of block `index`, if it is one. `anew`: rows laid out only now in blocks that stood here before; `settle` once the page is decorated.
  */
 export function layOutLongTables(body: HTMLElement, start: PageStart, reach: number, shapeOf: (index: number) => TableShape | undefined): { isAny: boolean; anew: HTMLTableRowElement[]; settle: (perPixel: number) => void } {
-  // (as pagedView.ts has it for the rows)
   let scale = 0
-  const perPixel = () => scale ||= body.getBoundingClientRect().height / parseFloat(getComputedStyle(body).height)
+  const perPixel = () => scale ||= scaleOf(body)
   const anew: HTMLTableRowElement[] = [], settled: ((perPixel: number) => void)[] = []
   for (const block of body.querySelectorAll<HTMLElement>('.paged-block')) {
     const index = Number(block.dataset.block), shape = shapeOf(index), own = shape && layOutOwnRows(block, shape, index === start.block ? start : null, reach, perPixel)
-    if (own) { anew.push(...own.isAnew); settled.push(own.settle) }
+    if (own) { anew.push(...own.isAnew); settled.push(own.settle) } else anew.push(...layOutAll(block, index === start.block ? start.y0 : 0))
   }
   return { isAny: settled.length > 0, anew, settle: perPixel => { for (const one of settled) one(perPixel) } }
 }

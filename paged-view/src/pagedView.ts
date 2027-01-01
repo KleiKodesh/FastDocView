@@ -12,7 +12,7 @@ import { PARAGRAPH_SELECTOR } from './tabs'
 import { shareLinesWithin } from './pagedRowLines'
 import { blockStart, buildFlow, endPagesInColumns, compareStarts, hideRowsHandedOn, isTextOffset, misplacesRows, objectKept, openAboveRow, pagedFlowCss, type DrawnBlock, type PageStart } from './pagedFlow'
 import { settleCutRow, splitRowGoingOn } from './pagedCutRow'
-import { isLongTable, layOutLongTables, type TableShape } from './pagedOwnRows'
+import { isLongTable, layOutLongTables, refusedShape, scaleOf, type TableShape } from './pagedOwnRows'
 import { fitPage, hasFloatDrawing, holdsFloats, sendHangingLinesOn, sideOfStart, OUT_OF_FLOW, type LineBreak } from './pagedFloats'
 import type { PagedPageList } from './pagedPageList'
 import { LOOSE_WORD_GAP, widestWordGap } from './pagedWordGaps'
@@ -2254,11 +2254,12 @@ export class PagedView {
       const blocks = buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined, isThumbnail ? undefined : before?.blocks ?? [], isThumbnail ? undefined : decoratedBy)
       // (before the decoration: a tab's width goes by its cell's)
       if (page.start.repeatsHeader || page.start.cut) {
+        this.shapeOf(first, geometry)                                   // (with it the table's columns)
         const key = this.measurer.columnsKey(geometry.bodyWidth, this.layout.sections[sectionIndex]!), known = this.cache.columnsOf(first, key)
-        const columns = alignColumns(body.querySelector<HTMLElement>('.paged-block')!, () => body.getBoundingClientRect().height / (page.bodyHeight + page.lastLineGap), known)
+        const columns = alignColumns(body.querySelector<HTMLElement>('.paged-block')!, () => scaleOf(body), known)
         if (columns) this.cache.keepColumns(first, { key, ...columns })
       }
-      const own = layOutLongTables(body, page.start, OWN_ROWS_PAGES * geometry.bodyHeight, index => this.shapeOf(index, page.start, next, geometry))
+      const own = layOutLongTables(body, page.start, OWN_ROWS_PAGES * geometry.bodyHeight, index => this.shapeOf(index, geometry))
       const notes = this.notesArea(body, page.notes, geometry, page.bodyHeight, before?.notes ?? null, section, decoratedBy)
       const frame = this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry, before?.frame ?? null, decoratedBy)
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
@@ -2272,11 +2273,10 @@ export class PagedView {
         for (const part of [...anew, ...own.anew.filter(row => !anew.some(part => part.contains(row)))]) this.decorate(part)
         this.decorateFilled(element, refilled.filter(field => !anew.some(part => part.contains(field))))
       }
-      // (the scale by the height the browser gave the body, rounded as its rectangle is: by the page's own height it is off by some 1/60,000, and a row far down its table stood 0.14 px lower than measured)
       if (page.start.cut || own.isAny) {
-        const area = body.getBoundingClientRect(), scale = area.height / parseFloat(getComputedStyle(body).height)
+        const scale = scaleOf(body)
         own.settle(scale)
-        if (page.start.cut) settleCutRow(body.querySelector<HTMLElement>('.paged-block')!, page.start.cut, area.top, scale)
+        if (page.start.cut) settleCutRow(body.querySelector<HTMLElement>('.paged-block')!, page.start.cut, body.getBoundingClientRect().top, scale)
       }
       splitRowGoingOn(body, next)
       endPagesInColumns(body)
@@ -2344,13 +2344,13 @@ export class PagedView {
     if (table) sendHangingLinesOn(body, table, height, columns)
   }
 
-  /** Of table `index` on a page from `start` to `next` (PagedBlockCache.shapeOf); one cut by the page whose shape went with its block is laid out for it once more. */
-  private shapeOf(index: number, start: PageStart, next: PageStart | null, geometry: PageGeometry): TableShape | undefined {
+  /** Of table `index` (PagedBlockCache.shapeOf); one not known yet, or gone with its block, is laid out for it, once: a page is drawn the same whenever it is. */
+  private shapeOf(index: number, geometry: PageGeometry): TableShape | undefined {
     const { sections } = this.layout, key = this.measurer.columnsKey(geometry.bodyWidth, sections[sectionIndexAt(sections, index)]!), known = this.cache.shapeOf(index, key), html = known ? undefined : this.cache.peek(index)?.html
-    if (known || !html || !isLongTable(html) || !((start.block === index && (start.y0 > 0 || start.repeatsHeader)) || (next?.block === index && next.offset > 0))) return known
-    const shape = this.measurer.shapeOf({ index, html }, sections, geometry)
+    if (known || !html || !isLongTable(html)) return known
+    const shape = this.measurer.shapeOf({ index, html }, sections, geometry) ?? (/<img\b/i.test(html) ? undefined : refusedShape(key))      // (its pictures may be still to come)
     if (shape) this.cache.keepShape(index, shape)
-    return shape ?? undefined
+    return shape
   }
 
   /** The page at strip entry `entry`: where it is laid out, and the blocks its drawing takes, [from, end) and those of its notes. `isHere`: they are all in the cache now. */
