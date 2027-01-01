@@ -1546,7 +1546,8 @@ try {
         const own = await print(); view.shapeOf = () => undefined; const whole = await print(); delete view.shapeOf
         const count = new Map(); for (const one of own.seen.flat()) { const w = one.split(' ')[0]; count.set(w, (count.get(w) ?? 0) + 1) }
         const wanted = [...html.matchAll(/w[0-9a-z]+q/g)].map(m => m[0]), headWords = new Set([...html.split('</tr>').slice(0, head).join('').matchAll(/w[0-9a-z]+q/g)].map(m => m[0]))
-        const lost = wanted.filter(w => !count.has(w)).length, twice = wanted.filter(w => !headWords.has(w) && count.get(w) > 1).length, other = own.seen.filter((one, i) => one.join() !== whole.seen[i].join()).length
+        const lost = wanted.filter(w => !count.has(w)).length, twice = wanted.filter(w => !headWords.has(w) && count.get(w) > 1).length, // (told to a tenth: two of them a hair apart may be told as the tenths beside each other)
+          isSame = (a, b) => { const [one, other] = [a, b].map(told => told.split(' ')); return one[0] === other[0] && one.slice(1).every((value, k) => Math.abs(value - other[k + 1]) < 0.11) }, other = own.seen.filter((one, i) => one.length !== whole.seen[i].length || !one.every((told, k) => isSame(told, whole.seen[i][k]))).length
         if (own.hidden === 0 || lost || twice || other) out.push({ span, fixed, head, leftOut: own.hidden, lost, twice, other })
         doc.dispose()
       }
