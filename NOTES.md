@@ -9807,6 +9807,9 @@ LibreOffice (each is a SwTabFrame cut by the same rule): `closeHead`, `closeFoot
 theirs. Check: cut-lines-thick-v1.docx, -thick-over-v1.docx, -inner-*.docx.
 Work: a letter in 1,000 rows, both pages that are drawn again: 1.3 to 1.8 ms (2.2 to 5 while the row was looked for in the table's whole text). A page's own rows are read once more when it is drawn; a letter in 250 and 1,000 tied rows, and in 250 plain ones, as before. Not done: a section of text columns, and a .doc or .rtf table with
 a frame alone that ends between two rows (each row is a table of its own there). Check: cutLinesCheck.mjs, in 131, 147 and 159.
+**Known, in master since layout 79 at the latest:** Chromium 131 alone shows the last words of page 47 twice (83 letters) in one random document with tables in cells: `NEST=1`, keptPagesCheck "row spans, rows with heights", seed 12 of 1 to 24
+(147 and 159: none; the other 23 none). And `--caret-places`: 140 of 6,000 paragraphs are drawn otherwise once the caret's marks are taken out. Neither looked into yet.
+Run for the tables in cells: 383 .docx beside tables-4, all pages the same; 108 random documents with edits and 108 without, in 131 and 147, that one alone.
 Two faults found by keptPagesCheck "row spans, tied rows" in Chromium 131 (seeds 73, 83 and 117 of 1 to 160), in master since layout 73: a page with footnotes that ends between tied rows only with the gap of its last line (`withLastLineGap`)
 was not ended at their foot, in any browser; and a row whose last line ends within a pixel of the page's foot is painted on the next page whole by such a browser, though told here (`holdCutRow`): where the line's foot and half the cell's own line under it reach below the page's. The drawn page is
 higher by what is lacking (0.09 px in seed 73) and no more: with half a pixel for all, another cell's next line fitted too and stood on two pages (rowspan-break-v1.docx).
