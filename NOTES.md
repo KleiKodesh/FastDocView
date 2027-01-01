@@ -9724,6 +9724,7 @@ whole table on every page and showed one page's height of it: each drawn page co
 - The columns to the pixel (`holdColumns`): by `<col>` alone, the cells saying nothing of their width (`max-width: 0`). Not by `table-layout: fixed`: there a cell over several columns in the first row shown shares its width out once
   more, rounded up (bug65649.docx, 63 columns: 0.5 px). Nor by keeping the first row without height: a merged cell of it reached over the next rows laid out, whose words stood columns aside or on no page (18 of 70 documents).
   Where borders are shared, half of the thickest one at a side stands outside the cells of every row: without its row the table's width and margins make up for it (`keepSides`, read off the first row laid out, which no cell above reaches).
+- Print draws its sheets by the same `buildPage`, for a container that is not shown (`drawThumbnail`).
 - **For the app**: a caret or a place in a row not laid out has no rectangle. `isShownAt` took that for "shown", and after a letter the caret stayed in the page that does not show it (useFastDocViewPagedDrag.ts, `.paged-row-elsewhere`).
 
 Checked: `keptPagesCheck.mjs` "own rows of a long table"; `ownRowsFiles.mjs`, every such page of the 931 files beside the same page with the whole table, letters and cells within 0.05 px (264 pages in Chromium 147, 27 in 131: that one lays out
