@@ -138,14 +138,14 @@ export class PagedTableRows {
     return rows
   }
 
-  private constructor(readonly block: HTMLElement, table: HTMLTableElement, laidOut: HTMLTableElement, texts: { starts: Float64Array; length: number }, rectOf: RectOf, private readonly perPixel: number, readonly columns: TableColumns) {
+  private constructor(readonly block: HTMLElement, table: HTMLTableElement, laidOut: HTMLTableElement, texts: Float64Array, rectOf: RectOf, private readonly perPixel: number, readonly columns: TableColumns) {
     this.table = table
     this.rows = [...table.rows]
     this.parents = this.rows.map(row => row.parentNode!)
     this.rows.forEach((row, i) => this.places.set(row, i))
     this.end = this.rows.length
-    this.texts = texts.starts
-    this.textLength = texts.length
+    this.texts = texts
+    this.textLength = texts[this.rows.length]!
     const top = rectOf(laidOut.parentElement!).top, places = Array.from(laidOut.rows, row => rectOf(row))
     this.tops = Float64Array.from(places, rect => rect.top - top)
     this.heights = Float64Array.from(places, rect => rect.height)
@@ -294,9 +294,9 @@ export class PagedTableRows {
   }
 }
 
-/** Where the text of each of the table's rows begins in the block's. Null: the rows do not stand in the text in their order. */
-function rowTexts(block: HTMLElement, table: HTMLTableElement): { starts: Float64Array; length: number } | null {
-  const { rows } = table, own = [...rows], starts = new Float64Array(own.length), lengthOf = (element: HTMLElement) => textNodes(element).at(-1)?.end ?? 0
+/** Where the text of each of the table's rows begins in the block's, last its length. Null: the rows do not stand in the text in their order. */
+export function rowTexts(block: HTMLElement, table: HTMLTableElement): Float64Array | null {
+  const { rows } = table, own = [...rows], starts = new Float64Array(own.length + 1), lengthOf = (element: HTMLElement) => textNodes(element).at(-1)?.end ?? 0
   let next = 0, length = 0
   const walk = (parent: Element) => {
     for (const node of parent.childNodes) {
@@ -307,5 +307,6 @@ function rowTexts(block: HTMLElement, table: HTMLTableElement): { starts: Float6
     }
   }
   walk(block)
-  return next === own.length ? { starts, length } : null
+  starts[own.length] = length
+  return next === own.length ? starts : null
 }

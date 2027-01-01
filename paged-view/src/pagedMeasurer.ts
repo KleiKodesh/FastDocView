@@ -4,7 +4,7 @@ import type { BlockHeight } from './pagedKeptHeights'
 import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
 import { alignColumns, PagedTableRows, type TableColumns } from './pagedTableRows'
-import { shapeOf, type TableShape } from './pagedOwnRows'
+import { cellSides, shapeOf, type TableShape } from './pagedOwnRows'
 import { runPast, textNodes, type TextRun } from './pagedText'
 import { fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
 import { BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, lastFreeRow, movedRow, placeOffset, repeatHeader, rowKeeps, spanJoints, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart, LETTER } from './pagedFlow'
@@ -1460,6 +1460,27 @@ export class PagedMeasurer {
     return this.tableShapes.get(item.index) ?? null
   }
 
+  get document(): Document { return this.box.ownerDocument }
+
+  /** `item`, some rows of a table, laid out: each row's top below the block's, last the end of the last one; its margins; how far its cells begin and end from its own sides (null: not told, its first row does not stand in all its `columns`). */
+  rowsOfSlice(item: FlowItem, columns: number, sections: PagedSection[], geometry: PageGeometry): { tops: number[]; sides: { left: number; right: number } | null; marginLeft: number; marginRight: number } {
+    this.readZoom(this.box)
+    this.probe.style.setProperty('--paged-body-height', `${geometry.bodyHeight}px`)
+    const holder = this.box.ownerDocument.createElement('div'), sectionIndex = sectionIndexAt(sections, item.index)
+    buildFlow(holder, [item], sections, blockStart(item.index))
+    const block = holder.querySelector<HTMLElement>('.paged-block')!, table = block.querySelector('table')!, rows = rowsOf(table)
+    this.probe.style.width = `${innerWidth(sections[sectionIndex]!, geometry.bodyWidth, sectionIndex === sections.length - 1)}px`
+    this.probed = null
+    this.probe.replaceChildren(holder)
+    this.decorate(holder)
+    const top = this.rectOf(block).top, { marginLeft, marginRight } = getComputedStyle(table), tops = rows.map(row => this.rectOf(row).top - top), sides = cellSides(table, rows[0]!, this.cssZoom, columns)
+    tops.push(this.rectOf(rows[rows.length - 1]!).bottom - top)
+    this.measured[MeasuredKind.SplitProbe]! += this.rectOf(block).height
+    this.measuredColumns[MeasuredKind.SplitProbe]! += this.rectOf(block).height
+    this.clearProbe()
+    return { tops, sides, marginLeft: parseFloat(marginLeft), marginRight: parseFloat(marginRight) }
+  }
+
   /** The columns of the table the last pass began in, where only its rows near the page were laid out. */
   get tableColumns(): TableColumns | null { return this.tableRows?.columns ?? null }
 
@@ -1482,19 +1503,6 @@ export class PagedMeasurer {
   private showRows(isAgain: boolean, block: HTMLElement | null, start: PageStart, sections: PagedSection[], geometry: PageGeometry, reach: number): void {
     const { standing } = this, rectOf = (element: Element) => this.rectOf(element), repeatsHeader = start.repeatsHeader === true
     if (!isAgain) this.tableRows = null
-    if (standing && this.wholeTable !== standing.html) {
-      if (!this.tableRows && (repeatsHeader || start.handsOnRow !== undefined || (isAgain && this.probed?.block === standing.element))) {
-        // (the box stays out of the layout the probe takes: it has the whole table too, whose far rows leave before it is laid out)
-        const { display } = this.box.style
-        this.box.style.display = 'none'
-        const whole = this.probed?.block === standing.element ? this.probed.clone : this.probeBlock(standing.element, start.block, sections, geometry)
-        this.tableRows = PagedTableRows.of(standing.element, whole, rectOf, this.cssZoom, this.columnsKey(geometry.bodyWidth, sections[sectionIndexAt(sections, start.block)]!))
-        this.box.style.display = display
-        // (not again on its next page, unless its pictures were still to come)
-        if (!this.tableRows && [...standing.element.querySelectorAll('img')].every(image => image.complete)) this.wholeTable = standing.html
-      }
-      if (this.tableRows && !this.tableRows.show(start, reach, rectOf)) { this.tableRows = null; this.wholeTable = standing.html }
-    }
     if (this.tableRows || !block) return
     raiseCells(block, start.cut)
     if (repeatsHeader) {

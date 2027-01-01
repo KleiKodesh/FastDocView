@@ -8,6 +8,8 @@ import { PagedHeaderFooters } from './pagedHeaders'
 import { isSupersededFetchError, type PagedBlockCache } from './pagedBlockCache'
 import { MeasuredKind, TABLE_EDGE, type MeasuredNoteReference, type MeasuredPass, type NoteLine, type PagedMeasurer } from './pagedMeasurer'
 import { objectOf } from './pagedReach'
+import { isLongTable, SAME_ON_SCREEN } from './pagedOwnRows'
+import { placesOf, refusedShape, sliceFor, type TableSlice } from './pagedTableSlice'
 import { shortenFlow, type BlockHeight } from './pagedKeptHeights'
 import { PagedPageList, type PagedPageNote } from './pagedPageList'
 
@@ -631,12 +633,13 @@ export class PagedLayout {
     const isCurrent = items.every(item => this.cache.isHeldAs(item.index, item.html)) && (previousHtml === undefined || this.cache.isHeldAs(start.block - 1, previousHtml))
     const learn = isCurrent ? (index: number, block: BlockHeight) => this.cache.keepHeight(index, block) : undefined
     const real: [number, number][] = []
+    this.isEndOfFlow = isEnd
     for (let tries = 1; ; tries++) {
       const flow = tries > MAX_KEPT_TRIES || !isCurrent ? items : this.shortened(geometry, start, items, height, real)
-      const pass = this.measurer.measure(geometry, this.sections, start, flow, isEnd, height, previousHtml, learn, pages)
-      const columns = isCurrent && this.measurer.tableColumns
+      const pass = (isCurrent ? this.layOutSlices(geometry, start, flow, height, previousHtml, learn, pages) : null) ?? this.measurer.measure(geometry, this.sections, start, flow, isEnd, height, previousHtml, learn, pages)
+      const isSliced = this.slices?.pass === pass, columns = isCurrent && !isSliced && this.measurer.tableColumns
       if (columns) this.cache.keepColumns(start.block, columns)
-      if (isCurrent) for (const [index, shape] of this.measurer.tableShapes) this.cache.keepShape(index, shape)
+      if (isCurrent && !isSliced) for (const [index, shape] of this.measurer.tableShapes) this.cache.keepShape(index, shape)
       this.counted(pass, kind)
       this.wasShortened = flow !== items
       this.keptCounts.passes++
@@ -651,11 +654,83 @@ export class PagedLayout {
     }
   }
 
+  /** The long tables of the last flow that were given as some of their rows, and that flow's pass. */
+  private slices: { pass: MeasuredPass; slices: Map<number, TableSlice> } | null = null
+  /** How many pages the pass under way looks for. */
+  private wantedPages = PAGES_PER_PASS
+
+  /** As PagedMeasurer.measure, a long table given as its rows near the pages looked for (pagedTableSlice.ts). Null: none here is, or one whose rows alone come out otherwise. */
+  private layOutSlices(geometry: PageGeometry, start: PageStart, items: readonly FlowItem[], height: number, previousHtml: string | undefined, learn: ((index: number, block: BlockHeight) => void) | undefined, pages?: number): MeasuredPass | null {
+    for (let reach = (pages ?? this.wantedPages) + 3; ; reach *= 2) {
+      const slices = new Map<number, TableSlice>(), flow: FlowItem[] = []
+      let isCut = false
+      for (const item of items) {
+        const slice = this.sliceOf(item, geometry, start, reach)
+        flow.push(slice ? { index: item.index, html: slice.html } : item)
+        if (slice) { slices.set(item.index, slice); if (!slice.isToEnd) { isCut = true; break } }
+      }
+      if (slices.size === 0) return null
+      const isLast = !isCut && flow.length === items.length && this.isEndOfFlow
+      const found = this.measurer.measure(geometry, this.sections, slices.get(start.block)?.into(start) ?? start, flow, isLast, height, previousHtml, learn && ((index, block) => { if (!slices.has(index)) learn(index, block) }), pages)
+      const pass = this.outOfSlices(found, slices, height)
+      if (pass) { this.slices = { pass, slices }; return pass }
+    }
+  }
+  private isEndOfFlow = false
+  /** `start` as the measurer laid it out in `pass`, if that is the last one. */
+  private inSlice(pass: MeasuredPass, start: PageStart): PageStart { return (this.slices?.pass === pass && this.slices.slices.get(start.block)?.into(start)) || start }
+
+  /** What the measurer found in `slices`, as of the whole tables; without the page starts for which too few rows stood behind. Null: none but the pass's own is left. */
+  private outOfSlices(pass: MeasuredPass, slices: Map<number, TableSlice>, height: number): MeasuredPass | null {
+    const out = (start: PageStart) => slices.get(start.block)?.out(start) ?? start
+    pass.starts = pass.starts.map(out)
+    if (pass.withoutHeaderRows) pass.withoutHeaderRows = out(pass.withoutHeaderRows)
+    for (const list of pass.footnotes.values()) for (const note of list) { const slice = slices.get(note.block); if (slice) note.ordinal = slice.noteOut(note.ordinal) }
+    const last = [...slices.values()].at(-1)!
+    if (last.isToEnd || pass.withoutHeaderRows) return pass
+    const columns = Math.max(1, this.sections[sectionIndexAt(this.sections, last.index)]!.columnCount), safe = last.shape.tops[last.end]! - columns * height
+    const count = pass.starts.findIndex((start, i) => i > 0 && start.block === last.index && last.depthOf(start) > safe)
+    if (count === 1 || (count < 0 && pass.starts.length === 1)) return null
+    if (count < 0) return pass
+    pass.starts.length = count
+    for (const page of [...pass.footnotes.keys()]) if (page >= count) pass.footnotes.delete(page)
+    if (pass.floatCut !== undefined && pass.floatCut >= count - 1) pass.floatCut = undefined
+    if (pass.rowsEnd && pass.rowsEnd.page >= count - 1) pass.rowsEnd = undefined
+    return pass
+  }
+
+  private sliceOf(item: FlowItem, geometry: PageGeometry, start: PageStart, reach: number): TableSlice | null {
+    if (item.kept || !isLongTable(item.html)) return null
+    const { sections } = this, section = sections[sectionIndexAt(sections, item.index)]!, key = this.measurer.columnsKey(geometry.bodyWidth, section)
+    let shape = this.cache.shapeOf(item.index, key)
+    if (!shape) {
+      const made = this.measurer.shapeOf(item, sections, geometry)
+      if (!made && /<img\b/i.test(item.html)) return null                // (its pictures may be still to come)
+      this.cache.keepShape(item.index, shape = made ?? refusedShape(key))
+    }
+    const places = shape.isRefused ? null : placesOf(item.html, shape.joints.length - 1)
+    const slice = places && sliceFor(item.index, shape, item.index === start.block && start.offset > 0 ? start : null, reach * geometry.bodyHeight * Math.max(1, section.columnCount))
+    if (!slice || slice.isWhole) return null
+    const { document } = this.measurer
+    slice.make(places, document)
+    const rowsOf = () => this.measurer.rowsOfSlice({ index: item.index, html: slice.html }, shape!.widths.length, sections, geometry)
+    let rows = rowsOf()
+    const left = rows.sides ? shape.left - rows.sides.left : 0, right = rows.sides ? shape.right - rows.sides.right : 0
+    if (Math.abs(left) > SAME_ON_SCREEN || Math.abs(right) > SAME_ON_SCREEN) {
+      slice.make(places, document, { left, right, marginLeft: rows.marginLeft, marginRight: rows.marginRight })
+      rows = rowsOf()
+    }
+    if (slice.takeTops(rows.tops)) return slice
+    shape.isRefused = true
+    return null
+  }
+
   /** The first page of the flow just laid out (`shown`) with a body `height` high, lower than it was. A flow of that page alone still stands in the box; one of several pages is
    * laid out as that page alone, whose table then stands ready for the next one. */
   private layOutLower(shown: MeasuredPass, geometry: PageGeometry, start: PageStart, items: FlowItem[], isEnd: boolean, height: number, previousHtml: string | undefined, kind: MeasuredKind): MeasuredPass {
     if (!this.measurer.isShowing(shown) || !this.measurer.isStandingAt(start)) return this.layOut(geometry, start, items, isEnd, height, previousHtml, kind, 1)
-    const pass = this.measurer.measureLower(geometry, this.sections, start, isEnd, height)
+    const slices = this.slices?.pass === shown ? this.slices.slices : null, inSlice = slices?.get(start.block)?.into(start) ?? start
+    const found = this.measurer.measureLower(geometry, this.sections, inSlice, isEnd && !slices, height), pass = found && slices ? this.outOfSlices(found, slices, height) : found
     if (!pass) return this.layOut(geometry, start, items, isEnd, height, previousHtml, kind, 1)
     this.counted(pass, kind)
     return pass
@@ -925,6 +1000,7 @@ export class PagedLayout {
     const flow = this.takeFlowAhead(start, number), isOneByOne = flow !== null || this.isOneByOne(start)
     const aim = isOneByOne ? 1 : Math.min(this.pagesPerPass, old?.aim ?? this.pagesPerPass)
     let wanted = (aim + 1) * this.weightPerPage
+    this.wantedPages = aim
     let isFirstTry = true
     // an edit: the pages laid out before it still say where the aimed-at pages end (as LibreOffice's
     // frames keep their place until formatted again, SwLayAction::FormatContent). The weight estimate alone can miss a stretch
@@ -1203,7 +1279,7 @@ export class PagedLayout {
     const measure = (height: number) => this.layOut(geometry, start, items, isEnd, height, previousHtml, MeasuredKind.LastLineGap)
     // the chosen layout in the measuring box again (another pass may have come after it; when none did, the box holds it)
     const again = this.measurer.isShowing(chosen.pass) ? chosen.pass : measure(chosen.height)
-    const gap = this.measurer.nextPageFirstLineGap(geometry, again.starts[1] ?? next)
+    const gap = this.measurer.nextPageFirstLineGap(geometry, this.inSlice(again, again.starts[1] ?? next))
     if (gap < 0.5 || chosen.height + gap > full + 0.5) return chosen
     const pass = measure(chosen.height + gap)
     const moved = pass.starts[1]
