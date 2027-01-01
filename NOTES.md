@@ -9686,6 +9686,14 @@ drawn with the finished sections ended there. `RtfWindowedDocument.SettledBlockC
 Not only under load: a .rtf of 8 MB, 30,000 paragraphs in 60 sections, had 1,964, 1,969, 1,966 and 1,971 pages in four openings, now 1,974 in each; first page and whole layout as fast (0.46 s and 5.9 s). 126 runs of forcepoint-4.rtf, 9 at
 once: 62 pages each. Check: `--paged-rtf`, 400 sections read 37 blocks at a time.
 
+## An object that is a hair too low for its page (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 78)
+
+`reachText(116, 'sections')`: 124 words on no page since version 72. A picture of 391 px under a heading had its foot 1/64 px below the page's. Measured, Chromium left it hanging there, and `fitFloats` let it pass (it allowed a pixel): the page
+went on to 35:452. Drawn, Chromium moved the picture on, with its heading and the paragraphs beside it. Now the measurer takes it as not fitting from a layout unit on, and the page ends before the heading. The drawn page still allows a pixel, for
+the rounding of a scaled page: what the measurer sends on it can send on too, for its end is told; what the measurer keeps and the browser sends on is lost.
+
+Chromium 147, `sections` 1 to 300, with the section below: no word lost or twice. Seed 116 is in `keptPagesCheck.mjs`; 96 simpler documents (a filler, the heading, the picture, after sections of 1 to 3 columns, 1/64 px apart) do not show it on the version before.
+
 ## A page that ends in a section of columns, before a heading (2027-01-01)
 
 Two paragraphs, 49 words, stood on no page: a section of two columns, then one of three, both continuous. A drawn page that ends between two blocks of a section of columns has the next two blocks too, for the columns' height
@@ -9697,7 +9705,6 @@ Random documents (`reachText`, kind `sections`: continuous sections of 1 to 4 co
 `keptPagesCheck.mjs` ("a page that ends in a section of columns has every word").
 
 **Open** (`reachText(seed, 'sections')`):
-- Seed 116: 124 words on no page. A pass from block 13 gives the page starts 13:0, 25:96, 35:452 and not 32:0; since layout version 72 (text beside objects), not with 71.
 - Seeds 325, 328, 643: 43 to 59 words on two pages. A page begins inside a paragraph of a section of columns, and drawn from there its columns hold other lines than in the pass that found it.
 
 **Seen in Chromium 131, in the app's editor, on master too**: in a table ArrowDown goes to after the table, and copy and Find give no answer (Linux rig, scenario of a table of 300 rows). Not looked into.

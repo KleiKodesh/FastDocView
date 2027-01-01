@@ -798,7 +798,7 @@ try {
     // sections of 1 to 4 columns one after another: a page that ends before a heading that keeps with a tall picture was drawn without the whole section it ends in (pagedFloats.ts fitPage). These seeds lost words
     {
       const bad = []
-      for (const seed of [33, 61, 98, 170, 176, 181, 208, 218, 229, 274]) {
+      for (const seed of [33, 61, 98, 116, 170, 176, 181, 208, 218, 229, 274]) {
         const { words, fault } = await page.evaluate(async seed => { const { blocks, sections } = reachText(seed, 'sections'), doc = await openText(blocks, sections, { source: { stylesheet: '.word-document p { min-height: 1lh; white-space: pre-wrap; overflow-wrap: anywhere }' } }); try { await settled(doc.view); return await wordFaults(doc) } finally { doc.dispose() } }, seed)
         if (words === 0 || fault?.lost || fault?.twice) bad.push({ seed, words, fault })
       }
