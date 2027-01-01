@@ -350,6 +350,43 @@ function takeMovesOut(root: Element): void {
   for (const float of root.querySelectorAll<HTMLElement>(`[${OWN_STYLE}]`)) takeDown(float)
 }
 
+const OWN_MARGINS = 'data-paged-own-margins'
+/**
+ * No object reaches past its column: the margin at its text side is what the column leaves it at most. No word finds room beside such an object with that margin or without it, so nothing moves.
+ * Without it Chromium (131 to 159) lays columns out without end, and the tab is gone: an object wider than its column with its margins, one at the other side wholly under it, and less than a line left there. Blink closes the room beside
+ * the first (exclusion_space.cc DerivedGeometry::Add) and passes it over where it begins past the column's edge (IterateAllLayoutOpportunities, Intersects), so the line begins under both, with the objects and the words in it
+ * (inline_layout_algorithm.cc Layout); it finds no room, and the next column begins before the objects again (block_layout_algorithm.cc BreakBeforeChildIfNeeded). Ended at the column's edge, the room has no width, but it is there: the line
+ * with the objects alone stands on the page. (A hair before the edge: Blink counts in 1/64 px.)
+ */
+export function keepInColumn(block: HTMLElement): void {
+  const seen = new Map<Element, HTMLElement[]>()
+  for (const float of block.querySelectorAll<HTMLElement>('[style*="float:"]')) {
+    const line = float.parentElement!.closest('p, h1, h2, h3, h4, h5, h6, td, th, .paged-block, .text-box') ?? block, others = seen.get(line)
+    if (others) others.push(float); else seen.set(line, [float])
+  }
+  for (const floats of seen.values()) for (const float of floats) {
+    const { style } = float, isRight = style.float === 'right', [near, far] = isRight ? [style.marginRight, style.marginLeft] : [style.marginLeft, style.marginRight]
+    const stated = style.width || (float.hasAttribute('width') ? `${float.getAttribute('width')}px` : ''), own = float.getAttribute('style')!
+    if (stated === '' || stated === 'auto') continue
+    // (a picture and a text box are drawn no wider than what they stand in: WordDocumentHtmlStylesheet.cs, max-width. Counted by the width they state, the words began under their edge)
+    let wide = style.maxWidth === '100%' || (style.maxWidth === '' && float.matches('.word-picture, .text-box')) ? `min(${stated}, 100%)` : stated
+    if (stated === 'fit-content') {
+      // (as wide as its text, the column at most: with its margins; beside others only, for it is narrower so. Its least width goes before that)
+      if (floats.length < 2) continue
+      style.maxWidth = `calc(100% - ${near || '0px'} - ${far || '0px'} - 0.05px)`
+      wide = style.minWidth || '0px'
+    }
+    // (100% counts as 0 where a cell of automatic width asks how wide its content is: the own margin there, or the cell would have no width)
+    style[isRight ? 'marginLeft' : 'marginRight'] = `max(min(${far || '0px'}, 100% - ${wide} - ${near || '0px'} - 0.05px), ${far || '0px'} - 100000%)`
+    float.setAttribute(OWN_MARGINS, own)
+  }
+}
+
+/** Takes back what `keepInColumn` did in `copy`. */
+export function giveMarginsBack(copy: Element): void {
+  for (const float of copy.querySelectorAll(`[${OWN_MARGINS}]`)) { float.setAttribute('style', float.getAttribute(OWN_MARGINS)!); float.removeAttribute(OWN_MARGINS) }
+}
+
 /** Whether a drawn block holds something of these for its page alone. */
 export const hasFloatDrawing = (block: Element) => block.classList.contains(GOES_OVER) || block.querySelector(`.paged-line-moves, .paged-line-on, [${OWN_STYLE}]`) !== null
 
