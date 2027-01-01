@@ -9686,7 +9686,7 @@ drawn with the finished sections ended there. `RtfWindowedDocument.SettledBlockC
 Not only under load: a .rtf of 8 MB, 30,000 paragraphs in 60 sections, had 1,964, 1,969, 1,966 and 1,971 pages in four openings, now 1,974 in each; first page and whole layout as fast (0.46 s and 5.9 s). 126 runs of forcepoint-4.rtf, 9 at
 once: 62 pages each. Check: `--paged-rtf`, 400 sections read 37 blocks at a time.
 
-## An object that is a hair too low for its page (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 78)
+## An object that is a hair too low for its page (2027-01-01; Pages view, PAGED_LAYOUT_VERSION 75)
 
 `reachText(116, 'sections')`: 124 words on no page since version 72. A picture of 391 px under a heading had its foot 1/64 px below the page's. Measured, Chromium left it hanging there, and `fitFloats` let it pass (it allowed a pixel): the page
 went on to 35:452. Drawn, Chromium moved the picture on, with its heading and the paragraphs beside it. Now the measurer takes it as not fitting from a layout unit on, and the page ends before the heading. The drawn page still allows a pixel, for
