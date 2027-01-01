@@ -169,7 +169,7 @@ export const PAGED_FLOW_CSS = `
 .paged-block .paged-empty-line { break-inside: avoid; }
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
 .paged-block tr[data-cant-split] { break-inside: avoid; }
-/* an object in it has no room on the page (pagedFloats.ts keepRowsWhole) */
+/* an object in it has no room on the page (pagedCellFloats.ts keepRowsWhole) */
 .paged-block tr.paged-row-whole { break-inside: avoid; }
 .paged-block .paged-cell-goes-on.paged-cell-goes-on { break-before: column; }
 /* a cell over several rows is of the row it begins in, and that row kept whole kept the cell whole, and with it every row beside it: the row's own cells are kept whole instead, and the page ends between two rows
