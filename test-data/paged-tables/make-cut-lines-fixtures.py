@@ -37,6 +37,9 @@ into = lambda cell: lines('p', 30) + table([('', [('', p('before') + cell + p('a
 within = lambda rows: table(rows, (1400, 1400), border('tblBorders', blue, blue))
 bodies |= {'cut-lines-inner-cut': into(within([('', [('', lines('a', 2)), ('', lines('b', 2))]), ('', [('', lines('x', 30)), ('', lines('y', 5))])])), 'cut-lines-inner-rows': into(within(short)),
            'cut-lines-inner-deep': into(within([('', [('', p('in') + table([('', [('', lines('q', 30))])], (1000,), border('tblBorders', hair, hair)) + p('out')), ('', lines('y', 3))])]))}
+# low: the page ends between two rows beside a cell over all of them whose text goes on lower than the last one there, which reaches down to it; inner-low: that in a cell
+low = [('<w:cantSplit/>', [(start if i == 0 else on, lines('M', 40) if i == 0 else p()), ('', lines(f'b{i}l', 3 if i < 4 else 15))]) for i in range(7)]
+bodies |= {'cut-lines-low': lines('p', 30) + table(low, (2400, 2400), border('tblBorders', redline, redline)) + p('end'), 'cut-lines-inner-low': into(within(low))}
 relations = lambda items: HEAD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + ''.join(f'<Relationship Id="rId{i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="{target}"/>' for i, (kind, target) in enumerate(items)) + '</Relationships>'
 for name, body in bodies.items():
     kinds = ('document', 'settings', 'styles')

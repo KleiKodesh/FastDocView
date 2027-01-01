@@ -19,6 +19,8 @@ const cases = {
   thick: [[[], [fat, fat]], [[fat, fat], []]], 'thick-over': [[[], [fat, fat]], [[fat, fat], []]],
   // (of a table in a cell: after those of the one around it at the foot, before them at the head)
   'inner-cut': [[[], [red, red, blue, blue]], [[blue, blue, red, red], []]], 'inner-rows': [[[], [red, red, blue, blue]], [[blue, blue, red, red], []]], 'inner-deep': [[[], [red, red, blue, blue, thin]], [[thin, blue, blue, red, red], []]],
+  // (a cell over several rows with text lower than the last row there: that row reaches down to it)
+  low: [[[], [red, red]], [[red, red], []]], 'inner-low': [[[], [red, red, blue, blue]], [[blue, blue, red, red], []]],
 }
 const isUp = () => new Promise(resolve => {
   const request = http.get(`${devUrl}/api/memory`, response => { response.resume(); resolve(response.statusCode === 200) })
@@ -47,6 +49,18 @@ try {
         const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), range = document.createRange()
         let last = 0
         for (let node = walker.nextNode(); node; node = walker.nextNode()) { range.selectNodeContents(node); for (const rect of range.getClientRects()) if (rect.left < box.right && rect.right > box.left && rect.bottom < box.bottom + 2) last = Math.max(last, rect.bottom) }
+        // (and no text under a box with a ground of its own, but for the half of a whole row's own line)
+        const boxes = [...paper.querySelectorAll('.paged-cut-lines > div')].filter(one => one.style.background).map(one => one.getBoundingClientRect()), texts = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+        for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+          range.selectNodeContents(node)
+          for (const rect of range.getClientRects()) { const x = (rect.left + rect.right) / 2, y = (rect.top + rect.bottom) / 2; if (rect.width > 0 && boxes.some(box => box.left < x && box.right > x && box.top < y && box.bottom > y)) off.push(`page ${number + 1}: "${node.data}" is covered`) }
+        }
+        // (the sides of a cell over several rows go on beside all its text: the browser ends them with the last row)
+        const sides = [...paper.querySelectorAll('.paged-cut-lines > div')].filter(one => parseFloat(getComputedStyle(one).borderLeftWidth) > 0).map(one => one.getBoundingClientRect())
+        for (const cell of body.querySelectorAll('td td[rowspan]')) {
+          const piece = [...cell.getClientRects()].find(rect => rect.height > 0 && rect.left < box.right && rect.right > box.left), rows = [...cell.closest('table').rows].map(row => [...row.cells].at(-1).getClientRects()[0]).filter(rect => rect && rect.left < box.right && rect.bottom < box.bottom - 1), from = Math.max(...rows.map(rect => rect.bottom))
+          if (piece && number === 0 && !sides.some(one => Math.abs(one.left - piece.left) < 3 && one.top < from + 2 && one.bottom > last - 2)) off.push(`page ${number + 1}: a merged cell without its side`)
+        }
         const ends = [[], []], end = Math.max(box.bottom - clip * perPixel, ...[...paper.querySelectorAll('.paged-cut-lines > div')].filter(one => !one.style.borderTop && !one.style.background).map(one => one.getBoundingClientRect().bottom))
         for (const line of paper.querySelectorAll('.paged-cut-lines > div')) {
           if (!line.style.borderTop) continue                                    // (sides that go on, or are hidden)

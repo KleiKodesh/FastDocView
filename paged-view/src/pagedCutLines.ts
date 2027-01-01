@@ -57,9 +57,12 @@ const cellLike = (cell: HTMLTableCellElement, row: HTMLTableRowElement | undefin
 /** A cell without a line above and below: it is closed by the table's first or last one. */
 const isBare = (cell: HTMLElement) => lineOf(cell, 'borderTop') === null && lineOf(cell, 'borderBottom') === null && !cell.classList.contains('grid-gap')
 const cellsOver = (row: HTMLTableRowElement, table: HTMLElement) => table.querySelector('[rowspan]') ? spanningCells(row) : []
+/** The line between a cell and the one `beside` it, above or below: the wider of theirs (collapsed). */
+const widerLine = (cell: HTMLElement, side: 'borderTop' | 'borderBottom', beside: HTMLElement | undefined) =>
+  [lineOf(cell, side), lineOf(beside, side === 'borderTop' ? 'borderBottom' : 'borderTop')].reduce((one, other) => other !== null && (one === null || widthOf(other) > widthOf(one)) ? other : one)
 /** A whole row's own line stands half out of it (collapsed): at a page's head and foot the browser draws the half in the row alone. null: a hairline, which it draws whole. */
 function ownLine(cell: HTMLElement, side: 'borderTop' | 'borderBottom', beside: HTMLElement | undefined): string | null {
-  const line = [lineOf(cell, side), lineOf(beside, side === 'borderTop' ? 'borderBottom' : 'borderTop')].reduce((one, other) => other !== null && (one === null || widthOf(other) > widthOf(one)) ? other : one)
+  const line = widerLine(cell, side, beside)
   return line !== null && widthOf(line) > 1.5 ? line : null
 }
 /** The piece of an element in the page's own column. */
@@ -67,31 +70,34 @@ const pieceIn = (one: Element, page: Page) => [...one.getClientRects()].find(rec
 
 /** A line that closes a cell. `isOwn`: of a whole row that ends there, which stands half in it, on the half the browser drew. */
 interface Closing { line: string; cell: HTMLTableCellElement; isOwn: boolean }
-/** Where the part of a table on the page ends (`bottom`, on the screen) and the lines that close it there; `cells`: those that go on, `end`: the row the next page begins with. */
-interface TableFoot { end: FirstRow; bottom: number; cells: HTMLTableCellElement[]; lines: Closing[]; widest: number }
+/**
+ * Where the part of a table on the page ends (`bottom`, on the screen) and the lines that close it there; `cells`: those that go on, `end`: the row the next page begins with. `grown`: the cells of the whole row that ends there, and
+ * `from` where the browser ended them, where a cell that goes on has text lower than that row: the row reaches down to it (tabfrm.cxx SwTabFrame::Split, a row span broken: lcl_RecalcSplitLine formats the last row anew with that text).
+ */
+interface TableFoot { end: FirstRow; bottom: number; cells: HTMLTableCellElement[]; lines: Closing[]; widest: number; grown: HTMLTableCellElement[]; from: number }
 
 /** The foot of the part of `table` on the page; null: it ends there, or none of it is there. `named`: the row the next page begins with, where that is known (namedRow). */
 function tableFoot(table: HTMLElement, rows: readonly HTMLTableRowElement[], page: Page, perPixel: number, named?: FirstRow | null): TableFoot | null {
   const end = named === undefined ? rowAtFoot(rows, page, perPixel) : named
   if (!end || (!end.isCut && end.row === 0)) return null
   const row = rows[end.row]!, over = cellsOver(row, table), whole = end.isCut ? [] : [...rows[end.row - 1]!.cells].filter(cell => !over.includes(cell)), cells = end.isCut ? [...row.cells, ...over] : over
-  const bottom = Math.max(...end.isCut ? cells.map(cell => footOf(cell, page, perPixel)) : whole.map(cell => Math.min(page.bottom, [...cell.getClientRects()].filter(rect => rect.height > 0 && rect.left < page.right).at(-1)?.bottom ?? -Infinity)))
+  const from = Math.max(...end.isCut ? cells.map(cell => footOf(cell, page, perPixel)) : whole.map(cell => Math.min(page.bottom, [...cell.getClientRects()].filter(rect => rect.height > 0 && rect.left < page.right).at(-1)?.bottom ?? -Infinity)))
+  const reach = end.isCut ? from : Math.max(from, ...cells.map(cell => footOf(cell, page, perPixel))), isGrown = reach > from + 0.5 * perPixel, bottom = isGrown ? reach : from
   if (!(bottom > page.top + 1)) return null
   const lines: Closing[] = []
   for (const cell of [...whole, ...cells]) {
-    const isOwn = whole.includes(cell) && !isBare(cell)
-    const line = isOwn ? ownLine(cell, 'borderBottom', cellLike(cell, row)) : lineOf(cell, 'borderBottom') ?? (isBare(cell) ? lineOf(cellLike(cell, rows[0]), 'borderTop') : null)
+    const isWhole = whole.includes(cell) && !isBare(cell), isOwn = isWhole && !isGrown
+    const line = isWhole && isGrown ? widerLine(cell, 'borderBottom', cellLike(cell, row)) : isOwn ? ownLine(cell, 'borderBottom', cellLike(cell, row)) : lineOf(cell, 'borderBottom') ?? (isBare(cell) ? lineOf(cellLike(cell, rows[0]), 'borderTop') : null)
     if (line) lines.push({ line, cell, isOwn })
   }
-  return { end, bottom, cells, lines, widest: Math.max(0, ...lines.map(({ line }) => widthOf(line))) }
+  return { end, bottom, cells, lines, widest: Math.max(0, ...lines.map(({ line }) => widthOf(line))), grown: isGrown ? whole : [], from }
 }
 
 /** How far down the page a table in a cell reaches, with the line that closes it. */
 function footOfTable(table: HTMLElement, page: Page, perPixel: number): number {
   const foot = tableFoot(table, rowsOf(table), page, perPixel)
   if (!foot) return pieceIn(table, page)?.bottom ?? -Infinity
-  // (a cell that goes on over the row that ends here may have text lower than that row)
-  return Math.max(foot.bottom + foot.widest * perPixel * (foot.end.isCut ? 1 : 0.5), ...foot.end.isCut ? [] : foot.cells.map(cell => footOf(cell, page, perPixel)))
+  return foot.bottom + foot.widest * perPixel * (foot.end.isCut || foot.grown.length > 0 ? 1 : 0.5)
 }
 
 /**
@@ -195,12 +201,19 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
   }
   /** `to`: where the table around it ends, on the screen; -Infinity: there is none (a page over the window has places below 0). */
   const closeFoot = (foot: TableFoot, to: number): void => {
-    const { end, bottom, cells, widest } = foot
+    const { end, bottom, cells, widest, grown, from } = foot
+    // (the line the browser drew under the row goes, and the cells' sides go on)
+    for (const cell of grown) {
+      const piece = pieceIn(cell, page), half = Math.min(parseFloat(getComputedStyle(cell).borderBottomWidth) || 0, 20) / 2 + 0.5
+      if (piece) lines.push({ line: '', cell, piece, top: from - half * perPixel, down: (bottom - from) / perPixel + half, covers: true })
+    }
+    // (and those of the cells that go on, which it draws no further than that row either: nothing under them is hidden, their text is there)
+    for (const cell of grown.length > 0 ? cells : []) { const piece = pieceIn(cell, page); if (piece) lines.push({ line: '', cell, piece, top: from, down: (bottom - from) / perPixel }) }
     for (const { line, cell, isOwn } of foot.lines) {
       const piece = pieceIn(cell, page)
       // (under the page's text there are lines of the tables in it alone: the sides go on past them)
       if (piece && bottom > page.bottom + 0.1 * perPixel) lines.push({ line: '', cell, piece, top: page.bottom, down: (bottom - page.bottom) / perPixel })
-      if (piece) lines.push({ line, cell, piece, top: bottom - (end.isCut ? 0 : isOwn || cells.includes(cell) ? widthOf(line) / 2 : 0) * perPixel, covers: isOwn })
+      if (piece) lines.push({ line, cell, piece, top: bottom - (end.isCut || grown.length > 0 ? 0 : isOwn || cells.includes(cell) ? widthOf(line) / 2 : 0) * perPixel, covers: isOwn })
     }
     if (to > bottom + (widest + 0.5) * perPixel && cells.length > 0) hidden.push({ cells, top: bottom + widest * perPixel, bottom: to })
     for (const table of cutIn(cells, 'bottom')) closeFoot(tableFoot(table, rowsOf(table), page, perPixel)!, bottom)
@@ -221,7 +234,7 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
     }
   }
   if (lines.length === 0) return
-  const layer = element.ownerDocument.createElement('div'), paper = element.getBoundingClientRect(), ground = (cell: HTMLElement) => cell.style.backgroundColor || 'var(--paged-page-background, #fff)'
+  const layer = element.ownerDocument.createElement('div'), paper = element.getBoundingClientRect(), ground = (cell: HTMLElement | null): string => cell ? cell.style.backgroundColor || ground(cell.parentElement!.closest<HTMLElement>('td, th')) : 'var(--paged-page-background, #fff)'
   layer.className = CUT_LINES
   layer.setAttribute('aria-hidden', 'true')
   // (the lines of collapsed cells stand half on either side of their edge)

@@ -430,14 +430,16 @@ try {
   // `rows with heights`: those with a set height too, cells that end without a space and first cells that begin empty or with a picture
   // `row spans, tables in columns`: those too, with cells over several rows and in some documents a section of two columns. Each cell a page goes on with begins at its own place
   // `row spans, tied rows`: rows that may not be split under cells over 2 to 8 of them, with up to 300 words: pages end between such rows, at the last one's foot
+  // `row spans, merged tables in cells`: tables in cells, with cells merged down that begin and end in different rows: their text is lower than the row a page ends after, and nothing drawn to close the table may stand over it
   // `header cells with tables`: the same with a table in a cell of the header rows, which every page's copy of them holds too; every second document has a section of two columns
   const flowUrl = `/@fs${new URL('../src/pagedFlow.ts', import.meta.url).pathname}`
+  // (`merged tables in cells` only by its name too: seeds 6, 11 and 22 of 1 to 24 are red in 147 in master as well, and nearly all in 131)
   // (`staggered rows` only by its name, --only "staggered", until what master has is mended: in 147 seeds 8 and 16 of 1 to 20 have three words on no page, in 131 nearly all have some, NOTES.md "Rows tied by a cell merged down")
-  for (const what of ['beside objects', 'beside objects, among tables', 'rows of every kind', 'rows with heights', 'row spans, tables in columns', 'row spans, rows with heights', 'row spans, tied rows', 'row spans, staggered rows', 'header cells with tables']) if (only.test(what) && (what !== 'row spans, staggered rows' || /staggered/.test(only.source))) {
-    const hasTables = what !== 'beside objects', hasHeadTables = what === 'header cells with tables', hasEveryRow = /^row/.test(what) || hasHeadTables, hasSpans = what.startsWith('row spans') || hasHeadTables, hasHeights = what.endsWith('rows with heights'), hasTied = what.endsWith('tied rows'), isStaggered = what.endsWith('staggered rows')
+  for (const what of ['beside objects', 'beside objects, among tables', 'rows of every kind', 'rows with heights', 'row spans, tables in columns', 'row spans, rows with heights', 'row spans, tied rows', 'row spans, staggered rows', 'row spans, merged tables in cells', 'header cells with tables']) if (only.test(what) && (!/staggered|merged tables/.test(what) || /staggered|merged tables/.test(only.source))) {
+    const hasTables = what !== 'beside objects', hasHeadTables = what === 'header cells with tables', hasEveryRow = /^row/.test(what) || hasHeadTables, hasSpans = what.startsWith('row spans') || hasHeadTables, hasHeights = what.endsWith('rows with heights'), hasTied = what.endsWith('tied rows'), isStaggered = what.endsWith('staggered rows'), hasInner = what.endsWith('merged tables in cells')
     const bad = [], sum = { edits: 0, pages: 0, made: 0, kept: 0, checked: 0, different: 0, beside: 0, anew: 0, letters: 0, halves: 0, clicked: 0, saved: 0, grids: 0 }
     for (let round = 0; round < 2 * rounds; round++) {
-      const result = await page.evaluate(async ([seed, hasTables, hasEveryRow, hasSpans, hasHeights, hasTied, hasHeadTables, isStaggered, flowUrl]) => {
+      const result = await page.evaluate(async ([seed, hasTables, hasEveryRow, hasSpans, hasHeights, hasTied, hasHeadTables, isStaggered, hasInner, flowUrl]) => {
         const next = random(seed), of = (...all) => all[Math.floor(next() * all.length)], hasColumns = hasEveryRow ? hasSpans && !hasTied && seed % (hasHeadTables ? 2 : 4) === 0 : !hasTables && seed % 5 === 0
         let word = 0
         const words = n => Array.from({ length: n }, () => `w${(word++).toString(36)} `).join('')
@@ -457,6 +459,7 @@ try {
             let inner = words(of(1, 4, 9, 30, 30, next() < 0.1 ? 900 : 60))
             if (note === 0 && next() < 0.1) { note = 1 + Math.floor(next() * 4); inner = `${words(2)}<sup class="note-reference" data-note-kind="footnote">1</sup>${inner}` }
             if (next() < 0.05) inner = `${words(3)}<span class="page-break"></span>${inner}`
+            if (hasInner && next() < 0.15) inner = staggered(8, true) + words(of(0, 2))
             const start = !hasHeights ? '' : of('', '', '', '<p style="margin:0"></p>', '<p style="margin:0"><img style="width:40px;height:30px" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="></p>')
             const keep = next() < keeps ? ' data-keep-next=""' : '', height = hasHeights ? of('', '', '', ' style="height:60px"', ' style="height:90px"', ' style="height:200px"') : '', end = text => hasHeights ? text.trimEnd() : text
             const own = cell(start.replace('<p', `<p${keep}`) + `<p${start ? '' : keep} style="margin:0">${end(words(of(1, 4)))}</p>`), isSpanned = spanned > 0
@@ -603,6 +606,8 @@ try {
           const painted = paintedOn(element.querySelector('.paged-page-body'))
           // (what is under the page's clip (pagedCutLines.ts) is told at its place all the same)
           const cut = /inset\(\S+ \S+ ([\d.]+)px/.exec(element.querySelector('.paged-page-body').style.clipPath), clip = cut ? area.bottom - parseFloat(cut[1]) : Infinity
+          // (nor is a word seen under a box drawn over the page's text: the grounds of the lines that close a cut table)
+          const over = [...element.querySelectorAll('.paged-cut-lines > div')].filter(one => one.style.background !== '').map(one => one.getBoundingClientRect())
           for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
             const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
@@ -610,7 +615,7 @@ try {
             const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left <= rect.left + 1 && one.right > rect.left)
             // (a table wider than its column of text stands out of the page's text, to the right, and is seen there; the next page's column begins much further off)
             const isHere = painted && node.parentElement.closest('tr') ? painted.get(node)?.get(match.index)?.size > 1 : rect.width > 0 && rect.left < area.right + area.width / 2 && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom && rect.bottom < clip + 1
-            if (isHere) {
+            if (isHere && !over.some(box => box.top < y && box.bottom > y && box.left < (rect.left + rect.right) / 2 && box.right > (rect.left + rect.right) / 2)) {
               const one = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
               // (a line the page before showed, cut by this page's top. Counted apart)
               // (a click on a word of a cell raised to where the page goes on in it finds that word: the first ones of a page)
@@ -639,7 +644,7 @@ try {
         saved = cuts.filter(Boolean).length
         const state = view.state().keptChecks, { made, kept } = view.blocksDrawn, difference = await compare(doc, options)
         return { edits: log.length, pages, made, kept, beside, anew, letters: wanted.length, halves, clicked, saved, grids, isTold, missed, ...state, lost, difference, wrong, log }
-      }, [firstSeed + round, hasTables, hasEveryRow, hasSpans, hasHeights, hasTied, hasHeadTables, isStaggered, flowUrl])
+      }, [firstSeed + round, hasTables, hasEveryRow, hasSpans, hasHeights, hasTied, hasHeadTables, isStaggered, hasInner, flowUrl])
       for (const key of Object.keys(sum)) sum[key] += result[key]
       // (a known one, not of tables: the text beside and below a picture 800 px high that a page's end cut off is above the next page's top)
       // (known, in Chromium 131 only, by the page's picture: a cell's last line hangs under the next row, whose cell is drawn over it, or a row's first line stands under the copy of the header rows. Just as many words; the code before
