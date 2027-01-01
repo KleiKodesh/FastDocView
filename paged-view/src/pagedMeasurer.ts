@@ -1468,7 +1468,7 @@ export class PagedMeasurer {
     const height = this.rectOf(clone).height
     this.measured[MeasuredKind.SplitProbe]! += height
     this.measuredColumns[MeasuredKind.SplitProbe]! += height
-    const least = LONG_TABLE_PAGES * geometry.bodyHeight * sections[sectionIndex]!.columnCount, shape = from === undefined && height > least ? shapeOf(clone, element => this.rectOf(element), this.cssZoom, this.columnsKey(geometry.bodyWidth, sections[sectionIndex]!), least) : null
+    const least = LONG_TABLE_PAGES * geometry.bodyHeight * sections[sectionIndex]!.columnCount, shape = from === undefined && height > least ? shapeOf(clone, element => this.rectOf(element), this.cssZoom, this.columnsKey(this.decorationKey(geometry.bodyWidth), sections[sectionIndex]!), least) : null
     if (shape) this.tableShapes.set(index, shape)
     return clone
   }
@@ -1506,7 +1506,7 @@ export class PagedMeasurer {
   get tableColumns(): TableColumns | null { return this.tableRows?.columns ?? null }
 
   /** What the columns of a table go by beside its text. */
-  columnsKey(bodyWidth: number, section: PagedSection): string { return `${this.decorationKey(bodyWidth)}|${section.columnCount}` }
+  columnsKey(decorationKey: string, section: PagedSection): string { return `${decorationKey}|${section.columnCount}` }
 
   /** The text of the block in the probe. */
   private probedTexts(): TextRun[] { return this.probed!.texts ??= textNodes(this.probed!.clone) }
@@ -1530,7 +1530,7 @@ export class PagedMeasurer {
         const { display } = this.box.style
         this.box.style.display = 'none'
         const whole = this.probed?.block === standing.element ? this.probed.clone : this.probeBlock(standing.element, start.block, sections, geometry)
-        this.tableRows = PagedTableRows.of(standing.element, whole, rectOf, this.cssZoom, this.columnsKey(geometry.bodyWidth, sections[sectionIndexAt(sections, start.block)]!))
+        this.tableRows = PagedTableRows.of(standing.element, whole, rectOf, this.cssZoom, this.columnsKey(this.decorationKey(geometry.bodyWidth), sections[sectionIndexAt(sections, start.block)]!))
         this.box.style.display = display
         // (not again on its next page, unless its pictures were still to come)
         if (!this.tableRows && [...standing.element.querySelectorAll('img')].every(image => image.complete)) this.wholeTable = standing.html

@@ -2258,16 +2258,16 @@ export class PagedView {
       const before = this.drawnPages.get(element), stood = new Set(before?.blocks)
       // what the text's blocks put on the page itself (placeOnPage): put there again by them
       for (const object of element.querySelectorAll(':scope > .paged-on-page')) object.remove()
-      const decoratedBy = this.measurer.decorationKey(geometry.bodyWidth)
+      const decoratedBy = this.measurer.decorationKey(geometry.bodyWidth)                 // (before the blocks go in: shapeOf)
       const blocks = buildFlow(body, items, this.layout.sections, page.start, first > 0 ? this.cache.peek(first - 1)?.html : undefined, isThumbnail ? undefined : before?.blocks ?? [], isThumbnail ? undefined : decoratedBy)
       // (before the decoration: a tab's width goes by its cell's)
       if (page.start.repeatsHeader || page.start.cut) {
-        this.shapeOf(first, geometry)                                   // (with it the table's columns)
-        const key = this.measurer.columnsKey(geometry.bodyWidth, this.layout.sections[sectionIndex]!), known = this.cache.columnsOf(first, key)
+        this.shapeOf(first, geometry, decoratedBy)                                   // (with it the table's columns)
+        const key = this.measurer.columnsKey(decoratedBy, this.layout.sections[sectionIndex]!), known = this.cache.columnsOf(first, key)
         const columns = alignColumns(body.querySelector<HTMLElement>('.paged-block')!, () => scaleOf(body), known)
         if (columns) this.cache.keepColumns(first, { key, ...columns })
       }
-      const own = layOutLongTables(body, page.start, OWN_ROWS_PAGES * geometry.bodyHeight, index => this.shapeOf(index, geometry))
+      const own = layOutLongTables(body, page.start, OWN_ROWS_PAGES * geometry.bodyHeight, index => this.shapeOf(index, geometry, decoratedBy))
       const notes = this.notesArea(body, page.notes, geometry, page.bodyHeight, before?.notes ?? null, section, decoratedBy)
       const frame = this.addHeaderFooter(element, sectionIndex, number, isExact, this.layout.isSectionFirst(page.start), page.geometry, before?.frame ?? null, decoratedBy)
       this.numberFootnotesByPage(element, body, run, pageIndex, sectionIndex)
@@ -2354,9 +2354,10 @@ export class PagedView {
     if (table) sendHangingLinesOn(body, table, height, columns)
   }
 
-  /** Of table `index` (PagedBlockCache.shapeOf); one not known yet, or gone with its block, is laid out for it, once: a page is drawn the same whenever it is. */
-  private shapeOf(index: number, geometry: PageGeometry): TableShape | undefined {
-    const { sections } = this.layout, key = this.measurer.columnsKey(geometry.bodyWidth, sections[sectionIndexAt(sections, index)]!), known = this.cache.shapeOf(index, key), html = known ? undefined : this.cache.peek(index)?.html
+  /** Of table `index` (PagedBlockCache.shapeOf); one not known yet, or gone with its block, is laid out for it, once: a page is drawn the same whenever it is.
+   * `decoratedBy`: decorationKey, asked before the page's blocks were put in. Asked after, the browser works out the style of every row of the table (currentCSSZoom), also of those that are left out next. */
+  private shapeOf(index: number, geometry: PageGeometry, decoratedBy: string): TableShape | undefined {
+    const { sections } = this.layout, key = this.measurer.columnsKey(decoratedBy, sections[sectionIndexAt(sections, index)]!), known = this.cache.shapeOf(index, key), html = known ? undefined : this.cache.peek(index)?.html
     if (known || !html || !isLongTable(html)) return known
     const shape = this.measurer.shapeOf({ index, html }, sections, geometry) ?? (/<img\b/i.test(html) ? undefined : refusedShape(key))      // (its pictures may be still to come)
     if (shape) this.cache.keepShape(index, shape)
