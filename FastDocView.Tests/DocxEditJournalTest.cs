@@ -248,6 +248,59 @@ public static class DocxEditJournalTest
         TestReport.Check(stopped == 1, $"a record that does not apply ends the replay and is counted ({stopped})");
     }
 
+    /// <summary>The program ended after it made an edit and before the host had its answer: opened again up to the place the host was told, the edit is not there, and made again it is there once.</summary>
+    private static void RunAnsweredToChecks(string source, string folder, WordIndexPolicy policy)
+    {
+        string path = Path.Combine(folder, "answered.docx"), journals = Path.Combine(folder, "journals-answered");
+        File.Copy(source, path);
+        int block, count;
+        string was, answered, place;
+        string TextNow(DocxWindowedDocument document) => string.Join("|", Enumerable.Range(0, document.BlockCount).Select(document.BlockXml));
+        // each: an edit of which no answer came; the first ones on a document with nothing unsaved
+        (string Name, Action<DocxWindowedDocument, int> Edit)[] edits =
+        [
+            ("a letter", (document, at) => document.ApplyParagraphEdit(at, new DocxParagraphReplaceText(1, 0, "Q", true))),
+            ("a letter over two", (document, at) => document.ApplyParagraphEdit(at, new DocxParagraphReplaceText(0, 2, "Q"))),
+            ("a join", (document, at) => document.ApplyParagraphEdit(at, new DocxParagraphJoinNext())),
+            ("a format", (document, at) => document.ApplyParagraphEdit(at, new DocxParagraphFormatRange(0, at, 2, new DocxRunFormat(Bold: true)))),
+            ("an undo", (document, _) => document.Undo()),
+        ];
+        foreach (bool isUnsaved in new[] { false, true }) foreach ((string name, Action<DocxWindowedDocument, int> edit) in edits)
+        {
+            if (!isUnsaved && name == "an undo") continue;
+            string what = $"{name}, {(isUnsaved ? "edits before it" : "nothing unsaved before it")}";
+            using (DocxWindowedDocument document = Open(path, policy))
+            {
+                document.AttachJournal(journals);
+                block = FirstEditableParagraph(document);
+                if (isUnsaved)
+                {
+                    document.ApplyParagraphEdit(block, new DocxParagraphSplit(0, 0));
+                    document.ApplyParagraphEdit(block + 1, new DocxParagraphReplaceText(0, 0, "alfa beta"));
+                    document.ApplyParagraphEdit(block, new DocxParagraphReplaceText(0, 0, "one"));
+                }
+                (answered, place, count) = (TextNow(document), document.JournalPlace, document.BlockCount);
+                TestReport.Check(place == "" == !isUnsaved, $"{what}: the journal's place ({place})");
+                edit(document, block);
+                was = TextNow(document);
+                TestReport.Check(document.JournalPlace != place && was != answered, $"{what}: made, and the place moved on");
+            }
+            using (DocxWindowedDocument document = Open(path, policy))
+            {
+                document.AttachJournal(journals, place);
+                TestReport.Check(document.JournalPlace == place && TextNow(document) == answered && document.BlockCount == count, $"{what}: opened again as it was when the host was last answered");
+                edit(document, block);
+                TestReport.Check(TextNow(document) == was, $"{what}: made again, it is there once");
+            }
+            using (DocxWindowedDocument document = Open(path, policy))
+            {
+                document.AttachJournal(journals, "00000000-1");
+                TestReport.Check(TextNow(document) == was, $"{what}: a place of another journal drops nothing");
+                document.DiscardJournal();
+            }
+        }
+    }
+
     public static void Run()
     {
         TestReport.Step("Docx edit journal: recover unsaved edits, cut a torn tail, reset on save, changed-outside guard");
@@ -268,6 +321,7 @@ public static class DocxEditJournalTest
         RunReplayFailureChecks(source, folder, policy);
         RunFlushBesideEditsChecks(source, folder, policy);
         RunHeldFlushChecks(source, folder, policy);
+        RunAnsweredToChecks(source, folder, policy);
 
         using (DocxWindowedDocument document = Open(path, policy))
         {
