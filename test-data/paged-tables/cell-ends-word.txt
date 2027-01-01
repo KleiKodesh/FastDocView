@@ -1,3 +1,7 @@
 # Word 16.0.17932 (scripts/word-cell-ends-probe.ps1, scripts/word-auto-space-probe.ps1): file, then each row's name and its height, from the text of its second cell to the next row's (pt)
 paged-tables/cell-ends-v1.rtf	plain=12.0 mark=35.0 nothing=12.0 two=23.4 three=46.6 nested=13.0 nestedk=24.5 nestedtwo=36.0 textnested=24.6 nestedbig=13.0 big=34.9 bigalone=23.5 last=36.0
 paged-spacing/auto-space-v1-word.rtf	one=21.8 two=41.2 list=27.8 lists=41.2 mark=21.8 nested=50.0 control=21.8 controls=41.2 plain=21.9
+paged-tables/cell-ends-v1.docx	plain=12.0 mark=35.0 nothing=12.0 two=23.4 three=46.6 nested=13.0 nestedk=24.5 nestedtwo=36.0 textnested=24.6 nestedbig=13.0 big=34.9 bigalone=23.5 last=36.0
+paged-tables/cell-ends-v1-word.doc	plain=12.0 mark=35.0 nothing=12.0 two=23.4 three=46.6 nested=13.0 nestedk=24.5 nestedtwo=36.0 textnested=24.6 nestedbig=13.0 big=34.9 bigalone=23.5 last=36.0
+paged-tables/cell-ends-v1-word.rtf	plain=12.0 mark=35.0 nothing=12.0 two=23.4 three=46.6 nested=13.0 nestedk=24.5 nestedtwo=36.0 textnested=24.6 nestedbig=13.0 big=34.9 bigalone=23.5 last=36.0
+paged-tables/nested-caret-v1.docx	plain=12.0 nested=13.0 under=12.0 spaced=13.1 last=12.0

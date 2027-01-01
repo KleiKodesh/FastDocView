@@ -9652,8 +9652,11 @@ Asked of Word: scripts/word-cell-ends-probe.ps1, test-data/paged-tables/cell-end
 - A list number's box was as high as the document's font, not the number's: numbered lines under 12 pt stood 2.7 pt too high.
 Of 127 .rtf the page starts of 11 move, no letter more lost or twice. tblrepeat.rtf 2 pages, as LibreOffice (1 before). testRTFJapanese.rtf 1 page, 2 in LibreOffice and before: its Japanese font is not installed, and the one LibreOffice takes in its place
 has lines 13.5 pt high for our 11.5. Check: paged-view/playwright/cellEndsCheck.mjs (Word's heights in cell-ends-word.txt), in page-checks.yml.
-Open: in .docx, .doc and .odt an empty paragraph that ends a cell right after a table in it has a line; Word and LibreOffice give it none. With the caret in it Word leaves it so (LibreOffice gives it its line then: porrst.cxx
-SwTextFrame::EmptyHeight); a letter typed there gives it its line and its spaces, and they stay when the letter is deleted (nested-caret-v1.docx, the same probe). Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from line to line in both).
+**An empty paragraph that ends a cell right after a table in it** takes no room (layout version 74): Word gives it none, whatever its size and spaces, LibreOffice 1 twip (porrst.cxx SwTextFrame::EmptyHeight). One rule of the stylesheet
+(`WordDocumentHtmlStylesheet`) says so for all formats and both views; with a letter in it, it no longer holds. 1 twip, not 0: of a paragraph without height the app has no place for the caret (`caretBox`) and a letter waited for the
+service. The caret in it changes nothing, as in Word (LibreOffice gives it its line then); a letter gives it its line and its spaces. **A difference**: the letter deleted, it is low again at once; in Word it keeps its line, in LibreOffice while
+the caret is there. Of 929 documents 15 have one: 9 move, no letter lost or twice, tdf158349_SDTstreamStateStack.docx 3 pages for 4. Checks: cellEndsCheck.mjs, and the app's live scenario `nested-end`.
+Two spaces are added up in a header too (header-spaces-v1.docx: 27.5 pt from line to line in both).
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 

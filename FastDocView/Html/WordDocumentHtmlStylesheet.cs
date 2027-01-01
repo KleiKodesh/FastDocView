@@ -32,6 +32,8 @@ public static class WordDocumentHtmlStylesheet
         return $$"""
             .word-document { font-family: '{{font.Replace("'", "")}}', 'Times New Roman', serif; font-size: {{sizePt.ToString("0.#", CultureInfo.InvariantCulture)}}pt; line-height: 1.15; color: var(--fdv-text, #000);{{shaping}} }
             .word-document p, .word-document .word-paragraph-block { margin: 0; padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1em; min-height: 1lh; }
+            /* an empty paragraph that ends a cell right after a table in it takes no room (Word 16: scripts/word-cell-ends-probe.ps1); 1 twip, as LibreOffice (porrst.cxx SwTextFrame::EmptyHeight), for the caret to have a place; with a letter in it, it has its line (the span: where that letter goes, DocxBlockHtmlRenderer.AppendTypedLook) */
+            .word-document :is(td, th) > table + :is(p, h1, h2, h3, h4, h5, h6):last-child:is(:empty, :has(> span[style]:not([class]):only-child:empty, > span[style]:not([class]):only-child > span[style]:only-child:empty)) { height: 0.05pt; min-height: 0; margin-block: 0 !important; padding-block: 0 !important; border-block: 0 !important; line-height: 0 !important; }
             /* beside an object a word is not cut to fit the gap: it goes below, whole (WordWholeWords) */
             .word-document [data-whole-words="small"], .paged-block [data-whole-words], .paged-story [data-whole-words] { overflow-wrap: normal; }
             .word-document h1, .word-document h2, .word-document h3, .word-document h4, .word-document h5, .word-document h6 { margin: 0; font-size: inherit; font-weight: inherit; white-space: pre-wrap; }
