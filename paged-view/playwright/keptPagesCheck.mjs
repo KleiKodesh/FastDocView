@@ -865,6 +865,22 @@ try {
       doc.dispose()
       return fault ? { starts, fault } : null
     }))
+    // large objects and tables with pictures by turns: the page that ends in a row was told before the objects above were raised, and was there no more (pagedFloats.ts fitFloats). These seeds lost words
+    {
+      const bad = []
+      for (const seed of [12, 16, 73, 75]) {
+        const result = await page.evaluate(async seed => {
+          const objects = besideText(seed, 'sizes').blocks.slice(0, 12), tables = reachText(seed, 'cells, more').blocks, blocks = Array.from({ length: Math.max(objects.length, tables.length) }, (_, i) => [objects[i], tables[i]]).flat().filter(Boolean)
+          const doc = await openText(blocks, [plainSection]), starts = await startsOf(doc.view)
+          await settled(doc.view)
+          const { fault } = await wordFaults(doc), other = await openText(blocks, [plainSection], { pagesPerPass: 1 }), one = await startsOf(other.view)
+          doc.dispose(); other.dispose()
+          return fault?.lost || fault?.twice || one.join() !== starts.join() ? { seed, fault, starts: starts.slice(0, 9), one: one.slice(0, 9) } : null
+        }, seed)
+        if (result) bad.push(result)
+      }
+      tell('large objects and tables with pictures by turns', bad.length === 0 ? null : bad)
+    }
     // the line of an object higher than its page, large letters in the line before it: they hang over the page's top, and that line counted as shown above, so the page ended where it began, again and again (pagedFloats.ts isShownAbove);
     // and a document's closing section mark, a block with nothing in it, behind such an object: a page of its own, empty (pagedMeasurer.ts measure)
     tell('an object higher than its page ends it once, with no page behind it', await page.evaluate(async () => {

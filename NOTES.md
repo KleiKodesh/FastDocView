@@ -6110,6 +6110,8 @@ break in the cell; the other cells stay) if letters of its cell stand before it 
   alone. Marking every such row of a pass in one go lost words: a mark moved the rows after it, and the pages had been told from where they stood before (18 words in a table of 30 rows).
 - Those passes lay out one page each, the table standing and only the rows near the page in it (`isOneByOne`, `rowCutAhead`): a letter in 200 rows with a picture each, next frame 269 to 303 ms, before this section 266 to 299 (540 to 560 with the
   whole table in each pass); 50 rows 64 to 67, before 67 to 70; opening the 200 rows 1.6 s, before 1.7 (Chromium 147, one machine alone).
+- Asked again where an object above was raised or moved after it (`fitFloats`, isMoved): the page that ended in a row was told before that and was there no more, so the row's words were on no page (64 words in 7 of the reviewer's 80 documents;
+  of 100 with large objects and tables by turns 4 wrong, now none, d38c888b 7).
 - Chromium 147 counts the space above a floated picture twice when it asks whether it fits (a bare page: rows of 190 px, 84 of them picture and 105 space above it: one that ends at 761 of 864 px is split, 131 leaves it whole). Such a picture,
   below its line by an offset, is held where it fits (`pinUnderLine`).
 - Rows tied by a cell over several of them, where the browser tells rows at a wrong place (Chromium 131, `misplacesRows`): each cell's first paragraph goes on instead of the row, whose empty top stays; marked whole, its words were on no page.
