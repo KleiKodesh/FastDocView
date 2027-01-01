@@ -44,7 +44,7 @@ const LIBRARY = '.text-box{display:inline-block;vertical-align:top;max-width:100
 const picture = (side, width, height, margin) => `<img class="word-picture" style="float:${side};width:${width}px;height:${height}px;margin:${margin}">`, box = (side, width, height, margin) => `<span class="text-box" style="box-sizing:border-box;float:${side};width:${width}px;height:${height}px;margin:${margin};padding:3px 9px;border:1pt solid"></span>`
 const growing = (side, width, height, margin) => `<span class="text-box" style="box-sizing:border-box;float:${side};width:fit-content;max-width:100%;min-width:${width}px;height:${height}px;margin:${margin};padding:3px 9px;border:0">text</span>`
 const shapes = {
-  'a picture wider than the column': picture('left', 426, 590, WIDE) + float('right', 300, 0) + words, 'a text box wider than the column': box('left', 426, 590, WIDE) + float('right', 300, 0) + words, 'a box that grows, at least wider than the column': growing('left', 426, 590, WIDE) + float('right', 300, 0) + words,
+  'a picture wider than the column': picture('left', 426, 590, WIDE) + float('right', 300, 0) + words, 'a text box wider than the column': box('left', 426, 590, WIDE) + float('right', 300, 0) + words, 'a picture wider than the column, a host without the sheet': `<img class="word-picture" style="box-sizing:border-box;float:left;width:500px;height:590px;margin:${WIDE}">` + float('right', 300, 0) + words, 'a box that grows, at least wider than the column': growing('left', 426, 590, WIDE) + float('right', 300, 0) + words,
   'no height, the first to the foot': float('left', 400, 600, WIDE) + float('right', 300, 0) + words, 'no height, 10 px above it': float('left', 400, 590, WIDE) + float('right', 300, 0) + words,
   'a height that rounds to none': float('left', 400, 600, WIDE) + float('right', 300, 0.01) + words, 'higher than the column': float('left', 400, 900, WIDE) + float('right', 300, 0) + words,
   'a margin as high as the object, upwards': float('left', 400, 600, WIDE) + float('right', 300, 10, '-10px 0 0') + words, 'more than that': float('left', 400, 600, WIDE) + float('right', 300, 10, '-20px 0 0') + words,
@@ -57,7 +57,7 @@ const shapes = {
 try {
   for (const isRtl of [false, true]) for (const [name, html] of Object.entries(shapes)) {
     const told = await within(page => page.evaluate(async ([html, isRtl, isBare, source, LIBRARY]) => {
-      document.head.append(Object.assign(document.createElement('style'), { textContent: LIBRARY }))
+      if (!/width:500px;height:590px/.test(html)) document.head.append(Object.assign(document.createElement('style'), { textContent: LIBRARY }))
       const { keepInColumn } = await import(source), column = document.createElement('div'), whole = document.createElement('div')
       column.style.cssText = 'position:absolute;left:0;top:0;width:400px;height:600px;column-width:400px;column-fill:auto;column-gap:50px'; whole.style.cssText = 'position:absolute;left:0;top:0;width:400px'
       for (const box of [whole, column]) { box.innerHTML = `<div class="paged-block"><p dir="${isRtl ? 'rtl' : 'ltr'}" style="margin:0;font:16px/24px Arial">${html}</p></div>`; if (box === column && !isBare) keepInColumn(box.firstElementChild); document.body.append(box) }

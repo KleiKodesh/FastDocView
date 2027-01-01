@@ -475,8 +475,9 @@ export function keepInColumn(block: HTMLElement): void {
     const { style } = float, isRight = style.float === 'right', [near, far] = isRight ? [style.marginRight, style.marginLeft] : [style.marginLeft, style.marginRight]
     const stated = style.width || (float.hasAttribute('width') ? `${float.getAttribute('width')}px` : ''), own = float.getAttribute('style')!
     if (stated === '' || stated === 'auto') continue
-    // (a picture and a text box are drawn no wider than what they stand in: WordDocumentHtmlStylesheet.cs, max-width. Counted by the width they state, the words began under their edge)
-    let wide = style.maxWidth === '100%' || (style.maxWidth === '' && float.matches('.word-picture, .text-box')) ? `min(${stated}, 100%)` : stated
+    // (a picture and a text box are drawn no wider than what they stand in: WordDocumentHtmlStylesheet.cs, max-width. Said here too, so that it does not hang on that sheet. Counted by the width they state, the words began under their edge)
+    if (style.maxWidth === '' && float.matches('.word-picture, .text-box')) style.maxWidth = '100%'
+    let wide = style.maxWidth === '100%' ? `min(${stated}, 100%)` : stated
     if (stated === 'fit-content') {
       // (as wide as its text, the column at most: with its margins; beside others only, for it is narrower so. Its least width goes before that)
       if (floats.length < 2) continue
