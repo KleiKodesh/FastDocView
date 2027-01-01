@@ -28,6 +28,9 @@ sides = '<w:tblBorders><w:top w:val="single" w:sz="18" w:space="0" w:color="0000
 bodies['cut-lines-rtl'] = lines('p', 30) + table(plain(), (2400, 2400), sides).replace('<w:tblPr>', '<w:tblPr><w:bidiVisual/>') + p('end')
 inner = table([('', [('', lines('n', 2)), ('', lines('m', 2))]), ('', [('', lines('o', 2)), ('', lines('q', 2))])], (1500, 1500), border('tblBorders', thick, None))
 bodies['cut-lines-nested'] = table([('', [('', inner + p('under')), ('', p('b0'))]), ('', [('', p('a1')), ('', p('b1'))])], (3600, 2400), border('tblBorders', thin, dotted)) + p('end')
+# thick: 6 pt dashed lines everywhere, the page ends between two rows; thick-over: the same beside a cell over all rows, which goes on: the lines whole at the foot and at the head, and none on a letter
+fat, over = ('dashed', 48, 'FF0000'), [('<w:cantSplit/>', [(start if i == 0 else on, lines('M', 30) if i == 0 else p()), ('', lines(f'b{i}l', 3))]) for i in range(12)]
+bodies |= {f'cut-lines-{name}': lines('p', 30) + table(rows, (2400, 2400), border('tblBorders', fat, fat)) + p('end') for name, rows in (('thick', short), ('thick-over', over))}
 relations = lambda items: HEAD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + ''.join(f'<Relationship Id="rId{i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="{target}"/>' for i, (kind, target) in enumerate(items)) + '</Relationships>'
 for name, body in bodies.items():
     kinds = ('document', 'settings', 'styles')

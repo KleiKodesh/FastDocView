@@ -121,7 +121,8 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
   // (its own children alone: a selector of them would look through the whole page)
   for (const layer of [...element.children]) if (layer.classList.contains(CUT_LINES)) layer.remove()
   body.style.clipPath = ''
-  const lines: [line: string, cell: HTMLElement, piece: DOMRect, top: number, over: number][] = [], area = body.getBoundingClientRect(), perPixel = area.height / height
+  /** `over`: how much of the line stands over `top`; `covers`: it stands on the half the browser drew of it. */
+  const lines: [line: string, cell: HTMLElement, piece: DOMRect, top: number, over: number, covers?: true][] = [], area = body.getBoundingClientRect(), perPixel = area.height / height
   if (!(perPixel > 0)) return
   const page = pageOf(area), tableOf = (at: PageStart) => {
     const block = body.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${at.block}"]`), table = block && ownTable(block)
@@ -132,15 +133,22 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
   const pieceOf = (cell: Element) => [...cell.getClientRects()].find(isHere)
   const isBare = (cell: HTMLElement) => lineOf(cell, 'borderTop') === null && lineOf(cell, 'borderBottom') === null && !cell.classList.contains('grid-gap')
 
+  // A whole row's own line stands half out of it (collapsed): at a page's head and foot the browser draws the half in the row alone. A hairline it draws whole.
+  const ownLine = (cell: HTMLElement, side: 'borderTop' | 'borderBottom', beside: HTMLElement | undefined) => {
+    const line = [lineOf(cell, side), lineOf(beside, side === 'borderTop' ? 'borderBottom' : 'borderTop')].reduce((one, other) => other !== null && (one === null || widthOf(other) > widthOf(one)) ? other : one)
+    return line !== null && widthOf(line) > 1.5 ? line : null
+  }
   const cellsOver = (row: HTMLTableRowElement, table: HTMLElement) => table.querySelector('[rowspan]') ? spanningCells(row) : []
   const head = start.offset > 0 || start.y0 > 0 ? tableOf(start) : null, named = head && namedRow(start, head.rows), first = head && !start.repeatsHeader && (named === undefined ? rowAtHead(head, page, perPixel) : named)
   if (head && first) {
     const row = head.rows[first.row]!, last = head.rows[head.rows.length - 1]!
     for (const cell of [...row.cells, ...cellsOver(row, head.table)]) {
       const piece = pieceOf(cell), goesOn = first.isCut || cell.parentElement !== row
-      if (!piece || (!goesOn && !isBare(cell))) continue
+      if (!piece) continue
+      if (!goesOn && !isBare(cell)) { const own = ownLine(cell, 'borderTop', cellLike(cell, head.rows[first.row - 1])); if (own) lines.push([own, cell, piece, area.top, 0.5, true]); continue }
       const line = lineOf(cell, 'borderTop') ?? (isBare(cell) ? lineOf(cellLike(cell, last), 'borderBottom') : null)
-      if (line) lines.push([line, cell, piece, area.top, 0.5])
+      // (over the text, which begins at the page's very top: LibreOffice puts the text below the line)
+      if (line) lines.push([line, cell, piece, area.top, 1])
     }
   }
   const foot = next && (next.offset > 0 || next.y0 > 0) ? head && next.block === start.block ? head : tableOf(next) : null, ends = foot && namedRow(next!, foot.rows), end = foot && (ends === undefined ? rowAtFoot(foot, page, perPixel) : ends)
@@ -150,31 +158,33 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
     let bottom = Math.max(...end.isCut ? here.map(cell => footOf(cell, page, perPixel)) : here.map(cell => [...cell.getClientRects()].filter(isHere).at(-1)?.bottom ?? -Infinity))
     if (bottom > area.top + 1) {
       bottom = Math.min(bottom, area.bottom)
-      let widest = 0
+      let widest = 0, areOpen = false
       for (const cell of new Set([...cells, ...over])) {
         const piece = pieceOf(cell), goesOn = end.isCut || over.includes(cell)
-        if (!piece || (!goesOn && !isBare(cell))) continue
+        if (!piece) continue
+        if (!goesOn && !isBare(cell)) { const own = ownLine(cell, 'borderBottom', cellLike(cell, row)); if (own) { lines.push([own, cell, piece, bottom, 0.5, true]); widest = Math.max(widest, widthOf(own)) } continue }
         const line = lineOf(cell, 'borderBottom') ?? (isBare(cell) ? lineOf(cellLike(cell, foot.rows[0]), 'borderTop') : null)
-        if (line) { lines.push([line, cell, piece, bottom, end.isCut ? 0 : 0.5]); widest = Math.max(widest, widthOf(line)) }
+        if (line) { lines.push([line, cell, piece, bottom, goesOn && !end.isCut ? 0.5 : 0]); areOpen = true; widest = Math.max(widest, widthOf(line)) }
       }
       // (the sides of the cells go on to the page's end)
       let under = (area.bottom - bottom) / perPixel - widest
       // (but never above a line of text or an object of any cell there)
       const lowest = () => Math.max(...[...foot.rows[end.row - 1]?.cells ?? [], ...row.cells, ...over].flatMap(cell => [footOf(cell, page, perPixel), ...[...cell.querySelectorAll(`${MEDIA}, .word-picture`)].map(media => [...media.getClientRects()].filter(isHere).at(-1)?.bottom ?? -Infinity)]))
-      if (lines.length > 0 && under > 0.5) under = Math.min(under, (area.bottom - lowest()) / perPixel)
-      if (lines.length > 0 && under > 0.5) body.style.clipPath = `inset(-1000vmax -1000vmax ${under}px -1000vmax)`
+      if (areOpen && under > 0.5) under = Math.min(under, (area.bottom - lowest()) / perPixel)
+      if (areOpen && under > 0.5) body.style.clipPath = `inset(-1000vmax -1000vmax ${under}px -1000vmax)`
     }
   }
   if (lines.length === 0) return
   const layer = element.ownerDocument.createElement('div'), paper = element.getBoundingClientRect()
   layer.className = CUT_LINES
   layer.setAttribute('aria-hidden', 'true')
-  for (const [line, cell, piece, top, over] of lines) {
+  for (const [line, cell, piece, top, over, covers] of lines) {
     // (the lines of collapsed cells stand half on either side of their edge, one under a cut line of text below it)
     const sides = getComputedStyle(cell), before = parseFloat(sides.borderLeftWidth) / 2 || 0, after = parseFloat(sides.borderRightWidth) / 2 || 0
     const one = layer.appendChild(element.ownerDocument.createElement('div'))
     one.style.borderTop = line
-    Object.assign(one.style, { left: `${(piece.left - paper.left) / perPixel - before}px`, width: `${piece.width / perPixel + before + after}px`, top: `${(top - paper.top) / perPixel - Math.max(0, widthOf(line) - 1) * over}px` })
+    if (covers) one.style.background = cell.style.backgroundColor || 'var(--paged-page-background, #fff)'
+    Object.assign(one.style, { left: `${(piece.left - paper.left) / perPixel - before}px`, width: `${piece.width / perPixel + before + after}px`, top: `${(top - paper.top) / perPixel - widthOf(line) * over}px` })
   }
   element.append(layer)
 }

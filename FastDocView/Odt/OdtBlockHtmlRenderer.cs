@@ -72,9 +72,11 @@ public sealed partial class OdtBlockHtmlRenderer
     public bool UsesLargerParagraphSpacing { get; set; }
     private WordParagraphFormatting? _paragraphAbove;           // the paragraph drawn right above in the same cell, text box or note
     private bool _isInContainer;                                // in one of them
+    /// <summary>The paragraph block right above (-1) or below (1) the one being drawn, its style and list level; null: none.</summary>
+    public Func<int, (string? StyleName, int ListLevel)?>? ParagraphBeside { get; set; }
     /// <summary>
-    /// Where the paragraph being drawn holds the space after of the one above over its own space before (<see cref="WordParagraphFormatting.AddSpaceOf"/>), points: that own one. An object placed from the paragraph stands from
-    /// where the space of the one above ends, not from the text (LibreOffice flowfrm.cxx SwFlowFrame::GetUpperSpaceAmountConsideredForPrevFrame).
+    /// How much of the space over the paragraph being drawn is its own, points: all but what the space after of the one above it takes. In a cell, text box, note, header or footer. An object placed from the paragraph counts from
+    /// above it (LibreOffice flowfrm.cxx SwFlowFrame::GetUpperSpaceAmountConsideredForPrevFrame), as in the other formats (WordParagraphFloats.SpaceUnderAbove).
     /// </summary>
     private double _spaceUnderAbovePt;
 
@@ -261,15 +263,43 @@ public sealed partial class OdtBlockHtmlRenderer
             formatting = formatting.Clone();
             formatting.IsHyphenated = true;                     // ODT has no document switch: fo:hyphenate on the paragraph style
         }
+        double outerSpaceUnderAbove = _spaceUnderAbovePt;
+        WordParagraphFormatting? outerAbove = _paragraphAbove;
+        bool outerHidesText = _hidesText;
+        _hidesText = false;
+        (bool IsHidden, bool ShowsText) outerStyle = (_isHiddenByStyle, _showsText);
+        (_isHiddenByStyle, _showsText) = (formatting.RunFormatting.IsHidden, false);
+        _spaceUnderAbovePt = 0;
         if (_isInContainer)
         {
+            WordParagraphFormatting? above = _paragraphAbove;
             if (_paragraphAbove is not null) formatting.ResolveContextualSpacingWith(_paragraphAbove, UsesLargerParagraphSpacing);
-            formatting.DropsSpaceAfter = formatting.IsContextualSpacing && ParagraphBelow(paragraph) is { } below && _styles.ResolveParagraph((string?)below.Attribute(TextNs + "style-name")).Formatting.StyleKey == formatting.StyleKey;
+            if ((formatting.IsContextualSpacing || formatting.BorderGroupKey is not null) && ParagraphBelow(paragraph) is { } next)
+            {
+                WordParagraphFormatting below = _styles.ResolveParagraph((string?)next.Attribute(TextNs + "style-name")).Formatting;
+                formatting.DropsSpaceAfter = formatting.IsContextualSpacing && below.StyleKey == formatting.StyleKey;
+                formatting.IsBorderJoinedBelow = formatting.BorderGroupKey is { } box && below.BorderGroupKey == box;
+            }
+            formatting.IsBorderJoinedAbove = above?.IsBorderJoinedBelow == true;
             formatting.AddSpaceOf(_paragraphAbove, UsesLargerParagraphSpacing);
             _paragraphAbove = formatting;
+            int over = formatting.DropsSpaceBefore ? 0 : formatting.SpaceBeforeTwips + formatting.SpaceAddedAboveTwips, under = above is null || above.DropsSpaceAfter ? 0 : above.SpaceAfterTwips;
+            _spaceUnderAbovePt = Math.Max(0, over - under) / 20.0;
         }
-        double outerSpaceUnderAbove = _spaceUnderAbovePt;
-        _spaceUnderAbovePt = formatting.SpaceAddedAboveTwips > 0 ? formatting.SpaceBeforeTwips / 20.0 : 0;
+        else if (isTopLevel && ParagraphBeside is { } beside && (formatting.IsContextualSpacing || formatting.BorderGroupKey is not null))
+        {
+            WordParagraphFormatting? Of((string? StyleName, int ListLevel)? paragraph) => paragraph is { } one ? _styles.ResolveParagraph(one.StyleName).Formatting : null;
+            (string?, int ListLevel)? upper = beside(-1), lower = beside(1);
+            WordParagraphFormatting? above = Of(upper), below = Of(lower);
+            if (formatting.IsContextualSpacing)
+                formatting.ResolveContextualSpacing(above is not null && above.StyleKey == formatting.StyleKey, below is not null && below.StyleKey == formatting.StyleKey, UsesLargerParagraphSpacing, () => above!.IsContextualSpacing);
+            // (the indents of a list, one for a level, are not its paragraphs' own)
+            if (style.Formatting.BorderGroupKey is { } box)
+            {
+                formatting.IsBorderJoinedAbove = above?.BorderGroupKey == box && upper!.Value.ListLevel == _listLevel;
+                formatting.IsBorderJoinedBelow = below?.BorderGroupKey == box && lower!.Value.ListLevel == _listLevel;
+            }
+        }
         string css = formatting.ToCss() + (_textBoxDepth > 0 ? "display:block;" : "");
         if (isTopLevel && _listLevel >= 0 && layout is null)
         {
@@ -324,7 +354,12 @@ public sealed partial class OdtBlockHtmlRenderer
         formatting.SetAutoLineHeight(html, tagStart, _paragraphLineEm > 0 ? _paragraphLineEm
                                                      : WordParagraphFormatting.SingleLineHeightEmOf(formatting.RunFormatting.EffectiveFontName));
         _paragraphLineEm = outerLineEm;
+        bool isGone = _isHiddenByStyle ? !_showsText : _hidesText && !WordDrawnHtml.DrawsSomething(html.ToString(contentStart, html.Length - contentStart));
+        _hidesText = outerHidesText;
+        (_isHiddenByStyle, _showsText) = outerStyle;
         html.Append("</").Append(tag).Append('>');
+        // a paragraph of hidden text alone is not there, without a line and without its spaces (LibreOffice txtfrm.cxx SwTextFrame::IsHiddenNow; an .odt does not say whether its mark is hidden)
+        if (isGone) { html.Length = tagStart; _paragraphAbove = outerAbove; }
         if (pagination is { } after) ClosePagination(html, after);
     }
 
@@ -464,6 +499,13 @@ public sealed partial class OdtBlockHtmlRenderer
     private void AppendScriptPieces(StringBuilder html, string value, WordRunFormatting current, int paragraphOffset)
     {
         if (value.Length == 0) return;
+        // (the paragraph's own tag does not hide it: text shown again in it would be hidden too)
+        if (_isHiddenByStyle && current.IsHidden)
+        {
+            NoteFace(value, current);
+            html.Append("<span style=\"display:none;\">").Append(WordEastAsianText.Encode(value, current)).Append("</span>");
+            return;
+        }
         if (paragraphOffset >= 0 && _paragraphTextIsComplex is { } complex && paragraphOffset + value.Length <= complex.Length)
         {
             // the paragraph-wide split (ClassifyParagraphScript): a piece may start or end inside this text node
@@ -506,13 +548,23 @@ public sealed partial class OdtBlockHtmlRenderer
     /// <summary>The largest single line (em) of the faces of the paragraph being written's shown text so far; 0 = none yet.</summary>
     private double _paragraphLineEm;
 
+    /// <summary>Some of the paragraph being written is hidden text.</summary>
+    private bool _hidesText;
+
+    /// <summary>The paragraph being written has a style that hides its text; some of it is shown all the same.</summary>
+    private bool _isHiddenByStyle, _showsText;
+
     /// <summary>A piece of shown text in <paramref name="run"/>'s face: its single line may set the paragraph's (LibreOffice draws a
     /// line as high as its fonts' ascent + descent, hhea: its PDF of line-height-fonts-v1.odt spaces Liberation Serif / Sans 1.150 em,
     /// Carlito 1.22, DejaVu Sans 1.165).</summary>
     private void NoteFace(string text, WordRunFormatting run)
     {
-        if (!run.IsHidden && !string.IsNullOrWhiteSpace(text))
+        if (run.IsHidden) _hidesText = true;
+        else if (!string.IsNullOrWhiteSpace(text))
+        {
+            _showsText = true;
             _paragraphLineEm = Math.Max(_paragraphLineEm, WordParagraphFormatting.SingleLineHeightEmOf(run.EffectiveFontName));
+        }
     }
 
     private Dictionary<XText, int>? _paragraphTextOffsets;     // each text node of the current paragraph -> its offset in the paragraph text

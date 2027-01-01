@@ -27,9 +27,25 @@ public static class AutoSpaceTest
                                  $"header-contextual-v1.{format}, \"{text}\": {before ?? "nothing"} over it, {after ?? "nothing"} under it ({style})");
             }
         }
-        // a frame between two of them stands where the space after of the one above ends, over the other's own space before (LibreOffice: 31.6 pt below that text, and its own 10)
-        string frame = Regex.Match(HtmlOf("../paged-tables/header-frame-v1.odt"), "<span class=\"text-box\"[^>]*margin:([^ ]*)").Groups[1].Value;
-        TestReport.Check(Regex.IsMatch(frame, "^-(9\\.9[0-9]*|10)pt$"), $"header-frame-v1.odt: the frame 10 pt above the text it is in ({frame})");
+        // an object placed from a paragraph, here a frame LibreOffice wrote as one of the next paragraph, stands where the space after of the paragraph above ends, over the other's own 10 pt (LibreOffice: 31.6 pt below that text, and
+        // its own 10); a .docx frame stands between the two, and the text's spaces add up over it
+        foreach (string format in (string[])["doc", "rtf", "odt"])
+        {
+            string frame = Regex.Match(HtmlOf($"../paged-tables/header-frame-v1.{format}"), "<span class=\"(?:text-box|word-shape)\"[^>]*[;\"]margin(?:-top)?:(-[0-9.]+pt)").Groups[1].Value;
+            TestReport.Check(Regex.IsMatch(frame, "^-(9\\.9[0-9]*|10)pt$"), $"header-frame-v1.{format}: the frame 10 pt above the text it is in ({frame})");
+        }
+        TestReport.Check(StyleOf(HtmlOf("../paged-tables/header-frame-v1.docx"), "headB").Contains("margin-top:30pt;"), "header-frame-v1.docx: two spaces added up over the frame between them");
+        // paragraphs of the same borders in one box, another colour in one of its own: how far the text is from the line above it, and which have that line
+        foreach (string format in (string[])["docx", "doc", "rtf", "odt"])
+        {
+            string html = HtmlOf($"../paged-tables/header-borders-v1.{format}");
+            foreach ((string text, bool above, bool below) in ((string, bool, bool)[])[("headA", true, false), ("headB", false, true), ("headC", true, true), ("headD", false, false)])
+            {
+                string style = StyleOf(html, text);
+                TestReport.Check(style.Length > 0 && style.Contains("border-top:") == above && style.Contains("border-bottom:") == below && (text == "headD" || style.Contains("padding:") && style.Contains(" 6pt ")),
+                                 $"header-borders-v1.{format}, \"{text}\": a line above {above}, below {below} ({style})");
+            }
+        }
         CheckBoxes("space-add-boxes-v1.odt", ["boxone", "boxtwo", "cellbox", "note"]);
         // a document that adds two spaces up: the lower of two paragraphs in a cell holds both (Word 16 and LibreOffice: 21.5 pt from line to line), the first of a cell its own, one below a nested table its own
         foreach (string name in (string[])["auto-space-off-v1.docx", "auto-space-off-v1-word.doc", "auto-space-off-v1-word.rtf"])

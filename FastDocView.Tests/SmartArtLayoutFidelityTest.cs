@@ -51,23 +51,15 @@ public static class SmartArtLayoutFidelityTest
     private static readonly Dictionary<string, (string Family, uint Revision)> RecordedFonts = new()
     {
         ["hadassah-hebrew-block-list"] = ("Hadassah Friedlaender", 0xE666),
-        ["japanese-block-list"] = ("Yu Gothic", 0x1F333),
-        ["yugothic-lines-block-list"] = ("Yu Gothic", 0x1F333),
-        ["msgothic-lines-block-list"] = ("MS Gothic", 0x551EC),
+        // Office's own Yu Mincho, which it loads from its cloud (WordFontFile.CloudFonts) where Windows has none: Word's PDFs hold it, of the recording and of a runner asked on 2027-01-01 (scripts/word-smartart-sizes-probe.ps1,
+        // the same sizes there). Without Office there is none, and Windows' own (the Japanese font feature) is another one: our text is measured in another font then
+        ["japanese-block-list"] = ("Yu Mincho", 0x1EB85),
+        ["yugothic-lines-block-list"] = ("Yu Mincho", 0x1EB85),
+        ["msgothic-lines-block-list"] = ("Yu Mincho", 0x1EB85),
     };
 
     /// <summary>Why a font-dependent check cannot be compared here (font not installed / different version), or null when the recorded font is installed.</summary>
-    /// <summary>Theme fonts the Japanese layouts were recorded WITHOUT: the Office theme's Jpan minor font 游明朝 (Yu Mincho) was
-    /// not installed there, so Word drew in Yu Gothic (DocxDrawingTextFonts.EastAsianFaces); where it is installed (the CI
-    /// runner's Japanese font feature) the text is measured in it and the sizes differ.</summary>
-    private static readonly HashSet<string> RecordedWithoutYuMincho = ["japanese-block-list", "yugothic-lines-block-list", "msgothic-lines-block-list"];
-
-    private static string? FontMismatch(string layout)
-    {
-        if (RecordedWithoutYuMincho.Contains(layout) && (WordFontFile.Find("游明朝") ?? WordFontFile.Find("Yu Mincho")) is { } mincho)
-            return $"Yu Mincho installed ({Path.GetFileName(mincho.Path)}); recorded where it was not";
-        return RecordedFonts.TryGetValue(layout, out var font) ? FontMismatch(font.Family, font.Revision) : null;
-    }
+    private static string? FontMismatch(string layout) => RecordedFonts.TryGetValue(layout, out var font) ? FontMismatch(font.Family, font.Revision) : null;
 
     private static string? FontMismatch(string family, uint revision)
     {
