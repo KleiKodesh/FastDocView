@@ -1,0 +1,48 @@
+================ CASE Backspace at the start of beta
+Word 16.0 build 16.0.17932, process 2916
+TOLD Backspace at the start of beta: alfa | ~{hidone} | ~{hidtwo} | beta  THEN Q: alfa | ~{hidone} | ~{hidtwo} | Qbeta
+TOLD Backspace at the start of beta, undone: alfa | hidone | hidtwo | beta
+CASE Backspace at the start of beta made
+================ CASE Delete at the end of alfa
+TOLD Delete at the end of alfa: ~alfa{hidone} | ~{hidtwo} | beta  THEN Q: ~alfaQ{hidone} | ~{hidtwo} | beta
+TOLD Delete at the end of alfa, undone: alfa | ~{hidone} | ~{hidtwo} | beta
+CASE Delete at the end of alfa made
+================ CASE right from the end of alfa
+TOLD right from the end of alfa: alfa | ~{hidone} | ~{hidtwo} | beta  THEN Q: alfa | ~Q{hidone} | ~{hidtwo} | beta
+CASE right from the end of alfa made
+================ CASE left from the start of beta
+TOLD left from the start of beta: alfa | ~{hidone} | ~{hidtwo} | beta  THEN Q: alfaQ | ~{hidone} | ~{hidtwo} | beta
+CASE left from the start of beta made
+================ CASE down from alfa
+TOLD down from alfa: alfa | ~{hidone} | ~{hidtwo} | beta  THEN Q: alfa | ~{hidone} | ~{hidtwo} | beQta
+CASE down from alfa made
+================ CASE up from beta
+TOLD up from beta: alfa | ~{hidone} | ~{hidtwo} | beta  THEN Q: alfQa | ~{hidone} | ~{hidtwo} | beta
+CASE up from beta made
+================ CASE a letter at the start of beta
+TOLD a letter at the start of beta: alfa | ~{hidone} | ~{hidtwo} | beta  THEN Q: alfa | ~{hidone} | ~{hidtwo} | Qbeta
+CASE a letter at the start of beta made
+================ CASE a letter at the end of alfa
+TOLD a letter at the end of alfa: alfa | ~{hidone} | ~{hidtwo} | beta  THEN Q: alfaQ | ~{hidone} | ~{hidtwo} | beta
+CASE a letter at the end of alfa made
+================ CASE Enter at the start of beta
+TOLD Enter at the start of beta: alfa | ~{hidone} | ~{hidtwo} |  | beta  THEN Q: alfa | ~{hidone} | ~{hidtwo} |  | Qbeta
+CASE Enter at the start of beta made
+================ CASE Backspace twice at the start of beta
+TOLD Backspace twice at the start of beta: alfa | ~{hidone} | ~{hidtwo} | beta  THEN Q: alfa | ~{hidone} | ~{hidtwo} | Qbeta
+CASE Backspace twice at the start of beta made
+================ CASE Delete twice at the end of alfa
+TOLD Delete twice at the end of alfa: ~alfa{hidone} | ~{hidtwo} |  | eta  THEN Q: ~alfa{hidone} | ~{hidtwo} | Q | eta
+CASE Delete twice at the end of alfa made
+================ CASE a letter over them, from alfa to beta
+TOLD a letter over them, from alfa to beta: alfa | ~{hidone} | ~{hidtwo} | beta  THEN Q: alQta
+CASE a letter over them, from alfa to beta made
+================ CASE SHOWN Backspace at the start of beta
+TOLD SHOWN Backspace at the start of beta: alfa | ~{hidone} | ~{hidtwo}beta  THEN Q: alfa | ~{hidone} | ~{hidtwoQ}beta
+TOLD SHOWN Backspace at the start of beta, undone: alfa | ~{hidone} | ~{hidtwo} | beta
+CASE SHOWN Backspace at the start of beta made
+================ CASE SHOWN Delete at the end of alfa
+TOLD SHOWN Delete at the end of alfa: ~alfa{hidone} | ~{hidtwo} | beta  THEN Q: ~alfaQ{hidone} | ~{hidtwo} | beta
+TOLD SHOWN Delete at the end of alfa, undone: alfa | ~{hidone} | ~{hidtwo} | beta
+CASE SHOWN Delete at the end of alfa made
+CASES made 14 of 14
