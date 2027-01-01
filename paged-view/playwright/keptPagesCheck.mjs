@@ -578,12 +578,14 @@ try {
           let clicks = 0
           const area = element.querySelector('.paged-page-body').getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(element.querySelector('.paged-page-body'), NodeFilter.SHOW_TEXT)
           const painted = paintedOn(element.querySelector('.paged-page-body'))
+          // (what is under the page's clip (pagedCutLines.ts) is told at its place all the same)
+          const clip = area.bottom - parseFloat(/inset\(\S+ \S+ ([\d.]+)px/.exec(element.querySelector('.paged-page-body').style.clipPath)?.[1] ?? 0)
           for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
             const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
             // (under header rows made again the rows of the page before are cut off: by the part of their box on this page)
             const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left <= rect.left + 1 && one.right > rect.left)
-            const isHere = painted && node.parentElement.closest('tr') ? painted.get(node)?.get(match.index)?.size > 1 : rect.width > 0 && rect.left < area.right && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom
+            const isHere = painted && node.parentElement.closest('tr') ? painted.get(node)?.get(match.index)?.size > 1 : rect.width > 0 && rect.left < area.right && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom && rect.bottom < clip + 1
             if (isHere) {
               const one = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
               // (a line the page before showed, cut by this page's top. Counted apart)

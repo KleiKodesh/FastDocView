@@ -9772,7 +9772,9 @@ a frame alone that ends between two rows (each row is a table of its own there).
 Two faults found by keptPagesCheck "row spans, tied rows" in Chromium 131 (seeds 73, 83 and 117 of 1 to 160), in master since layout 73: a page with footnotes that ends between tied rows only with the gap of its last line (`withLastLineGap`)
 was not ended at their foot, in any browser; and a row whose last line ends within a pixel of the page's foot is painted on the next page whole by such a browser, though told here (`holdCutRow`): where the line's foot and half the cell's own line under it reach below the page's. The drawn page is
 higher by what is lacking (0.09 px in seed 73) and no more: with half a pixel for all, another cell's next line fitted too and stood on two pages (rowspan-break-v1.docx).
-The row cut is found by its place on the page (`rowAtFoot`, `rowAtHead`, a binary search), not by the text the next page begins with: that of a cell over several rows comes before the text of the rows beside it, and a row whose first cell is empty is cut with none of its text before. With the row the text names, the clip at the foot hid that row's lines (131, "row spans, rows with heights": 20 random documents).
+The row cut is found by its place on the page (`rowAtFoot`, `rowAtHead`, a binary search), not by the text the next page begins with: that of a cell over several rows comes before the text of the rows beside it, and a row whose first cell is empty is cut with none of its text before. With the row the text names, the clip at the foot hid that row's lines ("row spans, rows with heights": 20 random documents, in
+every browser). The clip stands never above a line of text or an object of any cell there. keptPagesCheck and layoutGolden's letters count what is under it as lost now: by its rectangle a word there is told at its place, and only the grid
+of points of 131 had seen it.
 
 ### Columns of tables on a page (2026-12-31; PAGED_LAYOUT_VERSION 58)
 

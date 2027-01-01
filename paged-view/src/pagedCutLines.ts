@@ -144,7 +144,10 @@ export function drawCutLines(element: HTMLElement, body: HTMLElement, height: nu
         if (line) { lines.push([line, cell, piece, bottom, end.isCut ? 0 : 0.5]); widest = Math.max(widest, widthOf(line)) }
       }
       // (the sides of the cells go on to the page's end)
-      const under = (area.bottom - bottom) / perPixel - widest
+      let under = (area.bottom - bottom) / perPixel - widest
+      // (but never above a line of text or an object of any cell there)
+      const lowest = () => Math.max(...[...foot.rows[end.row - 1]?.cells ?? [], ...row.cells, ...over].flatMap(cell => [footOf(cell, page, perPixel), ...[...cell.querySelectorAll(`${MEDIA}, .word-picture`)].map(media => [...media.getClientRects()].filter(isHere).at(-1)?.bottom ?? -Infinity)]))
+      if (lines.length > 0 && under > 0.5) under = Math.min(under, (area.bottom - lowest()) / perPixel)
       if (lines.length > 0 && under > 0.5) body.style.clipPath = `inset(-1000vmax -1000vmax ${under}px -1000vmax)`
     }
   }
