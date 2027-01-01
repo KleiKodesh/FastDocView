@@ -27,9 +27,14 @@ bodies = {f'high-rows-{name}': lines('p', 20) + body + p('end') for name, body i
 inner = table([('', [('', p('n')), ('', p('m'))])], (900, 900)); space = '<w:spacing w:before="200" w:after="200"/>'
 bodies['nested-caret'] = table([('', [('', cell), ('', p('x' + name))]) for name, cell in (('plain', p('k')), ('nested', inner + p()), ('under', p('k')), ('spaced', inner + p('', space)), ('last', p('k')))], (3000, 3000)) + p('end')
 bodies['header-spaces'] = p('text')
+# header-contextual: four paragraphs of one style, 10 pt before and 20 after, the first three with contextual spacing; header-frame: a framed paragraph between the first and the second. Their .doc, .rtf and .odt are LibreOffice's
+around = '<w:spacing w:before="200" w:after="400"/>'; headers = {'header-spaces': p('headA', '<w:spacing w:before="120" w:after="200"/>') + p('headB', '<w:spacing w:before="120" w:after="200"/>'),
+    'header-contextual': ''.join(p(f'head{name}', around + '<w:contextualSpacing/>' * (name != 'D')) for name in 'ABCD'),
+    'header-frame': p('headA', around) + p('framed', '<w:framePr w:w="2000" w:hSpace="180" w:wrap="around" w:vAnchor="text" w:hAnchor="text" w:x="4000" w:y="1"/>' + around) + p('headB', around) + p('headC', around)}
+for name in headers: bodies[name] = p('text')
 relations = lambda items: HEAD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + ''.join(f'<Relationship Id="rId{i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="{target}"/>' for i, (kind, target) in enumerate(items)) + '</Relationships>'
 for name, body in bodies.items():
-    has_header = name == 'header-spaces'
+    has_header = name in headers
     kinds = ('document', 'settings', 'styles') + (('header',) if has_header else ())
     parts = {'[Content_Types].xml': HEAD + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
              + ''.join(f'<Override PartName="/word/{kind}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}{".main" if kind == "document" else ""}+xml"/>' for kind in kinds) + '</Types>',
@@ -38,6 +43,6 @@ for name, body in bodies.items():
              + '<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>',
              'word/settings.xml': HEAD + f'<w:settings {W}><w:compat>{"<w:doNotUseHTMLParagraphAutoSpacing/>" if has_header else ""}<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>',
              'word/styles.xml': HEAD + f'<w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="20"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:style></w:styles>'}
-    if has_header: parts['word/header.xml'] = HEAD + f'<w:hdr {W}>' + p('headA', '<w:spacing w:before="120" w:after="200"/>') + p('headB', '<w:spacing w:before="120" w:after="200"/>') + '</w:hdr>'
+    if has_header: parts['word/header.xml'] = HEAD + f'<w:hdr {W}>' + headers[name] + '</w:hdr>'
     with zipfile.ZipFile(os.path.join(here, f'{name}-v1.docx'), 'w', zipfile.ZIP_DEFLATED) as package:
         for part, text in parts.items(): package.writestr(zipfile.ZipInfo(part, (2027, 1, 1, 0, 0, 0)), text)
