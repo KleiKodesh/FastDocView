@@ -218,7 +218,11 @@ table[data-paged-held-style] > * > tr > :is(td, th) { width: auto !important; ma
 .paged-line-moves > span { display: inline-block; width: 0; vertical-align: top; }
 /* a word joiner: no line ends between it and the letter after it, so it never stands at the end of the line before; generated, so no text of the block */
 .paged-line-moves::after { content: '\\2060'; }
-/* under all the objects before it (pagedFloats.ts sendCoveredLineOn) */
+/* the room a page's objects take, strip by strip (pagedFloats.ts keepRoomInStrips) */
+.paged-strip { display: block; }
+.paged-strip-left { float: left; clear: left; }
+.paged-strip-right { float: right; clear: right; }
+/* under all the objects before it (pagedFloats.ts breakLine) */
 .paged-line-moves.paged-line-clears { display: block; clear: both; }
 .paged-line-moves.paged-line-clears::after { content: none; }
 /* after a hyphen no line ends before the element by itself: a place for it */

@@ -19,7 +19,7 @@ export const SHOWN = /[^\s\p{Cf}]/u
 export const TRAILING = /[\s\p{M}\p{Cf}]/u
 export const FLOATS = '.paged-block [style*="float:"]'
 /** Out of the line's flow: a float, an object the text runs through; and what the pages before showed (pagedFlow.ts goOnFrom). */
-export const OUT_OF_FLOW = '[style*="float:"], [style*="--text-through:"], .paged-line-moves, .paged-cut-hidden'
+export const OUT_OF_FLOW = '[style*="float:"], [style*="--text-through:"], .paged-line-moves, .paged-strip, .paged-cut-hidden'
 export const MEDIA = 'img, svg, canvas, object, table, hr'
 /** What `lift` and `moveAcross` changed of an object's own style: back with removePageDrawing. */
 export const OWN_STYLE = 'data-paged-own-style'
@@ -75,7 +75,7 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
   let raised: HTMLElement | null = null
   for (let i = 0; i < floats.length; i++) {
     const float = floats[i]!, block = float.closest<HTMLElement>('.paged-block')!
-    if (raised && raised !== block) { if (sendCoveredLineOn(raised, columns)) return endsAt(0); raised = null }
+    if (raised && raised !== block) { if (keepRoomInStrips(container, raised, columns)) return endsAt(0); raised = null }
     const area = areaOf(container, block, height, columns), found = placeOfFloat(float, area)
     // (one that reaches past its paragraph the browser may leave hanging over the page's foot: it does not fit, as if it stood in the next column. With the space under it: the browser moves one for that too, or not, by what it laid out before.)
     const hangs = found !== null && !area.wrapper && block.classList.contains('paged-beside') && footOf(float, columns.perPixel) > foot
@@ -136,7 +136,7 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
     // (its object may not fit there either; it begins its column now, so it is lifted there or goes to the next page: once more at the most in each column)
     if (now > at || !again.has(float)) { again.add(float); i-- }
   }
-  if (raised && sendCoveredLineOn(raised, columns)) return endsAt(0)
+  if (raised && keepRoomInStrips(container, raised, columns)) return endsAt(0)
   return rows() === null ? null : { page: rowsPage!, byRow: true }
 }
 
@@ -152,24 +152,60 @@ function firstObjects(block: HTMLElement): HTMLElement[] {
 }
 
 /**
- * The first line of a paragraph under the objects before it, that leave it no room on the page: one raised takes none of the text's, and the line stood under it. It goes to the next page, the objects stay, as in LibreOffice
- * (objectformattertxtfrm.cxx SwObjectFormatterTextFrame::CheckMovedFwdCondition: nothing stands before the paragraph on its page); that page begins at the paragraph's first letter (pagedFlow.ts placeOfCut).
+ * The words of a paragraph go round its objects where one raised on the page would stand over them: CSS keeps the room of a float only below the line it stands at, and none beside another that leaves it no width. In strips from one
+ * object's edge to the next an empty float at either side keeps that room, and the objects stand over them at the places they have. A strip without room for a letter is closed, and a line that finds none goes to the next page, the
+ * objects stay. LibreOffice: every line goes round every object of its page wherever that stands (txtfly.cxx SwTextFly::ForEach, GetTop), and a line without room goes on, the objects before it alone on their page (24.2.7: 8 of 220 documents).
+ * Whether it did.
  */
-function sendCoveredLineOn(block: HTMLElement, columns: FlowColumns): boolean {
-  const first = [...textOf(block)].find(({ node }) => SHOWN.test(node.data) && !isIn(node.parentElement, block, OUT_OF_FLOW))?.node
-  if (!first) return false
-  const word = first.ownerDocument.createRange(), at = first.data.search(SHOWN)
-  word.setStart(first, at); word.setEnd(first, at + first.data.slice(at).search(/\s|$/))
-  const rect = word.getClientRects()[0]
-  if (!rect || rect.height === 0 || columns.of(rect) !== 0) return false
-  const before = [...block.querySelectorAll<HTMLElement>('[style*="float:"]')].filter(float => (float.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
-  // (one of them on a later page: that begins with it, and the line stays as it is)
-  if (before.some(float => [...float.getClientRects()].every(one => columns.of(one) !== 0))) return false
-  const isUnder = (one: DOMRect) => Math.min(one.right, rect.right) - Math.max(one.left, rect.left) > columns.perPixel && Math.min(one.bottom, rect.bottom) - Math.max(one.top, rect.top) > rect.height / 2
-  if (!before.some(float => [...float.getClientRects()].some(isUnder))) return false
-  putUnder(before.at(-1)!)
+function keepRoomInStrips(container: HTMLElement, block: HTMLElement, columns: FlowColumns): boolean {
+  const first = [...textOf(block)].find(({ node }) => SHOWN.test(node.data) && !isIn(node.parentElement, block, OUT_OF_FLOW))?.node, paragraph = first?.parentElement?.closest<HTMLElement>('p, h1, h2, h3, h4, h5, h6')
+  if (!first || !paragraph) return false
+  const { getComputedStyle } = block.ownerDocument.defaultView!, { perPixel } = columns
+  const objects = [...paragraph.querySelectorAll<HTMLElement>('[style*="float:"]')].filter(float => !float.parentElement!.closest('[style*="float:"]') && !float.closest('.paged-cut-hidden')).flatMap(float => {
+    const rect = firstRect(float)
+    if (!rect || columns.of(rect) !== 0) return []
+    const own = float.ownerDocument.createElement('span')
+    own.setAttribute('style', float.getAttribute(OWN_STYLE) ?? float.getAttribute('style') ?? '')
+    const side = (name: 'marginLeft' | 'marginRight' | 'marginBottom') => Math.max(0, lengthOf(own.style[name])) * perPixel
+    return [{ float, rect, left: rect.left - side('marginLeft'), right: rect.right + side('marginRight'), top: rect.top, bottom: rect.bottom + side('marginBottom') }]
+  })
+  const isUnder = (line: DOMRect) => line.width > 0 && columns.of(line) === 0 && objects.some(({ rect }) => Math.min(rect.right, line.right) - Math.max(rect.left, line.left) > perPixel && Math.min(rect.bottom, line.bottom) - Math.max(rect.top, line.top) > line.height / 2)
+  const isCovered = [...textOf(block)].some(({ node }) => {
+    if (!SHOWN.test(node.data) || isIn(node.parentElement, block, OUT_OF_FLOW)) return false
+    const range = node.ownerDocument.createRange()
+    range.selectNodeContents(node)
+    return [...range.getClientRects()].some(isUnder)
+  })
+  if (!isCovered) return false
+  const box = container.getBoundingClientRect(), own = [...paragraph.getClientRects()].find(rect => columns.of(rect) === 0)!, style = getComputedStyle(paragraph)
+  const from = own.left + (parseFloat(style.paddingLeft) || 0) * perPixel, to = own.right - (parseFloat(style.paddingRight) || 0) * perPixel, top = own.top + (parseFloat(style.paddingTop) || 0) * perPixel
+  const edges = [...new Set([top, ...objects.flatMap(one => [one.top, Math.min(one.bottom, box.bottom)])])].filter(edge => edge >= top).sort((a, b) => a - b), strips = block.ownerDocument.createDocumentFragment()
+  for (let i = 1; i < edges.length; i++) {
+    const [above, below] = [edges[i - 1]!, edges[i]!]
+    // the widest room between the objects of this strip
+    let left = from, room = { left: to, right: to }
+    for (const one of [...objects.filter(one => one.top < below - 0.01 && one.bottom > above + 0.01), { left: to, right: to }].sort((a, b) => a.left - b.left)) {
+      if (one.left - left > room.right - room.left) room = { left, right: one.left }
+      left = Math.max(left, one.right)
+    }
+    for (const [side, wide] of [['left', room.left - from], ['right', to - room.right]] as const) {
+      const strip = block.ownerDocument.createElement('span')
+      strip.className = `paged-strip paged-strip-${side}`
+      strip.setAttribute('aria-hidden', 'true')
+      Object.assign(strip.style, { width: `${Math.max(0, wide) / perPixel}px`, height: `${(below - above) / perPixel}px` })
+      strips.append(strip)
+    }
+  }
+  for (const { float, rect } of objects) {
+    if (!float.hasAttribute(OWN_STYLE)) float.setAttribute(OWN_STYLE, float.getAttribute('style') ?? '')
+    Object.assign(float.style, { float: 'none', position: 'absolute', boxSizing: 'border-box', margin: '0', left: `${(rect.left - box.left) / perPixel}px`, top: `${(rect.top - box.top) / perPixel}px`, width: `${rect.width / perPixel}px`, height: `${rect.height / perPixel}px`, aspectRatio: 'auto' })
+  }
+  paragraph.prepend(strips)
   return true
 }
+
+/** A length of an object's own style, px. */
+const lengthOf = (value: string) => (parseFloat(value) || 0) * (value.endsWith('pt') ? 4 / 3 : 1)
 
 /** The text after the object begins under all the objects before it. */
 function putUnder(float: HTMLElement): void {
@@ -403,7 +439,7 @@ export function removeFloatDrawing(copy: Element): void {
 
 /** What `lift`, `breakLine` and `moveOn` added, in `root` and on it. */
 function takeMovesOut(root: Element): void {
-  for (const mover of root.querySelectorAll('.paged-line-moves, .paged-line-on, .paged-line-full')) { const parent = mover.parentNode!; mover.remove(); parent.normalize() }
+  for (const mover of root.querySelectorAll('.paged-line-moves, .paged-line-on, .paged-line-full, .paged-strip')) { const parent = mover.parentNode!; mover.remove(); parent.normalize() }
   for (const name of [LINE_ALONE, GOES_OVER]) { root.classList.remove(name); for (const one of root.querySelectorAll(`.${name}`)) one.classList.remove(name) }
   for (const float of root.querySelectorAll<HTMLElement>(`[${OWN_STYLE}]`)) takeDown(float)
 }
