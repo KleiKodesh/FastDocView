@@ -1,5 +1,5 @@
 import type { PagedSection } from './pagedDocumentSource'
-import { FLOATS, markObjectsTooLow, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAILING } from './pagedFloats'
+import { FLOATS, giveMarginsBack, keepInColumn, markObjectsTooLow, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAILING } from './pagedFloats'
 import { goesBeside, hasShortWords, LEAST_PARAGRAPH, objectOf, reachOf } from './pagedReach'
 import { pageGeometry, sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
 import { SPLIT_ROW, holdRowsAbove, isSameCut, lowerCells, ownTable, raiseCells, spanningCells, type CutCells } from './pagedCutRow'
@@ -405,6 +405,7 @@ export function buildFlow(container: HTMLElement, items: readonly FlowItem[], se
     block.className = 'paged-block word-document'
     block.dataset.block = String(item.index)
     block.innerHTML = item.html
+    if (item.html.includes('float:')) keepInColumn(block)
     if (item.rowHeights) holdRowHeights(block, item.rowHeights)
     if (item.html.includes('<table') && misplacesRows(document)) setRowsApart(block)
     markObjectsTooLow(block, item.html, pagePoints)
@@ -858,6 +859,7 @@ export function removePageDrawing(copy: Element): void {
   for (const apart of copy.querySelectorAll(`.${ROWS_APART}`)) { apart.previousElementSibling!.append(...apart.children); apart.remove() }
   for (const kept of copy.querySelectorAll<HTMLTemplateElement>('template.paged-object-kept')) kept.replaceWith(kept.content.cloneNode(true))
   removeFloatDrawing(copy)
+  giveMarginsBack(copy)
   // a table cut by the page before: its content is two boxes down (repeatHeaderOverCut)
   const cutRest = copy.querySelector(':scope > .paged-cut-rest')
   if (cutRest?.firstElementChild) cutRest.replaceWith(...cutRest.firstElementChild.childNodes)
