@@ -31,9 +31,7 @@ public static class WordTablesFidelityTest
         // merges: Word saves A1:B1 as one wide cell holding both paragraphs; C2:C3 as \clvmgf + \clvmrg
         string first = Row("m11");
         TestReport.Check(first.Contains(">m12<") && Regex.Matches(first, "<td").Count == 2, "RTF: A1:B1 merged across is one cell with both paragraphs (2 cells in the row)");
-        string second = Row("m21"), third = Row("m31");
-        TestReport.Check(Cell(second, "m23").Contains("border-bottom:none") && second.Contains(">m33<"), "RTF: the cell merged down (\\clvmgf) has no bottom line and holds the text of the cells below (Word moves it there)");
-        TestReport.Check(third.Contains("class=\"merged-up\"") && Regex.IsMatch(third, "class=\"merged-up\" style=\"[^\"]*border-top:none"), "RTF: the continued cell (\\clvmrg) is drawn empty with no top line");
+        TestReport.Check(Cell(Row("m21"), "m23").Contains("rowspan=\"2\"") && Row("m21").Contains(">m33<") && Row("m21") == Row("m31"), "RTF: the rows of a cell merged down (\\clvmgf, \\clvmrg) are one block, the cell over both");
         TestReport.Check(!Cell(Row("m22"), "m22").Contains("border-bottom:none"), "RTF: cells not merged keep their bottom line");
 
         // nested 3 deep: drawn inside their cells, the 2-row inner table as one table
@@ -58,7 +56,6 @@ public static class WordTablesFidelityTest
                          && Cell(Row("bottom"), "bottom").Contains("vertical-align:bottom"), "RTF: \\clvertalt / c / b");
 
         HandWritten();
-        RowAwaitingNextIsProvisional();
         Doc();
         Extra();
     }
@@ -84,8 +81,7 @@ public static class WordTablesFidelityTest
         }
 
         TestReport.Check(Regex.Matches(Row("m11"), "<td").Count == 2 && Row("m11").Contains(">m12<"), ".doc: A1:B1 merged across is one cell (Word saves one wide cell)");
-        TestReport.Check(Cell(Row("m21"), "m23").Contains("border-bottom:none") && Row("m21").Contains(">m33<"), ".doc: the cell merged down (fVertRestart) has no bottom line and holds the text Word moved there");
-        TestReport.Check(Regex.IsMatch(Row("m31"), "class=\"merged-up\" style=\"[^\"]*border-top:none"), ".doc: the continued cell (fVertMerge) is drawn empty with no top line");
+        TestReport.Check(Cell(Row("m21"), "m23").Contains("rowspan=\"2\"") && Row("m21").Contains(">m33<") && Row("m21") == Row("m31"), ".doc: the rows of a cell merged down (fVertRestart, fVertMerge) are one block, the cell over both");
         TestReport.Check(!Cell(Row("m22"), "m22").Contains("border-bottom:none") && Cell(Row("m22"), "m22").Contains("border-top:0.5pt solid #000"), ".doc: other cells keep the table's lines (sprmTTableBorders)");
 
         string nested = Row("outer2");
@@ -118,7 +114,7 @@ public static class WordTablesFidelityTest
         string merged = Path.Combine(TestReport.OutputDirectory, "tables-merged-across-v1.doc");
         File.WriteAllBytes(merged, bytes);
         string row = Render(merged, "tables-doc-merged").FirstOrDefault(block => block.Contains(">m21<")) ?? "";
-        TestReport.Check(row.Contains("colspan=\"2\"") && !row.Contains(">m22<") && Regex.Matches(row, "<td").Count == 2 && Regex.IsMatch(row, "colspan=\"2\" style=\"width:276.9pt"),
+        TestReport.Check(row.Contains("colspan=\"2\"") && !row.Contains(">m22<") && Regex.IsMatch(row, "colspan=\"2\" style=\"width:276.9pt"),
                          ".doc: fFirstMerged + fMerged draw one cell spanning both widths; the merged cell's text is dropped");
     }
 
@@ -189,28 +185,6 @@ public static class WordTablesFidelityTest
                          ".doc: sprmTSetBrc (Brc, green top) and sprmTSetBrc80 (Brc80, red left) put borders on the cells they name");
     }
 
-    /// <summary>While the index builds, the last row known is provisional: whether the next row continues its cells is not known yet.</summary>
-    private static void RowAwaitingNextIsProvisional()
-    {
-        var rtf = new StringBuilder(@"{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}" + "\r\n");
-        rtf.Append(@"\trowd\trbrdrb\brdrs\brdrw10\clvmgf\cellx2000\cellx4000\pard\intbl top\cell b\cell\row" + "\r\n");
-        for (int i = 0; i < 20_000; i++) rtf.Append(@"\trowd\trbrdrb\brdrs\brdrw10\clvmrg\cellx2000\cellx4000\pard\intbl \cell c").Append(i).Append(@"\cell\row").Append("\r\n");
-        rtf.Append('}');
-        string path = Path.Combine(TestReport.OutputDirectory, "tables-provisional-v3.rtf");
-        File.WriteAllText(path, rtf.ToString(), Encoding.ASCII);
-        var policy = new WordIndexPolicy { CacheDirectory = Path.Combine(TestReport.OutputDirectory, "index-cache-tables-provisional"), ForcedMode = WordIndexMode.Sidecar, IndexesOnDemand = true };
-        if (File.Exists(policy.IndexPathFor(path))) File.Delete(policy.IndexPathFor(path));
-        using IWordWindowedDocument document = WordWindowedDocumentOpener.Open(path, policy);
-        int last = document.KnownBlockCount - 1;
-        WordDocumentBlockHtml early = document.RenderBlocks(last, 1)[0];
-        TestReport.Check(!document.IsIndexComplete && early.IsProvisional && !early.Html.Contains("border-bottom:none") && !document.RenderBlocks(0, 1)[0].IsProvisional,
-                         $"RTF: the last row known while the index builds is provisional, rows before it are not (block {last}, provisional={early.IsProvisional})");
-        while (!document.IsIndexComplete) document.ScanAhead(5_000);
-        WordDocumentBlockHtml final = document.RenderBlocks(last, 1)[0];
-        TestReport.Check(!final.IsProvisional && final.Html.Contains("border-bottom:none"),
-                         "RTF: once the index is complete the row is final and its cell merged down has no bottom line");
-    }
-
     /// <summary>What Word does not save itself: \clmgf + \clmrg, \clshdng over a fill, \trbrdr* without cell borders, a nested table merged down.</summary>
     private static void HandWritten()
     {
@@ -244,7 +218,7 @@ public static class WordTablesFidelityTest
         File.WriteAllText(twoPath, twoTables, Encoding.ASCII);
         string two = Render(twoPath, "tables-two-nested").FirstOrDefault(block => block.Contains(">a1<")) ?? "";
         TestReport.Check(Regex.Matches(two, "<table class=\"nested-table\"").Count == 1 && two.Contains(">b3<"), "RTF: two nested tables with no paragraph between are one table, as Word 16 opens them");
-        TestReport.Check(Regex.IsMatch(two, "<td style=\"width:50pt[^>]*>(<[^>]+>)*a1<"), "RTF: a text box's table inside a nested row definition does not replace it (a1 keeps its 1000-twip width)");
+        TestReport.Check(Regex.IsMatch(two, "<td[^>]* style=\"width:50pt[^>]*>(<[^>]+>)*a1<"), "RTF: a text box's table inside a nested row definition does not replace it (a1 keeps its 1000-twip width)");
     }
 
     /// <summary>What a row and its cells state of their margins (.rtf \trgaph, \trpadd*, \clpad*), and Word's own .doc of it (sprmTDxaGapHalf, sprmTCellPaddingDefault, sprmTCellPadding): Word 16's numbers.</summary>

@@ -19,10 +19,10 @@ public static class WordTableRowHeight
     /// <summary>Whether a row of this height may split across pages: one of an exact height never does (LibreOffice tabfrm.cxx SwRowFrame::IsRowSplitAllowed, HasFixSize), whatever the file says of the row.</summary>
     public static bool MaySplit(int heightTwips) => heightTwips >= 0;
 
-    /// <summary>A cell's content; under an exact height, clipped to it (a cell spanning several rows is as tall as all of them: not clipped).</summary>
-    public static void AppendCellContent(StringBuilder html, string content, int heightTwips, int rowSpan)
+    /// <summary>A cell's content; under an exact height, clipped to it (of a cell over several rows <see cref="WordMergedRows.HeightOver"/>).</summary>
+    public static void AppendCellContent(StringBuilder html, string content, int heightTwips)
     {
-        if (heightTwips >= 0 || rowSpan > 1) { html.Append(content); return; }
+        if (heightTwips >= 0) { html.Append(content); return; }
         html.Append("<div style=\"max-height:").Append(WordParagraphFormatting.TwipsToPt(-heightTwips)).Append("pt;overflow:hidden\">").Append(content).Append("</div>");
     }
 }

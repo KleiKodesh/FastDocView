@@ -147,10 +147,8 @@ NOTES.md "List numbering" holds the audit of list number formats.
 | Tracked row deletion hidden (a cell merged over it as high as the rows drawn) | yes | n.a. | n.a. | n.a. | n.a. | n.a. |
 | Rows and cells in content controls and custom XML, typed in as any (commands on rows and columns there: refused) | yes | n.a. | n.a. | n.a. | n.a. | n.a. |
 
-T2. RTF and .doc: an outer row is one block, so a cell merged down (\clvmgf / \clvmrg; .doc TC fVertRestart / fVertMerge) is
-    drawn as cells without the line between them (which cells go on below is found at index time), not as one rowspan cell;
-    inside a nested table it is a rowspan. While the index is still building, the last row known is drawn provisionally and
-    drawn again once the next row is indexed.
+T2. RTF and .doc: an outer row is one block, and the rows a cell merged down ties (\clvmgf / \clvmrg; .doc TC fVertRestart /
+    fVertMerge) are one block together, the cell a rowspan; inside a nested table the same. Cells join only where both their edges are the same.
 T3. Borders and colours as Word 16 shows them: a cell's explicit "no border" (brcNil) hides the table's line; .doc border
     colours outside the 16-colour palette come from sprmTBrcTopCv / LeftCv / BottomCv / RightCv (LibreOffice ignores them);
     two tables Word joined (no paragraph between) are one table: inside lines where they meet.

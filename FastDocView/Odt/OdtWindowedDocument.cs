@@ -286,6 +286,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
             _renderer.Generator = _documentSettings.Meta.Generator;
             _renderer.AreTabStopsRelativeToIndent = _documentSettings.AreTabStopsRelativeToIndent;
             _renderer.LeavesObjectsOffPage = _documentSettings.LeavesObjectsOffPage;
+            _renderer.UsesLargerParagraphSpacing = _documentSettings.AddsParagraphSpacing == false;
             _isRendererSet = true;
         }
         return _documentSettings;
@@ -1166,6 +1167,7 @@ public sealed class OdtWindowedDocument : IWordWindowedDocument, IWordDocumentSe
         renderer.Generator = settings.Meta.Generator;
         renderer.AreTabStopsRelativeToIndent = settings.AreTabStopsRelativeToIndent;
         renderer.LeavesObjectsOffPage = settings.LeavesObjectsOffPage;
+        renderer.UsesLargerParagraphSpacing = settings.AddsParagraphSpacing == false;
         // the story spans the text width of a page that shows it
         WordDocumentSection section = Sections.FirstOrDefault(candidate => IsStoryOf(candidate.Headers, id));
         renderer.ColumnWidthPt = (section.TextWidthTwips > 0 ? section.TextWidthTwips : WordDocumentPageSetup.DefaultTextWidthTwips) / 20.0;

@@ -103,7 +103,9 @@ public sealed class DocxBlockHtmlRenderer
         _instructionNoteReferences.Clear();
         _instructionNoteStarts.Clear();
         for (int i = 0; i < _fields.Depth; i++) _instructionNoteStarts.Push(_fields.Fields[i].IsSeparated ? int.MaxValue : 0);
+        _paragraphAbove = null;
         Run(RenderBlock(block, html));
+        _paragraphAbove = null;
         _blockNeighbours = default;
         _activeLinkOpenTag = null;
         _listLabels.Clear();
@@ -135,6 +137,7 @@ public sealed class DocxBlockHtmlRenderer
         _currentHyperlinkTargets = kind == WordDocumentNoteKind.Footnote ? _footnoteHyperlinkTargets : _endnoteHyperlinkTargets;
         _currentPicturePart = kind;
         _fields = NewFieldStack(counts: false);
+        _paragraphAbove = null;
         Run(RenderBlocks(note.Elements(), html));
         _activeLinkOpenTag = null;
         _currentNoteLabel = null;
@@ -182,6 +185,7 @@ public sealed class DocxBlockHtmlRenderer
     /// <param name="outside">A content control: the blocks around it, which its first and last paragraph stand beside.</param>
     private IEnumerable<RenderStep> RenderBlocks(IEnumerable<XElement> blocks, StringBuilder html, bool startsContainer = false, bool endsContainer = false, Func<int, XElement?>? outside = null)
     {
+        if (startsContainer) _paragraphAbove = null;                 // each cell and each text box, of several in one paragraph too, begins anew
         List<XElement> siblings = blocks.ToList();
         var merged = new List<XElement>();
         for (int i = 0; i < siblings.Count; i++)
@@ -237,6 +241,7 @@ public sealed class DocxBlockHtmlRenderer
     }
 
     private DocxBlockNeighbours _blockNeighbours;      // the paragraphs around the paragraph being rendered
+    private WordParagraphFormatting? _paragraphAbove;    // the paragraph drawn right above in the same cell, text box, note or block
     private int _cellDepth;                              // > 0 inside a table cell
     private bool _isTrimmingTrailingSpaces;              // the current paragraph drops its trailing spaces (table cell, compatibility mode 11-14)
 
@@ -384,6 +389,8 @@ public sealed class DocxBlockHtmlRenderer
         }
         if (formatting.IsContextualSpacing)
             ResolveContextualSpacing(formatting, neighbours);
+        formatting.AddSpaceOf(_paragraphAbove, !_styles.Compatibility.DoesNotUseHtmlParagraphAutoSpacing);
+        _paragraphAbove = null;                                      // (a text box in it begins anew)
         formatting.IsHyphenated = _styles.Compatibility.IsAutoHyphenation && !formatting.IsAutoHyphenationSuppressed;
         XElement? dropCapParagraph = formatting.DropCapLines == 0 && DropCapOf(neighbours.Previous) is not null ? neighbours.Previous : null;
         int headingLevel = formatting.OutlineLevel is >= 0 and <= 8 ? formatting.OutlineLevel + 1 : _styles.HeadingLevelOf(styleId);
@@ -496,6 +503,7 @@ public sealed class DocxBlockHtmlRenderer
         _runLines = outerRunLines;
         _rightToLeftLook = outerRightToLeftLook;
         html.Append("</").Append(tag).Append('>');
+        _paragraphAbove = formatting;
 
         // A w:sectPr inside pPr ends a section: in a flow view that is a rule, not a new page.
         if (pPr?.Element(W + "sectPr") is not null && _textBoxDepth == 0) html.Append("<hr class=\"section-break\">");
@@ -2058,6 +2066,7 @@ public sealed class DocxBlockHtmlRenderer
         // the columns' widths, for the page's selection of cells (NOTES.md, "Selecting table cells"); the cells of a text box are not edited
         WordHtmlText.AppendOpenTag(html, "table", tableCss.ToString(), null, isRightToLeft, _textBoxDepth == 0 ? $"data-grid=\"{string.Join(" ", GridOf(table, rows))}\"" : null);
         int headerRowEnd = _textBoxDepth == 0 ? HeaderRowEnd(rows, tableStyleId, look) : 0;   // rows before it repeat on each page
+        var underMerge = new WordRowsUnderMerge();
         for (int rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
             XElement? trPr = rows[rowIndex].Element(W + "trPr");
@@ -2067,6 +2076,8 @@ public sealed class DocxBlockHtmlRenderer
             // absent or "auto"/"atLeast" is a minimum). A table row's CSS height is already a minimum.
             int? rowHeight = DocxStyleCascade.TwipsAttribute(trPr?.Element(W + "trHeight"), "val");
             bool isExactHeight = rowHeight is > 0 && (string?)trPr?.Element(W + "trHeight")?.Attribute(W + "hRule") == "exact";
+            underMerge.BeginRow();
+            int rowOpen = html.Length;
             html.Append("<tr");
             if (rowHeight is > 0) html.Append(" style=\"height:").Append(WordParagraphFormatting.TwipsToPt(rowHeight.Value)).Append("pt\"");
             // pagination data for the paged view (PAGINATION-CONTRACT.md §3): w:cantSplit (17.4.6, LibreOffice
@@ -2095,6 +2106,7 @@ public sealed class DocxBlockHtmlRenderer
                 _tableConditions = conditions;
 
                 int rowSpan = verticalMerge == "restart" ? CountVerticalMergeSpan(rows, rowIndex, column) : 1;
+                underMerge.Cell(rowSpan);
                 html.Append("<td");
                 if (span > 1) html.Append(" colspan=\"").Append(span).Append('"');
                 if (rowSpan > 1) html.Append(" rowspan=\"").Append(rowSpan).Append('"');
@@ -2115,6 +2127,7 @@ public sealed class DocxBlockHtmlRenderer
                 if (FieldContext is not null) FieldContext.Table = new DocxFieldTable(rows, rowIndex, cells.IndexOf(cell));
                 _cellDepth++;
                 yield return new(RenderBlocks(cell.Elements(), html, startsContainer: true, endsContainer: true));
+                _paragraphAbove = null;
                 _cellDepth--;
                 if (FieldContext is not null) FieldContext.Table = outerTable;
                 if (isClipped) html.Append("</div>");
@@ -2123,6 +2136,7 @@ public sealed class DocxBlockHtmlRenderer
             }
             int gridAfter = GridSkip(trPr, "gridAfter");
             if (gridAfter > 0) AppendGridGap(html, gridAfter, trPr?.Element(W + "wAfter"));
+            underMerge.EndRow(html, rowOpen, hasHeight: rowHeight is > 0);
             html.Append("</tr>");
         }
         html.Append("</table>");

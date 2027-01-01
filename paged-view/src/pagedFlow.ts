@@ -2,7 +2,7 @@ import type { PagedSection } from './pagedDocumentSource'
 import { FLOATS, markObjectsTooLow, OUT_OF_FLOW, removeFloatDrawing, SHOWN, TRAILING } from './pagedFloats'
 import { goesBeside, hasShortWords, LEAST_PARAGRAPH, objectOf, reachOf } from './pagedReach'
 import { pageGeometry, sectionColumns, sectionIndexAt, startsNewPage } from './pagedGeometry'
-import { holdRowsAbove, isSameCut, lowerCells, ownTable, raiseCells, spanningCells, type CutCells } from './pagedCutRow'
+import { SPLIT_ROW, holdRowsAbove, isSameCut, lowerCells, ownTable, raiseCells, spanningCells, type CutCells } from './pagedCutRow'
 import { rowLines, shareLine, sharedLine } from './pagedRowLines'
 
 /**
@@ -168,8 +168,12 @@ export const PAGED_FLOW_CSS = `
 .paged-block .paged-empty-line { break-inside: avoid; }
 .paged-block [data-widow-control="0"] { orphans: 1; widows: 1; }
 .paged-block tr[data-cant-split] { break-inside: avoid; }
+/* a cell over several rows is of the row it begins in, and that row kept whole kept the cell whole, and with it every row beside it: the row's own cells are kept whole instead, and the page ends between two rows
+   (LibreOffice tabfrm.cxx SwTabFrame::Split: the row that may not be split goes on, and the cell over it is cut, lcl_InsertNewFollowFlowLine) */
+.paged-block tr[data-cant-split]:not(.paged-row-stays, .paged-row-goes-on, .paged-row-split, .paged-row-cut):has(> [rowspan]) { break-inside: auto; }
+.paged-block tr[data-cant-split]:not(.paged-row-stays, .paged-row-goes-on, .paged-row-split, .paged-row-cut):has(> [rowspan]) > :is(td, th):not([rowspan]) { break-inside: avoid; }
 /* one higher than a page is split all the same (LibreOffice tabfrm.cxx SwTabFrame::Split: SetForceRowSplitAllowed); going on under header rows it was pushed off page after page */
-.paged-block tr.paged-row-goes-on { break-inside: auto; }
+.paged-block tr:is(.paged-row-goes-on, .paged-row-split) { break-inside: auto; }
 /* in a row the page cuts, each cell ends with the last line that fits (LibreOffice widorp.cxx WidowsAndOrphans::WidowsAndOrphans: no keep, widows or orphans inside a row that may split).
    With widow control a cell of four lines ended after two beside one of five after three: the next page has one top for all cells, and one cell's line was on both.
    Differences: LibreOffice keeps the control in a floating table's cells with Word's row rules (IsInFly and TABLE_ROW_KEEP there; a floating table is an ordinary one here), and in a row that may not split
@@ -722,7 +726,7 @@ export function movedRow(rows: readonly HTMLTableRowElement[], at: number, page:
   // (asked only of a row that keeps)
   const isFree = () => page.isPastFree(Math.min(at, rows.length - 1)) && (!page.isAfterText || (page.count <= MOST_KEPT_ROWS && !page.mayMove))
   if (at < rows.length) {
-    const isCut = page.holds(at), isWhole = rows[at]!.hasAttribute('data-cant-split')
+    const isCut = page.holds(at), isWhole = rows[at]!.hasAttribute('data-cant-split') && !rows[at]!.classList.contains(SPLIT_ROW)
     // (header rows that may not be split and do not fit under the text before them: the table moves with them)
     if (isHeader(rows[at]!) && isCut && page.isAfterText && isWhole) return 0
     if (isHeader(rows[at]!) || !page.isJoint(at)) return isCut && (isHeader(rows[at]!) || !isWhole || isFirst(at)) ? -1 : at
@@ -867,7 +871,7 @@ export function objectKept(object: HTMLElement): HTMLTemplateElement {
   return kept
 }
 /** The classes a page puts on the elements inside a block. */
-const PAGE_CLASSES = ['paged-goes-on-inside', 'paged-ended-above', 'paged-row-handed-on', 'paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-cut', 'paged-row-hangs', 'paged-row-goes-on', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
+const PAGE_CLASSES = ['paged-goes-on-inside', 'paged-ended-above', 'paged-row-handed-on', 'paged-row-split', 'paged-break-done', 'paged-break-inside', 'paged-break-joined', 'paged-break-after', 'paged-empty-line', 'paged-row-shown-before', 'paged-row-cut', 'paged-row-hangs', 'paged-row-goes-on', 'paged-row-above', 'paged-row-above-last', 'paged-cut-hidden', 'paged-goes-on']
 
 /** An element with nothing in it (no text, no children), or an empty text node: shows nothing in the line. */
 function isEmptyInline(node: Node): boolean {
