@@ -76,8 +76,11 @@ export function layOutOwnRows(block: HTMLElement, shape: TableShape, start: Page
   const isRow = start?.repeatsHeader === true && start.y0 === 0, columns = block.closest<HTMLElement>('.paged-columns')
   let from = 0, y0 = start?.y0 ?? 0
   if (isRow) { for (let i = 0; i < count && (from === 0 || rows[i]!.classList.contains(SHOWN_BEFORE)); i++) if (rows[i]!.classList.contains(SHOWN_BEFORE)) from = i + 1; y0 = tops[from]! }
-  else if (start?.cut) from = start.cut.row + 1
-  else if (y0 > 0) for (let high = count; from < high;) { const middle = (from + high) >> 1; if (tops[middle]! <= y0) from = middle + 1; else high = middle }
+  else if (y0 > 0) {
+    // (of the row it goes on in and the one at its top the first: a cell may have held the first lower here than in the whole table, and lines over it may stand here still)
+    for (let high = count; from < high;) { const middle = (from + high) >> 1; if (tops[middle]! <= y0) from = middle + 1; else high = middle }
+    if (start?.cut) from = Math.min(from, start.cut.row + 1)
+  }
   // (a row more above: the first one laid out has the table's own border over it. In columns those above the page's are taken out already: pagedCutRow.ts holdRowsAbove)
   const first = isRow || columns ? 0 : before(Math.max(0, before(Math.max(0, from - 1)) - 1))
   const far = y0 + reach * (Number(columns?.style.columnCount) || 1)
