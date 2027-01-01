@@ -6110,8 +6110,17 @@ stands, its objects wherever the browser has them.
   by where its first words stand, and the objects shown before still stand in the cell. Four pictures of 300 px one under another, six words beside each: the third began the page by its words (91 px down the cell) and stood 510 px down that page,
   under the two before it; the fourth was sent on again, from a page that began with it too: "[paged] endless", its words on no page. Of 98 .docx of photos with captions in cells 42 pages ended by the guard, 519 words on no page. Ending the
   objects shown before at the page's top mends that one; but words beside other pictures wrap otherwise, so a place inside such a row is not the same place on two pages, and harder ones still lost words.
-  **Next piece, not begun: a page inside a row with pictures, each cell beginning with its own paragraph** (LibreOffice: each cell of a follow row holds only what goes on, with a first paragraph of its own). Until then such pages repeat words, and
-  seldom lose some, as before version 77: of 160 random tables words twice in 61 documents (d85c63d4 101), on no page in 1 (d85c63d4 the same one, version 77 26).
+  **Next piece, agreed 2027-01-01, not built: a page inside a row with objects, each cell beginning with its own paragraph.** Until then such pages repeat words, seldom lose some, as before version 77: of 160 random tables words twice in 61
+  (d85c63d4 101), on no page in 1 (d85c63d4 the same one, version 77 26); and of 80 long tables with an inline picture beside floated ones 13 repeat one to three words of the line before the object (d85c63d4 38).
+  1. LibreOffice: a follow cell holds only what goes on, and its text goes round its own page's objects (tabfrm.cxx `SwTabFrame::Split`, `lcl_InsertNewFollowFlowLine`, `lcl_RecalcSplitLine`; back per cell: `lcl_MoveRowContent`). Here the row is
+     drawn whole and pulled up (`into`, and px per cell, `shown`): words above the page's top stand beside other objects, so a place in px is not the same letter on two pages.
+  2. `CutCell` gets, for a cell with an object, a letter in place of px: `from`, the offset in the cell's text it goes on with, and `leavesObjects`. Cells without objects keep `shown`.
+  3. In such a cell everything before `from` is hidden (`goOnFrom` per cell) and the cell is not raised; y0 and `into` only keep the order and the place to scroll to.
+  4. `splitStart` names each such cell by its first letter in the next column; an object whose line goes on goes with it, without a forced break.
+  5. The page is named by the smallest letter a cell goes on with, as now. `inOrder` goes only if cells that keep px (6) cannot need it.
+  6. A merged cell and a table in a cell keep px at first: what the reader sees there is counted in the 160 before it lands.
+  7. Codec 10, no reading of the old form. 8. After a letter in such a row only that row's pages are laid out again, up to where the starts meet; `from` shifts with the edit as the other offsets do.
+  9. Proof: the 160, the reviewer's 98 and 12 without a word lost or twice, page ends beside LibreOffice's, edits, the key. On top of tables-3 and own rows, whose session reads `cut`, `into` and y0 too: agreed with it before it is built.
 - On a page begun inside such a row the words wrap otherwise than on the page before, so its next page may go on with a letter that stands before the one it is named by itself. That page was counted as none, and what it showed was on none: the
   head of the row after it too, 440 words in the reviewer's documents (a row with pictures of 637, 821 and 832 px, a row of 50 lines; also before version 77). Such a page is named by its place in the table (pagedMeasurer.ts `inOrder`).
 - Only the row the page's end cuts is looked at, found by halves, and again after each such move, for another row may stand there then. A later page of the pass that ends in such a row begins a pass of its own, so a page goes by its start
