@@ -384,6 +384,7 @@ public static class DocxParagraphEditor
             return Typed(xml, runIndex, 0, text);
         }
         xml = BesideReference(xml, ref runIndex);
+        if (length == 0) xml = BesideHidden(xml, ref runIndex, ref within);
         return Typed(xml, runIndex, within, text);
     }
 
@@ -469,6 +470,34 @@ public static class DocxParagraphEditor
         string prefix = ParagraphTags(xml)[0].Prefix;
         string? properties = RunPropertiesOf(xml.Substring(start, end - start));
         return xml.Insert(start, RunWithProperties(prefix, WithoutReferenceLook(properties, prefix)));
+    }
+
+    /// <summary>
+    /// Text typed at the edge of a run of hidden letters is seen, whichever side of them the caret was (Word: scripts/word-hidden-letters-keys-probe.ps1): it goes into the seen run that begins there, else into one of its own beside them,
+    /// with their look but for the hiding; <paramref name="runIndex"/> and <paramref name="within"/> then name its place.
+    /// </summary>
+    private static string BesideHidden(string xml, ref int runIndex, ref int within)
+    {
+        if (xml.IndexOf("vanish", StringComparison.Ordinal) < 0) return xml;
+        List<(int start, int end, string text)> runs = DocxRunEditor.Runs(xml);
+        if (runIndex >= runs.Count || runs[runIndex].text.Length == 0 || within > 0 && within < runs[runIndex].text.Length || !IsHidden(runs[runIndex])) return xml;
+        (int start, int end, string _) = runs[runIndex];
+        string prefix = ParagraphTags(xml)[0].Prefix;
+        string? look = WithoutHiding(RunPropertiesOf(xml.Substring(start, end - start)), prefix);
+        if (within == 0) return xml.Insert(start, RunWithProperties(prefix, look));
+        runIndex++;
+        within = 0;
+        return runIndex < runs.Count && runs[runIndex].start == end && runs[runIndex].text.Length > 0 && !IsHidden(runs[runIndex]) ? xml : xml.Insert(end, RunWithProperties(prefix, look));
+
+        bool IsHidden((int start, int end, string text) run) => RunPropertiesOf(xml.Substring(run.start, run.end - run.start)) is { } properties && WithoutHiding(properties, ParagraphTags(xml)[0].Prefix) != properties;
+    }
+
+    /// <summary>A run's properties without w:vanish that is on; null when nothing is left.</summary>
+    private static string? WithoutHiding(string? properties, string prefix)
+    {
+        if (properties is null) return null;
+        string p = Regex.Escape(prefix), seen = Regex.Replace(properties, $@"<{p}vanish\b(?![^>]*=\s*[""'](0|false|off)[""'])[^>]*?(/>|>\s*</{p}vanish>)", "");
+        return Regex.IsMatch(seen, $@"^<{p}rPr\b[^>]*>\s*</{p}rPr>$") ? null : seen;
     }
 
     /// <summary>A note mark's run properties without what makes it a mark (its character style, its vertical alignment); null when nothing is left.</summary>
