@@ -23,7 +23,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const tree = path.resolve(option('--tree', path.resolve(here, '../..')))
 const firstSeed = Number(option('--seed', 1)), documentsWanted = Number(option('--documents', 24))
 const seeds = option('--seeds')?.split(',').map(Number) ?? Array.from({ length: documentsWanted }, (_, i) => firstSeed + i), documents = seeds.length
-const cssZoom = Number(option('--css-zoom', 1)), deviceScaleFactor = Number(option('--scale', 1))
+const cssZoom = Number(option('--css-zoom', 1)), screenScale = Number(option('--scale', 1))
 const folder = path.resolve(option('--keep', path.join(here, 'break-words-files')))
 fs.mkdirSync(folder, { recursive: true })
 const devUrl = process.env.FASTDOCVIEW_DEV_URL ?? 'http://127.0.0.1:5188'
@@ -201,7 +201,8 @@ if (!(await isUp())) {
 const vite = await createServer({ configFile: path.join(tree, 'paged-view/demo/vite.config.ts'), logLevel: 'error' })
 await vite.listen()
 const address = vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${vite.config.server.port}/`
-const browser = await chromium.launch(process.env.PAGED_CHROMIUM ? { executablePath: process.env.PAGED_CHROMIUM } : {})
+// (the scale by the browser's own switch: under Playwright's `deviceScaleFactor` a page is told it, and laid out in the steps of 100 % all the same)
+const browser = await chromium.launch({ ...(process.env.PAGED_CHROMIUM ? { executablePath: process.env.PAGED_CHROMIUM } : {}), args: screenScale === 1 ? [] : [`--force-device-scale-factor=${screenScale}`, '--window-size=1000,6500'] })
 
 /** The words drawn on each page, top to bottom, in its body and its notes: seen between the page's own edges. */
 const drawnPages = () => [...document.querySelectorAll('.paged-page')].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map(page => {
@@ -233,7 +234,7 @@ async function laidOut(one, perPass, name) {
   fs.writeFileSync(file, zipOf(docxParts(one)))
   let page = pages[perPass]
   if (!page) {
-    page = pages[perPass] = await browser.newPage({ viewport: { width: 1000, height: 6500 }, deviceScaleFactor })
+    page = pages[perPass] = await browser.newPage({ viewport: screenScale === 1 ? { width: 1000, height: 6500 } : null })
     page.on('requestfailed', request => {
       const why = request.failure()?.errorText ?? ''
       if (!/CONNECTION/.test(why)) return

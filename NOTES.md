@@ -9972,3 +9972,21 @@ next page began with it again: the layout ended the page itself, and words were 
 Left as they are: the short way to a line's place, `paragraphY0` in `pagedMeasurer.ts` (`exact`), takes lengths of whole 1/64 px only, and where there are others the lines are measured in the probe; `isHigherThanPage`'s and `pagedLayout.ts`'s 0.01 compare with a page's height, which is on no step.
 
 Checks: the random tables at 1.25 and 1.5 stand in page-checks.yml ("Tables at other screen scales").
+
+### A layout saved on a screen of another scale (2027-01-01)
+
+A line of 12 pt is 18.39 px high at 100 % and 18.40 at 125 %, and a page that begins in a table is told by a height (`PageStart.y0`). So a layout saved at one scale and opened at another began its pages in the middle of lines: a table of 400 rows
+saved at 100 % and opened at 125 % had 65 words on no page and 47 on two. Plain paragraphs, and tables whose rows do not split, had none.
+
+`PagedLayoutSnapshot.steps` says what the lengths were measured in, and `PagedLayout.restore` takes only one of its own screen; the view then lays the document out as if none were saved, and goes to the reading position all the same. The saved bytes (format 9)
+hold the lengths in whole steps of that screen: 1/64 px was no step at 125 %. A layout measured in two scales (0) is saved for no one. At its own scale it is used as before, without one pass (the check counts them).
+The host saves one layout for a document: on two screens in turn the last one saved stands, and the other makes its own.
+
+Open:
+- The scale changing while the document is open (the app's zoom, the window on another screen): nothing is laid out again, the old heights stay. Measured with the browser's zoom, a table of 400 rows: 65 words on no page from 100 to 125 %, 62 to 150 %, 116 to 90 %;
+  300 paragraphs: none. VS Code watches the pixel ratio and measures its fonts again (`pixelRatio.ts` `DevicePixelRatioMonitor`, `editorConfiguration.ts` `_recomputeOptions`). LibreOffice only scales what it draws, for it formats by a reference device; where the screen is
+  what it formats by, web view, it formats again (`viewsh.cxx` `SwViewShell::ImplApplyViewOptions`, 24.2.7).
+- The pages themselves begin elsewhere at another scale: 160 paragraphs and 4 tables of 150 rows in four fonts (10 to 13.5 pt) with lines of 1 px to 2.25 pt, each scale laid out fresh in Chromium 147, 75 pages at 100 %: of the page starts 55 are others at 110 %, 67 at 125 %, 68 at 150 %, 48 at 200 %, 66 at 90 %. No word
+  is lost. The cause is not looked for yet. (The 62 documents of the golden begin their pages at the same places at 100 and 125 %.)
+
+Check: `keptPagesCheck.mjs`, "a layout saved at another scale" (1, 1.25 and 1.5, each opened at each).
