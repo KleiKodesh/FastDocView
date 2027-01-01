@@ -41,7 +41,7 @@ try {
         const paper = document.querySelector(`.paged-page[data-number="${number}true"]`), body = paper.querySelector('.paged-page-body').getBoundingClientRect(), shown = []
         const walker = document.createTreeWalker(paper.querySelector('.paged-page-body'), NodeFilter.SHOW_TEXT), range = document.createRange()
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          const text = /^(HEAD|row(\d+))$/.exec(node.data)
+          const text = /^(HEAD|H0|r(?:ow)?(\d+))$/.exec(node.data)
           if (!text || !node.parentElement.checkVisibility({ visibilityProperty: true })) continue
           range.selectNodeContents(node)
           const { left, right, top, bottom } = range.getBoundingClientRect(), middle = (top + bottom) / 2, clip = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(piece => piece.left <= left && piece.right >= left)

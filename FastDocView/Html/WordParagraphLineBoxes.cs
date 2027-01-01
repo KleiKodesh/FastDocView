@@ -130,7 +130,8 @@ internal sealed class WordParagraphLineBoxes
     /// (<see cref="WordParagraphFormatting.SetAutoLineHeight"/>): 0 then (no strut), the largest face's when every run has the
     /// paragraph's own face and size, the mark's (else the paragraph run's) face when there is no text.
     /// </summary>
-    public double ApplyRuns(StringBuilder runs, WordParagraphFormatting formatting, WordRunFormatting? paragraphRun = null)
+    /// <param name="ownMark">The paragraph mark's formatting, where it was not known when the paragraph began.</param>
+    public double ApplyRuns(StringBuilder runs, WordParagraphFormatting formatting, WordRunFormatting? paragraphRun = null, WordRunFormatting? ownMark = null)
     {
         _inserted.Clear();
         IsExactWithRunsZero = false;
@@ -142,7 +143,7 @@ internal sealed class WordParagraphLineBoxes
         {
             // an empty paragraph is its mark's line: the mark's face at the mark's size, over the paragraph's size (Word: hon-yosef.doc's
             // empty para 2, a 13 pt David mark in a 13 pt Calibri paragraph, is 14.7 pt high - word-pdf.yml paragraphInfo)
-            WordRunFormatting mark = _mark ?? _markOf?.Invoke() ?? formatting.RunFormatting;
+            WordRunFormatting mark = ownMark ?? _mark ?? _markOf?.Invoke() ?? formatting.RunFormatting;
             double markPoints = PointsOf(mark), paragraphPoints = PointsOf(baseRun);
             double scale = markPoints > 0 && paragraphPoints > 0 ? markPoints / paragraphPoints : 1;
             return WordParagraphFormatting.SingleLineHeightEmOf(mark.EffectiveFontName) * scale;

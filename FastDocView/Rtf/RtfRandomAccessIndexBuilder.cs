@@ -227,7 +227,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     /// <summary>The index pass reached the end of the file: every block is known.</summary>
     public bool IsEveryBlockKnown { get; private set; }
 
-    /// <summary>Blocks known so far (final values: each has ended).</summary>
+    /// <summary>Blocks known so far (final values: each has ended). The pass never pauses at a row whose merged cells the next one may go on in.</summary>
     public int KnownBlockCount => _starts.Count;
 
     /// <summary>Parses on until at least <paramref name="blocks"/> blocks are known or the file ends.</summary>
@@ -235,7 +235,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     {
         using WordDocumentRereads.Scope pass = WordDocumentRereads.Pass();     // the index pass reading the file (IndexWithText counts it)
         _cancellation.ThrowIfCancellationRequested();       // also when the blocks asked for are known already
-        while (!IsEveryBlockKnown && _starts.Count < blocks)
+        while (!IsEveryBlockKnown && (_starts.Count < blocks || _mergedRows.IsOpen))
         {
             _cancellation.ThrowIfCancellationRequested();
             _pauseAtBlockCount = blocks;
@@ -295,7 +295,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     /// <summary>Parses on until span-local block <paramref name="localIndex"/> has ended (or the span is complete).</summary>
     public void ScanThrough(int localIndex)
     {
-        while (!IsComplete && _starts.Count <= localIndex)
+        while (!IsComplete && (_starts.Count <= localIndex || _mergedRows.IsOpen))
         {
             _pauseAtBlockCount = localIndex + 1;
             if (!_isSpanStarted) { _isSpanStarted = true; _parser.Run(_spanFile!, _start, _spanEnd); }
@@ -308,13 +308,13 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     }
 
     /// <summary>
-    /// Feeds the matcher while the span goes on being scanned: the blocks from the next one to end through span-local block
+    /// Feeds the matcher while the span goes on being scanned: the blocks from span-local block <paramref name="firstLocalIndex"/> (not read yet) through
     /// <paramref name="lastLocalIndex"/> - their text and separators from the same parse that finds their bounds (one pass).
     /// </summary>
-    public void Search(RtfSpanSearch search, int lastLocalIndex)
+    public void Search(RtfSpanSearch search, int firstLocalIndex, int lastLocalIndex)
     {
         _search = search;
-        _searchFrom = _starts.Count;
+        _searchFrom = firstLocalIndex;
         try { ScanThrough(lastLocalIndex); }
         finally { _search = null; }
     }
@@ -397,8 +397,6 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
                 ? new WordDocumentBookmarkTable(_bookmarkNames.Where((_, i) => _bookmarkBlocks[i] < known).ToArray(), _bookmarkBlocks.Where(block => block < known).ToArray())
                 : new WordDocumentBookmarkTable(_bookmarkNames.ToArray(), _bookmarkBlocks.Select(block => Math.Min(block, Math.Max(0, known - 1))).ToArray()),
             IndexEntries = _indexEntries.ToArray(),      // entries of the block being read too: an INDEX lists them as found so far
-            MergedRowBlocks = _mergedRowBlocks.Where(block => block < known).ToArray(),
-            MergedRowCells = _mergedRowCells.Where((_, i) => _mergedRowBlocks[i] < known).ToArray(),
             FrameJoinedBlocks = _frameJoinedBlocks.Where(block => block + 1 < known).ToArray(),
             BorderJoinedBlocks = _borderJoinedBlocks.Where(block => block + 1 < known).ToArray(),
             NoteBlocks = RtfNoteBlockTable.From(_notes.Select(n => n.BlockIndex).Where(block => block < known).Distinct().ToArray(), _starts, _ends, _kinds,
@@ -526,7 +524,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         _blockLists.Add(_blockList);
         _labelIds.Add(listLabel is null ? -1 : InternLabel(listLabel));
         if (_search is not null && blockIndex >= _searchFrom) _search.BlockEnded(blockIndex);
-        if (!final && _starts.Count >= _pauseAtBlockCount) _parser.RequestPause();
+        if (!final) PauseWhenKnown();
         if (_pendingAnchor is { } pending && pending.block == blockIndex)
         {
             _anchors.Add(pending);
@@ -540,6 +538,13 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         }
         if (!final) TakeStart();
         else _hasStart = false;
+        BlockSettled?.Invoke();
+    }
+
+    /// <summary>Pauses once the blocks asked for are known; a row that may still grow is not (<see cref="_mergedRows"/>).</summary>
+    private void PauseWhenKnown()
+    {
+        if (_starts.Count >= _pauseAtBlockCount && !_mergedRows.IsOpen) _parser.RequestPause();
     }
 
     /// <summary>The id of the parser's current snapshot; equal stacks share one stored copy (most blocks start alike).</summary>
@@ -669,7 +674,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         if (_isSpanScan || _fields.Depth != 1 || _fields.Innermost is not { } field) return;
         string code = field.Instruction.ToString();
         if (WordFieldInstructionName(code) is not ("XE" or "TA")) return;
-        string entry = Math.Max(0, _starts.Count).ToString(System.Globalization.CultureInfo.InvariantCulture) + "\u0001" + code;
+        string entry = IndexEntryOf(_starts.Count) + code;
         if (ReferenceEquals(_indexEntryField, field) && _indexEntries.Count > 0) _indexEntries[_indexEntries.Count - 1] = entry;
         else _indexEntries.Add(entry);
         _indexEntryField = field;
@@ -909,6 +914,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
     /// <summary>A \sect (or the end of the file) closes the section at the last block with the page setup in effect.</summary>
     private void EndSection()
     {
+        _mergedRows.Clear();
         _footnotesBeforeSection = _footnoteCount; _endnotesBeforeSection = _endnoteCount;
         // the section's stories: its own groups, the rest linked to the previous section's; a section without blocks (not listed)
         // still passes its stories on. LibreOffice reads the groups of a section at its end the same way and clears its "has a
@@ -965,6 +971,7 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         }
         NoteBorderGroup(state);
         NoteFrame(state);
+        _mergedRows.Clear();
         // the counted label is stored even beside Word's flat {\listtext}: Word re-counts from the list table when it opens the file
         // and prints that, not the saved copy (list-overrides-v1.rtf: the saved "2.1.1." prints 2.1.4); the renderer draws it instead
         EndBlock(_parser.Position, listLabel: label, listLevel: hasListParagraph ? state.ListLevel : -1);
@@ -1021,30 +1028,34 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         return _lists.Next(state.ListOverride, state.ListLevel);
     }
 
-    // rows merged down (index pass only): the previous outer row's cells, while rows follow each other
-    private RtfCellDefinition[]? _previousRowCells;
-    private readonly List<int> _mergedRowBlocks = new();
-    private readonly List<ulong> _mergedRowCells = new();
+    /// <summary>The rows tied by a cell merged down, which are one block: the last block may grow by the next row while one is open.</summary>
+    private readonly Html.WordMergedRows _mergedRows = new();
 
-    /// <summary>
-    /// This row continues cells of the row before it (\clvmrg, LibreOffice rtfdispatchflag.cxx:822 -> vMerge continue): the cell of
-    /// the row before with the same right edge (\cellx) is marked, so that row is drawn without its bottom line there.
-    /// </summary>
-    private void NoteCellsMergedDown()
+    /// <summary>The block being read may turn out to be more rows of the one before it.</summary>
+    public bool MayJoinLastBlock => _mergedRows.IsOpen;
+
+    /// <summary>Raised when it is known which block the row or paragraph just read is in: the last one.</summary>
+    public Action? BlockSettled { get; set; }
+
+    /// <summary>The row just read goes on in the merged cells of the block before: it is part of that block, and so is what was found in it.</summary>
+    private void JoinLastBlock(long end)
     {
-        RtfCellDefinition[]? previous = _previousRowCells;
-        if (previous is null || _starts.Count == 0 || _kinds[_kinds.Count - 1] != WordDocumentBlockKind.TableRow) return;
-        ulong mask = 0;
-        foreach (RtfCellDefinition cell in _parser.Cells)
-        {
-            if ((cell.Merge & RtfCellMerge.VerticalContinue) == 0) continue;
-            int above = Array.FindIndex(previous, candidate => candidate.Boundary == cell.Boundary);
-            if (above >= 0 && above < 64) mask |= 1UL << above;
-        }
-        if (mask == 0) return;
-        _mergedRowBlocks.Add(_starts.Count - 1);
-        _mergedRowCells.Add(mask);
+        int joined = _starts.Count, block = joined - 1;
+        _ends[block] = end;
+        _textLengths[block] += _textLength;
+        for (int i = _notes.Count - 1; i >= 0 && _notes[i].BlockIndex == joined; i--) _notes[i] = _notes[i] with { BlockIndex = block };
+        for (int i = _bookmarkBlocks.Count - 1; i >= 0 && _bookmarkBlocks[i] == joined; i--) _bookmarkBlocks[i] = block;
+        string entry = IndexEntryOf(joined);
+        for (int i = _indexEntries.Count - 1; i >= 0 && _indexEntries[i].StartsWith(entry, StringComparison.Ordinal); i--) _indexEntries[i] = IndexEntryOf(block) + _indexEntries[i].Substring(entry.Length);
+        if (_pendingAnchor?.block == joined) _pendingAnchor = null;
+        if (_search is not null && block >= _searchFrom) _search.BlockGrew(block);
+        else if (_search is not null && joined >= _searchFrom) _search.Forget();
+        PauseWhenKnown();
+        TakeStart();
+        BlockSettled?.Invoke();
     }
+
+    private static string IndexEntryOf(int block) => block.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\u0001";
 
     public override void CellEnd(in RtfGroupState state, bool isNested)
     {
@@ -1065,9 +1076,8 @@ internal sealed class RtfRandomAccessIndexBuilder : RtfSink
         if (_parser.IsInFootnote || isNested) return;
         _hasContent = true;
         _isRow = true;
-        if (!_isSpanScan && !_parser.IsInTextBox) NoteCellsMergedDown();
-        EndBlock(_parser.Position);
-        if (!_isSpanScan && !_parser.IsInTextBox) _previousRowCells = _parser.Cells.ToArray();
+        if (_mergedRows.Follow(RtfBlockHtmlRenderer.MergedCellsOf(_parser.Cells, _parser.RowLeftTwips, _mergedRows.IsOpen))) JoinLastBlock(_parser.Position);
+        else EndBlock(_parser.Position);
         if (_isSectionEndPending) { _isSectionEndPending = false; EndSection(); }
     }
 

@@ -421,14 +421,16 @@ public sealed class DocBinaryParagraphHtmlRenderer
     {
         var html = new StringBuilder(512);
         DocBinaryFieldReader? outer = _fields;
+        WordParagraphFormatting? drawnAbove = null;                  // a block's own space is the view's
         if (_textBoxDepth == 0) _fields = NewFieldReader(cpStart, restore: true);
-        AppendParagraph(html, cpStart, cpEnd, above, below, noteLabel, listLabel, dropCapParagraph, isFirst: cpStart == 0);
+        AppendParagraph(html, cpStart, cpEnd, above, below, noteLabel, ref drawnAbove, listLabel, dropCapParagraph, isFirst: cpStart == 0);
         if (_textBoxDepth == 0) _fields = outer;
         return html.ToString();
     }
 
-    private void AppendParagraph(StringBuilder html, int cpStart, int cpEnd, (int start, int end)? above, (int start, int end)? below, string? noteLabel, string? listLabel = null,
-                                 (int cpStart, int cpEnd)? dropCapParagraph = null, bool isFirst = false, bool isLast = false)
+    /// <param name="drawnAbove">The paragraph drawn right above in the same cell, text box or note; this one after it.</param>
+    private void AppendParagraph(StringBuilder html, int cpStart, int cpEnd, (int start, int end)? above, (int start, int end)? below, string? noteLabel, ref WordParagraphFormatting? drawnAbove,
+                                 string? listLabel = null, (int cpStart, int cpEnd)? dropCapParagraph = null, bool isFirst = false, bool isLast = false)
     {
         (WordParagraphFormatting formatting, int styleIndex) = ResolveParagraph(cpStart, cpEnd);
         formatting.IsHyphenated = IsAutoHyphenation && !formatting.IsAutoHyphenationSuppressed;
@@ -437,6 +439,8 @@ public sealed class DocBinaryParagraphHtmlRenderer
         if (formatting.IsContextualSpacing)
             formatting.ResolveContextualSpacing(above is { } upper && StyleIndexOf(upper) == styleIndex, below is { } lower && StyleIndexOf(lower) == styleIndex, UsesLargerParagraphSpacing,
                                                 () => ResolveParagraph(above!.Value.start, above.Value.end).formatting.IsContextualSpacing);
+        formatting.AddSpaceOf(above is null ? null : drawnAbove, UsesLargerParagraphSpacing);
+        drawnAbove = formatting;
         if (formatting.Frame is { } frame && IsBodyAt(cpStart))
         {
             formatting.BodyFrame = frame;
@@ -600,35 +604,34 @@ public sealed class DocBinaryParagraphHtmlRenderer
     }
 
     /// <summary>
-    /// One outer table row (one block): cells end at cell marks, the row at its row-end mark (the last paragraph). Nested
-    /// tables (sprmPItap &gt; 1) are drawn inside their cell, each a whole &lt;table&gt; with rowspans.
-    /// <paramref name="cellsMergedBelow"/> (bit i = cell i, from the index) are the cells the next row continues, drawn without
-    /// their bottom line; <paramref name="isFirstRow"/> / <paramref name="isLastRow"/> pick the table's outer or inside
-    /// horizontal border (LibreOffice ww8par2.cxx:2226-2246).
+    /// The outer table rows of one block, each up to its row-end mark: one row, or the rows a cell merged down ties (<see cref="WordMergedRows"/>), drawn as one &lt;table&gt; with rowspans. Cells end at cell
+    /// marks. Nested tables (sprmPItap &gt; 1) are drawn inside their cell, each a whole &lt;table&gt; as well.
+    /// <paramref name="isFirstRow"/> / <paramref name="isLastRow"/>: the rows begin / end the table, which picks its outer or inside horizontal border (LibreOffice ww8par2.cxx:2226-2246).
     /// </summary>
-    public string RenderRow(int cpStart, int cpEnd, ulong cellsMergedBelow = 0, bool isFirstRow = true, bool isLastRow = true)
+    public string RenderRows(int cpStart, int cpEnd, bool isFirstRow = true, bool isLastRow = true)
     {
         DocBinaryFieldReader? outer = _fields;
         if (_textBoxDepth == 0) _fields = NewFieldReader(cpStart, restore: true);
         bool outerInRow = _isInRow;
         _isInRow = true;
-        try { return RenderRowWithFields(cpStart, cpEnd, cellsMergedBelow, isFirstRow, isLastRow); }
+        try { return RenderRowsWithFields(cpStart, cpEnd, isFirstRow, isLastRow); }
         finally { if (_textBoxDepth == 0) _fields = outer; _isInRow = outerInRow; }
     }
 
-    /// <summary>A nested table's row while its table is read: the row-end paragraph's facts and its cells' HTML.</summary>
-    private readonly record struct NestedRow(TableParagraphInfo Info, List<string> Cells);
+    /// <summary>A row while its table is read: the row-end paragraph's facts and its cells' HTML.</summary>
+    private readonly record struct ReadRow(TableParagraphInfo Info, List<string> Cells);
 
-    /// <summary>One table depth while a row is read: the cell being filled, the cells of its row so far, its finished rows (nested).</summary>
+    /// <summary>One table depth while a row is read: the cell being filled, the cells of its row so far, its finished rows.</summary>
     private sealed class TableDepth
     {
         public readonly StringBuilder Cell = new();
         public readonly List<string> Cells = new();
-        public readonly List<NestedRow> Rows = new();
+        public readonly List<ReadRow> Rows = new();
         public (int start, int end)? Above;                 // the paragraph before in the same cell
+        public WordParagraphFormatting? DrawnAbove;         // the last one drawn, that one where there is one
     }
 
-    private string RenderRowWithFields(int cpStart, int cpEnd, ulong cellsMergedBelow, bool isFirstRow, bool isLastRow)
+    private string RenderRowsWithFields(int cpStart, int cpEnd, bool isFirstRow, bool isLastRow)
     {
         string text = _pieces.ReadText(cpStart, cpEnd);
         var paragraphs = new List<(int start, int end, char mark)>();
@@ -641,10 +644,6 @@ public sealed class DocBinaryParagraphHtmlRenderer
         }
         if (paragraphs.Count == 0) return Render(cpStart, cpEnd);
 
-        (int lastStart, int lastEnd, _) = paragraphs[paragraphs.Count - 1];
-        TableParagraphInfo rowInfo = ReadTableInfo(lastStart, lastEnd);
-        int contentCount = rowInfo.IsRowEnd ? paragraphs.Count - 1 : paragraphs.Count;    // a row without its end mark: its last paragraph is content
-
         // Word 2000+ nesting (LibreOffice ww8par.cxx:2729-2733 TabRowSprm, :3686 tdf#106799): a paragraph's depth is sprmPItap;
         // a nested cell ends at sprmPFInnerTableCell, a nested row at sprmPFInnerTtp (which also ends its cell); an outer cell at
         // its cell mark. A nested table is complete when a paragraph of a shallower depth follows.
@@ -655,7 +654,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
             for (int level = depths.Count; level > depth; level--)
             {
                 TableDepth table = depths[level - 1];
-                if (table.Cell.Length > 0 || table.Cells.Count > 0) CloseNestedRow(table, null);
+                if (table.Cell.Length > 0 || table.Cells.Count > 0) CloseRow(table, default);
                 if (table.Rows.Count == 0) continue;
                 var nested = new StringBuilder(256);
                 AppendNestedTable(nested, table.Rows);
@@ -665,115 +664,155 @@ public sealed class DocBinaryParagraphHtmlRenderer
                 holder.Above = null;
             }
         }
-        for (int i = 0; i < contentCount; i++)          // the last paragraph is the row-end mark itself
+        for (int i = 0; i < paragraphs.Count; i++)
         {
             (int start, int end, char mark) = paragraphs[i];
             TableParagraphInfo info = ReadTableInfo(start, end);
+            if (info.IsRowEnd) { FlushDeeperThan(1); CloseRow(depths[0], info); continue; }
             int depth = info.IsInTable || mark == CellOrRowMark ? info.Depth : 1;
             FlushDeeperThan(depth);
             TableDepth table = DepthOf(depth);
-            if (depth > 1 && info.IsInnerRowEnd) { CloseNestedRow(table, info); continue; }
+            if (depth > 1 && info.IsInnerRowEnd) { CloseRow(table, info); continue; }
             bool endsCell = depth > 1 ? info.IsInnerCellEnd : mark == CellOrRowMark;
             (int start, int end)? below = null;
-            if (!endsCell && i + 1 < contentCount && (paragraphs[i + 1].start, paragraphs[i + 1].end) is var next
-                && ReadTableInfo(next.start, next.end) is var nextInfo && (nextInfo.IsInTable || paragraphs[i + 1].mark == CellOrRowMark ? nextInfo.Depth : 1) == depth) below = next;
-            AppendParagraph(table.Cell, start, end, table.Above, below, null, isFirst: table.Cell.Length == 0, isLast: endsCell);
+            if (!endsCell && i + 1 < paragraphs.Count && (paragraphs[i + 1].start, paragraphs[i + 1].end) is var next
+                && ReadTableInfo(next.start, next.end) is { IsRowEnd: false } nextInfo && (nextInfo.IsInTable || paragraphs[i + 1].mark == CellOrRowMark ? nextInfo.Depth : 1) == depth) below = next;
+            AppendParagraph(table.Cell, start, end, table.Above, below, null, ref table.DrawnAbove, isFirst: table.Cell.Length == 0, isLast: endsCell);
             table.Above = (start, end);
             if (endsCell) { table.Cells.Add(table.Cell.ToString()); table.Cell.Clear(); table.Above = null; }
         }
         FlushDeeperThan(1);
-        TableDepth row = depths[0];
-        if (row.Cell.Length > 0) row.Cells.Add(row.Cell.ToString());
+        TableDepth outer = depths[0];
+        if (outer.Cell.Length > 0 || outer.Cells.Count > 0 || outer.Rows.Count == 0) CloseRow(outer, ReadTableInfo(paragraphs[paragraphs.Count - 1].start, paragraphs[paragraphs.Count - 1].end));   // a row without its end mark
 
         var html = new StringBuilder(1024);
-        // the column order is the table's (sprmTFBiDi - LibreOffice ww8par2.cxx:1871-1872 m_bIsBiDi), not the row-end paragraph's direction
-        var cells = new StringBuilder(1024);
-        WordRowLines lines = AppendRowCells(cells, rowInfo, row.Cells, null, cellsMergedBelow, isFirstRow, isLastRow);
-        WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;" + RowPlacementCss(rowInfo) + lines.Css, "table-row", rowInfo.IsRightToLeft);
-        int rowOpenAt = html.Length;
-        WordTableRowHeight.AppendRowOpen(html, rowInfo.RowHeightTwips);
-        if (RowPaginationAttributes(rowInfo) is { } rowAttributes) html.Insert(rowOpenAt + "<tr".Length, " " + rowAttributes);
-        html.Append(cells).Append("</tr></table>");
+        AppendRowsTable(html, outer.Rows, isFirstRow, isLastRow);
         return html.ToString();
     }
 
-    /// <summary>A nested row ends: its open cell is closed (a row-end mark ends its cell too) and the row waits for the rest of its table.</summary>
-    private static void CloseNestedRow(TableDepth table, TableParagraphInfo? info)
+    /// <summary>The rows of a block as its &lt;table&gt;, where the first of them stands.</summary>
+    private void AppendRowsTable(StringBuilder html, List<ReadRow> rows, bool isFirstRow, bool isLastRow)
+    {
+        // the column order is the table's (sprmTFBiDi - LibreOffice ww8par2.cxx:1871-1872 m_bIsBiDi), not the row-end paragraph's direction
+        TableParagraphInfo first = rows[0].Info;
+        var body = new StringBuilder(1024);
+        WordMergedRows.Grid? grid = null;
+        if (rows.Count > 1)
+        {
+            grid = Lay(rows, out bool hasEdges);
+            if (hasEdges)
+            {
+                int[] edges = first.CellEdgesTwips!;
+                if (Math.Abs(grid.Start - edges[0]) > 3 || Math.Abs(grid.End - edges[first.Cells!.Length]) > 3)      // (another row goes further out)
+                    first = first with { RowWidthTwips = grid.End - grid.Start, LeftEdgeTwips = (first.LeftEdgeTwips ?? 0) + grid.Start - edges[0] };
+                WordMergedRows.AppendColumns(body, grid);
+            }
+        }
+        WordRowLines lines = AppendRows(body, rows, grid, isFirstRow, isLastRow, hasRowAttributes: true);
+        WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;" + RowPlacementCss(first) + lines.Css, "table-row", first.IsRightToLeft);
+        html.Append(body).Append("</table>");
+    }
+
+    /// <summary>A row ends: its open cell is closed (a row-end mark ends its cell too) and the row waits for the rest of its table.</summary>
+    private static void CloseRow(TableDepth table, TableParagraphInfo info)
     {
         if (table.Cell.Length > 0) { table.Cells.Add(table.Cell.ToString()); table.Cell.Clear(); }
-        table.Rows.Add(new NestedRow(info ?? default, new List<string>(table.Cells)));
+        table.Rows.Add(new ReadRow(info, new List<string>(table.Cells)));
         table.Cells.Clear();
         table.Above = null;
     }
 
-    /// <summary>Cell right edges within Word's tolerance: "corresponding entries in rgdxaCenter ... differ by at most 3" (ww8struc.hxx WW8_TCell, :536).</summary>
-    private static bool IsSameEdge(int a, int b) => Math.Abs(a - b) <= 3;
-
-    /// <summary>The right edge of cell i of a row, or null without a definition.</summary>
-    private static int? RightEdge(in TableParagraphInfo row, int i) => row.CellEdgesTwips is { } edges && i + 1 < edges.Length ? edges[i + 1] : null;
-
     /// <summary>
-    /// A nested table, all its rows read: one &lt;table&gt;, a cell merged down (fVertRestart, then fVertMerge cells at the same
-    /// right edge below; LibreOffice ww8par2.cxx:2582-2620) as one rowspan cell.
+    /// The cells of a row by its definition (sprmTDefTable): fFirstMerged + fMerged are one cell (LibreOffice ww8par2.cxx MergeCells), fVertRestart begins a cell merged down, fVertMerge alone goes on in one.
+    /// Null: the definition does not say where they stand.
     /// </summary>
-    private void AppendNestedTable(StringBuilder html, List<NestedRow> rows)
+    internal static List<WordRowCell>? CellsOf(in TableParagraphInfo row)
+    {
+        if (row is not { Cells: { } cells, CellEdgesTwips: { } edges } || edges.Length <= cells.Length) return null;
+        var found = new List<WordRowCell>(cells.Length);
+        for (int i = 0, end; i < cells.Length; i = end)
+        {
+            end = CellsTogether(cells, i);
+            found.Add(new WordRowCell(i, edges[i], edges[end], cells[i].IsVerticalRestart, cells[i].ContinuesAbove, end - i));
+        }
+        return found;
+    }
+
+    /// <summary>The cell after those merged across with cell <paramref name="first"/>.</summary>
+    private static int CellsTogether(DocBinaryTableCell[]? cells, int first)
+    {
+        int end = first + 1;
+        while (cells is not null && end < cells.Length && cells[end].ContinuesBefore) end++;
+        return end;
+    }
+
+    /// <summary>The rows on one set of columns; <paramref name="hasEdges"/> false: a row's definition does not say where its cells stand (or gives one no width), and they are counted off.</summary>
+    private static WordMergedRows.Grid Lay(List<ReadRow> rows, out bool hasEdges)
+    {
+        var placed = rows.Select(row => CellsOf(row.Info) is { } cells && row.Cells.Count <= row.Info.Cells!.Length && cells.All(cell => cell.End - cell.Start > 3) ? cells : null).ToList();
+        hasEdges = placed.All(cells => cells is not null);
+        return WordMergedRows.Lay(hasEdges ? placed! : rows.Select(row => CountedCells(row)).ToList());
+    }
+
+    private const int CountedCellWidth = 1000;
+
+    private static List<WordRowCell> CountedCells(in ReadRow row)
+    {
+        DocBinaryTableCell[]? cells = row.Info.Cells;
+        var found = new List<WordRowCell>();
+        for (int i = 0, end; i < Math.Max(cells?.Length ?? 0, row.Cells.Count); i = end)
+        {
+            end = CellsTogether(cells, i);
+            DocBinaryTableCell? cell = cells is not null && i < cells.Length ? cells[i] : null;
+            found.Add(new WordRowCell(i, i * CountedCellWidth, end * CountedCellWidth, cell is { IsVerticalRestart: true }, cell is { ContinuesAbove: true }, end - i));
+        }
+        return found;
+    }
+
+    /// <summary>A nested table, all its rows read: one &lt;table&gt;.</summary>
+    private void AppendNestedTable(StringBuilder html, List<ReadRow> rows)
     {
         WordHtmlText.AppendOpenTag(html, "table", "table-layout:fixed;", "nested-table", rows[0].Info.IsRightToLeft);
-        bool IsContinued(int rowIndex, int edge) => rowIndex < rows.Count && rows[rowIndex].Info.Cells is { } cells
-                                                     && Enumerable.Range(0, cells.Length).Any(i => cells[i].ContinuesAbove && RightEdge(rows[rowIndex].Info, i) is { } e && IsSameEdge(e, edge));
-        bool HasAbove(int rowIndex, int edge) => rowIndex > 0 && rows[rowIndex - 1].Info.Cells is { } cells
-                                                  && Enumerable.Range(0, cells.Length).Any(i => cells[i].IsVerticallyMerged && RightEdge(rows[rowIndex - 1].Info, i) is { } e && IsSameEdge(e, edge));
-        for (int r = 0; r < rows.Count; r++)
-        {
-            TableParagraphInfo info = rows[r].Info;
-            int[]? spans = null;
-            var covered = new bool[info.Cells?.Length ?? 0];
-            if (info.Cells is { } cells)
-            {
-                spans = new int[cells.Length];
-                for (int i = 0; i < cells.Length; i++)
-                {
-                    if (RightEdge(info, i) is not { } edge) continue;
-                    // a continued cell with no merge above it (a table that starts mid-merge) is an ordinary cell
-                    if (cells[i].ContinuesAbove && HasAbove(r, edge)) { covered[i] = true; continue; }
-                    int span = 1;
-                    if (cells[i].IsVerticallyMerged) while (IsContinued(r + span, edge)) span++;
-                    spans[i] = span;
-                }
-            }
-            WordTableRowHeight.AppendRowOpen(html, info.RowHeightTwips);
-            AppendRowCells(html, info, rows[r].Cells, covered, 0, r == 0, r == rows.Count - 1, spans);
-            html.Append("</tr>");
-        }
+        WordMergedRows.Grid grid = Lay(rows, out bool hasEdges);
+        if (hasEdges && !grid.IsAlike) WordMergedRows.AppendColumns(html, grid);
+        AppendRows(html, rows, grid, isFirstRow: true, isLastRow: true, hasRowAttributes: false);
         html.Append("</table>");
     }
 
-    /// <summary>
-    /// The &lt;td&gt;s of one row from its definition (LibreOffice ww8par2.cxx WW8TabDesc): widths from the cell edges, fFirstMerged +
-    /// fMerged as a colspan (the merged cells' text dropped), fill (sprmTCellShd), vertical alignment (TC vertAlign, :3116-3130),
-    /// borders: the cell's own (TC brc*, sprmTSetBrc), else the table's for that side - outer top / bottom on the table's first /
-    /// last row, else inside horizontal; outer left / right on the first / last cell, else inside vertical (:2222-2246).
-    /// Outer rows draw a cell merged into the one above (fVertMerge) empty, without its top line (class merged-up); nested
-    /// tables skip it under the rowspan (<paramref name="covered"/>).
-    /// </summary>
-    private WordRowLines AppendRowCells(StringBuilder html, in TableParagraphInfo row, List<string> cellsHtml, bool[]? covered, ulong cellsMergedBelow,
-                                bool isFirstRow, bool isLastRow, int[]? rowSpans = null)
+    /// <summary>The &lt;tr&gt;s; <paramref name="grid"/> null: one row, which stands alone. Returns the lines over the first and under the last.</summary>
+    private WordRowLines AppendRows(StringBuilder html, List<ReadRow> rows, WordMergedRows.Grid? grid, bool isFirstRow, bool isLastRow, bool hasRowAttributes)
     {
-        DocBinaryTableCell[]? cells = row.Cells;
-        int count = Math.Max(cells?.Length ?? 0, cellsHtml.Count);
-        // a row that names no border has no lines (Word 16: scripts/word-borderless-tables-probe.ps1; LibreOffice the same)
-        bool hasBorders = row.DefaultBorders is not null || cellsMergedBelow != 0
-                          || (cells?.Any(cell => cell.IsVerticallyMerged || cell.Borders.Any(border => border is not null)) ?? false);
         var lines = new WordRowLines();
-        for (int i = 0; i < count; i++)
+        var underMerge = new WordRowsUnderMerge();
+        for (int r = 0; r < rows.Count; r++)
         {
+            int rowOpenAt = html.Length;
+            WordTableRowHeight.AppendRowOpen(html, rows[r].Info.RowHeightTwips);
+            if (hasRowAttributes && RowPaginationAttributes(rows[r].Info) is { } attributes) html.Insert(rowOpenAt + "<tr".Length, " " + attributes);
+            WordMergedRows.Place[] places = grid?.Rows[r] ?? WordMergedRows.Alone(CountedCells(rows[r]));
+            underMerge.BeginRow();
+            foreach (WordMergedRows.Place place in places) underMerge.Cell(place.Rows);
+            AppendRowCells(html, rows, r, places, isFirstRow, isLastRow, ref lines);
+            underMerge.EndRow(html, rowOpenAt, hasHeight: rows[r].Info.RowHeightTwips != 0);
+            html.Append("</tr>");
+        }
+        return lines;
+    }
+
+    /// <summary>
+    /// The &lt;td&gt;s of row <paramref name="r"/> from its definition (LibreOffice ww8par2.cxx WW8TabDesc): widths from the cell edges, the text of the cells merged into another dropped, fill
+    /// (sprmTCellShd), vertical alignment (TC vertAlign, :3116-3130), borders: the cell's own (TC brc*, sprmTSetBrc), else the table's for that side - outer top / bottom on the table's first /
+    /// last row, else inside horizontal; outer left / right on the first / last cell, else inside vertical (:2222-2246). The line under a cell merged down is its last cell's.
+    /// </summary>
+    private void AppendRowCells(StringBuilder html, List<ReadRow> rows, int r, WordMergedRows.Place[] places, bool isFirstRow, bool isLastRow, ref WordRowLines lines)
+    {
+        TableParagraphInfo row = rows[r].Info;
+        DocBinaryTableCell[]? cells = row.Cells;
+        int count = Math.Max(cells?.Length ?? 0, rows[r].Cells.Count);
+        foreach (WordMergedRows.Place place in places)
+        {
+            int i = place.Index, last = CellsTogether(cells, i) - 1;
             DocBinaryTableCell? cell = cells is not null && i < cells.Length ? cells[i] : null;
-            if (cell is { ContinuesBefore: true } && i > 0) continue;                                          // drawn by the first cell
-            if (covered is not null && rowSpans is not null && i < covered.Length && covered[i]) continue;      // under a rowspan
-            bool isMergedUp = rowSpans is null && cell is { ContinuesAbove: true };
-            int span = 1;
-            while (cells is not null && i + span < cells.Length && cells[i + span].ContinuesBefore) span++;
-            int last = i + span - 1;
             var css = new StringBuilder();
             if (row.CellEdgesTwips is { } edges && last + 1 < edges.Length)
             {
@@ -787,33 +826,34 @@ public sealed class DocBinaryParagraphHtmlRenderer
             (row.CellMargins is { } own && i < own.Length ? own[i].Over(row.Margins) : row.Margins).AppendCss(css);
             if (cell is { VerticalAlignment: 1 or 2 } aligned) css.Append("vertical-align:").Append(aligned.VerticalAlignment == 1 ? "middle" : "bottom").Append(';');
             if (DocxTableFormatting.TextDirectionCss(cell?.TextDirectionName) is { } direction) css.Append(direction);
-            if (hasBorders)
+            TableParagraphInfo lastRow = rows[place.LastRow].Info;
+            if (HasBorders(row) || HasBorders(lastRow))
             {
-                string?[] table = row.DefaultBorders ?? new string?[6];
-                DocBinaryTableCell? lastCell = cells is not null && last < cells.Length ? cells[last] : cell;
-                bool isFirstCell = i == 0, isLastCell = last >= count - 1;
-                bool isMergedBelow = i < 64 && (cellsMergedBelow & (1UL << i)) != 0;
-                string Side(string? own, string? fallback) => own ?? fallback ?? "none";
-                string over = isMergedUp ? "none" : Side(cell?.Borders[DocBinaryTableCell.Top], isFirstRow ? table[0] : table[4]);
-                string under = isMergedBelow ? "none" : Side(cell?.Borders[DocBinaryTableCell.Bottom], isLastRow ? table[2] : table[4]);
-                lines.Add(over, under);
+                string?[] table = row.DefaultBorders ?? new string?[6], lastTable = lastRow.DefaultBorders ?? new string?[6];
+                DocBinaryTableCell? endCell = cells is not null && last < cells.Length ? cells[last] : cell;
+                DocBinaryTableCell? lowest = lastRow.Cells is { } lowestCells && place.LastIndex < lowestCells.Length ? lowestCells[place.LastIndex] : cell;
+                bool isFirstCell = i == 0, isLastCell = last >= count - 1, endsTable = isLastRow && place.LastRow == rows.Count - 1;
+                static string Side(string? own, string? fallback) => own ?? fallback ?? "none";
+                string over = Side(cell?.Borders[DocBinaryTableCell.Top], isFirstRow && r == 0 ? table[0] : table[4]);
+                string under = Side(lowest?.Borders[DocBinaryTableCell.Bottom], endsTable ? lastTable[2] : lastTable[4]);
+                lines.Add(r == 0 ? over : null, place.LastRow == rows.Count - 1 ? under : null);
                 css.Append("border-top:").Append(over).Append(";border-bottom:").Append(under).Append(';');
                 css.Append("border-left:").Append(Side(cell?.Borders[DocBinaryTableCell.Left], isFirstCell ? table[1] : table[5])).Append(';');
-                css.Append("border-right:").Append(Side(lastCell?.Borders[DocBinaryTableCell.Right], isLastCell ? table[3] : table[5])).Append(';');
+                css.Append("border-right:").Append(Side(endCell?.Borders[DocBinaryTableCell.Right], isLastCell ? table[3] : table[5])).Append(';');
             }
+            WordMergedRows.AppendGaps(html, place);
             html.Append("<td");
-            if (span > 1) html.Append(" colspan=\"").Append(span.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('"');
-            if (rowSpans is not null && i < rowSpans.Length && rowSpans[i] > 1)
-                html.Append(" rowspan=\"").Append(rowSpans[i].ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('"');
-            if (isMergedUp) html.Append(" class=\"merged-up\"");
+            if (place.Columns > 1) html.Append(" colspan=\"").Append(place.Columns.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('"');
+            if (place.Rows > 1) html.Append(" rowspan=\"").Append(place.Rows.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('"');
             if (css.Length > 0) html.Append(" style=\"").Append(css).Append('"');
             html.Append('>');
-            if (!isMergedUp && i < cellsHtml.Count)
-                WordTableRowHeight.AppendCellContent(html, cellsHtml[i], row.RowHeightTwips, rowSpans is not null && i < rowSpans.Length ? rowSpans[i] : 1);
+            if (i < rows[r].Cells.Count) WordTableRowHeight.AppendCellContent(html, rows[r].Cells[i], place.Rows == 1 ? row.RowHeightTwips : WordMergedRows.HeightOver(rows.Skip(r).Take(place.Rows).Select(one => one.Info.RowHeightTwips)));
             html.Append("</td>");
         }
-        return lines;
     }
+
+    /// <summary>A row that names no border has no lines (Word 16: scripts/word-borderless-tables-probe.ps1; LibreOffice the same).</summary>
+    private static bool HasBorders(in TableParagraphInfo row) => row.DefaultBorders is not null || (row.Cells?.Any(cell => cell.Borders.Any(border => border is not null)) ?? false);
 
     /// <summary>
     /// Where a row sits: its width is sprmTTableWidth in twips (ftsWidth 3), else its cell boundaries' span; its first boundary (after sprmTDxaLeft) is the indent from the margin at its own start, the right one
@@ -846,12 +886,13 @@ public sealed class DocBinaryParagraphHtmlRenderer
         string text = _pieces.ReadText(textStartCp, textEndCp);
         int paragraphStart = textStartCp;
         (int start, int end)? above = null;
+        WordParagraphFormatting? drawnAbove = null;
         for (int i = 0; i < text.Length; i++)
         {
             if (text[i] != '\r' && i != text.Length - 1) continue;
             int end = textStartCp + i + 1, next = i + 1 < text.Length ? text.IndexOf('\r', i + 1) : -1;
             (int start, int end)? below = i + 1 < text.Length ? (end, next < 0 ? textEndCp : textStartCp + next + 1) : null;
-            AppendParagraph(html, paragraphStart, end, above, below, label, isFirst: html.Length == 0);
+            AppendParagraph(html, paragraphStart, end, above, below, label, ref drawnAbove, isFirst: html.Length == 0);
             (above, paragraphStart) = ((paragraphStart, end), end);
         }
         return html.ToString();
@@ -1269,6 +1310,7 @@ public sealed class DocBinaryParagraphHtmlRenderer
     private void AppendStoryText(StringBuilder html, (int start, int end) range, bool hasFrames = false)
     {
         string text = _pieces.ReadText(range.start, range.end);
+        WordParagraphFormatting? drawnAbove = null;
         Dictionary<int, string>? frames = null;                    // by a frame's first paragraph, what opens it
         HashSet<int> frameEnds = [];
         if (hasFrames)
@@ -1290,7 +1332,13 @@ public sealed class DocBinaryParagraphHtmlRenderer
         }
         int paragraphStart = range.start;
         (int start, int end)? above = null;
-        int? rowStart = null;                     // a table row of the story: its paragraphs up to the row-end mark, drawn as the body draws rows
+        int? rowStart = null, blockStart = null;  // a table row of the story: its paragraphs up to the row-end mark; and the rows tied to the one before it, drawn together as the body draws them
+        var mergedRows = new WordMergedRows();
+        void DrawRows(int rowsEnd)
+        {
+            if (blockStart is { } first && first < rowsEnd) html.Append(RenderRows(first, rowsEnd));
+            blockStart = null;
+        }
         for (int i = 0; i < text.Length; i++)
         {
             if (text[i] is not ('\r' or CellOrRowMark) && i != text.Length - 1) continue;
@@ -1301,23 +1349,32 @@ public sealed class DocBinaryParagraphHtmlRenderer
                 if (table.IsInTable)
                 {
                     rowStart ??= paragraphStart;
-                    if (table.IsRowEnd) { html.Append(RenderRow(rowStart.Value, end)); rowStart = null; above = null; }
+                    if (table.IsRowEnd)
+                    {
+                        if (!mergedRows.Follow(CellsOf(table) ?? [])) DrawRows(rowStart.Value);
+                        blockStart ??= rowStart;
+                        if (!mergedRows.IsOpen) DrawRows(end);
+                        rowStart = null; above = null;
+                    }
                 }
                 else
                 {
-                    if (rowStart is { } openRow) { html.Append(RenderRow(openRow, paragraphStart)); rowStart = null; }
+                    DrawRows(rowStart ?? paragraphStart);
+                    if (rowStart is { } openRow) { html.Append(RenderRows(openRow, paragraphStart)); rowStart = null; }
+                    mergedRows.Clear();
                     int next = i + 1 < text.Length ? text.IndexOf('\r', i + 1) : -1;     // a cell's mark in between: a table row's paragraph
                     (int start, int end)? below = i + 1 < text.Length ? (end, next < 0 ? range.end : range.start + next + 1) : null;
                     if (below is { } following && (text.IndexOf(CellOrRowMark, i + 1, following.end - following.start) >= 0 || ReadTableInfo(following.start, following.end).IsInTable)) below = null;
                     if (frames?.TryGetValue(paragraphStart, out string? open) == true) html.Append(open);
-                    AppendParagraph(html, paragraphStart, end, above, below, null, isFirst: paragraphStart == range.start);
+                    AppendParagraph(html, paragraphStart, end, above, below, null, ref drawnAbove, isFirst: paragraphStart == range.start);
                     if (frameEnds.Contains(paragraphStart)) html.Append(WordParagraphFrame.Close);
                     above = (paragraphStart, end);
                 }
             }
             paragraphStart = end;
         }
-        if (rowStart is { } lastRow) html.Append(RenderRow(lastRow, range.end));
+        DrawRows(rowStart ?? range.end);
+        if (rowStart is { } lastRow) html.Append(RenderRows(lastRow, range.end));
     }
 
     /// <summary>The Data stream's pictures (inline 0x01 pictures); none for a document without a Data stream.</summary>

@@ -35,15 +35,33 @@ internal sealed class RtfSpanSearch(WordDocumentSearchMatcher matcher)
 
     public void Separator() => matcher.Separator();
 
+    /// <summary>What was fed is of a block that is not searched.</summary>
+    public void Forget() => matcher.Reset();
+
+    /// <summary>Forgets what was found from <paramref name="block"/> on: it is searched again when it is asked for.</summary>
+    public void DropFrom(int block)
+    {
+        while (_hits.Count > 0 && _hits[_hits.Count - 1] >= block) { _hits.RemoveAt(_hits.Count - 1); _counts.RemoveAt(_counts.Count - 1); }
+        Provisional.RemoveWhere(one => one >= block);
+    }
+
+    /// <summary>The block that ended last goes on with the row just read (a cell merged down ties them): its matches are counted to it.</summary>
+    public void BlockGrew(int localIndex)
+    {
+        int before = _hits.Count > 0 && _hits[_hits.Count - 1] == SpanFirstBlock + localIndex ? _counts[_counts.Count - 1] : 0;
+        if (before > 0) { _hits.RemoveAt(_hits.Count - 1); _counts.RemoveAt(_counts.Count - 1); }
+        BlockEnded(localIndex, before);
+    }
+
     /// <summary>Span-local block <paramref name="localIndex"/> ended: its matches are counted and the matcher starts afresh.</summary>
-    public void BlockEnded(int localIndex)
+    public void BlockEnded(int localIndex, int before = 0)
     {
         if (FieldContext is not null)
         {
             if (FieldContext.UsedIncompleteIndex) { Provisional.Add(SpanFirstBlock + localIndex); FieldContext.UsedIncompleteIndex = false; }
             FieldContext.CurrentBlock = SpanFirstBlock + localIndex + 1;
         }
-        if (matcher.Count > 0) { _hits.Add(SpanFirstBlock + localIndex); _counts.Add(matcher.Count); }
+        if (matcher.CountWith(before) is > 0 and var count) { _hits.Add(SpanFirstBlock + localIndex); _counts.Add(count); }
         matcher.Reset();
     }
 }

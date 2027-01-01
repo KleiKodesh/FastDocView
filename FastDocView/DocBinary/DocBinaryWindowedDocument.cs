@@ -889,7 +889,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
                 // the table's outer top / bottom border on its first / last row (the block kinds around it, from the index)
                 bool isFirstRow = blockIndex == 0 || _table.BlockKindOf(blockIndex - 1) != WordDocumentBlockKind.TableRow;
                 bool isLastRow = blockIndex + 1 >= known || _table.BlockKindOf(blockIndex + 1) != WordDocumentBlockKind.TableRow;
-                html = _renderer.RenderRow(start, end, _index.CellsMergedBelow(blockIndex), isFirstRow, isLastRow);
+                html = _renderer.RenderRows(start, end, isFirstRow, isLastRow);
                 notes = RenderNotesIn(start, end);
             }
             else if (IsDropCapJoiningNext(blockIndex)) { html = ""; notes = []; }      // drawn, with its notes, by the next paragraph
@@ -901,7 +901,7 @@ public sealed class DocBinaryWindowedDocument : IWordWindowedDocument, IWordDocu
                                         WordDocumentPageSetup.StartsOnSamePage(Sections, blockIndex + 1) ? null : ParagraphAt(blockIndex + 1), listLabel: _table.ListLabelOf(blockIndex), dropCapParagraph: dropCap);
                 notes = dropCap is { } initial ? [.. RenderNotesIn(initial.start, initial.end), .. RenderNotesIn(start, end)] : RenderNotesIn(start, end);
             }
-            // the last known block of a partial index: the block after it (a following row's merged cells, the table's end) is not known yet
+            // the last known block of a partial index: the block after it (the table's end) is not known yet
             bool isAwaitingNext = _builder is not null && blockIndex == known - 1;
             result.Add(new WordDocumentBlockHtml(blockIndex, kind, Html.WordParagraphFloats.Finish(html, WordDocumentPageSetup.OneColumnWidthPointsAt(Sections, blockIndex), _documentRun), notes,
                                                  _renderer.FieldContext?.UsedIncompleteIndex == true || isAwaitingNext));

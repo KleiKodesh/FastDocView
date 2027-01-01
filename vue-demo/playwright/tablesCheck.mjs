@@ -1,7 +1,7 @@
 // Live check of table STRUCTURE in the app's FastDocView page, computed styles and DOM geometry only:
 //   node playwright/tablesCheck.mjs <test-data/word-tables/tables-v1.rtf> [<test-data/word-tables/tables-v1.doc>]
-// The Word 16 fixture (make-tables-fixtures.ps1): C2:C3 merged down is drawn as one joined area (the first cell has no bottom
-// line, the cell below no top line, the two touch), tables nested 3 deep sit inside their cells, a cell's own borders (2.25 pt
+// The Word 16 fixture (make-tables-fixtures.ps1): C2:C3 merged down is one cell over its two rows,
+// tables nested 3 deep sit inside their cells, a cell's own borders (2.25 pt
 // red top, double blue box, no line elsewhere) and vertical alignment (top / middle / bottom in a 40 pt row).
 import { chromium } from 'playwright'
 
@@ -35,8 +35,7 @@ for (const path of process.argv.slice(2)) {
       const s = getComputedStyle(td)
       return { style: s[`border${name}Style`], width: parseFloat(s[`border${name}Width`]), color: s[`border${name}Color`] }
     }
-    const merged = cell('m23'), below = document.querySelector('.windowed-scroller-viewport td.merged-up')
-    const mergedBox = merged.getBoundingClientRect(), belowBox = below?.getBoundingClientRect()
+    const merged = cell('m23'), mergedBox = merged.getBoundingClientRect(), nextRow = merged.parentElement.nextElementSibling?.getBoundingClientRect()
     const deep = cell('deep1')
     let depth = 0
     for (let node = deep; node; node = node.parentElement) if (node.tagName === 'TABLE') depth++
@@ -44,9 +43,7 @@ for (const path of process.argv.slice(2)) {
     const innerTable = inner21.closest('table'), deepTable = deep.closest('table')
     const textTop = td => { const range = document.createRange(); range.selectNodeContents(td); const rects = [...range.getClientRects()].filter(x => x.height > 0); return rects.length ? rects[0].top - td.getBoundingClientRect().top : -1 }
     return {
-      mergedBottom: side(merged, 'Bottom').style, belowTop: below ? side(below, 'Top').style : null,
-      gap: belowBox ? Math.abs(belowBox.top - mergedBox.bottom) : 999, sameColumn: belowBox ? Math.abs(belowBox.left - mergedBox.left) < 1.5 && Math.abs(belowBox.width - mergedBox.width) < 1.5 : false,
-      belowText: below ? (below.textContent ?? '').trim() : null, mergedHolds: (merged.textContent ?? '').includes('m33'),
+      mergedRows: merged.rowSpan, reaches: nextRow ? Math.abs(nextRow.bottom - mergedBox.bottom) : 999, mergedHolds: (merged.textContent ?? '').includes('m33'),
       depth, innerRows: innerTable.rows.length, deepInsideInner: innerTable.contains(deepTable) && innerTable !== deepTable,
       innerInsideOuterCell: !!innerTable.parentElement.closest('td'),
       redTop: side(cell('red-top'), 'Top'), redLeft: side(cell('red-top'), 'Left'),
@@ -55,8 +52,7 @@ for (const path of process.argv.slice(2)) {
     }
   })
   console.log('   ', JSON.stringify(r))
-  check(r.mergedBottom === 'none' && r.belowTop === 'none' && r.gap < 1.5 && r.sameColumn, `${path}: the cell merged down and the one below have no line between them and touch (gap ${r.gap?.toFixed?.(2)})`)
-  check(r.mergedHolds && r.belowText === '', `${path}: the merged area's text is in its first cell, the continued cell is empty`)
+  check(r.mergedRows === 2 && r.reaches < 1.5 && r.mergedHolds, `${path}: the cell merged down is one cell over its two rows, with the text of both (${r.reaches?.toFixed?.(2)} px from the second one's end)`)
   check(r.depth === 3 && r.innerRows === 2 && r.deepInsideInner && r.innerInsideOuterCell, `${path}: nesting depth 3 (deep1 in ${r.depth} tables), the inner table has its 2 rows inside the outer cell`)
   check(r.redTop.style === 'solid' && r.redTop.color === 'rgb(255, 0, 0)' && r.redTop.width >= 2.5 && r.redLeft.style === 'none', `${path}: the cell's own red 2.25 pt top border, no left line`)
   check(r.blue.every(b => b.style === 'double' && b.color === 'rgb(0, 0, 255)'), `${path}: the double blue box on all four sides`)
