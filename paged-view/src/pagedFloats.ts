@@ -1,5 +1,6 @@
 import { ownRows } from './pagedCutRow'
 import { BREAKING, endPagesInColumns, isTextOffset, misplacesRows, textBeforeStart } from './pagedFlow'
+import { stepsPerPixel } from './pagedSteps'
 
 /**
  * Floating objects that do not fit where they are anchored. Every Chromium puts such an object into the next column alone and leaves its text beside it, so that page would
@@ -67,9 +68,9 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
       && !float.closest('td, th, .paged-cut-hidden') && !float.parentElement!.closest('.text-box, .word-shape, [style*="float:"]')
   })
   const top = floats.length > 0 ? container.getBoundingClientRect().top : 0, bottom = top + height * columns.perPixel
-  // where an object hangs over the page's foot: measured, by a layout unit (1/64 px) already, for so the browser moves it on where the page is drawn, with its heading and the lines beside it, and they were on no page. What the
+  // where an object hangs over the page's foot: measured, by one of the browser's steps (pagedSteps.ts) already, for so the browser moves it on where the page is drawn, with its heading and the lines beside it, and they were on no page. What the
   // measurer sends on the drawn page can send on too (its end is told); the other way round it cannot, so there a pixel is none (a scaled page's rounding)
-  const foot = isDrawn ? bottom + columns.perPixel : top + (Math.floor(height * 64) / 64 + 1 / 128) * columns.perPixel
+  const steps = stepsPerPixel(container), foot = isDrawn ? bottom + columns.perPixel : top + (Math.floor(height * steps) + 0.5) / steps * columns.perPixel
   const again = new Set<HTMLElement>()
   for (let i = 0; i < floats.length; i++) {
     const float = floats[i]!, block = float.closest<HTMLElement>('.paged-block')!, area = areaOf(container, block, height, columns), found = placeOfFloat(float, area)
@@ -225,7 +226,7 @@ function pinUnderLine(float: HTMLElement, container: HTMLElement, height: number
   float.setAttribute(OWN_STYLE, own)
   Object.assign(float.style, { position: 'relative', top: `${above}px`, marginTop: '0', marginBottom: '0' })
   const rect = firstRect(float), room = rect ? (bottom - rect.bottom) / columns.perPixel : -1
-  if (rect && columns.of(rect) === 0 && room >= -1 / 64) {
+  if (rect && columns.of(rect) === 0 && room * stepsPerPixel(float) >= -1.03) {
     // (its space ends with the page)
     float.style.marginBottom = `${above + Math.max(0, Math.min(below, room))}px`
     if (partsAt(float, columns) === null) return true
@@ -457,6 +458,43 @@ function takeMovesOut(root: Element): void {
   for (const float of root.querySelectorAll<HTMLElement>(`[${OWN_STYLE}]`)) takeDown(float)
 }
 
+const OWN_MARGINS = 'data-paged-own-margins'
+/**
+ * No object reaches past its column: the margin at its text side is what the column leaves it at most. No word finds room beside such an object with that margin or without it, so nothing moves.
+ * Without it Chromium (131 to 159) lays columns out without end, and the tab is gone: an object wider than its column with its margins, one at the other side wholly under it, and less than a line left there. Blink closes the room beside
+ * the first (exclusion_space.cc DerivedGeometry::Add) and passes it over where it begins past the column's edge (IterateAllLayoutOpportunities, Intersects), so the line begins under both, with the objects and the words in it
+ * (inline_layout_algorithm.cc Layout); it finds no room, and the next column begins before the objects again (block_layout_algorithm.cc BreakBeforeChildIfNeeded). Ended at the column's edge, the room has no width, but it is there: the line
+ * with the objects alone stands on the page. (A hair before the edge: Blink counts in 1/64 px.)
+ */
+export function keepInColumn(block: HTMLElement): void {
+  const seen = new Map<Element, HTMLElement[]>()
+  for (const float of block.querySelectorAll<HTMLElement>('[style*="float:"]')) {
+    const line = float.parentElement!.closest('p, h1, h2, h3, h4, h5, h6, td, th, .paged-block, .text-box') ?? block, others = seen.get(line)
+    if (others) others.push(float); else seen.set(line, [float])
+  }
+  for (const floats of seen.values()) for (const float of floats) {
+    const { style } = float, isRight = style.float === 'right', [near, far] = isRight ? [style.marginRight, style.marginLeft] : [style.marginLeft, style.marginRight]
+    const stated = style.width || (float.hasAttribute('width') ? `${float.getAttribute('width')}px` : ''), own = float.getAttribute('style')!
+    if (stated === '' || stated === 'auto') continue
+    // (a picture and a text box are drawn no wider than what they stand in: WordDocumentHtmlStylesheet.cs, max-width. Counted by the width they state, the words began under their edge)
+    let wide = style.maxWidth === '100%' || (style.maxWidth === '' && float.matches('.word-picture, .text-box')) ? `min(${stated}, 100%)` : stated
+    if (stated === 'fit-content') {
+      // (as wide as its text, the column at most: with its margins; beside others only, for it is narrower so. Its least width goes before that)
+      if (floats.length < 2) continue
+      style.maxWidth = `calc(100% - ${near || '0px'} - ${far || '0px'} - 0.05px)`
+      wide = style.minWidth || '0px'
+    }
+    // (100% counts as 0 where a cell of automatic width asks how wide its content is: the own margin there, or the cell would have no width)
+    style[isRight ? 'marginLeft' : 'marginRight'] = `max(min(${far || '0px'}, 100% - ${wide} - ${near || '0px'} - 0.05px), ${far || '0px'} - 100000%)`
+    float.setAttribute(OWN_MARGINS, own)
+  }
+}
+
+/** Takes back what `keepInColumn` did in `copy`. */
+export function giveMarginsBack(copy: Element): void {
+  for (const float of copy.querySelectorAll(`[${OWN_MARGINS}]`)) { float.setAttribute('style', float.getAttribute(OWN_MARGINS)!); float.removeAttribute(OWN_MARGINS) }
+}
+
 /** Whether a drawn block holds something of these for its page alone. */
 export const hasFloatDrawing = (block: Element) => block.classList.contains(GOES_OVER) || block.querySelector(`.paged-line-moves, .paged-line-on, [${OWN_STYLE}]`) !== null
 
@@ -645,7 +683,7 @@ function lift(float: HTMLElement, area: Area, at: number, perPixel: number, mayG
   const style = float.ownerDocument.defaultView!.getComputedStyle(float), above = parseFloat(style.marginTop) || 0, below = parseFloat(style.marginBottom) || 0
   const isRight = style.float === 'right' || style.float === 'inline-end', left = parseFloat(style.marginLeft) || 0, right = parseFloat(style.marginRight) || 0
   // (Chromium 131 cuts one higher than the page: its width is a piece's, its height all pieces')
-  const { width } = float.getClientRects()[0]!, wide = width / perPixel, own = float.getAttribute('style') ?? '', tall = outerHeight(float, perPixel)
+  const { width } = float.getClientRects()[0]!, wide = width / perPixel, own = float.getAttribute('style') ?? '', tall = outerHeight(float, perPixel), steps = stepsPerPixel(float)
   float.setAttribute(OWN_STYLE, own)
   /** Placed by the line it stands at, with `sides`: its margins at the sides. */
   let from = 0
@@ -657,8 +695,8 @@ function lift(float: HTMLElement, area: Area, at: number, perPixel: number, mayG
     const line = (from - area.top) / perPixel, room = area.height - (isUnderWords(float, area, at, from) ? Math.max(0, line) : 0), isCut = tall > room, shown = Math.min(tall, room)
     if (isCut) Object.assign(float.style, float.matches('img') ? { objectFit: 'cover', objectPosition: 'top' } : { overflow: 'clip' }, { height: `${room}px`, marginBottom: '0' })
     else { float.setAttribute('style', own); Object.assign(float.style, sides) }
-    // (up to a layout unit, 1/64 px, more: never a hair too low)
-    const down = above - Math.min(line + above, Math.max(0, Math.ceil((line + above + shown - area.height) * 64 + 1) / 64))
+    // (up to a step of the browser's more: never a hair too low)
+    const down = above - Math.min(line + above, Math.max(0, Math.ceil((line + above + shown - area.height) * steps + 1) / steps))
     // below its line by an offset, the room above it kept free under it: Chromium 147 moves one with a large margin on though it fits (at-char-image-copy.odt)
     Object.assign(float.style, down > 0 ? { position: 'relative', top: `${down}px`, marginTop: '0', marginBottom: `${(isCut ? 0 : below) + down}px` } : { marginTop: `${down}px` })
   }

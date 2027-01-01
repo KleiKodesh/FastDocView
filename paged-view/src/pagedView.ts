@@ -777,8 +777,12 @@ export class PagedView {
         }
         const pagesBefore = this.strip.length
         // the reader's text stays where it is in a view without the focus, when what is above it changes in another view
-        const reader = !this.held && this.viewport?.holdsText?.() ? this.readerText() : null
+        // (held by its text, not by the page a jump showed: what was put in at that page's start would push the text down)
+        const reader = this.viewport?.holdsText?.() ? this.readerText() : null
+        if (reader) this.letGo()
         if (reader && reader.block > oldLast) readerAfter = { ...reader, block: reader.block + delta }
+        // (blocks laid out again with their numbers kept: it has its own still)
+        else if (reader && kind !== 'edit' && delta === 0 && overtaken === null) readerAfter = reader
         else if (reader) this.places.delete(reader.place)
         this.renumberHeld(first, oldLast, newLast)
         this.rowList.renumber(oldLast, newLast)

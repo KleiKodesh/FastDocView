@@ -194,7 +194,12 @@ public sealed class DocxBlockHtmlRenderer
             int at = i;
             XElement block = siblings[i];
             XElement? next = i + 1 < siblings.Count && siblings[i + 1].Name == W + "p" ? siblings[i + 1] : null;
-            if (block.Name == W + "p" && next is not null && JoinsNextParagraph(block)) { merged.Add(block); continue; }
+            if (block.Name == W + "p" && next is not null && JoinsNextParagraph(block))
+            {
+                merged.Add(block);
+                if (IsHiddenWhole(block)) yield return new(RenderHiddenParagraph(block, html));
+                continue;
+            }
             if (block.Name == W + "p" && next is not null && IsDropCapJoiningNext(block, next)) continue;   // drawn by the next paragraph
             DocxBlockNeighbours outer = _blockNeighbours;
             int firstOfGroup = i - merged.Count;                       // the group starts at the first joined paragraph
@@ -207,6 +212,14 @@ public sealed class DocxBlockHtmlRenderer
             yield return new(RenderBlock(block, html));
             _blockNeighbours = outer;
         }
+    }
+
+    /// <summary>A paragraph hidden whole: a place without a line, no room and no caret, that holds its text for the edits, which count by the text of the block.</summary>
+    private IEnumerable<RenderStep> RenderHiddenParagraph(XElement paragraph, StringBuilder html)
+    {
+        html.Append("<p class=\"hidden-paragraph\" style=\"display:none;\">");
+        yield return new(RenderInlineChildren(paragraph, html, HiddenBase(paragraph)));
+        html.Append("</p>");
     }
 
     /// <summary>The block that is drawn next to sibling <paramref name="from"/>, above (-1) or below (1) it: markup without content (a bookmark, a proofing mark) is none.</summary>
@@ -462,7 +475,9 @@ public sealed class DocxBlockHtmlRenderer
         double outerLineEm = _paragraphLineEm;                     // a paragraph inside this one (a text box) keeps its own
         _paragraphLineEm = 0;
         RunLinePlan outerRunLines = _runLines;
-        _runLines = PlanRunLines([.. neighbours.MergedBefore?.Where(joined => !IsHiddenWhole(joined)) ?? [], paragraph], formatting);
+        // (of one hidden whole nothing stands here: what this block draws is its own text, and is typed in)
+        List<XElement> joinedBefore = neighbours.MergedBefore?.Where(joined => !IsHiddenWhole(joined)).ToList() ?? [];
+        _runLines = PlanRunLines([.. joinedBefore, paragraph], formatting);
         string outerRightToLeftLook = _rightToLeftLook;
         _rightToLeftLook = formatting.IsRightToLeft && _textBoxDepth == 0 ? ClearedLook(RightToLeftAlone, null, formatting.RunFormatting) : "";
         if (_rightToLeftLook.Length > 0) attributes = (attributes is null ? "" : attributes + " ") + ClearedAttribute(_rightToLeftLook).TrimStart();
@@ -514,13 +529,13 @@ public sealed class DocxBlockHtmlRenderer
             WordDropCapHtml.Close(html);
         }
         int contentStart = html.Length;
-        foreach (XElement joined in neighbours.MergedBefore ?? [])          // paragraphs whose deleted marks joined them to this one
-            yield return new(RenderInlineChildren(joined, html, IsHiddenWhole(joined) ? HiddenBase(joined) : formatting.RunFormatting));
+        foreach (XElement joined in joinedBefore)                           // paragraphs whose deleted marks joined them to this one
+            yield return new(RenderInlineChildren(joined, html, formatting.RunFormatting));
         WordRunFormatting? outerBreakRun = _lastBreakRun;
         yield return new(RenderInlineChildren(paragraph, html, formatting.RunFormatting));
         if (WordLastLineHtml.EndsWithBreak(html, contentStart, out int lineAt)) AppendLastLine(html, lineAt, formatting.RunFormatting, pPr?.Element(W + "rPr"));
         _lastBreakRun = outerBreakRun;
-        if (WordEmptyRunHtml.PlacesAtEnd(html) <= contentStart && _textBoxDepth == 0 && neighbours.MergedBefore is null && !HasVisibleContent(paragraph)) AppendTypedLook(html, paragraph, formatting.RunFormatting, pPr?.Element(W + "rPr"));
+        if (WordEmptyRunHtml.PlacesAtEnd(html) <= contentStart && _textBoxDepth == 0 && joinedBefore.Count == 0 && !HasVisibleContent(paragraph)) AppendTypedLook(html, paragraph, formatting.RunFormatting, pPr?.Element(W + "rPr"));
         if (_justifiedBreak is not null) html.Append("</span>");      // after-justified-lines (or justified-lines when the break was not reached)
         _justifiedBreak = outerJustifiedBreak;
         _isInsideRun = wasInsideRun;

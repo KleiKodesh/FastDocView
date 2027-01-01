@@ -1,6 +1,7 @@
 import { ownRows, ownTable, rowsOf, spanningCells, tablesOf } from './pagedCutRow'
 import { MEDIA } from './pagedFloats'
 import type { PageStart } from './pagedFlow'
+import { stepsPerPixel } from './pagedSteps'
 
 // The lines that close a table where a page's end cuts it (NOTES.md, "The lines of a table a page's end cuts"). The browser draws a cell's own lines at its own ends alone.
 
@@ -142,7 +143,7 @@ export function holdCutRow(body: HTMLElement, next: PageStart, height: number): 
     const line = parseFloat(getComputedStyle(cell).borderBottomWidth) / 2 || 0, over = (footOf(cell, page, perPixel, true) - page.bottom) / perPixel + line
     if (over > 0 && over <= line + 0.1) more = Math.max(more, over)
   }
-  if (more > 0) body.style.height = `${height + Math.ceil(more * 64 + 1) / 64}px`
+  if (more > 0) body.style.height = `${height + Math.ceil(more * stepsPerPixel(body) + 1) / stepsPerPixel(body)}px`
 }
 
 /**
