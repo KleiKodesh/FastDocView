@@ -39,6 +39,8 @@ public static class WordDocumentHtmlStylesheet
             .word-document h1, .word-document h2, .word-document h3, .word-document h4, .word-document h5, .word-document h6 { margin: 0; font-size: inherit; font-weight: inherit; white-space: pre-wrap; }
             .word-document table { border-collapse: collapse; margin: 0; }
             .word-document td { padding: var(--cell-margins, 0); vertical-align: top; }
+            /* the last row under a merged cell, with a height of its own, takes what the cell needs all the same (WordRowsUnderMerge) */
+            .word-document tr[data-merge-ends] > :is(td, th) { height: 1%; }
             .word-document .list-marker { display: inline-block; text-indent: 0; }
             .word-document p, .word-document .word-paragraph-block, .word-document h1, .word-document h2, .word-document h3, .word-document h4, .word-document h5, .word-document h6 { tab-size: 36pt; }
             .word-document .tab-space { position: relative; tab-size: 0; }

@@ -506,9 +506,9 @@ try {
             await new Promise(resolve => setTimeout(resolve, 0))
             pages++; beside += shown.querySelectorAll('.paged-beside').length
             const told = element => element.innerHTML.replaceAll(' title=""', '').replaceAll(' style=""', ''), [now, wanted] = [shown, fresh].map(told)
-            // (the same but for the rounding of a width measured at another place of the page: hundredths of a pixel)
-            const numbers = /\d+\.\d+(?=px)/g, others = [...wanted.matchAll(numbers)]
-            if (now.replace(numbers, '') === wanted.replace(numbers, '') && [...now.matchAll(numbers)].every((one, i) => Math.abs(one[0] - others[i][0]) < 0.03)) continue
+            // (the same but for the rounding of a width measured at another place of the page: two of the browser's steps of 1/64 px; the lines that close a cut table (pagedCutLines.ts) stand by sums of them, a tenth)
+            const numbers = /\d+(?:\.\d+)?(?=px)/g, others = [...wanted.matchAll(numbers)], lines = now.indexOf('paged-cut-lines'), isOfLine = at => (lines >= 0 && at > lines) || now.slice(Math.max(0, at - 45), at).includes('clip-path')
+            if (now.replace(numbers, '') === wanted.replace(numbers, '') && [...now.matchAll(numbers)].every((one, i) => Math.abs(one[0] - others[i][0]) < (isOfLine(one.index) ? 0.1 : 0.04))) continue
             const at = [...now].findIndex((letter, i) => letter !== wanted[i])
             wrong.push({ step, log: log.at(-1), page: entry, at, now: now.slice(Math.max(0, at - 150), at + 150), fresh: wanted.slice(Math.max(0, at - 150), at + 150) })
           }
@@ -578,12 +578,14 @@ try {
           let clicks = 0
           const area = element.querySelector('.paged-page-body').getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(element.querySelector('.paged-page-body'), NodeFilter.SHOW_TEXT)
           const painted = paintedOn(element.querySelector('.paged-page-body'))
+          // (what is under the page's clip (pagedCutLines.ts) is told at its place all the same)
+          const cut = /inset\(\S+ \S+ ([\d.]+)px/.exec(element.querySelector('.paged-page-body').style.clipPath), clip = cut ? area.bottom - parseFloat(cut[1]) : Infinity
           for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const match of node.data.matchAll(/w[0-9a-z]+/g)) {
             range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
             const rect = range.getBoundingClientRect(), y = (rect.top + rect.bottom) / 2
             // (under header rows made again the rows of the page before are cut off: by the part of their box on this page)
             const rest = [...node.parentElement.closest('.paged-cut-rest')?.getClientRects() ?? []].find(one => one.left <= rect.left + 1 && one.right > rect.left)
-            const isHere = painted && node.parentElement.closest('tr') ? painted.get(node)?.get(match.index)?.size > 1 : rect.width > 0 && rect.left < area.right && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom
+            const isHere = painted && node.parentElement.closest('tr') ? painted.get(node)?.get(match.index)?.size > 1 : rect.width > 0 && rect.left < area.right && rect.right > area.left && y > Math.max(area.top, rest?.top ?? -Infinity) && y < area.bottom && rect.bottom < clip + 1
             if (isHere) {
               const one = `${node.parentElement.closest('.paged-block').dataset.block}:${match[0]}`
               // (a line the page before showed, cut by this page's top. Counted apart)
@@ -876,6 +878,13 @@ try {
         let w = 0
         const words = n => Array.from({ length: n }, () => `w${(w++).toString(36)}q `).join(''), photos = Array.from({ length: count }, () => p(image('left', 168, high, `${isBelow ? 20 : 0}px 9px 0 0`) + words(6)) + (isBelow ? p(words(3)) : '')).join('')
         cases[`${count} of ${high} px${isBelow ? ', below their line' : ''}, ${lead} lines before`] = [...Array.from({ length: lead }, () => ({ html: p(words(2)) })), { html: `<table style="border-collapse:collapse"><tr>${cell(photos, 286)}${cell(p(words(5)), 286)}</tr></table>` }, { html: p(words(3)) }]
+      }
+      // (a row higher than two pages and a long one after it: on a page inside the first the words wrap otherwise than on the one before, its next page was counted as none, and the head of the long row was on none: pagedMeasurer.ts inOrder)
+      for (const lead of [1, 20, 41]) for (const header of ['', `<tr data-header-row="">${cell(p('head '), 185).repeat(3)}</tr>`]) {
+        let w = 0
+        const words = n => Array.from({ length: n }, () => `w${w++}q `).join(''), lines = (count, n) => Array.from({ length: count }, () => p(words(n))).join(''), photo = (n, width, height) => p(image('left', width, height, '0 12px 0 0') + words(n))
+        cases[`a long row behind a higher one, ${lead} lines before${header ? ', header rows' : ''}`] = [...Array.from({ length: lead }, () => ({ html: p(words(2)) })), { html: `<table style="border-collapse:collapse">${header}<tr>${cell(photo(15, 60, 637) + photo(40, 60, 821) + photo(40, 168, 832), 185)}${cell(p(words(2)), 185)}${cell(p(words(3)), 185)}</tr>`
+          + `<tr>${cell(lines(50, 8), 185)}${cell(lines(25, 6), 185)}${cell(p(words(1)) + lines(10, 8), 185)}</tr></table>` }, { html: p(words(3)) }]
       }
       for (let seed = 1; seed <= 30; seed++) {
         const next = random(seed * 7919), int = (a, b) => a + Math.floor(next() * (b - a + 1)), of = (...all) => all[int(0, all.length - 1)], columns = of(1, 2, 2), width = of(120, 200, 270), most = int(1, 6)

@@ -64,8 +64,6 @@ public static class DocxTableFormatting
         return $"{width} {cssStyle} {cssColor}";
     }
 
-    public static string CellCss(XElement? tcPr, Borders tableBorders) => CellCss(tcPr, tableBorders, null);
-
     /// <summary>
     /// w:textDirection (ST_TextDirection, transitional and strict names) as CSS writing-mode. Mapping read in
     /// LibreOffice DomainMapper.cxx: tbRl → TB_RL, tbRlV → TB_RL90, btLr → BT_LR, tbLrV → TB_LR, lrTb / lrTbV → LR_TB.
@@ -78,11 +76,26 @@ public static class DocxTableFormatting
         _ => null,                               // lrTb / tb / lrTbV / tbV: horizontal, the default
     };
 
-    public static string CellCss(XElement? tcPr, Borders tableBorders, DocxTheme? theme) => CellCss(tcPr, tableBorders, theme, []);
+    /// <summary>The table's borders, each side from the last of its style's and its own properties that names it.</summary>
+    public static Borders TableBorders(IEnumerable<XElement> tablePropertyLayers, DocxTheme? theme)
+    {
+        Borders all = Borders.None;
+        foreach (XElement layer in tablePropertyLayers)
+        {
+            if (layer.Element(W + "tblBorders") is not { } element) continue;
+            Borders one = ReadBorders(element, theme);
+            all = new Borders(one.Top ?? all.Top, one.Start ?? all.Start, one.Bottom ?? all.Bottom, one.End ?? all.End, one.InsideHorizontal ?? all.InsideHorizontal, one.InsideVertical ?? all.InsideVertical);
+        }
+        return all;
+    }
+
+    /// <summary>Which of the table's outer sides a cell stands at; a cell merged down to the last row stands at the bottom.</summary>
+    public readonly record struct CellEdges(bool IsTop, bool IsBottom, bool IsStart, bool IsEnd);
 
     /// <param name="styleCellProperties">The table style's tcPr layers for this cell (whole table, then conditional parts);
     /// the cell's own tcPr wins over them per property, the last layer over the earlier ones.</param>
-    public static string CellCss(XElement? tcPr, Borders tableBorders, DocxTheme? theme, IReadOnlyList<XElement> styleCellProperties)
+    /// <param name="bottomOfLast">The line under a cell merged down: its last cell's.</param>
+    public static string CellCss(XElement? tcPr, Borders tableBorders, CellEdges edges, DocxTheme? theme, IReadOnlyList<XElement> styleCellProperties, Func<string?>? bottomOfLast = null)
     {
         var css = new StringBuilder();
         if (WidthCss(tcPr?.Element(W + "tcW")) is { } width) css.Append("width:").Append(width).Append(';');
@@ -92,11 +105,12 @@ public static class DocxTableFormatting
         if (TextDirectionCss((string?)tcPr?.Element(W + "textDirection")?.Attribute(W + "val")) is { } direction) css.Append(direction);
 
         Borders cell = CellBorders(tcPr, theme, styleCellProperties);
-        // A cell takes its own border, else the table's inside border, else the table's outer one.
-        AppendBorder(css, "border-top", cell.Top ?? tableBorders.InsideHorizontal ?? tableBorders.Top);
-        AppendBorder(css, "border-bottom", cell.Bottom ?? tableBorders.InsideHorizontal ?? tableBorders.Bottom);
-        AppendBorder(css, "border-inline-start", cell.Start ?? tableBorders.InsideVertical ?? tableBorders.Start);
-        AppendBorder(css, "border-inline-end", cell.End ?? tableBorders.InsideVertical ?? tableBorders.End);
+        // A cell takes its own border, else the table's: the outer one at the table's side, the inside one between two cells (DomainMapperTableHandler.cxx lcl_computeCellBorders; a copy as Word has it: DocxCopiedTableLook)
+        string? horizontal = cell.InsideHorizontal ?? tableBorders.InsideHorizontal, vertical = cell.InsideVertical ?? tableBorders.InsideVertical;
+        AppendBorder(css, "border-top", cell.Top ?? (edges.IsTop ? tableBorders.Top : horizontal));
+        AppendBorder(css, "border-bottom", (bottomOfLast is null ? cell.Bottom : bottomOfLast()) ?? (edges.IsBottom ? tableBorders.Bottom : horizontal));
+        AppendBorder(css, "border-inline-start", cell.Start ?? (edges.IsStart ? tableBorders.Start : vertical));
+        AppendBorder(css, "border-inline-end", cell.End ?? (edges.IsEnd ? tableBorders.End : vertical));
         return css.ToString();
     }
 

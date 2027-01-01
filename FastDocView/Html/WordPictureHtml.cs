@@ -46,7 +46,7 @@ public readonly record struct WordPictureLayout(double WidthPt, double HeightPt,
                                                 double PageLeftPt = double.NaN, bool PageLeftFromMargin = false,
                                                 double PageTopPt = double.NaN, bool PageTopFromMargin = false,
                                                 WordStoryPlace? StoryLeft = null, WordStoryPlace? StoryTop = null, bool? IsBehindText = null, bool IsKeptOnPage = false,
-                                                WordCellPlace CellPlace = WordCellPlace.InCell);
+                                                WordCellPlace CellPlace = WordCellPlace.InCell, double RaisedPt = 0);
 
 /// <summary>What an object anchored in a table's cell counts its place from: the cell (Word's "layout in table cell", the default there; .odt style:flow-with-text); the page, with the text column as the page's text (Word's off); the page, with the paragraph's own area (.odt).</summary>
 public enum WordCellPlace { InCell, OnPage, OnPageOrParagraph }
@@ -183,8 +183,8 @@ public static class WordPictureHtml
                 bool floatsRight = FloatsRight(layout);
                 double offset = layout.TextSides == WordPictureTextSides.Both ? 0 : DrawnOffset(layout);
                 css.Append("float:").Append(floatsRight ? "right" : "left").Append(";margin:")
-                   .Append(floatsRight ? Margins(layout.TopPt, 0, layout.BottomPt, layout.LeftPt)
-                                       : Margins(layout.TopPt, layout.RightPt, layout.BottomPt, offset))
+                   .Append(floatsRight ? Margins(layout.TopPt, 0, layout.BottomPt, layout.LeftPt, layout.RaisedPt)
+                                       : Margins(layout.TopPt, layout.RightPt, layout.BottomPt, offset, layout.RaisedPt))
                    .Append(';');
                 if (layout.Contour is { } contour
                     && WordPictureContour.ShapeOutsideCss(contour, layout.WidthPt, layout.HeightPt, !floatsRight, floatsRight ? layout.LeftPt : layout.RightPt) is { } shape)
@@ -340,8 +340,9 @@ public static class WordPictureHtml
         return "";
     }
 
-    private static string Margins(double top, double right, double bottom, double left)
-        => Points(top) + "pt " + Points(right) + "pt " + Points(bottom) + "pt " + Points(left) + "pt";
+    /// <param name="raised">How far above its paragraph's text it begins (WordPictureLayout.RaisedPt: over that paragraph's own space before).</param>
+    private static string Margins(double top, double right, double bottom, double left, double raised = 0)
+        => (raised > 0 ? Signed(Math.Max(0, top) - raised) : Points(top)) + "pt " + Points(right) + "pt " + Points(bottom) + "pt " + Points(left) + "pt";
 
     private static string Pixels(double points) => Math.Max(1, Math.Round(points * 96 / 72)).ToString(CultureInfo.InvariantCulture);
 
