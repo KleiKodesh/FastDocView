@@ -5,7 +5,7 @@ namespace FastDocView.DocBinary;
 /// <summary>
 /// The block state machine of a .doc's main text: fed the text's characters in CP order, it ends a paragraph at every
 /// paragraph / cell / page mark, looks the paragraph's PAPX up once to tell table paragraphs and row ends apart, and
-/// emits a block per paragraph or per whole table row, with its kind, list label (counted here,
+/// emits a block per paragraph or per whole table row (the rows a cell merged down ties are one: <see cref="WordMergedRows"/>), with its kind, list label (counted here,
 /// <see cref="DocBinaryListCounter"/>) and heading. The index pass runs it over the whole text; the compact block
 /// table runs the very same machine over one span (from an anchor's CP with the anchor's list state), so every value
 /// it recovers equals the one the pass found.
@@ -20,6 +20,8 @@ internal sealed class DocBinaryBlockScanner
     private readonly Dictionary<string, int> _listLabelIds = new(StringComparer.Ordinal);
     private int _paragraphStart;
     private int _rowStart = -1;                     // first CP of the table row being collected, -1 outside a row
+    private int _heldStart = -1;                    // first CP of the finished rows whose merged cells the next row may go on in: not a block yet
+    private readonly WordMergedRows _mergedRows = new();
 
     public List<int> BlockStartCps { get; } = new();
     public List<WordDocumentBlockKind> BlockKinds { get; } = new();
@@ -31,22 +33,12 @@ internal sealed class DocBinaryBlockScanner
     public List<string> ListContexts { get; } = new();
     private readonly Dictionary<string, int> _listContextIds = new();
     public List<WordDocumentHeading> Headings { get; } = new();
-    /// <summary>
-    /// Outer rows whose cells the next row continues (fVertMerge without fVertRestart below, at the same right edge): the row's
-    /// block and a bit per cell. A row is one block, so a cell merged down is drawn as cells without the line between them;
-    /// which cell goes on below needs the next row, so it is found here, at index time.
-    /// </summary>
-    public List<int> MergedRowBlocks { get; } = new();
-    public List<ulong> MergedRowCells { get; } = new();
-    private DocBinaryParagraphHtmlRenderer.TableParagraphInfo? _previousRow;      // the row block just added, while rows follow each other
-    /// <summary>The CP every block of the scan so far ends at (the next block's start) - the last block's end once <see cref="Finish"/> ran.</summary>
-    public int ScannedEndCp => _paragraphStart;
     public int BlockCount => BlockStartCps.Count;
     /// <summary>
-    /// Where the blocks added so far end: the open row's first CP while a row is being collected, else the next paragraph's
+    /// Where the blocks added so far end: the first CP of the rows held or of the row being collected, else the next paragraph's
     /// start. The on-demand index pass stops its partial index here.
     /// </summary>
-    public int AddedBlocksEndCp => _rowStart >= 0 ? _rowStart : _paragraphStart;
+    public int AddedBlocksEndCp => _heldStart >= 0 ? _heldStart : _rowStart >= 0 ? _rowStart : _paragraphStart;
 
     /// <summary>Raised after a block is added, with its index and start CP and whether the list state captured by <see cref="PendingAnchorState"/> is for it.</summary>
     public event Action<int, int>? BlockAdded;
@@ -88,8 +80,8 @@ internal sealed class DocBinaryBlockScanner
     public void Finish(int mainTextCharacterCount)
     {
         CloseOpenRow();
-        if (_paragraphStart < mainTextCharacterCount) AddBlock(_paragraphStart, mainTextCharacterCount, WordDocumentBlockKind.Paragraph);
-        if (BlockStartCps.Count == 0) AddBlock(0, mainTextCharacterCount, WordDocumentBlockKind.Paragraph);
+        if (_paragraphStart < mainTextCharacterCount) AddBlock(_paragraphStart, WordDocumentBlockKind.Paragraph);
+        if (BlockStartCps.Count == 0) AddBlock(0, WordDocumentBlockKind.Paragraph);
     }
 
     /// <summary>
@@ -98,30 +90,34 @@ internal sealed class DocBinaryBlockScanner
     /// </summary>
     public void CloseOpenRow()
     {
-        if (_rowStart >= 0) { AddBlock(_rowStart, _paragraphStart, WordDocumentBlockKind.TableRow); _rowStart = -1; _previousRow = null; }
+        AddHeldRows();
+        if (_rowStart >= 0) { AddBlock(_rowStart, WordDocumentBlockKind.TableRow); _rowStart = -1; }
     }
 
-    /// <summary>
-    /// This row continues cells of the row before it (fVertMerge without fVertRestart - LibreOffice ww8par2.cxx:2582-2620): the cell
-    /// of the row before at the same right edge (within 3 twips, ww8struc.hxx:536) is marked, so that row is drawn without its
-    /// bottom line there.
-    /// </summary>
-    private void NoteCellsMergedDown(in DocBinaryParagraphHtmlRenderer.TableParagraphInfo row)
+    private void AddHeldRows()
     {
-        if (_previousRow is not { Cells: { } aboveCells, CellEdgesTwips: { } aboveEdges } || row.Cells is not { } cells || row.CellEdgesTwips is not { } edges) return;
-        ulong mask = 0;
-        for (int i = 0; i < cells.Length && i + 1 < edges.Length; i++)
-        {
-            if (!cells[i].ContinuesAbove) continue;
-            for (int j = 0; j < aboveCells.Length && j + 1 < aboveEdges.Length && j < 64; j++)
-                if (aboveCells[j].IsVerticallyMerged && Math.Abs(aboveEdges[j + 1] - edges[i + 1]) <= 3) { mask |= 1UL << j; break; }
-        }
-        if (mask == 0) return;
-        MergedRowBlocks.Add(BlockStartCps.Count - 2);
-        MergedRowCells.Add(mask);
+        if (_heldStart >= 0) AddBlock(_heldStart, WordDocumentBlockKind.TableRow);
+        _heldStart = -1;
+        _mergedRows.Clear();
     }
 
-    private void AddBlock(int start, int end, WordDocumentBlockKind kind)
+    /// <summary>A row has ended: it joins the rows held, or is a block; one with cells merged down is held until the next row tells whether it goes on in them.</summary>
+    private void EndRow(in DocBinaryParagraphHtmlRenderer.TableParagraphInfo row)
+    {
+        int start = _rowStart;
+        _rowStart = -1;
+        if (_heldStart < 0 && row.Cells?.Any(cell => cell.IsVerticalRestart) != true) { AddBlock(start, WordDocumentBlockKind.TableRow); return; }      // (nearly every row)
+        if (_mergedRows.Follow(DocBinaryParagraphHtmlRenderer.CellsOf(row) ?? []))
+        {
+            start = _heldStart;
+            if (_pendingState is { } pending && pending.cp > start) _pendingState = null;         // (no block begins there)
+        }
+        else if (_heldStart >= 0) AddBlock(_heldStart, WordDocumentBlockKind.TableRow);
+        _heldStart = _mergedRows.IsOpen ? start : -1;
+        if (_heldStart < 0) AddBlock(start, WordDocumentBlockKind.TableRow);
+    }
+
+    private void AddBlock(int start, WordDocumentBlockKind kind)
     {
         BlockStartCps.Add(start);
         BlockKinds.Add(kind);
@@ -162,18 +158,12 @@ internal sealed class DocBinaryBlockScanner
         if (table.IsInTable || mark == '\u0007')
         {
             if (_rowStart < 0) _rowStart = start;
-            if (table.IsRowEnd)
-            {
-                AddBlock(_rowStart, end, WordDocumentBlockKind.TableRow);
-                _rowStart = -1;
-                NoteCellsMergedDown(table);
-                _previousRow = table;
-            }
+            if (table.IsRowEnd) EndRow(table);
             return;                                    // a row is one block: its cell paragraphs' labels are not shown yet
         }
-        if (_rowStart >= 0) { AddBlock(_rowStart, start, WordDocumentBlockKind.TableRow); _rowStart = -1; }   // a row without its end mark
-        _previousRow = null;
-        AddBlock(start, end, WordDocumentBlockKind.Paragraph);
+        AddHeldRows();
+        if (_rowStart >= 0) { AddBlock(_rowStart, WordDocumentBlockKind.TableRow); _rowStart = -1; }   // a row without its end mark
+        AddBlock(start, WordDocumentBlockKind.Paragraph);
         if (label is { Length: > 0 }) SetListLabel(label);
         if (context is not null) SetListContext(context);
         if (!CollectsHeadings) return;

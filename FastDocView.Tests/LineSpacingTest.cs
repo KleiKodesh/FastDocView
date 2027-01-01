@@ -43,7 +43,8 @@ public static class LineSpacingTest
             TestReport.Check(!html[0].Contains("margin-") && !html[1].Contains("margin-") && !html[2].Contains("margin-top:") && html[2].Contains($"margin-bottom:{space};") && html[4].Contains($"margin-bottom:{space};") && html[4].Contains("padding:4pt 4pt 0pt;"),
                 "space-contextual.docx: a space past Word's limits is capped where it stands, is none between paragraphs of one style with contextual spacing, and ends the page inside a box");
         }
-        TestReport.Check(WordDocumentIndexing.TextVersionOf("a.ODT") == WordDocumentIndexing.TextVersion && WordDocumentIndexing.TextVersionOf("a.docx") == 0, "text version: only the OpenDocument files changed");
+        TestReport.Check(WordDocumentIndexing.TextVersionOf("a.ODT") == 1 && WordDocumentIndexing.TextVersionOf("a.docx") == 0 && new[] { "a.doc", "a.DOT", "a.rtf" }.All(name => WordDocumentIndexing.TextVersionOf(name) == WordDocumentIndexing.TextVersion),
+            "text version: the OpenDocument files' blocks changed first, then those of .doc and .rtf");
         // Word's limits in an .rtf, 31681 both ways (space-bounds.rtf, one value a paragraph): past them the space is 0, also over a \\sa200 before it
         using (IWordWindowedDocument document = WordWindowedDocumentOpener.Open(Path.Combine(samples, "space-bounds.rtf")))
         {

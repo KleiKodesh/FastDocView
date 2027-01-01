@@ -68,6 +68,11 @@ public sealed partial class OdtBlockHtmlRenderer
     /// <summary>settings.xml TabsRelativeToIndent (<see cref="OdtPackage.ReadTabsRelativeToIndent"/>): stops count from the start indent.</summary>
     public bool AreTabStopsRelativeToIndent { get; set; } = true;
 
+    /// <inheritdoc cref="IWordDocumentWithParagraphSpacing.UsesLargerParagraphSpacing"/>
+    public bool UsesLargerParagraphSpacing { get; set; }
+    private WordParagraphFormatting? _paragraphAbove;           // the paragraph drawn right above in the same cell, text box or note
+    private bool _isInContainer;                                // in one of them
+
     /// <summary>settings.xml DoNotCaptureDrawObjsOnPage (<see cref="OdtPackage.ReadSettingFlags"/>): an object the text runs through may stand past the page's edge.</summary>
     public bool LeavesObjectsOffPage { get; set; }
 
@@ -195,6 +200,7 @@ public sealed partial class OdtBlockHtmlRenderer
     private void RenderDrawingBlock(XElement drawing, StringBuilder html)
     {
         string tag = HoldsBoxTable(drawing) ? "div" : "p";
+        _paragraphAbove = null;
         WordHtmlText.AppendOpenTag(html, tag, "", tag == "div" ? "word-paragraph-block" : null, null);
         RenderInline(new XNode[] { drawing }, html, null, _styles.DefaultParagraph.Formatting.RunFormatting, _styles.DefaultParagraph.Formatting.RunFormatting, hasLabel: false);
         html.Append("</").Append(tag).Append('>');
@@ -235,6 +241,11 @@ public sealed partial class OdtBlockHtmlRenderer
         {
             formatting = formatting.Clone();
             formatting.IsHyphenated = true;                     // ODT has no document switch: fo:hyphenate on the paragraph style
+        }
+        if (_isInContainer)
+        {
+            formatting.AddSpaceOf(_paragraphAbove, UsesLargerParagraphSpacing);
+            _paragraphAbove = formatting;
         }
         string css = formatting.ToCss() + (_textBoxDepth > 0 ? "display:block;" : "");
         if (isTopLevel && _listLevel >= 0 && layout is null)
@@ -1030,7 +1041,9 @@ public sealed partial class OdtBlockHtmlRenderer
         string? savedLabel = _listLabel; int savedLevel = _listLevel; bool savedLink = _isInsideLink;
         _listLabel = null; _listLevel = -1;
         _textBoxDepth++;
+        (bool wasInContainer, WordParagraphFormatting? outerAbove, _isInContainer, _paragraphAbove) = (_isInContainer, _paragraphAbove, true, null);
         foreach (XElement child in container.Elements()) RenderBoxBlock(child, html);
+        (_isInContainer, _paragraphAbove) = (wasInContainer, outerAbove);
         _textBoxDepth--;
         _listLabel = savedLabel; _listLevel = savedLevel; _isInsideLink = savedLink;
     }
@@ -1100,6 +1113,7 @@ public sealed partial class OdtBlockHtmlRenderer
         if (Fields is not null) Fields.UsedIncompleteIndex = false;
         var body = new StringBuilder(256);
         bool isFirst = true;
+        (bool wasInContainer, WordParagraphFormatting? outerAbove, _isInContainer, _paragraphAbove) = (_isInContainer, _paragraphAbove, true, null);
         foreach (XElement child in note.Element(TextNs + "note-body")?.Elements() ?? [])
         {
             int before = body.Length;
@@ -1114,6 +1128,7 @@ public sealed partial class OdtBlockHtmlRenderer
                 isFirst = false;
             }
         }
+        (_isInContainer, _paragraphAbove) = (wasInContainer, outerAbove);
         _listLabel = savedLabel; _listLevel = savedLevel;
         bool isProvisional = Fields?.UsedIncompleteIndex == true;
         if (Fields is not null) Fields.UsedIncompleteIndex = blockUsedIncompleteIndex || isProvisional;
@@ -1164,8 +1179,10 @@ public sealed partial class OdtBlockHtmlRenderer
             foreach (string? width in widths) html.Append(width is null ? "<col>" : "<col style=\"width:" + width + "\">");
             html.Append("</colgroup>");
         }
+        var underMerge = new WordRowsUnderMerge();
         foreach ((XElement row, bool isHeaderRow) in Rows(table, isHeader: false))
         {
+            underMerge.BeginRow();
             string? rowStyleName = (string?)row.Attribute(TableNs + "style-name");
             int rowHeight = _styles.RowHeightTwips(rowStyleName);
             int rowOpen = html.Length;
@@ -1179,18 +1196,21 @@ public sealed partial class OdtBlockHtmlRenderer
                 if (cell.Name != TableNs + "table-cell") continue;          // table:covered-table-cell: part of a span
                 html.Append("<td");
                 if ((int?)cell.Attribute(TableNs + "number-columns-spanned") is > 1 and var columns) html.Append(" colspan=\"").Append(columns).Append('"');
-                if ((int?)cell.Attribute(TableNs + "number-rows-spanned") is > 1 and var rows) html.Append(" rowspan=\"").Append(rows).Append('"');
+                if ((int?)cell.Attribute(TableNs + "number-rows-spanned") is > 1 and var rows) { html.Append(" rowspan=\"").Append(rows).Append('"'); underMerge.Cell(rows); }
                 string cellCss = _styles.CellCss((string?)cell.Attribute(TableNs + "style-name"));
                 if (cellCss.Length > 0) html.Append(" style=\"").Append(cellCss).Append('"');
                 html.Append('>');
                 string? savedLabel = _listLabel; int savedLevel = _listLevel;
                 _listLabel = null; _listLevel = -1;
                 var content = new StringBuilder();
+                (bool wasInContainer, _isInContainer, _paragraphAbove) = (_isInContainer, true, null);
                 foreach (XElement child in cell.Elements()) RenderBlock(child, content, isTopLevel: false);
-                WordTableRowHeight.AppendCellContent(html, content.ToString(), rowHeight, (int?)cell.Attribute(TableNs + "number-rows-spanned") ?? 1);
+                (_isInContainer, _paragraphAbove) = (wasInContainer, null);
+                WordTableRowHeight.AppendCellContent(html, content.ToString(), (int?)cell.Attribute(TableNs + "number-rows-spanned") > 1 ? 0 : rowHeight);
                 _listLabel = savedLabel; _listLevel = savedLevel;
                 html.Append("</td>");
             }
+            underMerge.EndRow(html, rowOpen, hasHeight: rowHeight != 0);
             html.Append("</tr>");
         }
         html.Append("</table>");
