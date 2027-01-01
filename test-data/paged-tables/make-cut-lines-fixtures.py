@@ -31,6 +31,12 @@ bodies['cut-lines-nested'] = table([('', [('', inner + p('under')), ('', p('b0')
 # thick: 6 pt dashed lines everywhere, the page ends between two rows; thick-over: the same beside a cell over all rows, which goes on: the lines whole at the foot and at the head, and none on a letter
 fat, over = ('dashed', 48, 'FF0000'), [('<w:cantSplit/>', [(start if i == 0 else on, lines('M', 30) if i == 0 else p()), ('', lines(f'b{i}l', 3))]) for i in range(12)]
 bodies |= {f'cut-lines-{name}': lines('p', 30) + table(rows, (2400, 2400), border('tblBorders', fat, fat)) + p('end') for name, rows in (('thick', short), ('thick-over', over))}
+# inner: a blue table in a cell of a red one, both 1.5 pt: each part is closed, the blue one inside the red one. cut: a row of it is cut; rows: the page ends between two of its rows; deep: a third one in it, 0.5 pt
+blue, redline, hair = ('single', 12, '0000FF'), ('single', 12, 'FF0000'), ('single', 4, '000000')
+into = lambda cell: lines('p', 30) + table([('', [('', p('before') + cell + p('after')), ('', lines('s', 3))])], (3200, 1600), border('tblBorders', redline, redline)) + p('end')
+within = lambda rows: table(rows, (1400, 1400), border('tblBorders', blue, blue))
+bodies |= {'cut-lines-inner-cut': into(within([('', [('', lines('a', 2)), ('', lines('b', 2))]), ('', [('', lines('x', 30)), ('', lines('y', 5))])])), 'cut-lines-inner-rows': into(within(short)),
+           'cut-lines-inner-deep': into(within([('', [('', p('in') + table([('', [('', lines('q', 30))])], (1000,), border('tblBorders', hair, hair)) + p('out')), ('', lines('y', 3))])]))}
 relations = lambda items: HEAD + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + ''.join(f'<Relationship Id="rId{i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}" Target="{target}"/>' for i, (kind, target) in enumerate(items)) + '</Relationships>'
 for name, body in bodies.items():
     kinds = ('document', 'settings', 'styles')

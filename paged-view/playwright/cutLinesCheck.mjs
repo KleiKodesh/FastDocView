@@ -17,6 +17,8 @@ const cases = {
   bottom: [[[], [red, thin]], [[blue, thin], []]], none: [[[], []], [[], []]], merged: [[[], [red]], [[blue], []]], rows: [[[], [thick, thick]], [[thick, thick], []]],
   long: [[[], [thick, thick]], [[thick, thick], [thick, thick]], [[thick, thick], []]], rtl: [[[], [thick, thick]], [[thick, thick], []]], header: [[[], [dotted, dotted]], [[], []]],
   thick: [[[], [fat, fat]], [[fat, fat], []]], 'thick-over': [[[], [fat, fat]], [[fat, fat], []]],
+  // (of a table in a cell: after those of the one around it at the foot, before them at the head)
+  'inner-cut': [[[], [red, red, blue, blue]], [[blue, blue, red, red], []]], 'inner-rows': [[[], [red, red, blue, blue]], [[blue, blue, red, red], []]], 'inner-deep': [[[], [red, red, blue, blue, thin]], [[thin, blue, blue, red, red], []]],
 }
 const isUp = () => new Promise(resolve => {
   const request = http.get(`${devUrl}/api/memory`, response => { response.resume(); resolve(response.statusCode === 200) })
@@ -45,14 +47,15 @@ try {
         const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), range = document.createRange()
         let last = 0
         for (let node = walker.nextNode(); node; node = walker.nextNode()) { range.selectNodeContents(node); for (const rect of range.getClientRects()) if (rect.left < box.right && rect.right > box.left && rect.bottom < box.bottom + 2) last = Math.max(last, rect.bottom) }
-        const ends = [[], []]
+        const ends = [[], []], end = Math.max(box.bottom - clip * perPixel, ...[...paper.querySelectorAll('.paged-cut-lines > div')].filter(one => !one.style.borderTop && !one.style.background).map(one => one.getBoundingClientRect().bottom))
         for (const line of paper.querySelectorAll('.paged-cut-lines > div')) {
+          if (!line.style.borderTop) continue                                    // (sides that go on, or are hidden)
           const rect = line.getBoundingClientRect(), isHead = rect.top < box.top + 4 * perPixel, covers = line.style.background !== '', style = getComputedStyle(line)
           ends[isHead ? 0 : 1].push(`${/^[\d.]+pt/.exec(line.style.borderTop)[0]} ${style.borderTopStyle} ${names[style.borderTopColor] ?? style.borderTopColor}`)
-          // (at the head over the text; the whole line of a row that ends or begins there stands half in it)
-          const far = isHead ? (box.top - rect.bottom) / perPixel + (covers ? rect.height / perPixel / 2 : 0) : (rect.top - last) / perPixel, sides = (box.bottom - rect.bottom) / perPixel - clip
-          if (far < -2 || far > 4) off.push(`page ${number + 1}: ${far.toFixed(1)} px from the ${isHead ? "text's top" : 'last line'}`)
-          if (!isHead && !covers && (sides > 1.5 || sides < -rect.height / perPixel - 0.5)) off.push(`page ${number + 1}: the cells' sides end ${sides.toFixed(1)} px under it`)
+          // (at the head over the text, and over the lines of the tables in it; the whole line of a row that ends or begins there stands half in it)
+          const thick = parseFloat(style.borderTopWidth), far = isHead ? (box.top - rect.top) / perPixel - thick : (rect.top - last) / perPixel, sides = (end - rect.bottom) / perPixel
+          if (far < -2 - (covers ? thick / 2 : 0) || far > 6) off.push(`page ${number + 1}: ${far.toFixed(1)} px from the ${isHead ? "text's top" : 'last line'}`)
+          if (!isHead && !covers && (sides > (end > box.bottom + 0.5 ? 4 : 1.5) || sides < -rect.height / perPixel - 0.5)) off.push(`page ${number + 1}: the cells' sides end ${sides.toFixed(1)} px under it`)
         }
         return ends
       })
