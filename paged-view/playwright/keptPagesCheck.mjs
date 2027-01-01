@@ -1333,6 +1333,36 @@ try {
     tell('own rows of a long table: every page as with the whole table laid out', told.length === 0 ? null : told.slice(0, 6))
   }
 
+  // the same pages as they are printed (the app's printPagedDocument.ts: drawn by drawThumbnail for a container that is not shown): every word on one sheet, each sheet as with the whole table laid out
+  if (only.test('own rows of a long table')) {
+    const told = await page.evaluate(async () => {
+      const out = []
+      for (const [span, fixed, head] of [[0, false, 1], [7, true, 0], [25, true, 0], [3, false, 2]]) {
+        let n = 0; const words = k => Array.from({ length: k }, () => `w${(n++).toString(36)}q`).join(' '), cell = (inner, more = '') => `<td${more} style="border:1px solid;padding:0 5px;font:12pt/1.15 Arial">${inner}</td>`, rows = 300
+        const html = `<table style="border-collapse:collapse;${fixed ? 'table-layout:fixed;' : ''}width:600px"><tbody>${Array.from({ length: rows }, (_, i) => `<tr${i < head ? ' data-header-row=""' : ''}>${span && i >= head ? (i - head) % span ? '' : cell(words(40), ` rowspan="${Math.min(span, rows - i)}"`) : cell(words(3))}${cell(words(4 + i % 17))}${cell(words(3))}</tr>`).join('')}</tbody></table>`
+        const doc = await openText([{ words: 30 }, { table: rows, html }, { words: 40 }], [plainSection]), { view } = doc; await settled(view)
+        const print = async () => { const root = document.createElement('div'); root.className = 'kh-print-root'; root.style.display = 'none'; document.body.append(root)
+          const total = view.totalPages(); let hidden = 0
+          for (let p = 1; p <= total; p++) { const sheet = document.createElement('div'); sheet.style.cssText = 'position:relative;overflow:hidden'; root.append(sheet); if (!await view.drawThumbnail(p, sheet, 816)) out.push(`page ${p} not drawn`) }
+          hidden = root.querySelectorAll('.paged-row-elsewhere').length
+          root.style.cssText = 'display:block;position:absolute;left:0;top:0;z-index:99999'
+          const seen = [...root.children].map(sheet => { const body = sheet.querySelector('.paged-page-body'), area = body.getBoundingClientRect(), range = document.createRange(), walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), found = []
+            const head = body.querySelector('.paged-repeated-header')?.getBoundingClientRect().bottom ?? 0
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) { const inHead = !!node.parentElement.closest('.paged-repeated-header'); for (const m of node.data.matchAll(/w[0-9a-z]+q/g)) { range.setStart(node, m.index); range.setEnd(node, m.index + m[0].length); const r = range.getBoundingClientRect(), y = (r.top + r.bottom) / 2; if (r.width > 0 && r.left < area.right && r.right > area.left && y > (inHead ? area.top : Math.max(area.top, head)) && y < area.bottom) found.push(`${inHead ? 'H' : ''}${m[0]} ${(r.left - area.left).toFixed(1)} ${(r.top - area.top).toFixed(1)}`) } }
+            return found })
+          root.remove(); return { seen, hidden } }
+        const own = await print(); view.shapeOf = () => undefined; const whole = await print(); delete view.shapeOf
+        const count = new Map(); for (const one of own.seen.flat()) { const w = one.split(' ')[0]; count.set(w, (count.get(w) ?? 0) + 1) }
+        const wanted = [...html.matchAll(/w[0-9a-z]+q/g)].map(m => m[0]), headWords = new Set([...html.split('</tr>').slice(0, head).join('').matchAll(/w[0-9a-z]+q/g)].map(m => m[0]))
+        const lost = wanted.filter(w => !count.has(w)).length, twice = wanted.filter(w => !headWords.has(w) && count.get(w) > 1).length, other = own.seen.filter((one, i) => one.join() !== whole.seen[i].join()).length
+        if (own.hidden === 0 || lost || twice || other) out.push({ span, fixed, head, leftOut: own.hidden, lost, twice, other })
+        doc.dispose()
+      }
+      return out
+    })
+    tell('own rows of a long table, printed: every word on one sheet, as with the whole table laid out', told.length === 0 ? null : told)
+  }
+
   // a table all of whose rows keep, in a section of columns and higher than one: split as if none kept (tabfrm.cxx MakeAll, bAllowSplitOfRow); it filled page after page with the same column
   if (only.test('rows that keep in columns')) {
     const told = await page.evaluate(async () => {
