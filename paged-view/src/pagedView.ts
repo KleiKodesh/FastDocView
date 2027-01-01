@@ -2289,7 +2289,7 @@ export class PagedView {
       // than that stayed on this page
       const following = next !== null && next.block < drawnEnd() ? body.querySelector<HTMLElement>(`:scope > .paged-block[data-block="${next.block}"], :scope > .paged-columns > .paged-block[data-block="${next.block}"]`) : null
       const cut = page.endsAtNext || (next?.offset === 0 && following?.previousElementSibling && following.parentElement !== body) ? following : null
-      this.fitFloats(body, page.bodyHeight + page.lastLineGap, cut && { block: cut, offset: next!.offset, leavesObjects: next!.leavesObjects }, next !== null && next.offset > 0 ? next.block : null)
+      this.fitFloats(body, page.bodyHeight + page.lastLineGap, cut && { block: cut, offset: next!.offset, leavesObjects: next!.leavesObjects }, next)
       if (page.start.y0 > 0 && !page.start.repeatsHeader) {
         const startBlock = body.querySelector<HTMLElement>('.paged-block'), perPixel = body.getBoundingClientRect().height / (page.bodyHeight + page.lastLineGap)
         if (startBlock && perPixel > 0) openAboveRow(body, startBlock, element.getBoundingClientRect().top, perPixel)
@@ -2337,7 +2337,8 @@ export class PagedView {
    * The page's floating objects as the measurer left them, and the line it ends before where one of them does not fit (pagedFloats.ts). `goesOn`: the block the next page goes on
    * with; of a table, where the browser cuts tied rows anywhere (misplacesRows), the lines that do not fit go there.
    */
-  private fitFloats(body: HTMLElement, height: number, end: LineBreak | null, goesOn: number | null): void {
+  private fitFloats(body: HTMLElement, height: number, end: LineBreak | null, next: PageStart | null): void {
+    const goesOn = next !== null && next.offset > 0 ? next.block : null
     const table = goesOn !== null && misplacesRows(this.document) ? body.querySelector(`.paged-block[data-block="${goesOn}"] tr`)?.closest<HTMLElement>('.paged-block') : null
     const hasFloats = end !== null || holdsFloats(body)
     if (!hasFloats && !table) return
@@ -2346,7 +2347,7 @@ export class PagedView {
     const pitch = right - left + (parseFloat(body.style.columnGap) || 0) * perPixel
     // (the next column is two pages off: what hangs out to either side is still this one's)
     const columns = { of: (rect: DOMRect) => Math.max(0, Math.floor((rect.left + Math.min(rect.width / 2, pitch / 4) - left + pitch / 4) / pitch)), perPixel }
-    if (hasFloats) fitPage(body, height, columns, end)
+    if (hasFloats) fitPage(body, height, columns, end, next)
     if (table) sendHangingLinesOn(body, table, height, columns)
   }
 
