@@ -1,7 +1,7 @@
 /* Real files: every page that lays out only its own rows of a long table (pagedOwnRows.ts) drawn beside the same page with the whole table: each letter run and cell at the same place, no other there.
  *   PAGED_VIEW_BROWSER=<chrome-headless-shell> node playwright/ownRowsFiles.mjs [--corpus <list>] [--shard i/n] [--only <part of a name>] [--walk]
  * --walk: the pages as the reader sees them, gone to one after another, forward and back, in one opening with own rows and one without.
- * Prints DIFF <file> page <n>: ...; exit 1 where there is one. The DevServer has to be built (Release). About 10 minutes for the 931 in two shards. */
+ * Prints DIFF <file> page <n>: ...; exit 1 where there is one, or a file (by its path in the repository) is not opened and compared. The DevServer has to be built (Release). About 10 minutes for the 931 in two shards. */
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 import { spawn } from 'node:child_process'
@@ -84,7 +84,7 @@ const walk = async isWhole => {
 }
 
 const isWalk = argv.includes('--walk')
-let bad = 0, own = 0, isOver = false
+let bad = 0, own = 0, opened = 0, refused = 0, untold = 0, isOver = false
 try {
   await vite.listen()
   for (let tries = 0; tries < 100; tries++) { try { await fetch(devUrl); break } catch { await new Promise(resolve => setTimeout(resolve, 100)) } }
@@ -107,13 +107,14 @@ try {
         })
         told = { own: mine.own, pages: 2 * mine.count, wrong }
       } else told = await page.evaluate(compare, only !== '')
+      opened++
       own += told.own
       if (told.own > 0) console.log(`${told.wrong.length ? 'DIFF' : 'SAME'} ${file}: ${told.own} of ${told.pages} pages with rows left out${told.wrong.slice(0, 3).map(one => `\n  ${one}`).join('')}`)
       if (told.wrong.length) bad++
-    } catch (error) { console.log(`UNTOLD ${file}: ${String(error).split('\n')[0].slice(0, 140)}`); await page.close().catch(() => {}); page = await fresh() }
+    } catch (error) { const isRefused = /FastDocViewOpenFailed:(corrupt|encrypted|unsupported)/.test(String(error)) && fs.existsSync(path.join(repository, file)); if (isRefused) refused++; else untold++; console.log(`${isRefused ? 'REFUSED' : 'UNTOLD'} ${file}: ${String(error).split('\n')[0].slice(0, 140)}`); await page.close().catch(() => {}); page = await fresh() }
   }
   await browser.close()
   isOver = true
 } finally { server.kill(); await vite.close() }
-console.log(`${files.length} files, ${own} pages with rows left out, ${bad} files with a page drawn otherwise`)
-process.exit(bad || !isOver ? 1 : 0)
+console.log(`${files.length} files: ${opened} opened, ${refused} refused by the reader (broken files), ${untold} not told; ${own} pages with rows left out, ${bad} files with a page drawn otherwise`)
+process.exit(bad || untold || opened === 0 || !isOver ? 1 : 0)
