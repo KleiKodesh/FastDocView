@@ -270,6 +270,9 @@ export function fitPage(container: HTMLElement, height: number, columns: FlowCol
     end.block.classList.add('paged-ends-inside')
     breakLine(container, end, height, columns)
     fitFloats(container, height, columns, true, next)
+    // (the lines are cut elsewhere than where they were measured, round objects a hair off: the words before that place, in its line here, went along and were on no page. Their line ends before it)
+    const last = end.offset > 0 ? lastLetterBefore(end.block, end.offset) : null
+    if (last && columns.of(last) > 0) end.block.querySelector<HTMLElement>('.paged-line-moves')?.style.setProperty('display', 'block')
   }
   if (!end || !isInColumns) return
   const area = areaOf(container, end.block, height, columns), columnOfEnd = () => { const first = firstLetterFrom(end.block, end.offset) ?? firstRect(end.block); return first ? area.of(first) : area.count }
@@ -504,8 +507,9 @@ export function keepInColumn(block: HTMLElement): void {
     const { style } = float, isRight = style.float === 'right', [near, far] = isRight ? [style.marginRight, style.marginLeft] : [style.marginLeft, style.marginRight]
     const stated = style.width || (float.hasAttribute('width') ? `${float.getAttribute('width')}px` : ''), own = float.getAttribute('style')!
     if (stated === '' || stated === 'auto') continue
-    // (a picture and a text box are drawn no wider than what they stand in: WordDocumentHtmlStylesheet.cs, max-width. Counted by the width they state, the words began under their edge)
-    let wide = style.maxWidth === '100%' || (style.maxWidth === '' && float.matches('.word-picture, .text-box')) ? `min(${stated}, 100%)` : stated
+    // (a picture and a text box are drawn no wider than what they stand in: WordDocumentHtmlStylesheet.cs, max-width. Said here too, so that it does not hang on that sheet. Counted by the width they state, the words began under their edge)
+    if (style.maxWidth === '' && float.matches('.word-picture, .text-box')) style.maxWidth = '100%'
+    let wide = style.maxWidth === '100%' ? `min(${stated}, 100%)` : stated
     if (stated === 'fit-content') {
       // (as wide as its text, the column at most: with its margins; beside others only, for it is narrower so. Its least width goes before that)
       if (floats.length < 2) continue
