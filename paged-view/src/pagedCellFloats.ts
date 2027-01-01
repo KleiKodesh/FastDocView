@@ -1,4 +1,4 @@
-import { ownRows, spanningCells } from './pagedCutRow'
+import { ownRows } from './pagedCutRow'
 import { firstRect, isIn, letterRect, OUT_OF_FLOW, OWN_STYLE, SHOWN, takeDown, textOf, type FlowColumns } from './pagedFloats'
 import { misplacesRows } from './pagedFlow'
 
@@ -30,10 +30,10 @@ export function keepRowsWhole(container: HTMLElement, height: number, columns: F
       if (row === null) break                                                        // (none goes on past this page)
       const parted = row === undefined || higher.has(row) ? undefined : [...row.querySelectorAll<HTMLElement>('[style*="float:"]')].find(float => !done.has(float) && partsAt(float, columns) !== null)
       if (!parted) {
-        const own = rowOfMerged(rows, page, height, columns)
+        const own = rowOfMerged(rows, page, top, height, columns)
         if (own && page > 0) { first = page; break }
         // (no row before the header rows' next one is left on the page then)
-        if (own && !sent.has(own) && own.getClientRects()[0]!.top > top + 0.5 && !(own.previousElementSibling?.hasAttribute('data-header-row') ?? false)) { sent.add(own); sendMerged(own); continue }
+        if (own && !sent.has(own) && !(own.previousElementSibling?.hasAttribute('data-header-row') ?? false)) { sent.add(own); sendMerged(own); continue }
         page++
         continue
       }
@@ -57,15 +57,22 @@ export function takeRowMarks(container: HTMLElement): void {
  * The first row of a cell over several rows, which goes on after `page` or ends there, where an object in it stands on the next page and its own line on this one. The cell is cut there as any other (LibreOffice: the
  * row whose objects do not fit in what stays is not split, tabfrm.cxx lcl_RecalcSplitLine, DoesObjsFit, and the table is parted before it). Undefined: none, or its rows are tied to the ones above by another cell.
  */
-function rowOfMerged(rows: readonly HTMLTableRowElement[], page: number, height: number, columns: FlowColumns): HTMLTableRowElement | undefined {
+function rowOfMerged(rows: readonly HTMLTableRowElement[], page: number, top: number, height: number, columns: FlowColumns): HTMLTableRowElement | undefined {
   let low = 0
   // (the first row that is not whole on the pages up to this one)
   for (let high = rows.length; low < high;) { const middle = (low + high) >> 1; if ([...rows[middle]!.getClientRects()].some(rect => rect.height > 0 && columns.of(rect) > page)) high = middle; else low = middle + 1 }
   const next = rows[low]
   if (!next) return undefined
-  for (const cell of [...spanningCells(next), ...[...next.cells].filter(cell => cell.rowSpan !== 1)]) {
-    const own = cell.parentElement as HTMLTableRowElement, place = firstRect(own)
-    if (!place || columns.of(place) !== page || spanningCells(own).length > 0) continue
+  // (the page's rows alone are gone through, backwards from there: a cell that began on a page before is not asked)
+  const reaching: [cell: HTMLTableCellElement, own: HTMLTableRowElement, top: DOMRect][] = []
+  for (let at = low; at >= 0; at--) {
+    const own = rows[at]!, place = firstRect(own)
+    if (!place || (at < low && columns.of(place) !== page) || (columns.of(place) === page && page === 0 && place.top <= top + 0.5) || own.parentElement !== next.parentElement) break
+    if (columns.of(place) === page) for (const cell of own.cells) if (cell.rowSpan === 0 || (cell.rowSpan > 1 && at + cell.rowSpan > low)) reaching.unshift([cell, own, place])
+  }
+  for (const [cell, own, place] of reaching) {
+    // (a cell from above stands in the row: its own do not fill it)
+    if (place.width - [...own.cells].reduce((sum, one) => sum + (firstRect(one)?.width ?? 0), 0) > 5 * columns.perPixel) continue
     // (one higher than a page is cut where it stands, as such a row, but for its first object: the rows before would leave their room empty for each)
     const isHigher = [...cell.getClientRects()].reduce((sum, rect) => sum + rect.height, 0) > height * columns.perPixel
     for (const float of cell.querySelectorAll<HTMLElement>('[style*="float:"]')) {

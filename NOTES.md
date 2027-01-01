@@ -6136,7 +6136,7 @@ stands, its objects wherever the browser has them.
 - rows higher than a page, and inline pictures: a line more or less, as before.
 A cell over several rows: where an object in it finds no room under its line, the cell's first row begins the next page (`rowOfMerged`, `.paged-row-sent`), as LibreOffice parts the table before a row whose objects do not fit (`DoesObjsFit`). A
 cell higher than a page is cut where it stands, but for its first object; one tied to rows above by another cell stays as it was. 36 tables of 100 to 220 rows (the tables session's maker, scripts/row-spans/long-pictures.txt): words twice 599 before,
-326 now, in none more; what is left stands in rows or cells higher than what is left of the page. An endless page in two of them (seeds 23, 33) is old (33 in d85c63d4 too).
+334 now, in one of them three more (seed 31); what is left stands in rows or cells higher than what is left of the page. An endless page in two of them (seeds 23, 33) is old (both in d85c63d4 too; to see it: scripts/row-spans/long-pictures.sh on wip/table-pages, seed 23 or 33).
 Not done: a table in columns (as before). The line at the page's end of a cut row is not drawn, as before.
 
 Check: keptPagesCheck 'text beside objects', kind `cells`: random tables, ten edits in each: 38 of 40 wrong before, now none. Kind `cells, more` (two pictures, pictures below their line or higher than half a page, in two cells of a row, rows that stay
