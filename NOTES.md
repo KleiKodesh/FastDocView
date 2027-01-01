@@ -6155,6 +6155,8 @@ Check: keptPagesCheck 'text beside objects', "objects that find no room beside e
 - An object that fits its page, but not with the space under it: Chromium 131 took the rest of that space (11.5 px) to the next page and began a page with it; that page showed nothing where it was measured and was drawn wrong: 235 words on no
   page, 111 twice. The space ends with the page now (`keepSpaceOnPage`), and the pages are those of 147.
 - That space cut short, `lift` read the object as fitting and gave it its whole space back: the rest of it began an empty page (Chromium 131, sizes 47). It goes by the object's own style.
+- Only of an object on one page with its line: cut short before it was decided whether the object stays, the space let it seem to fit under its line where the pages were measured, not where they are drawn (Chromium 131: 26 words and two
+  objects on no page; two paragraphs show it, the check 'an object that goes on with its line has its whole space under it').
 - The check counted a word broken in two, one part above an object and one under it, as lying on it: it goes by the parts now.
 
 Check: keptPagesCheck 'text beside objects': photos 29, reach-short 21, sizes 13, 22, 41 and 47, all faults it had left in seeds 11-50.

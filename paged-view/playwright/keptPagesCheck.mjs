@@ -855,6 +855,16 @@ try {
       }
       return bad.length === 0 ? null : bad.slice(0, 4)
     }))
+    // an object that fits its page but for the space under it, lines above it: that space was cut short before the object was found to go on, and it seemed to fit under its line where the pages were measured (Chromium 131; pagedFloats.ts keepSpaceOnPage)
+    tell('an object that goes on with its line has its whole space under it', await page.evaluate(async () => {
+      const words = (from, n) => Array.from({ length: n }, (_, i) => `w${(from + i).toString(36)}q `).join(''), shape = (side, width, height, margin) => `<span class="word-shape" style="float:${side};width:${width}px;height:${height}px;margin:${margin};background:red"></span>`
+      const doc = await openText([{ html: `<p style="margin:0 0 8pt;font:12pt/1.15 Arial;orphans:2;widows:2;text-align:justify">${words(39, 17)}${shape('left', 507, 892, '38px 0 17px 6px')}${shape('right', 53, 448, '31px 9px 20px 4px')}${words(56, 23)}</p>` }, { html: `<p style="margin:0;font:12pt/1 Arial">${words(90, 5)}</p>` }], [plainSection])
+      const starts = await startsOf(doc.view)
+      await settled(doc.view)
+      const { fault } = await wordFaults(doc)
+      doc.dispose()
+      return fault ? { starts, fault } : null
+    }))
     // the line of an object higher than its page, large letters in the line before it: they hang over the page's top, and that line counted as shown above, so the page ended where it began, again and again (pagedFloats.ts isShownAbove);
     // and a document's closing section mark, a block with nothing in it, behind such an object: a page of its own, empty (pagedMeasurer.ts measure)
     tell('an object higher than its page ends it once, with no page behind it', await page.evaluate(async () => {

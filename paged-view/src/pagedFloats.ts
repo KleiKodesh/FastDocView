@@ -75,10 +75,11 @@ export function fitFloats(container: HTMLElement, height: number, columns: FlowC
     const hangs = found !== null && !area.wrapper && block.classList.contains('paged-beside') && footOf(float, columns.perPixel) > foot
     const place = hangs ? found + 1 : found
     if (place === null) continue
-    if (!hangs && !area.wrapper) keepSpaceOnPage(float, block, bottom, columns.perPixel)
     const anchor = anchorRect(float, block)
     if (!anchor) continue
     const at = area.of(anchor)
+    // (only of one that stays by its line: with its space cut short one that has to go would seem to fit under it, here and not where the page is drawn)
+    if (at === place && !hangs && !area.wrapper) keepSpaceOnPage(float, block, bottom, columns.perPixel)
     // its own line found no room under it and stands on the page after: the line goes there with it, unless nothing stands above them (LibreOffice objectformattertxtfrm.cxx SwObjectFormatterTextFrame::CheckMovedFwdCondition,
     // DoFormatObj: the anchor's frame is moved forward to the page it came to, and the object with it, where it has one before it, GetIndPrev)
     if (!area.wrapper && at > place) {
