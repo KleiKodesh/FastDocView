@@ -72,7 +72,8 @@ public sealed partial class DocxWindowedDocument
     /// Idempotent: on a copy whose journal is already attached (the host starts editing again on a copy another view
     /// kept open) nothing is replayed; the edits held stay and <see cref="DocxEditJournalState.Empty"/> is returned.
     /// </summary>
-    public DocxEditJournalState AttachJournal(string journalFolder)
+    /// <param name="answeredTo">The <see cref="JournalPlace"/> a host that had this document open when the program ended was last told: the edits after it, which it makes again, are not replayed. Null: every edit is.</param>
+    public DocxEditJournalState AttachJournal(string journalFolder, string? answeredTo = null)
     {
         lock (_readLock)
         {
@@ -83,6 +84,7 @@ public sealed partial class DocxWindowedDocument
                 if (_journal is not null) return DocxEditJournalState.Empty;
                 DocxEditJournal journal = DocxEditJournal.Open(journalFolder, _originalOf?.Path ?? FilePath, index.SourceFileLength, _originalOf?.LastWriteTicksUtc ?? index.SourceLastWriteTicksUtc);
                 _journal = journal;
+                if (answeredTo is not null) journal.KeepUpTo(answeredTo);
                 DeleteLeftHistoryFiles(journal.JournalPath);
                 if (IsZipPackage(FilePath))
                 {
@@ -149,6 +151,9 @@ public sealed partial class DocxWindowedDocument
 
     /// <summary>Drops the attached journal's records (the user chose not to recover them); editing goes on with an empty journal. <paramref name="withOtherVersions"/>: the document is deleted, those of other versions kept beside go too.</summary>
     public void DiscardJournal(bool withOtherVersions = false) { lock (_readLock) _journal?.Discard(withOtherVersions); }
+
+    /// <summary>Where the journal ends now (<see cref="DocxEditJournal.Place"/>): told to the host with every edit's answer, for <see cref="AttachJournal"/>.</summary>
+    public string JournalPlace { get { lock (_readLock) return _journal?.Place ?? ""; } }
 
     /// <summary>Whether the journal found unsaved edits of another version, now kept beside it (<see cref="DocxEditJournal.KeptOtherVersions"/>).</summary>
     public bool KeptOtherVersionsEdits { get { lock (_readLock) return _journal?.KeptOtherVersions ?? false; } }
