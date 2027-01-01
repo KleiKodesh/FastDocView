@@ -1,6 +1,0 @@
-Word 16.0 16.0.17932
-OperationStopped: D:\a\_temp\word-open\work\20261229-021833-word-font-nested-probe-7719\scripts\word-font-nested-probe.ps1:71
-Line |
-  71 |  … (); Html "<p>$($cases[$k])</p>"; $word.Selection.PasteAndFormat($how)
-     |                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-     | Command failed

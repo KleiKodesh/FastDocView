@@ -1,8 +1,0 @@
-{
- "script": "scripts/word-tracked-control-probe.ps1",
- "args": [],
- "limit": 6.0,
- "branch": "",
- "commit": "",
- "harness": ""
-}
