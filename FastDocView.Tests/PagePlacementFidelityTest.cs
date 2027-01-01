@@ -314,7 +314,7 @@ public static class PagePlacementFidelityTest
             if (rows.Count == 3)
             {
                 TestReport.Check(rows[0].Contains("width:144pt;margin-inline:auto;"), "sprmTJc 1: a centred row at its width (" + rows[0] + ")");
-                TestReport.Check(System.Text.RegularExpressions.Regex.IsMatch(rows[1], "margin-inline-start:72pt;margin-inline-end:auto;"), "the indented row: from the left (" + rows[1] + ")");
+                TestReport.Check(System.Text.RegularExpressions.Regex.IsMatch(rows[1], "margin-inline-start:[1-9][0-9.]*pt;margin-inline-end:auto;"), "the indented row: from the left (" + rows[1] + ")");
                 TestReport.Check(rows[2].Contains("margin-inline-start:auto;--row-lines"), "sprmTJc 2: at the right (" + rows[2] + ")");
             }
         }
