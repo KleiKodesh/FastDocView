@@ -5,7 +5,7 @@ import type { PageGeometry } from './pagedGeometry'
 import { sectionIndexAt } from './pagedGeometry'
 import { alignColumns, PagedTableRows, type TableColumns } from './pagedTableRows'
 import { runPast, textNodes, type TextRun } from './pagedText'
-import { fitFloats, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
+import { fitFloats, takeRowMarks, FLOATS, hangsOverFoot, hasFloatDrawing, MEDIA, OUT_OF_FLOW, removeFloatDrawing } from './pagedFloats'
 import { BREAKING, buildFlow, endPagesInColumns, blockStart, compareStarts, textBeforeStart, goOnFrom, isBreakOnly, innerWidth, markBreaksDone, misplacesRows, isPulledOnly, lastFreeRow, movedRow, placeOffset, repeatHeader, rowKeeps, spanJoints, type DrawnBlock, type FlowItem, type PageOfRows, type PageStart, LETTER } from './pagedFlow'
 import { ownRows, rowsOf, tablesOf, spanningCells, lowerCells, raiseCells, settleCutRow, type CutCell, type CutCells, type InnerCut } from './pagedCutRow'
 
@@ -50,6 +50,8 @@ export interface MeasuredPass {
   withoutHeaderRows?: PageStart
   /** The first page (in `starts`) that ends before the line of a floating object that does not fit there (pagedFloats.ts). 0: it ends so in this flow; a later one: only in a flow that begins with it. */
   floatCut?: number
+  /** It ends so at a table's row (keepRowsWhole). */
+  isCutByRow: boolean
   /** Footnote references per column (page), in DOM order; columns without any are absent. */
   footnotes: Map<number, MeasuredNoteReference[]>
   /** All of the pass's blocks fitted: every start is a complete page. Otherwise the last start begins the next pass. */
@@ -261,6 +263,7 @@ export class PagedMeasurer {
       // nothing in it goes by the page's height: with a value of its own the browser does not style it again for another height
       this.standing.element.style.setProperty('--paged-body-height', NOTE_SPACE_LIMIT)
     }
+    if (isStanding) takeRowMarks(box)
     this.showRows(isStanding && this.standing === standing, isShort && drawn[0]?.index === start.block ? drawn[0].element : null, start, sections, geometry, (pages + 2) * bodyHeight)
     const { tableRows } = this
     if (start.cut) settleCutRow(box.querySelector<HTMLElement>('.paged-block')!, start.cut, this.rectOf(box).top * this.cssZoom, this.cssZoom, tableRows?.rows)
@@ -271,7 +274,7 @@ export class PagedMeasurer {
     const pitch = geometry.bodyWidth + COLUMN_GAP
     const columnOf = (rect: DOMRect) => Math.max(0, this.columnAt(rect, boxLeft, pitch))
     const columns = { of: (rect: DOMRect) => columnOf(this.unzoomed(rect)), perPixel: this.cssZoom }
-    const cut = fitFloats(box, bodyHeight, columns)
+    const fit = fitFloats(box, bodyHeight, columns), cut = fit?.page ?? null
     this.beside.clear()
     let object: ObjectBeside | null = null
     for (const block of box.querySelectorAll<HTMLElement>('.paged-block.paged-beside')) {
@@ -425,7 +428,7 @@ export class PagedMeasurer {
       // (the rows above the page's own are not drawn in columns: pagedFlow.ts holdRowsAbove, which goes by the cut)
       if (isOverColumn && !withoutHeaderRows.cut && place!.row >= 0) withoutHeaderRows.cut = { row: place!.row, into: withoutHeaderRows.y0 - place!.top, cells: [] }
     }
-    const pass: MeasuredPass = { starts, withoutHeaderRows, floatCut, footnotes, isComplete, undecidedAt, trailingBlanks, milliseconds: performance.now() - began,
+    const pass: MeasuredPass = { starts, withoutHeaderRows, floatCut, isCutByRow: floatCut !== undefined && fit!.byRow, footnotes, isComplete, undecidedAt, trailingBlanks, milliseconds: performance.now() - began,
       laidOutHeight: Math.max(0, column - 1) * bodyHeight + lastColumnUsed + start.y0, laidOutColumnsHeight: column * bodyHeight + start.y0 }
     this.shown = pass
     this.split = null
